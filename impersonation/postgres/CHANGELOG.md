@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in, tenant-scoped exact actor/target search with filter-bound
+  continuations and independent online index migrations.
+
 - List safe tenant-local grant and derived-session metadata through the
   current ordinary administrator and an acknowledged primary access audit.
 

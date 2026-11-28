@@ -23,6 +23,19 @@ reasons, proofs or credential material. Linked child times describe the
 stored lifecycle, not current access; validate actual use through the online
 credential API. Pages do not promise a stable snapshot across requests.
 
+Set `Search` to permit either an exact `ActorID` or an exact `TargetID` in
+`GrantInventoryInput`. Supplying both is invalid. The index selects matching
+grants before applying the page size; a continuation must keep the same
+filter kind and ID. A valid search returning no matches is also audited.
+
+Install `GrantInventorySearchMigrationSource` in a separate history after the
+existing impersonation tables, before enabling search. Its two forward-only
+steps build indexes concurrently on populated stores. Check index validity
+after interruption and repair an invalid build explicitly before retrying; a
+matching name alone is not proof. `LoadOffline` has different checksums and
+is only for an offline/fresh database. Existing writers and unfiltered
+listing need neither index and continue to work during rollout or rollback.
+
 ## Configurable approval quorum
 
 Use `NewServiceWithConfigurableQuorum` with a policy from

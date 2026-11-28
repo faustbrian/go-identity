@@ -1,6 +1,7 @@
 package impersonationpostgres
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -45,6 +46,44 @@ func TestGrantInventoryCursorBoundToQueryAuthority(t *testing.T) {
 	}
 	if row, err := parseInventoryCursor([32]byte{2}, scope, encoded); row != "" || !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatalf("continuation from another key did not fail closed: %v", err)
+	}
+}
+
+func TestGrantInventorySearchCursorCannotBeRebound(t *testing.T) {
+	key := [32]byte{1}
+	grant := impersonation.GrantID("AAAAAAAAAAAAAAAAAAAAAQ")
+	ordinary := inventoryCursorScope{tenant: "tenant-one", actor: "admin-one", policyID: "policy-one", policyVersion: 9, limit: 10}
+	const legacy = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBUV7crHiRjUfH63mzmInxSkh2LM8DUGaev8NCEVERDRYl"
+	if got := encodeInventoryCursor(key, ordinary, grant); got != legacy {
+		t.Fatal("unfiltered cursor changed across the search upgrade")
+	}
+	if got, err := parseInventoryCursor(key, ordinary, legacy); got != grant || err != nil {
+		t.Fatalf("published unfiltered cursor no longer resumes: %v", err)
+	}
+	filtered := ordinary
+	filtered.filter.actorID = "subject-one"
+	encoded := encodeInventoryCursor(key, filtered, grant)
+	if got, err := parseInventoryCursor(key, filtered, encoded); got != grant || err != nil {
+		t.Fatalf("same filtered search cannot resume: %v", err)
+	}
+	for _, filter := range []inventoryFilter{{}, {actorID: "subject-two"}, {actorID: "Subject-one"}, {targetID: "subject-one"}} {
+		rebound := ordinary
+		rebound.filter = filter
+		if got, err := parseInventoryCursor(key, rebound, encoded); got != "" || !errors.Is(err, identity.ForbiddenError{}) {
+			t.Fatalf("changed search recovered a page boundary: %v", err)
+		}
+	}
+	if got, err := parseInventoryCursor(key, filtered, legacy); got != "" || !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatalf("unfiltered cursor unexpectedly resumed filtered search: %v", err)
+	}
+}
+
+func TestGrantInventorySearchNeedsExplicitSelection(t *testing.T) {
+	withoutSearch := &GrantInventoryService{native: &Service{}}
+	input := GrantInventoryInput{Tenant: "tenant-one", Limit: 10, ActorID: "admin-one"}
+	page, err := withoutSearch.ListGrants(context.Background(), input)
+	if !errors.Is(err, identity.UnavailableError{}) || page.Entries != nil || page.NextCursor != "" {
+		t.Fatalf("unselected inventory filter read or exposed a page: %v", err)
 	}
 }
 

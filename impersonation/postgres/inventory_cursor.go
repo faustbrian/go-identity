@@ -18,6 +18,7 @@ type inventoryCursorScope struct {
 	policyID      string
 	policyVersion uint64
 	limit         int
+	filter        inventoryFilter
 }
 
 func encodeInventoryCursor(key [32]byte, scope inventoryCursorScope, grant impersonation.GrantID) string {
@@ -52,6 +53,17 @@ func inventoryCursorMAC(key [32]byte, scope inventoryCursorScope, grant imperson
 	}
 	message = binary.AppendUvarint(message, scope.policyVersion)
 	message = binary.AppendUvarint(message, uint64(scope.limit))
+	// An unfiltered cursor keeps the exact deployed v1 frame. A filtered
+	// query appends its discriminator and exact identifier as a new frame.
+	if scope.filter.actorID != "" {
+		message = append(message, 1)
+		message = binary.AppendUvarint(message, uint64(len(scope.filter.actorID)))
+		message = append(message, string(scope.filter.actorID)...)
+	} else if scope.filter.targetID != "" {
+		message = append(message, 2)
+		message = binary.AppendUvarint(message, uint64(len(scope.filter.targetID)))
+		message = append(message, string(scope.filter.targetID)...)
+	}
 	mac := hmac.New(sha256.New, key[:])
 	_, _ = mac.Write(message)
 	return mac.Sum(nil)

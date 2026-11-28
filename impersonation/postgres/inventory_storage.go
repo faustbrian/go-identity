@@ -17,7 +17,21 @@ const grantInventoryPageSQL = `WITH inventory_page AS MATERIALIZED (
  SELECT tenant_id,grant_id FROM identity_impersonation.grants
  WHERE tenant_id=$1 AND grant_id>$2 COLLATE "C"
  ORDER BY grant_id COLLATE "C" LIMIT $3
-)
+)`
+
+const grantInventoryActorPageSQL = `WITH inventory_page AS MATERIALIZED (
+ SELECT tenant_id,grant_id FROM identity_impersonation.grants
+ WHERE tenant_id=$1 AND requester_id=$4 AND grant_id>$2 COLLATE "C"
+ ORDER BY grant_id COLLATE "C" LIMIT $3
+)`
+
+const grantInventoryTargetPageSQL = `WITH inventory_page AS MATERIALIZED (
+ SELECT tenant_id,grant_id FROM identity_impersonation.grants
+ WHERE tenant_id=$1 AND target_id=$4 AND grant_id>$2 COLLATE "C"
+ ORDER BY grant_id COLLATE "C" LIMIT $3
+)`
+
+const fixedGrantInventorySnapshotSQL = `
  SELECT inventory_page.grant_id,'fixed'::text,
  snapshot.requester_id,snapshot.target_id,snapshot.requested_at,snapshot.grant_expires_at,
  snapshot.started_at,snapshot.child_expires_at,snapshot.*
@@ -29,16 +43,32 @@ const grantInventoryProbeSQL = `
 const grantInventoryOrderSQL = `
  OFFSET 0) snapshot ORDER BY inventory_page.grant_id COLLATE "C"`
 
-const fixedGrantInventorySQL = grantInventoryPageSQL + quorumSnapshotProjectionSQL + grantInventoryProbeSQL + grantInventoryOrderSQL
+const fixedGrantInventorySQL = grantInventoryPageSQL + fixedGrantInventorySnapshotSQL + quorumSnapshotProjectionSQL + grantInventoryProbeSQL + grantInventoryOrderSQL
+const fixedGrantInventoryByActorSQL = grantInventoryActorPageSQL + fixedGrantInventorySnapshotSQL + quorumSnapshotProjectionSQL + grantInventoryProbeSQL + grantInventoryOrderSQL
+const fixedGrantInventoryByTargetSQL = grantInventoryTargetPageSQL + fixedGrantInventorySnapshotSQL + quorumSnapshotProjectionSQL + grantInventoryProbeSQL + grantInventoryOrderSQL
 
 // V10 migrates fixed-one approvals into the positive ordinal history. V12
 // additionally permits zero-threshold rows without deleting that history, so
 // both upgraded profiles select each row's own retained lifecycle decoder.
-const mixedGrantInventorySQL = `WITH inventory_page AS MATERIALIZED (
+const mixedGrantInventoryPageSQL = `WITH inventory_page AS MATERIALIZED (
  SELECT tenant_id,grant_id,required_approvals FROM identity_impersonation.grants
  WHERE tenant_id=$1 AND grant_id>$2 COLLATE "C"
  ORDER BY grant_id COLLATE "C" LIMIT $3
-)
+)`
+
+const mixedGrantInventoryActorPageSQL = `WITH inventory_page AS MATERIALIZED (
+ SELECT tenant_id,grant_id,required_approvals FROM identity_impersonation.grants
+ WHERE tenant_id=$1 AND requester_id=$4 AND grant_id>$2 COLLATE "C"
+ ORDER BY grant_id COLLATE "C" LIMIT $3
+)`
+
+const mixedGrantInventoryTargetPageSQL = `WITH inventory_page AS MATERIALIZED (
+ SELECT tenant_id,grant_id,required_approvals FROM identity_impersonation.grants
+ WHERE tenant_id=$1 AND target_id=$4 AND grant_id>$2 COLLATE "C"
+ ORDER BY grant_id COLLATE "C" LIMIT $3
+)`
+
+const mixedGrantInventorySnapshotSQL = `
  SELECT inventory_page.grant_id,
  CASE WHEN inventory_page.required_approvals=0 THEN 'direct' ELSE 'positive' END,
  COALESCE(positive.requester_id,direct.requester_id),COALESCE(positive.target_id,direct.target_id),
@@ -53,22 +83,48 @@ const mixedGrantInventorySQL = `WITH inventory_page AS MATERIALIZED (
  AND inventory_page.required_approvals=0 OFFSET 0) direct ON true
  ORDER BY inventory_page.grant_id COLLATE "C",positive.request_version,positive.approver_id`
 
+const mixedGrantInventorySQL = mixedGrantInventoryPageSQL + mixedGrantInventorySnapshotSQL
+const mixedGrantInventoryByActorSQL = mixedGrantInventoryActorPageSQL + mixedGrantInventorySnapshotSQL
+const mixedGrantInventoryByTargetSQL = mixedGrantInventoryTargetPageSQL + mixedGrantInventorySnapshotSQL
+
 func (s *Service) readGrantInventory(ctx context.Context, tenant identity.TenantID, after impersonation.GrantID, limit int, now time.Time) ([]impersonation.GrantInventoryEntry, error) {
+	return s.readFilteredGrantInventory(ctx, tenant, after, limit, now, inventoryFilter{})
+}
+
+func (s *Service) readFilteredGrantInventory(ctx context.Context, tenant identity.TenantID, after impersonation.GrantID, limit int, now time.Time, filter inventoryFilter) ([]impersonation.GrantInventoryEntry, error) {
 	if s == nil || ctx == nil || s.pool == nil || s.pool.Raw() == nil || !s.denial ||
-		!validStorageID(string(tenant)) || after != "" && !validStoredGrantKey(tenant, after) || limit < 1 || limit > 101 || now.IsZero() {
+		!validStorageID(string(tenant)) || after != "" && !validStoredGrantKey(tenant, after) || limit < 1 || limit > 101 || now.IsZero() ||
+		filter.actorID != "" && filter.targetID != "" ||
+		filter.actorID != "" && !validStorageID(string(filter.actorID)) || filter.targetID != "" && !validStorageID(string(filter.targetID)) {
 		return nil, invalidStorageInput()
 	}
 	query := fixedGrantInventorySQL
+	if filter.actorID != "" {
+		query = fixedGrantInventoryByActorSQL
+	} else if filter.targetID != "" {
+		query = fixedGrantInventoryByTargetSQL
+	}
 	switch s.quorumMode {
 	case configurableApprovalStorage, directStartStorage:
 		query = mixedGrantInventorySQL
+		if filter.actorID != "" {
+			query = mixedGrantInventoryByActorSQL
+		} else if filter.targetID != "" {
+			query = mixedGrantInventoryByTargetSQL
+		}
 	case singleApprovalStorage:
 	default:
 		return nil, invalidStorageInput()
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	rows, err := s.pool.Raw().Query(bounded, query, string(tenant), string(after), limit)
+	args := []any{string(tenant), string(after), limit}
+	if filter.actorID != "" {
+		args = append(args, string(filter.actorID))
+	} else if filter.targetID != "" {
+		args = append(args, string(filter.targetID))
+	}
+	rows, err := s.pool.Raw().Query(bounded, query, args...)
 	if err != nil {
 		return nil, storageReadError(bounded)
 	}

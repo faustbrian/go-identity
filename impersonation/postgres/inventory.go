@@ -25,6 +25,9 @@ type GrantInventoryConfig struct {
 	CursorKey            [32]byte
 	AuditSink            audit.Sink
 	AuditMaximumDuration time.Duration
+	// Search enables exact actor or target filters. Install the dedicated
+	// GrantInventorySearchMigrationSource before enabling it.
+	Search bool
 }
 
 func (GrantInventoryConfig) Format(w fmt.State, _ rune) {
@@ -35,12 +38,14 @@ func (GrantInventoryConfig) MarshalText() ([]byte, error) { return nil, session.
 
 // GrantInventoryInput selects a bounded tenant-local page. Bearer carries
 // the original ordinary password/TOTP cookie credential, not a child token.
-// Limit is 1–100 and must stay unchanged when following a cursor.
+// Limit is 1–100. Set at most one of ActorID and TargetID, and keep that
+// exact filter and Limit unchanged when following a cursor.
 type GrantInventoryInput struct {
-	Tenant identity.TenantID
-	Bearer authentication.BearerCredential
-	Limit  int
-	Cursor string
+	Tenant            identity.TenantID
+	Bearer            authentication.BearerCredential
+	Limit             int
+	Cursor            string
+	ActorID, TargetID identity.UserID
 }
 
 func (GrantInventoryInput) Format(w fmt.State, _ rune) {
@@ -58,6 +63,7 @@ type GrantInventoryService struct {
 	auditBudget   time.Duration
 	auditBuilder  *audit.Builder
 	auditRecorder *audit.Recorder
+	search        bool
 }
 
 func (GrantInventoryService) Format(w fmt.State, _ rune) {
@@ -93,7 +99,7 @@ func NewGrantInventoryService(native *Service, config GrantInventoryConfig) (*Gr
 	if err != nil {
 		return nil, impersonation.ErrInvalidInput
 	}
-	return &GrantInventoryService{native: native, cursorKey: config.CursorKey, auditBudget: config.AuditMaximumDuration, auditBuilder: builder, auditRecorder: recorder}, nil
+	return &GrantInventoryService{native: native, cursorKey: config.CursorKey, auditBudget: config.AuditMaximumDuration, auditBuilder: builder, auditRecorder: recorder, search: config.Search}, nil
 }
 
 // ListGrants returns one authorized page only after durable access audit and
@@ -108,6 +114,13 @@ func (s *GrantInventoryService) ListGrants(ctx context.Context, input GrantInven
 	}()
 	if ctx == nil || s == nil || s.native == nil || !validStorageID(string(input.Tenant)) || input.Limit < 1 || input.Limit > 100 {
 		return out, impersonation.ErrInvalidInput
+	}
+	filter := inventoryFilter{actorID: input.ActorID, targetID: input.TargetID}
+	if err := filter.validate(input.Tenant); err != nil {
+		return out, err
+	}
+	if filter.selected() && !s.search {
+		return out, identity.UnavailableError{}
 	}
 	native := s.native
 	bounded, cancel := context.WithTimeout(ctx, native.config.Coordinator.MaximumDuration)
@@ -134,12 +147,12 @@ func (s *GrantInventoryService) ListGrants(ctx context.Context, input GrantInven
 		return out, err
 	}
 	policy := native.config.Policy
-	scope := inventoryCursorScope{tenant: input.Tenant, actor: identityBinding.UserID, policyID: policy.ID(), policyVersion: policy.Version(), limit: input.Limit}
+	scope := inventoryCursorScope{tenant: input.Tenant, actor: identityBinding.UserID, policyID: policy.ID(), policyVersion: policy.Version(), limit: input.Limit, filter: filter}
 	after, err := parseInventoryCursor(s.cursorKey, scope, input.Cursor)
 	if err != nil {
 		return out, err
 	}
-	entries, err := native.readGrantInventory(bounded, input.Tenant, after, input.Limit+1, readConfig.Validation.Clock.Now().UTC())
+	entries, err := native.readFilteredGrantInventory(bounded, input.Tenant, after, input.Limit+1, readConfig.Validation.Clock.Now().UTC(), filter)
 	if err != nil {
 		return out, err
 	}
