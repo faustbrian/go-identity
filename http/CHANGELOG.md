@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the original stored-session synchronizer for the selected
+  impersonation revoke route without changing its repeat contract.
+
 - Admit the original actor-session synchronizer for the opt-in administrator
   all-session revocation descriptor with exact `X-CSRF-Token`, no independent
   token age or Referer fallback, and its unchanged repeat contract.

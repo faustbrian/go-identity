@@ -467,10 +467,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.session.signout" || r.OperationID == "identity.password.change") && (r.CSRFOrigin.Mode == CSRFNone || r.CSRFOrigin.Mode == CSRFSessionState) {
 			csrfMatches = true
 		}
-		// Impersonation start and denial use the exact ordinary administrator
-		// session, whereas stop uses the distinct child grant. Their native
-		// owners validate a stored synchronizer without header-age fallback.
-		if (r.OperationID == "identity.impersonation.start" || r.OperationID == "identity.impersonation.stop" || r.OperationID == "identity.impersonation.deny") &&
+		// Only stop uses the distinct child grant. These native impersonation
+		// operations validate a stored synchronizer without header-age fallback.
+		if (r.OperationID == "identity.impersonation.start" || r.OperationID == "identity.impersonation.stop" ||
+			r.OperationID == "identity.impersonation.deny" || r.OperationID == "identity.impersonation.revoke") &&
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" &&
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
