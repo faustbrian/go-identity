@@ -67,7 +67,7 @@ func referenceImpersonationAdmin(t *testing.T, ctx context.Context, client *http
 		closeErr := response.Body.Close()
 		if readErr != nil || closeErr != nil || len(data) > 16384 || response.Header.Get("Cache-Control") != "no-store" || response.StatusCode != http.StatusOK {
 			clear(data)
-			t.Fatal("impersonation actor operation failed", path, response.StatusCode)
+			t.Fatal("impersonation actor operation failed", profile, path, variant, response.StatusCode)
 		}
 		return response, data
 	}

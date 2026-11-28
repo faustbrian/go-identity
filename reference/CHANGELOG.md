@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose an explicitly configured multi-reviewer impersonation policy
+  with opt-in HTTPS Start, Stop, Deny, and quorum inspection. Keep the
+  original one-approval profile and history compatible.
+
 - Opt into HTTPS administrator revoke-all using the native session-set writer.
   Return each committed command's exact count and session-only version.
 

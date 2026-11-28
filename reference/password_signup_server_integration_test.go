@@ -287,6 +287,7 @@ type signupGraphExtensions struct {
 	impersonationDenial           bool
 	impersonationQuorum           bool
 	impersonationQuorumStandalone bool
+	impersonationConfigurable     bool
 	passwordSigninLocalization    bool
 	scimManagedUsersDeactivation  bool
 	oauthProxyPreview             bool
@@ -697,6 +698,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		impersonationDenialPolicy = &referenceImpersonationDenialPolicy{}
 		impersonationQuorumPolicy = &referenceImpersonationQuorumPolicy{denial: impersonationDenialPolicy}
 		selectedAuthorization = impersonationQuorumPolicy
+	}
+	var impersonationConfigurablePolicy *referenceImpersonationConfigurablePolicy
+	if extensions.impersonationConfigurable {
+		impersonationConfigurablePolicy = &referenceImpersonationConfigurablePolicy{}
+		selectedAuthorization = impersonationConfigurablePolicy
 	}
 	calls := configureReferenceRegistration(t, &c, origin, selectedAuthorization)
 	var socialIssuer *referenceSocialOIDCIssuer
@@ -1120,6 +1126,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPImpersonationDenial = nil
 		}
 		c.HTTPImpersonationQuorum = quorum
+	}
+	if extensions.impersonationConfigurable {
+		configureReferenceImpersonationConfigurable(t, &c, origin)
 	}
 	if extensions.passwordRecovery {
 		totp := c.PasswordSignin.TOTP
@@ -3237,7 +3246,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
-	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum {
+	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable {
 		native, err := features.Impersonation()
 		if err != nil {
 			t.Fatal("selected native impersonation unavailable", err)
@@ -3245,7 +3254,22 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		requester, requesterCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-requester")
 		approver, approverCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-approver")
 		target := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-target")
-		if extensions.impersonationQuorum {
+		if extensions.impersonationConfigurable {
+			// The tenant has made four genuine TOTP checks. Model ordinary
+			// rollover of those exact disposable windows before enrolling the
+			// third administrator; do not alter policy, charges, or authority.
+			windows := pgx.Identifier{c.PasswordSignin.TOTP.Counters.Schema, "counter_windows"}.Sanitize()
+			cmd, err := deps.PostgreSQL.Raw().Exec(ctx, `UPDATE `+windows+`
+ SET started_at=started_at-window_us*interval '1 microsecond',
+ expires_at=expires_at-window_us*interval '1 microsecond'
+ WHERE tenant_id=$1 AND operation='identity.mfa.totp-verify'`, otpTenant)
+			if err != nil || cmd.RowsAffected() == 0 {
+				t.Fatal("could not model rollover of the previous actors' TOTP windows", err)
+			}
+			second, secondCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-second-approver")
+			proveReferenceImpersonationConfigurableHTTP(t, ctx, native, client, network.URL, origin, impersonationConfigurablePolicy,
+				requester, approver, second, requesterCSRF, approverCSRF, secondCSRF, target.user)
+		} else if extensions.impersonationQuorum {
 			proveReferenceImpersonationQuorumHTTP(t, ctx, native, deps.PostgreSQL, c.Session.Native.Execution.Repository.Schema, c.PasswordSignin.TOTP.Counters.Schema, impersonationQuorumPolicy, client, network.URL, requester, approver, requesterCSRF, approverCSRF, target.user)
 			if !extensions.impersonationQuorumStandalone {
 				proveReferenceImpersonationDenialHTTP(t, ctx, native, deps.PostgreSQL, c.Session.Native.Execution.Repository.Schema, impersonationDenialPolicy, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user)

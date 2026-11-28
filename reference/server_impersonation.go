@@ -10,6 +10,24 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 		return nil, nil
 	}
 	n := s.state.features.impersonation
+	var ops []identityhttp.OperationDescriptor
+	var err error
+	if n.requiredApprovals > 1 {
+		ops, err = s.configurableImpersonationOperations(network, n)
+	} else {
+		ops, err = s.singleApprovalImpersonationOperations(network, n)
+	}
+	if err != nil || len(ops) == 0 {
+		return nil, err
+	}
+	for i := range ops {
+		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}
+	}
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/impersonation", Operations: ops})
+	return &feature, err
+}
+
+func (s *Server) singleApprovalImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {
 	start := impersonationhttp.StartConfig{
 		Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 		Native: n.keyed, MaximumDuration: s.budget,
@@ -40,12 +58,48 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 		}
 		ops = append(ops, quorum.Operations()...)
 	}
-	if len(ops) == 0 {
-		return nil, nil
+	return ops, nil
+}
+
+func (s *Server) configurableImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {
+	var ops []identityhttp.OperationDescriptor
+	if n.keyed != nil {
+		start, err := impersonationhttp.NewConfigurableStartFeature(impersonationhttp.StartConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.keyed, MaximumDuration: s.budget,
+		}, n.requiredApprovals)
+		if err != nil {
+			return nil, err
+		}
+		stop, err := impersonationhttp.NewConfigurableStopFeature(impersonationhttp.StopConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.native, MaximumDuration: s.budget,
+		}, n.requiredApprovals)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, start.Operations()...)
+		ops = append(ops, stop.Operations()...)
 	}
-	for i := range ops {
-		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}
+	if n.httpDeny {
+		deny, err := impersonationhttp.NewConfigurableDenyFeature(impersonationhttp.DenyConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.native, Rate: n.admin, MaximumDuration: s.budget,
+		}, n.requiredApprovals)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, deny.Operations()...)
 	}
-	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/impersonation", Operations: ops})
-	return &feature, err
+	if n.httpQuorum {
+		quorum, err := impersonationhttp.NewConfigurableQuorumReadFeature(impersonationhttp.QuorumConfig{
+			Network: network, OriginalCookieName: n.cookie,
+			Native: n.native, Rate: n.admin, MaximumDuration: s.budget,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, quorum.Operations()...)
+	}
+	return ops, nil
 }

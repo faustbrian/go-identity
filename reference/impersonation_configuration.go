@@ -98,15 +98,16 @@ func (HTTPImpersonationQuorumConfiguration) MarshalText() ([]byte, error) {
 }
 
 type impersonationState struct {
-	native     *impersonationpg.Service
-	keyed      *impersonationpg.KeyedStartService
-	origins    []identityhttp.Origin
-	cookie     string
-	denial     bool
-	httpDeny   bool
-	httpQuorum bool
-	admin      *organizationhttp.AdminRateLimiter
-	ownsAdmin  bool
+	native            *impersonationpg.Service
+	keyed             *impersonationpg.KeyedStartService
+	origins           []identityhttp.Origin
+	cookie            string
+	denial            bool
+	httpDeny          bool
+	httpQuorum        bool
+	admin             *organizationhttp.AdminRateLimiter
+	ownsAdmin         bool
+	requiredApprovals int
 }
 
 func (s *impersonationState) close() {
@@ -129,6 +130,9 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 	}
 	if c.HTTPImpersonationQuorum != nil && (!c.Impersonation.Denial || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_quorum"}
+	}
+	if c.Impersonation.Policy.RequiredApprovals() > 1 && !c.Impersonation.Denial {
+		return identity.InvalidInputError{Field: "reference_impersonation_configurable_quorum"}
 	}
 	return nil
 }
@@ -169,14 +173,17 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 		Envelopes: crypto, EnvelopeKey: n.EnvelopeKey, Coordinator: c.OTP.Coordinator,
 	}
 	newNative := impersonationpg.NewServiceWithSelfStop
-	if n.Denial {
+	required := n.Policy.RequiredApprovals()
+	if required > 1 {
+		newNative = impersonationpg.NewServiceWithConfigurableQuorum
+	} else if n.Denial {
 		newNative = impersonationpg.NewServiceWithDenial
 	}
 	native, err := newNative(d.PostgreSQL, nativeConfig, n.Activation)
 	if err != nil {
 		return nil, fmt.Errorf("reference impersonation native owner: %w", err)
 	}
-	owner := &impersonationState{native: native, denial: n.Denial}
+	owner := &impersonationState{native: native, denial: n.Denial, requiredApprovals: required}
 	if c.HTTPImpersonation == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil {
 		return owner, nil
 	}

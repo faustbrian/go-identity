@@ -219,6 +219,14 @@ application permissions. Run the existing Reference migration Plan and Apply
 before enabling traffic; the selected profile installs the native
 `identity_impersonation` history.
 
+For an explicit multi-reviewer policy, use `impersonation.NewPolicyWithQuorum`
+and select `Impersonation.Denial` as well. Reference installs v10–v11 of the
+same history; schedule a maintenance window if the impersonation tables are
+populated. With two reviewers, the first decision leaves the grant pending
+at version 2, the second approves it at version 3, and the keyed Start expects
+version 3. Quorum inspection, if enabled, returns safe metadata for both
+decisions. The original one-approval profile keeps its wire contracts.
+
 Use `FeatureSet.Impersonation()` to prepare and execute a request, then
 prepare and execute approval with a different authenticated administrator.
 Retain the prepared command binding so the original administrator can

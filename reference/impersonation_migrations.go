@@ -14,7 +14,10 @@ func (s StoreSet) impersonationMigrationCatalog(ctx context.Context, catalog []m
 	// The required password/TOTP profile has already selected its common
 	// counter, lockout and session predecessors in baseMigrationCatalog.
 	var source migrations.Source = impersonationpg.SelfStopMigrationSource{}
-	if s.state.features.impersonation.denial {
+	profile := s.state.features.impersonation
+	if profile.requiredApprovals > 1 {
+		source = impersonationpg.ConfigurableQuorumLifecycleMigrationSource{}
+	} else if profile.denial {
 		source = impersonationpg.DenialMigrationSource{}
 	}
 	steps, err := source.Load(ctx)
@@ -38,12 +41,24 @@ func (s StoreSet) impersonationMigrationCatalog(ctx context.Context, catalog []m
 			{version: 6, schema: "identity_impersonation", tables: []string{"stop_proofs", "stops"}, functions: []string{"preserve_stop_proof", "preserve_stop"}},
 		},
 	}
-	if s.state.features.impersonation.denial {
+	if profile.denial {
 		// Native v8 replaces v4's existing approval fence in place; its
 		// presence cannot distinguish an unmanaged suffix from the v1-v6 prefix.
 		history.guards = append(history.guards,
 			migrationGuard{version: 7, schema: "identity_impersonation", tables: []string{"denials"}, functions: []string{"preserve_denial"}},
 			migrationGuard{version: 9, schema: "identity_impersonation", functions: []string{"reject_denied_revocation", "denial_ready"}},
+		)
+	}
+	if profile.requiredApprovals > 1 {
+		history.guards = append(history.guards,
+			migrationGuard{version: 10, schema: "identity_impersonation", columns: []string{
+				"grants.required_approvals", "approvals.request_version",
+			}},
+			migrationGuard{version: 11, schema: "identity_impersonation", constraints: []string{
+				"active_grants.active_grants_quorum_state_check",
+				"denials.denials_quorum_before_version_check", "denials.denials_quorum_after_version_check",
+				"revocations.revocations_quorum_before_version_check",
+			}},
 		)
 	}
 	return append(catalog, history), nil
