@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add exact direct impersonation-start admission on the existing atomic
+  administrative quota. Preserve shared actor, tenant and trusted full-IP
+  budgets, fresh attempt charges, exact denial auditing and bounded retry hints
+  without granting impersonation authority or broadening other admission.
+
 - Add exact impersonation-approve admission on the existing atomic
   administrative quota shared with request and revoke. Preserve shared actor,
   tenant and trusted full-IP budgets, exact denial auditing and bounded retry
