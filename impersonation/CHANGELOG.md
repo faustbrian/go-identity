@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define safe, adapter-neutral inventory metadata for grants and their derived
+  sessions. It represents lifecycle state, not authorization to use a child.
+
 - Reconstruct original typed Start and Stop results from direct or approved
   activation history without issuing credentials or extending retained deadlines.
 
