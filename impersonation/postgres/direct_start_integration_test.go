@@ -171,6 +171,26 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 	if recovered := m24Must(restartedNative.Recover(ctx, reviewer, revoked.Binding)); !reflect.DeepEqual(recovered, revoked) {
 		t.Fatal("direct revoke did not recover the exact historical result")
 	}
+	var directRequestedAt, directExpiresAt time.Time
+	if err := pool.Raw().QueryRow(ctx, `SELECT requested_at,expires_at FROM identity_impersonation.grants WHERE tenant_id=$1 AND grant_id=$2`, string(requester.Tenant), string(otherGrant)).Scan(&directRequestedAt, &directExpiresAt); err != nil {
+		t.Fatal("read original direct intent lifetime", err)
+	}
+	directRequest := m24Must(impersonation.NewRequest(impersonation.RequestInput{
+		Tenant: requester.Tenant, Actor: m24Must(impersonation.NewActor(requester.Tenant, "request-admin")),
+		Target: m24Must(impersonation.NewTarget(requester.Tenant, other.Target, 1)), Scope: other.Scope,
+		Reason: other.Reason, Duration: other.Duration, Policy: cfg.Policy,
+	}))
+	disclosure := &privateRevokeTestAuthorizer{decision: authorization.Decision{Outcome: authorization.Allow, Revision: authorization.Revision(cfg.Policy.Version())}}
+	private := m24Must(NewPrivateRevokeResultService(restartedNative, disclosure))
+	beforePrivate := m24KeyedStartEffects(t, ctx, pool)
+	typed, typedReceipt, err := private.Recover(ctx, reviewer, revoked.Binding)
+	if err != nil || !reflect.DeepEqual(typedReceipt, revoked) || typed.Grant.ID() != otherGrant || typed.Grant.Status() != impersonation.StatusRevoked || typed.Grant.Version() != 2 || len(typed.Grant.Approvals()) != 0 ||
+		!reflect.DeepEqual(typed.Grant.Request(), directRequest) || !typed.Grant.RequestedAt().Equal(directRequestedAt) || !typed.Grant.ExpiresAt().Equal(directExpiresAt) || len(disclosure.calls) != 1 {
+		t.Fatal("private direct revoke recovery changed original intent, revoked v2, zero-reviewer history or active lifetime", err)
+	}
+	if m24KeyedStartEffects(t, ctx, pool) != beforePrivate {
+		t.Fatal("private direct revoke recovery repeated effects or child credential issuance")
+	}
 	use.Bearer = otherBearer
 	if _, err := restartedNative.ValidateUse(ctx, use); !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatal("direct child retained authority after independent Revoke", err)

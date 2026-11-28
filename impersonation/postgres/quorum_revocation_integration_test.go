@@ -51,18 +51,28 @@ func TestImpersonationConfigurableQuorumRevocationPostgres(t *testing.T) {
 			if result := m24Must(service.Execute(ctx, request)); result.Outcome != identity.CommitOutcomeCommitted {
 				t.Fatal("configured request did not commit", result.Outcome)
 			}
+			approvalReasons := []string{"private first administrator approval", "private second administrator approval"}
+			approvalReviewers := []identity.UserID{"approve-admin", "approve-admin-2"}
+			var approvalTimes []time.Time
 			for index, reviewer := range []Authentication{firstReviewer, secondReviewer}[:state.decisions] {
 				approval := m24Must(service.PrepareApproval(ctx, ApproveInput{
 					Authentication: reviewer, CommandID: m24Must(identity.NewCommandID()), GrantID: grantID, ExpectedVersion: uint64(index + 1),
-					Reason: m24Must(impersonation.NewReason("private distinct administrator approval")), Network: "192.0.2.12",
+					Reason: m24Must(impersonation.NewReason(approvalReasons[index])), Network: "192.0.2.12",
 				}))
 				if result := m24Must(service.Execute(ctx, approval)); result.Outcome != identity.CommitOutcomeCommitted {
 					t.Fatal("configured distinct approval did not commit", index, result.Outcome)
 				}
+				var decidedAt time.Time
+				if err := pool.Raw().QueryRow(ctx, `SELECT decided_at FROM identity_impersonation.approvals
+ WHERE tenant_id=$1 AND grant_id=$2 AND request_version=$3`, string(requester.Tenant), string(grantID), int16(index+1)).Scan(&decidedAt); err != nil {
+					t.Fatal("read original configured approval timestamp", err)
+				}
+				approvalTimes = append(approvalTimes, decidedAt)
 			}
 			version := uint64(state.decisions + 1)
 			var use UseInput
 			var activeBefore string
+			var activeExpiry time.Time
 			if state.active {
 				start := m24Must(service.PrepareStart(ctx, StartInput{Authentication: requester, CommandID: m24Must(identity.NewCommandID()),
 					GrantID: grantID, ExpectedVersion: 3, Network: "192.0.2.11"}))
@@ -75,8 +85,8 @@ func TestImpersonationConfigurableQuorumRevocationPostgres(t *testing.T) {
 				if used := m24Must(service.ValidateUse(ctx, use)); used.ActorID != "request-admin" || used.TargetID != "target-user" || used.GrantID != grantID || used.GrantVersion != 4 {
 					t.Fatal("configured credential did not authorize exact active lineage before revoke")
 				}
-				if err := pool.Raw().QueryRow(ctx, `SELECT (to_jsonb(a)-'state'-'version')::text
- FROM identity_impersonation.active_grants a WHERE tenant_id=$1 AND grant_id=$2`, string(requester.Tenant), string(grantID)).Scan(&activeBefore); err != nil {
+				if err := pool.Raw().QueryRow(ctx, `SELECT (to_jsonb(a)-'state'-'version')::text,expires_at
+ FROM identity_impersonation.active_grants a WHERE tenant_id=$1 AND grant_id=$2`, string(requester.Tenant), string(grantID)).Scan(&activeBefore, &activeExpiry); err != nil {
 					t.Fatal("read immutable active lineage before revoke", err)
 				}
 			}
@@ -132,6 +142,25 @@ func TestImpersonationConfigurableQuorumRevocationPostgres(t *testing.T) {
 			}
 			if _, err := restarted.Recover(ctx, requester, binding); err == nil {
 				t.Fatal("requester recovered the distinct revoker's command")
+			}
+			disclosure := &privateRevokeTestAuthorizer{decision: authorization.Decision{Outcome: authorization.Allow, Revision: authorization.Revision(cfg.Policy.Version())}}
+			private := m24Must(NewPrivateRevokeResultService(restarted, disclosure))
+			historical, historicalReceipt, err := private.Recover(ctx, firstReviewer, binding)
+			grant := historical.Grant
+			if err != nil || !reflect.DeepEqual(historicalReceipt, revoked) || grant.ID() != grantID || grant.Status() != impersonation.StatusRevoked || grant.Version() != version+1 ||
+				grant.Request().Policy().RequiredApprovals() != 2 || grant.Request().Digest() != originalBefore.digest || grant.Request().Reason().StorageText() != "private support case request" ||
+				!grant.RequestedAt().Equal(originalBefore.requestedAt) || !grant.ExpiresAt().Equal(originalBefore.expiresAt) || len(disclosure.calls) != 1 {
+				t.Fatal("typed configured revoke recovery changed original receipt, quorum, private request or approval deadline", err)
+			}
+			decisions := grant.Approvals()
+			if len(decisions) != state.decisions || state.active && grant.ExpiresAt().Equal(activeExpiry) {
+				t.Fatal("typed configured revoke confused retained decisions or original approval deadline with prior activity")
+			}
+			for index, approval := range decisions {
+				if approval.GrantID() != grantID || approval.RequestVersion() != uint64(index+1) || approval.RequestDigest() != originalBefore.digest ||
+					approval.Approver().User() != approvalReviewers[index] || approval.Reason().StorageText() != approvalReasons[index] || !approval.At().Equal(approvalTimes[index]) {
+					t.Fatal("typed configured revoke changed ordered original reviewer, private reason, ordinal, request binding or time")
+				}
 			}
 			if state.active {
 				for _, validator := range []*Service{service, restarted} {

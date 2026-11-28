@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to the full native typed revoked Grant with an explicit private
+  result policy. It returns the original history without changing revocation,
+  receipt-only recovery or HTTPS disclosure.
+
 - Return the exact post-command quorum from a keyed Approval or authorized
   recovery. Later approvals do not change the historical result. The native
   projection includes decision metadata, not private approval reasons, and

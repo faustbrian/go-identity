@@ -3,10 +3,12 @@
 package impersonationpostgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,11 +63,17 @@ func TestImpersonationRevocationStoragePointQueryEvidence(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				command[0] = 1
+				approvalCommand := base64.RawURLEncoding.EncodeToString(command)
+				command[0] = 2
+				activationCommand := base64.RawURLEncoding.EncodeToString(command)
 				command[0] = 3
 				binding := storageRecoveryBinding(grant, revokeAction, identity.CommandID(base64.RawURLEncoding.EncodeToString(command)), "revoker")
 				binding.PolicyID, binding.PolicyVersion = "policy", ^uint64(0)
 				competitor := binding
 				competitor.CommandID = identity.CommandID(storageTestGrant(99999).id)
+				wrongPolicy := binding
+				wrongPolicy.PolicyVersion--
 				intent := revocationIntent{before: state.before, payload: []byte("opaque-encrypted-revocation-envelope")}
 				key := []any{string(grant.tenant), string(grant.id)}
 				present := !strings.HasPrefix(tenant.name, "missing-")
@@ -77,8 +85,10 @@ func TestImpersonationRevocationStoragePointQueryEvidence(t *testing.T) {
 				if present && state.name == "active" {
 					activeCount = 1
 				}
+				activationResultCount := activeCount
 				if terminal {
 					terminalCount, insertCount = 1, 0
+					activationResultCount = 1
 				}
 				for _, operation := range []struct {
 					name  string
@@ -92,6 +102,10 @@ func TestImpersonationRevocationStoragePointQueryEvidence(t *testing.T) {
 					{"terminal-insert", revocationInsertSQL, revocationInsertArgs(grant, binding, intent, grant.requestedAt.Add(time.Minute)), true, insertCount},
 					{"recover", revocationRecoverySQL, revocationRecoveryArgs(binding, revocationLifecycle(state.before)), false, terminalCount},
 					{"recover-competitor", revocationRecoverySQL, revocationRecoveryArgs(competitor, revocationLifecycle(state.before)), false, 0},
+					{"result-marker", revocationResultMarkerSQL, revocationRecoveryArgs(binding, revocationLifecycle(state.before)), false, terminalCount},
+					{"result-marker-competitor", revocationResultMarkerSQL, revocationRecoveryArgs(competitor, revocationLifecycle(state.before)), false, 0},
+					{"result-marker-wrong-policy", revocationResultMarkerSQL, revocationRecoveryArgs(wrongPolicy, revocationLifecycle(state.before)), false, 0},
+					{"result-activation", revocationResultActivationSQL, key, false, activationResultCount},
 					{"approval-and-activation-guard", approvalGuard, key, false, terminalCount},
 				} {
 					t.Run(operation.name, func(t *testing.T) {
@@ -146,6 +160,50 @@ func TestImpersonationRevocationStoragePointQueryEvidence(t *testing.T) {
 											t.Fatal("revocable version changed", version, state.before, err)
 										}
 									}
+									if operation.name == "result-marker" {
+										var requester string
+										var digest []byte
+										var revoked time.Time
+										if len(rows.FieldDescriptions()) != 3 {
+											rows.Close()
+											t.Fatal("result marker expanded beyond its safe three-column projection")
+										}
+										if err := rows.Scan(&requester, &digest, &revoked); err != nil || requester != string(grant.requester) || !bytes.Equal(digest, grant.digest[:]) || !revoked.Equal(grant.requestedAt.Add(time.Minute)) {
+											rows.Close()
+											t.Fatal("result marker metadata changed", err)
+										}
+									}
+									if operation.name == "result-activation" {
+										var activation, approval, actor, target, approver, policy, policyVersion, targetVersion, parent, parentVersion, gotState string
+										var digest, scope []byte
+										var started, expires time.Time
+										var version int16
+										if len(rows.FieldDescriptions()) != 16 {
+											rows.Close()
+											t.Fatal("result activation expanded beyond its safe sixteen-column projection")
+										}
+										if err := rows.Scan(&activation, &approval, &actor, &target, &approver, &digest, &scope, &policy, &policyVersion, &targetVersion, &parent, &parentVersion, &started, &expires, &gotState, &version); err != nil {
+											rows.Close()
+											t.Fatal("decode result activation metadata", err)
+										}
+										var permissions []string
+										if err := json.Unmarshal(scope, &permissions); err != nil || !slices.Equal(permissions, []string{"address.read", "profile.read"}) {
+											rows.Close()
+											t.Fatal("result activation scope changed", err)
+										}
+										wantState, wantVersion := "active", int16(3)
+										if terminal {
+											wantState, wantVersion = "revoked", 4
+										}
+										commandsMatch := activation == activationCommand && approval == approvalCommand
+										subjectsMatch := actor == string(grant.requester) && target == string(grant.target) && approver == "approver" && bytes.Equal(digest, grant.digest[:])
+										authorityMatches := policy == "policy" && policyVersion == "1" && targetVersion == "1" && parent == "parent-session" && parentVersion == "1"
+										lifetimeMatches := started.Equal(grant.requestedAt.Add(2*time.Second)) && expires.Equal(grant.requestedAt.Add(10*time.Minute))
+										if !commandsMatch || !subjectsMatch || !authorityMatches || !lifetimeMatches || gotState != wantState || version != wantVersion {
+											rows.Close()
+											t.Fatal("result activation metadata changed")
+										}
+									}
 								}
 								if rows.Err() != nil {
 									t.Fatal(rows.Err())
@@ -169,6 +227,7 @@ func TestImpersonationRevocationStoragePointQueryEvidence(t *testing.T) {
 		}
 	}
 	t.Log("new storage statements per Execute: pending/approved=2, active=3; Prepare adds one version lookup; existing grant lock, authentication, authorization, coordinator, commit and service end-to-end costs are not included; terminal insert alone has no grant foreign key and accepts missing keys, while the owning operation first requires the exact revocable version")
+	t.Log("result reconstruction adds one exact-scope marker lookup and at most one activation PK lookup; marker uses the same nine native scalar bindings as recovery, activation uses two text bindings; projections exclude encrypted envelopes, parent/derived digests and digest keys; cardinality/safe metadata are checked against the same retained-history fixture")
 }
 
 func seedRevocationQueryHistory(t *testing.T, ctx context.Context, pool *database.Pool) {

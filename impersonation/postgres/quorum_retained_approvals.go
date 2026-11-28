@@ -15,14 +15,19 @@ const configurableRetainedApprovalsSQL = `SELECT command_id,approver_id,encrypte
  ORDER BY request_version LIMIT 33`
 
 func decodeConfigurableRetainedApprovals(ctx context.Context, rows storedGrantRows, g configurableGrantRecord) ([]approvalRecord, error) {
-	defer rows.Close()
 	if g.requiredApprovals < 2 || g.requiredApprovals > 32 || g.status != impersonation.StatusApproved ||
 		g.version != uint64(g.requiredApprovals)+1 {
+		rows.Close()
 		return nil, identity.ForbiddenError{}
 	}
-	decisions := make([]approvalRecord, 0, g.requiredApprovals)
-	users := make(map[identity.UserID]struct{}, g.requiredApprovals)
-	commands := make(map[identity.CommandID]struct{}, g.requiredApprovals)
+	return decodeRetainedApprovalCount(ctx, rows, g.grantRecord, g.requiredApprovals)
+}
+
+func decodeRetainedApprovalCount(ctx context.Context, rows storedGrantRows, g grantRecord, count int) ([]approvalRecord, error) {
+	defer rows.Close()
+	decisions := make([]approvalRecord, 0, count)
+	users := make(map[identity.UserID]struct{}, count)
+	commands := make(map[identity.CommandID]struct{}, count)
 	for rows.Next() {
 		var record approvalRecord
 		var command, approver, requester, target string
@@ -36,7 +41,7 @@ func decodeConfigurableRetainedApprovals(ctx context.Context, rows storedGrantRo
 		user := identity.UserID(approver)
 		if err != nil || string(id) == string(g.id) || !validStorageID(approver) || user == g.requester || user == g.target ||
 			requester != string(g.requester) || target != string(g.target) || !bytes.Equal(digest, g.digest[:]) ||
-			ordinal != int16(len(decisions)+1) || len(decisions) == g.requiredApprovals ||
+			ordinal != int16(len(decisions)+1) || len(decisions) == count ||
 			len(record.payload) == 0 || len(record.payload) > maximumCustodyEnvelope || !storageExactTime(record.decidedAt) ||
 			record.decidedAt.Before(g.requestedAt) || !record.decidedAt.Before(g.expiresAt) {
 			return nil, identity.UnavailableError{}
@@ -54,7 +59,7 @@ func decodeConfigurableRetainedApprovals(ctx context.Context, rows storedGrantRo
 	if rows.Err() != nil || ctx.Err() != nil {
 		return nil, storageReadError(ctx)
 	}
-	if len(decisions) != g.requiredApprovals {
+	if len(decisions) != count {
 		return nil, identity.UnavailableError{}
 	}
 	return decisions, nil
