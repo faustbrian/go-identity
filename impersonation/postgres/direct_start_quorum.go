@@ -14,10 +14,10 @@ import (
 // active/v1 or terminal/v2. Read bindings rather than filtering corruption away.
 // Every join uses an existing tenant/grant primary key; the approval existence
 // probe uses the v10 tenant/grant/ordinal index without loading decision custody.
-const directQuorumSnapshotSQL = `SELECT
- g.requester_id,g.target_id,g.requested_at,g.expires_at,g.state,g.version,g.required_approvals,
+const directQuorumSnapshotProjectionSQL = `SELECT
+ g.requester_id,g.target_id,g.requested_at,g.expires_at AS grant_expires_at,g.state,g.version,g.required_approvals,
  octet_length(g.request_digest)=32 AND octet_length(g.encrypted_payload) BETWEEN 1 AND 65536,
- a.state,a.version,a.started_at,a.expires_at,
+ a.state,a.version,a.started_at,a.expires_at AS child_expires_at,
  CASE WHEN a.grant_id IS NULL THEN false ELSE
   a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest
   AND a.started_at=g.requested_at AND a.expires_at=g.expires_at
@@ -50,7 +50,9 @@ const directQuorumSnapshotSQL = `SELECT
  FROM identity_impersonation.grants g
  LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id
  LEFT JOIN identity_impersonation.revocations r ON r.tenant_id=g.tenant_id AND r.grant_id=g.grant_id
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id
+ LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`
+
+const directQuorumSnapshotSQL = directQuorumSnapshotProjectionSQL + `
  WHERE g.tenant_id=$1 AND g.grant_id=$2`
 
 type directQuorumSnapshot struct {

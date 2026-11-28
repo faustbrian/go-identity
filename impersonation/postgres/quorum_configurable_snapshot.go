@@ -13,10 +13,10 @@ import (
 // V10 bounds ordinals to 1..32 and indexes (tenant,grant,request_version).
 // Keep one extra row as a corruption sentinel rather than silently truncating
 // an invalid history. All joins and marker probes address the exact grant.
-const configurableQuorumSnapshotSQL = `SELECT
- g.requester_id,g.target_id,g.requested_at,g.expires_at,g.state,g.version,g.required_approvals,
+const configurableQuorumSnapshotProjectionSQL = `SELECT
+ g.requester_id,g.target_id,g.requested_at,g.expires_at AS grant_expires_at,g.state,g.version,g.required_approvals,
  octet_length(g.request_digest)=32,
- a.grant_id IS NOT NULL,a.state,a.version,a.started_at,a.expires_at,
+ a.grant_id IS NOT NULL,a.state,a.version,a.started_at,a.expires_at AS child_expires_at,
  CASE WHEN a.grant_id IS NULL THEN true ELSE
   a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest
   AND a.activation_command_id<>g.grant_id AND a.activation_command_id<>a.approval_command_id
@@ -59,7 +59,9 @@ const configurableQuorumSnapshotSQL = `SELECT
   FROM identity_impersonation.approvals
   WHERE tenant_id=g.tenant_id AND grant_id=g.grant_id
   ORDER BY request_version,approver_id LIMIT 33
- ) p ON true
+ ) p ON true`
+
+const configurableQuorumSnapshotSQL = configurableQuorumSnapshotProjectionSQL + `
  WHERE g.tenant_id=$1 AND g.grant_id=$2
  ORDER BY p.request_version,p.approver_id`
 

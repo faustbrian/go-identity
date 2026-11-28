@@ -13,14 +13,14 @@ import (
 // The six tenant/grant primary keys bound this snapshot to one row, including
 // the fixed-one approval history. Bindings are checked rather than filtered out:
 // a malformed retained marker must not make a terminal grant appear live.
-const quorumSnapshotSQL = `SELECT
- g.requester_id,g.target_id,g.requested_at,g.expires_at,g.state,g.version,
+const quorumSnapshotProjectionSQL = `SELECT
+ g.requester_id,g.target_id,g.requested_at,g.expires_at AS grant_expires_at,g.state,g.version,
  octet_length(g.request_digest)=32,
  p.command_id,p.approver_id,p.decided_at,
  CASE WHEN p.grant_id IS NULL THEN true ELSE
   p.requester_id=g.requester_id AND p.target_id=g.target_id AND p.request_digest=g.request_digest
  END,
- a.state,a.version,a.started_at,a.expires_at,
+ a.state,a.version,a.started_at,a.expires_at AS child_expires_at,
  CASE WHEN a.grant_id IS NULL THEN true ELSE
   a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest
   AND a.approval_command_id=p.command_id AND a.approver_id=p.approver_id
@@ -64,7 +64,9 @@ const quorumSnapshotSQL = `SELECT
  LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id
  LEFT JOIN identity_impersonation.denials d ON d.tenant_id=g.tenant_id AND d.grant_id=g.grant_id
  LEFT JOIN identity_impersonation.revocations r ON r.tenant_id=g.tenant_id AND r.grant_id=g.grant_id
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id
+ LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`
+
+const quorumSnapshotSQL = quorumSnapshotProjectionSQL + `
  WHERE g.tenant_id=$1 AND g.grant_id=$2`
 
 type quorumSnapshot struct {

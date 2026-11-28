@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- List safe tenant-local grant and derived-session metadata through the
+  current ordinary administrator and an acknowledged primary access audit.
+
 - Recover the exact original stopped Grant under separate private permission
   without changing child Stop or replacing the checked ordinary parent.
 

@@ -7,6 +7,22 @@ Separate selections add administrator revocation, impersonated self-stop
 and terminal denial of a pending request.
 The adapter does not expose HTTP routes or ordinary session issuance.
 
+## Audited grant inventory
+
+Use `NewGrantInventoryService` with the fixed or configurable Denial profile
+or explicit direct activation, a dedicated cursor key, and a primary
+`audit.Sink`. The caller supplies the original ordinary password/TOTP
+credential and a page size of 1–100. The current policy must allow
+`identity.impersonation.list` on `identity.impersonation.inventory:grants`
+for that administrator and tenant. Keep the same page size, actor, tenant
+and policy when continuing. A cursor cannot authorize another page.
+
+Each page records a durable access audit before disclosure and rechecks
+current authorization and the original credential afterward. It contains no
+reasons, proofs or credential material. Linked child times describe the
+stored lifecycle, not current access; validate actual use through the online
+credential API. Pages do not promise a stable snapshot across requests.
+
 ## Configurable approval quorum
 
 Use `NewServiceWithConfigurableQuorum` with a policy from
