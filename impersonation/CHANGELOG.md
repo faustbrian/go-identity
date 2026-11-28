@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define the native typed Approval result as the original post-command
+  quorum and version, with decision metadata but no private reasons.
+
 - Define the native typed Request result as the original pending Grant, not
   its current lifecycle state or authority to activate.
 
