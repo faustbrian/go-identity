@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return the original typed pending Grant from a committed keyed Request or
+  authorized recovery, even after subsequent grant transitions. Receipt-only
+  and HTTP callers keep their existing contract.
+
 - Add an opt-in keyed direct Start for an explicitly selected no-approval
   policy. It creates one bounded marked child and no approval record, retains
   its original receipt across retries, and uses the existing online authority,
