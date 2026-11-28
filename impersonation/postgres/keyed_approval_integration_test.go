@@ -150,6 +150,12 @@ func TestImpersonationKeyedApprovalOriginalReceiptAndRestartPostgres(t *testing.
 	}
 	committed := snapshotM24KeyedRequestEffects(t, ctx, pool)
 	restarted := m24Must(NewKeyedApprovalService(m24Must(NewService(pool, cfg)), keys, custody))
+	projected, projectedReceipt, err := restarted.ApproveQuorum(ctx, input)
+	q := projected.Quorum
+	if err != nil || !reflect.DeepEqual(projectedReceipt, approved) || q.GrantID != grantID || q.RequiredApprovals != 1 ||
+		q.Version != 2 || q.Status != impersonation.StatusApproved || len(q.Approvals) != 1 || q.Approvals[0].ApproverID != "approve-admin" || q.Approvals[0].DecidedAt.IsZero() {
+		t.Fatal("fixed-one replay did not return its exact original approved quorum", err)
+	}
 	for _, wrapper := range []*KeyedApprovalService{service, restarted} {
 		if replayed := m24Must(wrapper.Approve(ctx, input)); !reflect.DeepEqual(replayed, approved) {
 			t.Fatal("same-key replay after advancement or restart lost the original approval receipt")

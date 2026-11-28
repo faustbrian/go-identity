@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Return the exact post-command quorum from a keyed Approval or authorized
+  recovery. Later approvals do not change the historical result. The native
+  projection includes decision metadata, not private approval reasons, and
+  preserves the existing native policy's range of one to 32 reviewers.
+
 - Return the original typed pending Grant from a committed keyed Request or
   authorized recovery, even after subsequent grant transitions. Receipt-only
   and HTTP callers keep their existing contract.

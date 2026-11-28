@@ -30,6 +30,111 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
  'denier',requester_id,target_id,request_digest,'policy',1,1,2,encrypted_payload,requested_at+interval '1 minute'
  FROM identity_impersonation.grants
  WHERE state='pending_approval' AND get_byte(decode(translate(grant_id,'-_','+/')||'==','base64'),15)%8=5`)
+	for _, tenant := range []struct {
+		id   string
+		base uint64
+	}{{"tenant-dense", 0}, {"tenant-sparse-0", 16000}} {
+		for _, offset := range []uint64{2, 4} {
+			grant := storageTestGrant(tenant.base + offset)
+			approval := storageTestApproval(grant)
+			key := []any{tenant.id, string(grant.id), string(grant.target), string(approval.commandID), string(approval.approver)}
+			for _, operation := range []struct {
+				name, query string
+				args        []any
+				present     bool
+			}{
+				{"recovery-baseline", grantApprovalRecoverySQL, []any{key[0], key[1], key[3], key[4], key[2]}, true},
+				{"exact-verdict", legacyApprovalResultSQL, key, true},
+				{"wrong-target", legacyApprovalResultSQL, []any{key[0], key[1], "another-target", key[3], key[4]}, false},
+				{"wrong-reviewer", legacyApprovalResultSQL, []any{key[0], key[1], key[2], key[3], "another-approver"}, false},
+				{"wrong-command", legacyApprovalResultSQL, []any{key[0], key[1], key[2], string(storageTestGrant(99999).id), key[4]}, false},
+				{"missing-tenant", legacyApprovalResultSQL, []any{"tenant-missing", key[1], key[2], key[3], key[4]}, false},
+				{"missing-grant", legacyApprovalResultSQL, []any{key[0], string(storageTestGrant(30000).id), key[2], key[3], key[4]}, false},
+			} {
+				t.Run(fmt.Sprintf("fixed-one/%s/%d/%s", tenant.id, offset, operation.name), func(t *testing.T) {
+					var bindings []string
+					for index, arg := range operation.args {
+						bindings = append(bindings, fmt.Sprintf("$%d=%T", index+1, arg))
+					}
+					t.Logf("pre-v10 exact SQL=%s; native binary scalar bindings=%s", operation.query, strings.Join(bindings, ", "))
+					var timings []time.Duration
+					for sample := range 7 {
+						tx := m24Must(pool.Raw().Begin(ctx))
+						func() {
+							defer func() { _ = tx.Rollback(ctx) }()
+							if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='1s'`); err != nil {
+								t.Fatal(err)
+							}
+							if sample == 0 {
+								rows := revocationNativeQuery(t, ctx, tx, "EXPLAIN (ANALYZE,BUFFERS,WAL,FORMAT JSON) "+operation.query, operation.args)
+								defer rows.Close()
+								var raw []byte
+								if !rows.Next() {
+									t.Fatal("missing fixed-one approval result plan", rows.Err())
+								}
+								if err := rows.Scan(&raw); err != nil {
+									t.Fatal(err)
+								}
+								if rows.Next() || rows.Err() != nil {
+									t.Fatal("unexpected fixed-one approval result plan rows", rows.Err())
+								}
+								var plans []struct{ Plan impersonationStorageQueryPlan }
+								if err := json.Unmarshal(raw, &plans); err != nil || len(plans) != 1 {
+									t.Fatal("decode fixed-one approval result plan", err)
+								}
+								assertRevocationPointPlan(t, plans[0].Plan)
+								want := float64(0)
+								if operation.present {
+									want = 1
+								}
+								if plans[0].Plan.Rows*plans[0].Plan.Loops != want {
+									t.Fatal("fixed-one approval result plan cardinality changed", want)
+								}
+								t.Logf("measured plan=%s", raw)
+								return
+							}
+							started := time.Now()
+							rows := revocationNativeQuery(t, ctx, tx, operation.query, operation.args)
+							defer rows.Close()
+							if rows.Next() != operation.present {
+								t.Fatal("fixed-one approval result scope cardinality changed", operation.present, rows.Err())
+							}
+							var command, approver, requester string
+							var decidedAt time.Time
+							var ordinal int16
+							var digest []byte
+							var recovery int32
+							if operation.present {
+								if operation.name == "recovery-baseline" {
+									if err := rows.Scan(&recovery); err != nil {
+										t.Fatal(err)
+									}
+								} else if err := rows.Scan(&command, &approver, &decidedAt, &ordinal, &requester, &digest); err != nil {
+									t.Fatal("legacy result metadata requires no request_version column", err)
+								}
+							}
+							if rows.Next() || rows.Err() != nil {
+								t.Fatal("legacy result metadata is not an exact old-schema verdict", rows.Err())
+							}
+							elapsed := time.Since(started)
+							if operation.present && operation.name == "recovery-baseline" && recovery != 1 {
+								t.Fatal("fixed-one recovery baseline changed", recovery)
+							}
+							if operation.present && operation.name != "recovery-baseline" &&
+								(command != string(approval.commandID) || approver != string(approval.approver) || !decidedAt.Equal(approval.decidedAt) ||
+									ordinal != 1 || requester != string(grant.requester) || !bytes.Equal(digest, grant.digest[:])) {
+								t.Fatal("fixed-one approval result metadata changed")
+							}
+							if sample > 1 {
+								timings = append(timings, elapsed)
+							}
+						}()
+					}
+					t.Logf("five warm native execution/drain/decode samples=%v; transaction setup, rollback and outcome validation excluded", timings)
+				})
+			}
+		}
+	}
 	for _, migration := range m24Must((ConfigurableQuorumMigrationSource{}).Load(ctx))[9:] {
 		applyRevocationMigration(t, ctx, pool, migration.UpSQL())
 	}
@@ -104,6 +209,13 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
 			approvalArgs := append(grantApprovalArgs(g.grantRecord, next), int16(g.version), int16(g.requiredApprovals), g.payload)
 			first := decisionFor(g, 1)
 			recoveryArgs := []any{string(g.tenant), string(g.id), string(first.commandID), string(first.approver), string(g.target), int16(1), int16(g.requiredApprovals)}
+			prefixArgs := []any{string(g.tenant), string(g.id), string(g.target), int16(1)}
+			historicalPrefixArgs := append([]any(nil), prefixArgs...)
+			historicalPrefixArgs[3] = int16(max(1, g.version-1))
+			wantPrefix := int64(0)
+			if present {
+				wantPrefix = int64(g.version) - 1
+			}
 			type queryCase struct {
 				name, kind, query string
 				args              []any
@@ -123,7 +235,27 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
 				{"insert-fresh-or-conflict", "write", configurableGrantInsertSQL, append(grantInsertArgs(g.grantRecord), int16(g.requiredApprovals)), insertCount},
 				{"approval-cas", "write", configurableGrantApproveSQL, approvalArgs, approvalCount},
 				{"recover-original-first-ordinal", "recovery", configurableApprovalRecoverySQL, recoveryArgs, wantRecovery},
+				{"result-prefix-original-first-verdict", "approval-result", approvalResultPrefixSQL, prefixArgs, wantRecovery},
+				{"result-prefix-historical-ordinal", "approval-result", approvalResultPrefixSQL, historicalPrefixArgs, wantPrefix},
 			}
+			if present && (wantPrefix == 2 || wantPrefix == 32) {
+				anchorArgs := []any{string(g.tenant), string(g.id), string(g.target), string(first.commandID), string(first.approver)}
+				wrongAnchorActor := append([]any(nil), anchorArgs...)
+				wrongAnchorActor[4] = "another-approver"
+				wrongAnchorTarget := append([]any(nil), anchorArgs...)
+				wrongAnchorTarget[2] = "another-target"
+				wrongAnchorCommand := append([]any(nil), anchorArgs...)
+				wrongAnchorCommand[3] = string(storageTestGrant(99999).id)
+				operations = append(operations,
+					queryCase{"result-anchor-exact-reviewer", "approval-result", legacyApprovalResultSQL, anchorArgs, 1},
+					queryCase{"result-anchor-wrong-actor", "approval-result", legacyApprovalResultSQL, wrongAnchorActor, 0},
+					queryCase{"result-anchor-wrong-target", "approval-result", legacyApprovalResultSQL, wrongAnchorTarget, 0},
+					queryCase{"result-anchor-wrong-command", "approval-result", legacyApprovalResultSQL, wrongAnchorCommand, 0})
+			}
+			wrongPrefixTarget := append([]any(nil), historicalPrefixArgs...)
+			wrongPrefixTarget[2] = "another-target"
+			operations = append(operations,
+				queryCase{"result-prefix-wrong-target", "approval-result", approvalResultPrefixSQL, wrongPrefixTarget, 0})
 			stale := append([]any(nil), approvalArgs...)
 			stale[11] = int16(g.version - 1)
 			wrongOrdinal := append([]any(nil), recoveryArgs...)
@@ -221,6 +353,35 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
 								if err != nil || got != want {
 									t.Fatal("original ordinal recovery classification changed", got, want, err)
 								}
+							case "approval-result":
+								type verdict struct {
+									command, approver, requester string
+									decidedAt                    time.Time
+									ordinal                      int16
+									digest                       []byte
+								}
+								var verdicts []verdict
+								for rows.Next() {
+									var got verdict
+									if err := rows.Scan(&got.command, &got.approver, &got.decidedAt, &got.ordinal, &got.requester, &got.digest); err != nil {
+										t.Fatal("decode exact approval result metadata", err)
+									}
+									verdicts = append(verdicts, got)
+									if len(verdicts) > 32 {
+										t.Fatal("approval result exceeded bounded decision history")
+									}
+								}
+								elapsed = time.Since(started)
+								if rows.Err() != nil || int64(len(verdicts)) != operation.want {
+									t.Fatal("exact selected approval verdict cardinality changed", len(verdicts), operation.want, rows.Err())
+								}
+								for index, got := range verdicts {
+									a := decisionFor(g, index+1)
+									if got.command != string(a.commandID) || got.approver != string(a.approver) || !got.decidedAt.Equal(a.decidedAt) ||
+										got.ordinal != int16(index+1) || got.requester != string(g.requester) || !bytes.Equal(got.digest, g.digest[:]) {
+										t.Fatal("approval result changed selected command, reviewer, time, ordinal or original request binding")
+									}
+								}
 							case "write":
 								for rows.Next() {
 									t.Fatal("write unexpectedly returned a row")
@@ -278,7 +439,7 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
  (SELECT count(*) FROM identity_impersonation.approvals)`).Scan(&retainedGrants, &retainedApprovals); err != nil || retainedGrants != grants || retainedApprovals != approvals {
 		t.Fatal("measured writes escaped rollback", retainedGrants, retainedApprovals, err)
 	}
-	t.Log("new configurable queries have no predecessor baseline: PrepareApproval observes once; fresh Execute revalidates/locks then uses one CAS+append; recovery reconciles the original ordinal; Quorum uses one bounded ordered snapshot with up to 32 decisions and exact marker probes; samples exclude authentication, current authorization, coordinator reservation, commit, pool acquisition and service end-to-end latency; synthetic retained fixture/default planner/sequential warm samples establish no production-scale, cold-cache or concurrent-load guarantee")
+	t.Log("legacy exact-verdict metadata and its recovery baseline are measured before v10 on true fixed-one approved/revoked originals with a one-candidate bound; the same exact-reviewer anchor is also measured on migrated two/max32-decision histories with one output and indexed work capped at 32 candidates; configurable result metadata compares the existing recovery lookup and quorum snapshot with one target-scoped ordered historical prefix of at most 32 decisions; ordinal 1 remains one verdict after later decisions and max32 remains bounded; other new configurable queries have no predecessor baseline: PrepareApproval observes once; fresh Execute revalidates/locks then uses one CAS+append; recovery reconciles the original ordinal; samples exclude authentication, current authorization, coordinator reservation, commit, pool acquisition and service end-to-end latency; synthetic retained fixture/default planner/sequential warm samples establish no production-scale, cold-cache or concurrent-load guarantee")
 }
 
 func assertConfigurableQuorumQueryPlan(t *testing.T, plan impersonationStorageQueryPlan) {
