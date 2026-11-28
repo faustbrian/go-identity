@@ -48,17 +48,25 @@ type QuorumConfig struct {
 // NewQuorumFeature selects only the administrator quorum read. It requires
 // both native and configured rate owners and does not select a writer.
 func NewQuorumFeature(c QuorumConfig) (identityhttp.Feature, error) {
-	return newQuorumReadFeature(c, false)
+	return newQuorumReadFeature(c, fixedQuorum)
 }
 
 // NewConfigurableQuorumReadFeature selects safe metadata for native profiles
 // with 1..32 required approvals. It issues no credentials, selects no writer,
 // and retains the ordinary-cookie authentication and shared read quota.
 func NewConfigurableQuorumReadFeature(c QuorumConfig) (identityhttp.Feature, error) {
-	return newQuorumReadFeature(c, true)
+	return newQuorumReadFeature(c, configurableQuorum)
 }
 
-func newQuorumReadFeature(c QuorumConfig, configurable bool) (identityhttp.Feature, error) {
+type quorumProjection uint8
+
+const (
+	fixedQuorum quorumProjection = iota
+	configurableQuorum
+	directQuorum
+)
+
+func newQuorumReadFeature(c QuorumConfig, projection quorumProjection) (identityhttp.Feature, error) {
 	if !validOrdinaryCookie(c.OriginalCookieName, c.MaximumDuration) || missingOwner(c.Native) || missingOwner(c.Rate) || !c.Rate.Configured() {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -70,7 +78,7 @@ func newQuorumReadFeature(c QuorumConfig, configurable bool) (identityhttp.Featu
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	h := quorumHandler{network: network, decoder: decoder, cookie: c.OriginalCookieName, duration: c.MaximumDuration, native: c.Native, rate: c.Rate, configurable: configurable}
+	h := quorumHandler{network: network, decoder: decoder, cookie: c.OriginalCookieName, duration: c.MaximumDuration, native: c.Native, rate: c.Rate, projection: projection}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "identity/impersonation", OperationID: quorumOperation, Handler: h,
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384,
@@ -78,21 +86,25 @@ func newQuorumReadFeature(c QuorumConfig, configurable bool) (identityhttp.Featu
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = quorumWire(c.OriginalCookieName)
-	if configurable {
+	switch projection {
+	case directQuorum:
+		op.Wire = quorumWireForCapacity(c.OriginalCookieName, 0)
+	case configurableQuorum:
 		op.Wire = quorumWireForCapacity(c.OriginalCookieName, 32)
+	default:
+		op.Wire = quorumWire(c.OriginalCookieName)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/impersonation", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
 type quorumHandler struct {
-	network      *identityhttp.NetworkResolver
-	decoder      *identityhttp.RequestDecoder
-	cookie       string
-	duration     time.Duration
-	native       QuorumService
-	rate         QuorumRate
-	configurable bool
+	network    *identityhttp.NetworkResolver
+	decoder    *identityhttp.RequestDecoder
+	cookie     string
+	duration   time.Duration
+	native     QuorumService
+	rate       QuorumRate
+	projection quorumProjection
 }
 
 func (h quorumHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,10 +169,22 @@ func (h quorumHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h quorumHandler) validResult(result impersonationpg.QuorumResult, grant impersonation.GrantID) bool {
-	if !h.configurable {
+	switch h.projection {
+	case directQuorum:
+		if result.GrantID != grant || result.RequiredApprovals != 0 || result.Approvals == nil || len(result.Approvals) != 0 {
+			return false
+		}
+		switch result.Status {
+		case impersonation.StatusActive, impersonation.StatusStopped, impersonation.StatusRevoked, impersonation.StatusExpired:
+			return true
+		default:
+			return false
+		}
+	case configurableQuorum:
+		return validConfigurableQuorumResult(result, grant)
+	default:
 		return validQuorumResult(result, grant)
 	}
-	return validConfigurableQuorumResult(result, grant)
 }
 
 func (h quorumHandler) decodeQuorum(r *http.Request) (identityhttp.NetworkFacts, impersonationpg.QuorumInput, error) {

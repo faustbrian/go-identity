@@ -7,8 +7,8 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261123113741-94b876278a93
 	github.com/faustbrian/go-identity/http v0.0.0-20261128133828-2c920541eb69
-	github.com/faustbrian/go-identity/impersonation v0.0.0-20261128121103-61541d843dfd
-	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128134350-d9eb87eca953
+	github.com/faustbrian/go-identity/impersonation v0.0.0-20261128140731-2e77d0da315f
+	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128141953-b1b627dfacbe
 	github.com/faustbrian/go-identity/session v0.0.0-20261126235901-19a81db3fa1c
 )
 

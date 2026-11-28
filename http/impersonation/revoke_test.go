@@ -22,6 +22,10 @@ type revokeInputProbe struct {
 	admit   int
 }
 
+type directRevokeOwner struct{ *revokeInputProbe }
+
+func (directRevokeOwner) AllowsDirectActivation() bool { return true }
+
 func FuzzRevokeClosedBody(f *testing.F) {
 	for _, body := range []string{
 		denyBody, `{}`, denyBody + `{}`,
@@ -103,6 +107,8 @@ func TestRevokeHTTPSBindsOriginalCustodyAndExactVersion(t *testing.T) {
 		want       int
 		prepared   int
 	}{
+		{"direct-active", 0, 1, false, http.StatusServiceUnavailable, 1},
+		{"direct-terminal-version", 0, 2, false, http.StatusBadRequest, 0},
 		{"legacy-active", 1, 3, false, http.StatusServiceUnavailable, 1},
 		{"legacy-outside-version", 1, 4, false, http.StatusBadRequest, 0},
 		{"configurable-active", 2, 4, false, http.StatusServiceUnavailable, 1},
@@ -116,7 +122,13 @@ func TestRevokeHTTPSBindsOriginalCustodyAndExactVersion(t *testing.T) {
 			c := impersonationhttp.RevokeConfig{Network: start.Network, TrustedOrigins: start.TrustedOrigins,
 				OriginalCookieName: start.OriginalCookieName, Native: p, Rate: p, MaximumDuration: start.MaximumDuration}
 			makeFeature := impersonationhttp.NewRevokeFeature
-			if tc.configured > 1 {
+			if tc.configured == 0 {
+				if _, err := impersonationhttp.NewDirectRevokeFeature(c); err == nil {
+					t.Fatal("direct Revoke accepted an ordinary approved-grant owner")
+				}
+				c.Native = directRevokeOwner{p}
+				makeFeature = impersonationhttp.NewDirectRevokeFeature
+			} else if tc.configured > 1 {
 				makeFeature = func(c impersonationhttp.RevokeConfig) (identityhttp.Feature, error) {
 					return impersonationhttp.NewConfigurableRevokeFeature(c, tc.configured)
 				}

@@ -1,6 +1,6 @@
 # Impersonation HTTP
 
-This opt-in contribution exposes approved-grant Start, browser self-stop,
+This opt-in contribution exposes approved-grant or direct Start, browser self-stop,
 distinct-administrator denial, quorum inspection, and grant revocation.
 Install the native self-stop and existing request-key preparation migrations
 before composing native services for the selected routes. Select
@@ -59,7 +59,24 @@ quota once and returns the single-approval requirement, safe approver
 metadata, and current retained status. Responses never set a cookie or
 include approval reasons, credentials, or private diagnostics.
 
-## Start
+## Start without approval
+
+Use `NewDirectStartFeature` instead of the approved-grant Start selector.
+It requires the explicit native no-approval policy, the existing shared
+administrative quota, and the v12 and prepared request-key migrations.
+Use the same ordinary administrator cookie, exact mapped HTTPS Origin,
+stored `X-CSRF-Token`, and one `Idempotency-Key`. The JSON accepts only
+`targetID`, `reason`, `durationSeconds` (1–900), and `scope`; no grant ID,
+version, or approval count is accepted.
+
+An acknowledged first commit creates an active version-one grant and can
+issue the child cookie pair once. Exact replay returns only the original
+metadata. Independently select `NewDirectStopFeature`,
+`NewDirectRevokeFeature`, or `NewDirectQuorumReadFeature` for the same native
+profile. Stop and Revoke advance the direct active version to 2; Quorum
+returns zero required approvals and an empty approval list.
+
+## Start with one approval
 
 `POST /v1/impersonation/start` requires the exact mapped HTTPS Origin,
 the original ordinary administrator cookie and its `X-CSRF-Token`,

@@ -84,6 +84,8 @@ func stopWireForQuorum(requiredApprovals int) *identityhttp.WireOperation {
 	if requiredApprovals > 1 {
 		operation["description"] = fmt.Sprintf("%s Selected approval threshold %d: the native committed transition must be active version %d to stopped version %d.",
 			operation["description"], requiredApprovals, requiredApprovals+2, requiredApprovals+3)
+	} else if requiredApprovals == 0 {
+		operation["description"] = fmt.Sprintf("%s The approval-free child must move from active version 1 to stopped version 2.", operation["description"])
 	}
 	definition, _ := json.Marshal(operation)
 	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": ChildCookieName, "description": "Dedicated child credential, never an ordinary actor session."})
@@ -147,13 +149,17 @@ func quorumWireForCapacity(cookie string, capacity int) *identityhttp.WireOperat
 		"approverID": map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
 		"decidedAt":  map[string]any{"type": "string", "format": "date-time"},
 	})
+	threshold := map[string]any{"type": "integer", "minimum": 1, "maximum": capacity}
+	states := []string{"pending_approval", "approved", "active", "stopped", "expired", "denied", "revoked"}
+	if capacity == 0 {
+		threshold = map[string]any{"type": "integer", "const": 0}
+		states = []string{"active", "stopped", "expired", "revoked"}
+	}
 	result := object([]string{"grantID", "requiredApprovals", "approvals", "status"}, map[string]any{
 		"grantID":           id,
-		"requiredApprovals": map[string]any{"type": "integer", "minimum": 1, "maximum": capacity},
+		"requiredApprovals": threshold,
 		"approvals":         map[string]any{"type": "array", "maxItems": capacity, "items": approval},
-		"status": map[string]any{"type": "string", "enum": []string{
-			"pending_approval", "approved", "active", "stopped", "expired", "denied", "revoked",
-		}},
+		"status":            map[string]any{"type": "string", "enum": states},
 	})
 	jsonContent := func(schema any) map[string]any {
 		return map[string]any{"application/json": map[string]any{"schema": schema}}

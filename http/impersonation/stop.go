@@ -82,11 +82,19 @@ func stopDescriptor(ingress cookieIngress, native StopService) (identityhttp.Ope
 }
 
 func stopDescriptorForQuorum(ingress cookieIngress, native StopService, requiredApprovals int) (identityhttp.OperationDescriptor, error) {
-	op, err := canonicalCookieOperation(stopOperation.OperationID, stopHandler{cookieIngress: ingress, native: native, activeVersion: uint64(requiredApprovals) + 2})
+	activeVersion := uint64(requiredApprovals) + 2
+	if requiredApprovals == 0 {
+		activeVersion = 1
+	}
+	op, err := canonicalCookieOperation(stopOperation.OperationID, stopHandler{cookieIngress: ingress, native: native, activeVersion: activeVersion})
 	if err == nil {
-		op.Wire = stopWire()
-		if requiredApprovals > 1 {
+		switch {
+		case requiredApprovals == 0:
+			op.Wire = stopWireForQuorum(0)
+		case requiredApprovals > 1:
 			op.Wire = configurableStopWire(requiredApprovals)
+		default:
+			op.Wire = stopWire()
 		}
 	}
 	return op, err

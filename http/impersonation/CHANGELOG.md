@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in HTTPS direct Start for an explicit no-approval policy. It binds
+  the exact target, private reason, duration and scope under one shared quota
+  and idempotency key. Only the first acknowledged commit can issue the child
+  cookies. The selected Stop, Revoke and Quorum profiles recognize direct
+  active version one and no reviewers.
+
 - Add opt-in keyed HTTPS approval of one exact grant version. An authorized
   retry returns its original pending or approved receipt; no credential is issued.
 
