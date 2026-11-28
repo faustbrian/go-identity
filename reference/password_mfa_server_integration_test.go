@@ -338,5 +338,8 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	if _, err := owner.RecoverTotpVerify(ctx, query, foreignCaller); err == nil {
 		t.Fatal("foreign actor recovered password MFA command")
 	}
+	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok {
+		fixture.proveAdmission(t, ctx, f, observed.Session, token, csrf)
+	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, completedCookies, csrf, result.SessionID, f, features)
 }

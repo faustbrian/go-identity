@@ -284,6 +284,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	enforcementAdminAdmission     bool
 	impersonation                 bool
 	impersonationDirect           bool
 	impersonationDenial           bool
@@ -627,7 +628,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.apiKey {
 		selectedAuthorization = referenceAPIKeyPolicy{}
 	}
-	if extensions.organization {
+	if extensions.organization || extensions.enforcementAdminAdmission {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.directorySync {
@@ -759,8 +760,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
 	}
+	var enforcementOrganization *reference.OrganizationConfiguration
 	if extensions.organization {
 		configureReferenceOrganization(t, &c, origin)
+	}
+	if extensions.enforcementAdminAdmission {
+		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
 	var scimBulkSource *referenceDirectorySCIMSource
 	if extensions.scimBulk || extensions.scimManagedCreate || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete {
@@ -3358,7 +3363,22 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
+	var enforcementAdmission *referenceEnforcementAdminFixture
+	if extensions.enforcementAdminAdmission {
+		fixtureConfiguration := c
+		fixtureConfiguration.Organization = enforcementOrganization
+		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
+		enforcementAdmission = fixture
+		ctx = context.WithValue(ctx, referenceEnforcementAdminContextKey{}, fixture)
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			fixture.createOrganization(t, ctx, f, features, cookies, csrf)
+			proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, cookies, csrf, fixture.primarySessionID, true)
+		}
+	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.passwordRecovery)
+	if enforcementAdmission != nil && !enforcementAdmission.proven {
+		t.Fatal("selected external enforcement admission consumer was skipped")
+	}
 	if extensions.phoneTOTP && !*f.phoneTOTPCompleted {
 		t.Fatal("selected phone TOTP consumer was skipped")
 	}
