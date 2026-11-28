@@ -170,6 +170,33 @@ func TestImpersonationConfigurableQuorumActivationAndUsePostgres(t *testing.T) {
 			if observed.Status != impersonation.StatusActive || observed.RequiredApprovals != 2 || len(observed.Approvals) != 2 {
 				t.Fatal("quorum inspection lost the active status or its two safe decisions")
 			}
+			original := m24Must(observeConfigurableGrant(ctx, pool, requester.Tenant, grantID))
+			disclosure := &privateRevokeTestAuthorizer{decision: authorization.Decision{Outcome: authorization.Allow, Revision: authorization.Revision(cfg.Policy.Version())}}
+			private := m24Must(NewPrivateStartResultService(service, disclosure))
+			beforePrivate := m24KeyedStartEffects(t, ctx, pool)
+			typed, typedReceipt, err := private.Recover(ctx, requester, binding)
+			if err != nil || !reflect.DeepEqual(typedReceipt, activated.Receipt) || typed.Grant.ID() != grantID || typed.Grant.Status() != impersonation.StatusActive || typed.Grant.Version() != 4 ||
+				typed.Grant.Request().Digest() != original.digest || !typed.Grant.RequestedAt().Equal(original.requestedAt) || !typed.Grant.ExpiresAt().Equal(original.expiresAt) || len(typed.Grant.Approvals()) != 2 {
+				t.Fatal("private configurable Start recovery changed the exact receipt, active v4 intent or original approval deadline", err)
+			}
+			reviewers := []identity.UserID{"approve-admin", "approve-admin-2"}
+			for index, approval := range typed.Grant.Approvals() {
+				if approval.GrantID() != grantID || approval.RequestVersion() != uint64(index+1) || approval.RequestDigest() != original.digest ||
+					approval.Approver().User() != reviewers[index] || approval.Approver().User() != observed.Approvals[index].ApproverID || !approval.At().Equal(observed.Approvals[index].DecidedAt) {
+					t.Fatal("private configurable Start recovery lost actual retained reviewer order or decision metadata", index)
+				}
+			}
+			wantSession := impersonation.ActiveBindings{
+				GrantID: grantID, GrantVersion: 4, TenantID: requester.Tenant, ActorID: "request-admin", TargetID: "target-user", TargetVersion: 1,
+				Scope: m24Must(impersonation.NewScope(scope)), Policy: cfg.Policy, StartedAt: startedAt.UTC(), ExpiresAt: expiresAt.UTC(),
+				ParentSessionID: parent, ParentSessionVersion: uint64(parentVersion),
+			}
+			if !reflect.DeepEqual(typed.Session.Bindings(), wantSession) || len(disclosure.calls) != 1 || disclosure.calls[0].Request.Action != "identity.impersonation.start-result-private" {
+				t.Fatal("private configurable Start recovery changed issued child metadata or skipped distinct disclosure authorization")
+			}
+			if m24KeyedStartEffects(t, ctx, pool) != beforePrivate {
+				t.Fatal("private configurable Start recovery repeated durable effects or child credential issuance")
+			}
 			useInput := UseInput{Tenant: requester.Tenant, Bearer: bearer, Permission: "profile.read"}
 			policy.activation.useSubjects = nil
 			used := m24Must(service.ValidateUse(ctx, useInput))

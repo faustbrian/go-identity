@@ -103,7 +103,7 @@ func (s *PrivateDenyResultService) project(ctx context.Context, auth Authenticat
 		reviewers = append(reviewers, approval.approver)
 	}
 	current := n.binding(denyAction, b.CommandID, id, b.TenantID, actor, b.UserID)
-	if err := authorizePrivateTerminalResult(ctx, s.disclosure, current.PolicyVersion, n.config.Session.Validation.Clock.Now().UTC(), denyAction, b, g.requester, reviewers); err != nil {
+	if err := authorizePrivateGrantResult(ctx, s.disclosure, current.PolicyVersion, n.config.Session.Validation.Clock.Now().UTC(), denyAction, b, g.requester, reviewers); err != nil {
 		return zero, receipt, err
 	}
 	// Scope and private request reason share the authenticated original

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover the original typed active Grant and historical child metadata with
+  separate private-result permission. Start's original reveal-once delivery
+  stays independent; historical recovery never restores a bearer or CSRF.
+
 - Read current typed quorum and its exact stored version in one authorized
   snapshot. Natural expiry does not advance the version. The existing Go and
   HTTP quorum responses are unchanged.

@@ -1,7 +1,6 @@
 package impersonationpostgres
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,17 +24,20 @@ const revocationResultActivationSQL = `SELECT activation_command_id,approval_com
 
 type retainedRevokedGrant struct {
 	grant     grantRecord
-	active    *retainedRevokedActivation
+	active    *retainedResultActivation
 	approvals []approvalRecord
 }
 
-type retainedRevokedActivation struct {
+type retainedResultActivation struct {
 	bindings      impersonation.ActiveBindings
 	policyID      string
 	policyVersion uint64
 	command       identity.CommandID
 	approval      identity.CommandID
 	approver      identity.UserID
+	digest        [32]byte
+	status        impersonation.Status
+	version       uint64
 }
 
 // readRevokedGrant reads encrypted and nonsecret binding material only. The
@@ -98,36 +100,57 @@ func (s *Service) readRevokedGrant(ctx context.Context, receipt identity.Command
 	return retainedRevokedGrant{grant: g, active: active, approvals: approvals}, nil
 }
 
-func (s *Service) readRevokedActivation(ctx context.Context, b identity.CommandBinding, g grantRecord, lifecycle kernel.LifecyclePlan) (*retainedRevokedActivation, error) {
-	var row retainedRevokedActivation
+func (s *Service) readRevokedActivation(ctx context.Context, b identity.CommandBinding, g grantRecord, lifecycle kernel.LifecyclePlan) (*retainedResultActivation, error) {
+	row, err := s.readResultActivation(ctx, g.tenant, g.id)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	a := &row.bindings
+	if a.ActorID != g.requester || a.TargetID != g.target || row.digest != g.digest || row.status != impersonation.StatusRevoked ||
+		row.version != lifecycle.AfterVersion || row.command == b.CommandID || row.approval == b.CommandID {
+		return nil, storageReadError(ctx)
+	}
+	if lifecycle.BeforeVersion == 1 && row.approval != "" || lifecycle.BeforeVersion != 1 && (lifecycle.BeforeVersion < 3 || row.approval == "") {
+		return nil, storageReadError(ctx)
+	}
+	a.GrantVersion = lifecycle.BeforeVersion
+	return row, nil
+}
+
+// readResultActivation borrows immutable lineage from the exact activation
+// row. Each result owner must bind that row to its own historical command and
+// version; neither current state nor this read grants impersonation authority.
+func (s *Service) readResultActivation(ctx context.Context, tenant identity.TenantID, grantID impersonation.GrantID) (*retainedResultActivation, error) {
+	var row retainedResultActivation
 	a := &row.bindings
 	var command, actor, target, policyVersion, targetVersion, parentVersion, status string
 	var approval, approver *string
 	var digest, rawScope []byte
 	var version int16
-	err := s.pool.Raw().QueryRow(ctx, revocationResultActivationSQL, string(g.tenant), string(g.id)).Scan(&command, &approval, &actor, &target, &approver, &digest,
+	err := s.pool.Raw().QueryRow(ctx, revocationResultActivationSQL, string(tenant), string(grantID)).Scan(&command, &approval, &actor, &target, &approver, &digest,
 		&rawScope, &row.policyID, &policyVersion, &targetVersion, &a.ParentSessionID, &parentVersion, &a.StartedAt, &a.ExpiresAt, &status, &version)
 	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
 		return nil, nil
 	}
 	a.StartedAt, a.ExpiresAt = a.StartedAt.UTC(), a.ExpiresAt.UTC()
-	if err != nil || actor != string(g.requester) || target != string(g.target) || !bytes.Equal(digest, g.digest[:]) ||
-		impersonation.Status(status) != impersonation.StatusRevoked || int64(version) != int64(lifecycle.AfterVersion) ||
+	if err != nil || !validStorageID(actor) || !validStorageID(target) || actor == target || len(digest) != 32 || version < 1 || version > 35 ||
 		!storageExactTime(a.StartedAt) || !storageExactTime(a.ExpiresAt) || !validStorageID(row.policyID) {
 		return nil, storageReadError(ctx)
 	}
-	if row.command, err = identity.ParseCommandID(command); err != nil || command == string(g.id) || row.command == b.CommandID {
+	row.digest, row.status, row.version = [32]byte(digest), impersonation.Status(status), uint64(version)
+	switch row.status {
+	case impersonation.StatusActive, impersonation.StatusStopped, impersonation.StatusRevoked, impersonation.StatusExpired:
+	default:
 		return nil, storageReadError(ctx)
 	}
-	if lifecycle.BeforeVersion == 1 {
-		if approval != nil || approver != nil {
+	if row.command, err = identity.ParseCommandID(command); err != nil || command == string(grantID) || (approval == nil) != (approver == nil) {
+		return nil, storageReadError(ctx)
+	}
+	if approval != nil {
+		if !validStorageID(*approver) {
 			return nil, storageReadError(ctx)
 		}
-	} else {
-		if lifecycle.BeforeVersion < 3 || approval == nil || approver == nil || !validStorageID(*approver) {
-			return nil, storageReadError(ctx)
-		}
-		if row.approval, err = identity.ParseCommandID(*approval); err != nil || row.approval == row.command || row.approval == b.CommandID {
+		if row.approval, err = identity.ParseCommandID(*approval); err != nil || row.approval == row.command {
 			return nil, storageReadError(ctx)
 		}
 		row.approver = identity.UserID(*approver)
@@ -147,7 +170,7 @@ func (s *Service) readRevokedActivation(ctx context.Context, b identity.CommandB
 	if a.Scope, err = impersonation.NewScope(permissions); err != nil || !slices.Equal(permissions, a.Scope.Permissions()) {
 		return nil, storageReadError(ctx)
 	}
-	a.GrantID, a.GrantVersion, a.TenantID, a.ActorID, a.TargetID = g.id, lifecycle.BeforeVersion, g.tenant, g.requester, g.target
+	a.GrantID, a.TenantID, a.ActorID, a.TargetID = grantID, tenant, identity.UserID(actor), identity.UserID(target)
 	return &row, nil
 }
 

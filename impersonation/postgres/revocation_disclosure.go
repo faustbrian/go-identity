@@ -14,10 +14,10 @@ import (
 // permission to mutate or recover the original command does not disclose its
 // private request and approval reasons. Participants come from retained intent.
 func authorizePrivateRevokeResult(ctx context.Context, authorizer authorization.Service, revision uint64, now time.Time, binding identity.CommandBinding, requester identity.UserID, reviewers []identity.UserID) error {
-	return authorizePrivateTerminalResult(ctx, authorizer, revision, now, revokeAction, binding, requester, reviewers)
+	return authorizePrivateGrantResult(ctx, authorizer, revision, now, revokeAction, binding, requester, reviewers)
 }
 
-func authorizePrivateTerminalResult(ctx context.Context, authorizer authorization.Service, revision uint64, now time.Time, operation string, binding identity.CommandBinding, requester identity.UserID, reviewers []identity.UserID) error {
+func authorizePrivateGrantResult(ctx context.Context, authorizer authorization.Service, revision uint64, now time.Time, operation string, binding identity.CommandBinding, requester identity.UserID, reviewers []identity.UserID) error {
 	if ctx == nil {
 		return identity.ForbiddenError{}
 	}
@@ -30,6 +30,8 @@ func authorizePrivateTerminalResult(ctx context.Context, authorizer authorizatio
 		action = "identity.impersonation.revoke-result-private"
 	case denyAction:
 		action = "identity.impersonation.deny-result-private"
+	case startAction:
+		action = "identity.impersonation.start-result-private"
 	default:
 		return identity.ForbiddenError{}
 	}
@@ -39,7 +41,8 @@ func authorizePrivateTerminalResult(ctx context.Context, authorizer authorizatio
 		binding.ValidateFor(op) != nil || grantErr != nil || binding.RecordID == string(binding.CommandID) ||
 		binding.CorrelationID != string(binding.CommandID) || binding.ActorKind != authorization.SubjectUser ||
 		identity.UserID(binding.ActorID) == binding.UserID || requester == binding.UserID || len(reviewers) > 32 ||
-		operation == denyAction && requester == identity.UserID(binding.ActorID) {
+		operation == denyAction && requester == identity.UserID(binding.ActorID) ||
+		operation == startAction && requester != identity.UserID(binding.ActorID) {
 		return identity.ForbiddenError{}
 	}
 	if _, err := impersonation.NewActor(binding.TenantID, requester); err != nil {

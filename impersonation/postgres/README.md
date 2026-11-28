@@ -190,6 +190,17 @@ response. Exact retries and recovery return the original receipt without
 minting a second credential. No raw bearer, parent credential, approval
 reason or synchronizer is stored in the active grant.
 
+Use `NewPrivateStartResultService` only for a Go consumer that needs the full
+historical Grant. Pass the committed Start receipt's binding and the original
+ordinary requester's current authentication to `Recover`. Configure a separate
+`identity.impersonation.start-result-private` policy for the exact target,
+grant, command and retained participants. Ordinary Start or recovery permission
+does not disclose reviewers' private reasons. `StartResult.Session` is
+historical child metadata, not ordinary session issuance or access authority.
+Keep the original `ExecuteStart` or keyed Start result for its one-time bearer
+and optional stop synchronizer. A denied or failed private result does not
+consume that delivery; private history recovery never restores it.
+
 Call `ValidateUse` for **each** requested application permission. The service
 checks the exact live grant, approved scope, current actor and target
 permissions, original parent, and approver versions. It rereads the grant

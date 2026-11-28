@@ -111,7 +111,8 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 	bearer := m24Must(started.Credential.Reveal())
 	stopCSRF := m24Must(session.ParseCSRFToken(m24Must(started.StopCSRF.Reveal())))
 	use := UseInput{Tenant: requester.Tenant, Bearer: bearer, Permission: "profile.read"}
-	if got := m24Must(native.ValidateUse(ctx, use)); got.GrantVersion != 1 || got.ActorID != "request-admin" || got.TargetID != "target-user" || got.GrantID != grantID || got.ExpiresAt.Sub(got.StartedAt) > input.Duration {
+	originalUse := m24Must(native.ValidateUse(ctx, use))
+	if originalUse.GrantVersion != 1 || originalUse.ActorID != "request-admin" || originalUse.TargetID != "target-user" || originalUse.GrantID != grantID || originalUse.ExpiresAt.Sub(originalUse.StartedAt) > input.Duration {
 		t.Fatal("child use lost its initial version, exact actor chain, or bounded lifetime")
 	}
 	policy.activation.deniedUseSubject = "target-user"
@@ -157,6 +158,36 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 		t.Fatal("direct child retained authority after Stop", err)
 	}
 	assertQuorum(grantID, impersonation.StatusStopped)
+	startDisclosure := &privateRevokeTestAuthorizer{decision: authorization.Decision{Outcome: authorization.Allow, Revision: authorization.Revision(cfg.Policy.Version())}}
+	privateStart := m24Must(NewPrivateStartResultService(restartedNative, startDisclosure))
+	beforeStartRecovery := m24KeyedStartEffects(t, ctx, pool)
+	startResult, startReceipt, err := privateStart.Recover(ctx, requester, receipt.Binding)
+	if err != nil || !reflect.DeepEqual(startReceipt, receipt) {
+		t.Fatal("private direct Start recovery lost the original receipt after Stop", err)
+	}
+	originalRequest := m24Must(impersonation.NewRequest(impersonation.RequestInput{
+		Tenant: requester.Tenant, Actor: m24Must(impersonation.NewActor(requester.Tenant, "request-admin")),
+		Target: m24Must(impersonation.NewTarget(requester.Tenant, input.Target, 1)), Scope: input.Scope,
+		Reason: input.Reason, Duration: input.Duration, Policy: cfg.Policy,
+	}))
+	if startResult.Grant.ID() != grantID || startResult.Grant.Status() != impersonation.StatusActive || startResult.Grant.Version() != 1 || len(startResult.Grant.Approvals()) != 0 ||
+		!reflect.DeepEqual(startResult.Grant.Request(), originalRequest) || !startResult.Grant.RequestedAt().Equal(originalUse.StartedAt) || !startResult.Grant.ExpiresAt().Equal(originalUse.ExpiresAt) {
+		t.Fatal("private direct Start recovery returned current terminal state or changed the original zero-reviewer intent/lifetime")
+	}
+	wantSession := impersonation.ActiveBindings{
+		GrantID: grantID, GrantVersion: 1, TenantID: requester.Tenant, ActorID: "request-admin", TargetID: input.Target, TargetVersion: 1,
+		Scope: input.Scope, Policy: cfg.Policy, StartedAt: originalUse.StartedAt, ExpiresAt: originalUse.ExpiresAt,
+		ParentSessionID: parent.SessionID, ParentSessionVersion: parent.Version,
+	}
+	if !reflect.DeepEqual(startResult.Session.Bindings(), wantSession) || len(startDisclosure.calls) != 1 || startDisclosure.calls[0].Request.Action != "identity.impersonation.start-result-private" {
+		t.Fatal("private direct Start recovery changed historical child metadata or skipped separate disclosure authorization")
+	}
+	if m24KeyedStartEffects(t, ctx, pool) != beforeStartRecovery {
+		t.Fatal("private direct Start recovery repeated effects or child credential issuance")
+	}
+	if _, err := restartedNative.ValidateUse(ctx, use); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("private direct Start recovery restored the stopped child's authority", err)
+	}
 
 	other := input
 	other.Key = m24Must(identity.NewIdempotencyKey([]byte("m24-direct-start-revocable-child")))
