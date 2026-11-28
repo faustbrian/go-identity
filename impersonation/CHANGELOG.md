@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reconstruct a typed denied Grant from its original pending request and
+  ordered partial approvals, preserving private evidence and the original deadline.
+
 - Reconstruct a typed revoked Grant from its original request, decisions and
   activation, preserving the relevant original expiry and private evidence.
 
