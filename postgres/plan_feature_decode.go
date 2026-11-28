@@ -94,6 +94,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if !ok || fields != 7 && fields != 8 && fields != 9 && fields != 10 && fields != 11 {
 		return fail()
 	}
+	breakGlassIssue := fields == 7 && validSSOBreakGlassIssueBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -103,7 +104,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	p := CommandPlan{Audits: make([]AuditPlan, int(count))}
 	for i := range p.Audits {
 		a := &p.Audits[i]
-		if fields >= 8 {
+		if fields >= 8 || breakGlassIssue {
 			r.expect(5, 10)
 		} else {
 			r.expect(5, 9)
@@ -119,7 +120,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		r.digest(&a.BindingDigest)
 		r.key("schema_version")
 		a.SchemaVersion = uint32(r.number(math.MaxUint32))
-		if fields >= 8 {
+		if fields >= 8 || breakGlassIssue {
 			r.key("retention_class")
 			a.RetentionClass = r.string(9)
 		}
@@ -189,13 +190,15 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !denialOnly && profile != "identity-feature-plan-v2" {
 			return fail()
 		}
+	} else if breakGlassIssue {
+		r.consume(cborText(ssoBreakGlassIssueProfile))
 	} else {
 		r.consume(cborText("identity-feature-plan-v1"))
 	}
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else {
+	} else if !breakGlassIssue {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -217,7 +220,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly {
+	if denialOnly || breakGlassIssue {
 		contributors = 3
 	}
 	if otpProfile {
@@ -234,7 +237,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	for range contributors {
 		p.Contributors = append(p.Contributors, readFeaturePlanContributor(&r))
 	}
-	if fields >= 8 {
+	if fields >= 8 || breakGlassIssue {
 		r.key("subject_type")
 		p.SubjectType = r.string(96)
 		if p.SubjectType == "" {

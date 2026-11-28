@@ -169,6 +169,15 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 	}
 	v, payload := d.plan.Grants[index], grant.Payload()
 	subject := string(w.state.binding.UserID)
+	if w.state.binding.OperationID == ssoBreakGlassIssueID {
+		if w.state.featureApplyCommand == nil {
+			return w.fail(w.state.ctx, invalidWork())
+		}
+		intent, ok := decodeSSOBreakGlassIssue(*w.state.featureApplyCommand)
+		if !ok || !validSSOBreakGlassIssueGrant(w.state.binding, intent, payload) {
+			return w.fail(w.state.ctx, invalidWork())
+		}
+	}
 	if w.state.binding.OperationID == ssoSAMLLogoutRelayIssuePurpose {
 		if w.state.featureApplyCommand == nil {
 			return w.fail(w.state.ctx, invalidWork())
@@ -278,6 +287,9 @@ func validateIssuanceContributor(b identity.CommandBinding, p *CapabilityIssuanc
 	// Other command grammars may issue generic grants, but cannot enlist the
 	// remotely settled logout purpose outside its dedicated issue binding.
 	for _, grant := range p.Grants {
+		if grant.Purpose == ssoBreakGlassConsumeID && (!validSSOBreakGlassIssueBinding(b) || !validSSOBreakGlassIssuance(p)) {
+			return invalidPlan()
+		}
 		if grant.Purpose == ssoSAMLLogoutRelaySettlePurpose && !validSSOSAMLLogoutRelayIssueBinding(b) {
 			return invalidPlan()
 		}

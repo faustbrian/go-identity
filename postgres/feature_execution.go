@@ -79,6 +79,9 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if plan.Feature != nil && plan.Feature.Operation == SSOSAMLLogoutRelayIssueOperation() && !validSSOSAMLLogoutRelayIssueCommand(command, plan) {
 		return invalidPlan()
 	}
+	if breakGlassIssueSelected(plan.Feature) && !validSSOBreakGlassIssueCommand(command, plan) {
+		return invalidPlan()
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOOIDCExplicitLinkStartOperation() {
 		_, admission := phase.(FeatureAdmissionPreparationContributor)
 		_, final := phase.(FeatureCommitContributor)
@@ -330,6 +333,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		_, final := feature.contributor.(FeatureCommitContributor)
 		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
 		if !final || preparation && !gated || !validSSOSAMLLogoutRelayIssuePlanMode(b, p, preparation) {
+			return nil, invalidPlan()
+		}
+	}
+	if breakGlassIssueSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validSSOBreakGlassIssuePlan(b, p) {
 			return nil, invalidPlan()
 		}
 	}
@@ -952,7 +960,20 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		// failure callback. A successful native receipt is never admissible.
 		return result, w.fail(ctx, invalidPlan())
 	}
-	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != p.lifecycle.BeforeVersion || receipt.AfterVersion != p.lifecycle.AfterVersion {
+	var before, after uint64
+	if breakGlassIssueSelected(p.feature) {
+		intent, ok := decodeSSOBreakGlassIssue(command)
+		if !ok {
+			return result, w.fail(ctx, invalidPlan())
+		}
+		before, after = intent.PolicyVersion, intent.PolicyVersion
+	} else {
+		if p.lifecycle == nil {
+			return result, w.fail(ctx, invalidPlan())
+		}
+		before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
+	}
+	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != before || receipt.AfterVersion != after {
 		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_receipt"})
 	}
 	if p.passkeyRegistration != nil && w.state.registrationUser == nil {
@@ -1041,8 +1062,10 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 				return result, e
 			}
 		}
-		if e = w.StageLifecycle(p.lifecycle.EventIndex, now); e != nil {
-			return result, e
+		if p.lifecycle != nil {
+			if e = w.StageLifecycle(p.lifecycle.EventIndex, now); e != nil {
+				return result, e
+			}
 		}
 	}
 	result = identity.CommandResult{Binding: p.binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: success[0].ID(), Feature: &receipt}
@@ -1180,7 +1203,7 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
-		} else if p.scimBulkDenial == 0 || class == "committed" {
+		} else if !breakGlassIssueSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
 		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)

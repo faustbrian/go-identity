@@ -1,0 +1,140 @@
+package postgres
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
+)
+
+const (
+	ssoBreakGlassIssueID       = "identity.sso.break-glass.issue"
+	ssoBreakGlassConsumeID     = "identity.sso.break-glass.consume"
+	ssoBreakGlassIssueAudit    = "identity.sso.issue_break_glass"
+	ssoBreakGlassIssueProfile  = "identity-sso-break-glass-issue-v1"
+	ssoBreakGlassAudience      = "identity.sso.break-glass"
+	ssoBreakGlassPolicyVersion = "sso.break-glass.policy-version"
+	ssoBreakGlassIssuedAt      = "sso.break-glass.issued-at"
+	ssoBreakGlassReasonDigest  = "sso.break-glass.reason-digest"
+	ssoBreakGlassLifetime      = 15 * time.Minute
+)
+
+// SSOBreakGlassIssueOperation selects issuance only. The command record is an
+// existing organization, the subject is the named recipient and the human
+// actor is the issuer. A successful receipt leaves the enforcement revision
+// unchanged; the exact owner independently proves permission and freshness.
+func SSOBreakGlassIssueOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "sso", OperationID: ssoBreakGlassIssueID, SchemaID: ssoBreakGlassIssueID + ".native-v1",
+		SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser,
+		VersionPolicy: identity.FeatureVersionSequentialOrUnchanged}
+}
+
+// SSOBreakGlassIssueDescriptor names the native break-glass issue owner.
+func SSOBreakGlassIssueDescriptor() ContributorDescriptor {
+	return ContributorDescriptor{Owner: "sso/postgres", ContractID: "identity.sso.break-glass", Version: 1}
+}
+
+// SSOBreakGlassIssueIntent freezes the enforcement revision (not the caller's
+// authorization revision), original issuance time and a protected reason
+// commitment. The SSO owner must key the commitment and retain any required
+// reason evidence separately. Neither a raw reason nor a secret enters Work.
+type SSOBreakGlassIssueIntent struct {
+	PolicyVersion uint64
+	IssuedAt      time.Time
+	ReasonDigest  [32]byte
+}
+
+// SSOBreakGlassIssueFields encodes the only accepted original issuance intent.
+func SSOBreakGlassIssueFields(intent SSOBreakGlassIssueIntent) ([]identity.FeatureField, error) {
+	if intent.PolicyVersion == 0 || intent.PolicyVersion == ^uint64(0) || intent.ReasonDigest == ([32]byte{}) ||
+		!validSAMLLogoutRelayInstant(intent.IssuedAt) || !validSAMLLogoutRelayInstant(intent.IssuedAt.Add(ssoBreakGlassLifetime)) {
+		return nil, invalidPlan()
+	}
+	digest := intent.ReasonDigest
+	return []identity.FeatureField{
+		{Name: ssoBreakGlassIssuedAt, Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: intent.IssuedAt}},
+		{Name: ssoBreakGlassPolicyVersion, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: intent.PolicyVersion}},
+		{Name: ssoBreakGlassReasonDigest, Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
+	}, nil
+}
+
+func validSSOBreakGlassIssueBinding(b identity.CommandBinding) bool {
+	return b.ValidateFor(SSOBreakGlassIssueOperation()) == nil && b.ActorKind == authorization.SubjectUser &&
+		b.AnonymousFlowID == "" && queryScopeText(b.RecordID)
+}
+
+func breakGlassIssueSelected(f *FeatureRegistration) bool {
+	return f != nil && f.Operation == SSOBreakGlassIssueOperation()
+}
+
+func validSSOBreakGlassIssueBase(b identity.CommandBinding, p CommandPlan) bool {
+	return validSSOBreakGlassIssueBinding(b) && breakGlassIssueSelected(p.Feature) &&
+		p.Feature.Contributor == SSOBreakGlassIssueDescriptor() && p.SubjectType == "organization" && p.Lifecycle == nil &&
+		len(p.Audits) == 1 && p.Audits[0].EventType == ssoBreakGlassIssueAudit && p.Audits[0].RetentionClass == "protected" &&
+		p.Audits[0].EventIndex == 0 && p.Audits[0].Required && p.SCIMBulkDenial == 0 && p.SCIMUserUpdate == nil &&
+		p.APIKeyVerification == nil && p.OrganizationInvitationOrigin == nil && p.MFACompletion == nil && p.MFAContinuation == nil &&
+		p.MagicLinkRegistration == nil && p.PasskeyRegistration == nil && !p.SignupAcceptance && !p.MagicLinkRequestAcceptance &&
+		p.IdentifierAdmission == nil && p.Delivery == nil && p.Capability == nil && p.AccountLinkState == nil &&
+		p.OTP == nil && p.RiskEvidence == nil && p.CaptchaEvidence == nil && p.CommandCounters == nil && !p.CaptchaReplayReservation
+}
+
+func validSSOBreakGlassIssuance(i *CapabilityIssuancePlan) bool {
+	return validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && i.Grants[0].Purpose == ssoBreakGlassConsumeID &&
+		i.RegistrationUserID == "" && i.ResetRecipientUserID == "" && i.MagicLinkRecipientUserID == "" && i.MFAContinuationUserID == ""
+}
+
+func validSSOBreakGlassIssuePlan(b identity.CommandBinding, p CommandPlan) bool {
+	return validSSOBreakGlassIssueBase(b, p) && validSSOBreakGlassIssuance(p.CapabilityIssuance)
+}
+
+func decodeSSOBreakGlassIssue(command identity.Command) (SSOBreakGlassIssueIntent, bool) {
+	f, ok := command.Feature()
+	_, token := command.SessionToken()
+	_, cookie := command.PreAuthCookie()
+	_, code := command.OneTimeCode()
+	_, recovery := command.RecoveryCode()
+	if !ok || f.Operation != SSOBreakGlassIssueOperation() || !validSSOBreakGlassIssueBinding(f.Binding) ||
+		len(f.Fields) != 3 || token || cookie || code || recovery {
+		return SSOBreakGlassIssueIntent{}, false
+	}
+	var intent SSOBreakGlassIssueIntent
+	for _, field := range f.Fields {
+		switch field.Name {
+		case ssoBreakGlassIssuedAt:
+			intent.IssuedAt = field.Value.Time
+		case ssoBreakGlassPolicyVersion:
+			intent.PolicyVersion = field.Value.Uint64
+		case ssoBreakGlassReasonDigest:
+			if len(field.Value.Bytes) != len(intent.ReasonDigest) {
+				return SSOBreakGlassIssueIntent{}, false
+			}
+			intent.ReasonDigest = [32]byte(field.Value.Bytes)
+		}
+	}
+	exact, err := SSOBreakGlassIssueFields(intent)
+	if err != nil || !slices.EqualFunc(f.Fields, exact, equalSAMLIDPLogoutField) {
+		return SSOBreakGlassIssueIntent{}, false
+	}
+	return intent, true
+}
+
+func validSSOBreakGlassIssueCommand(command identity.Command, plan CommandPlan) bool {
+	intent, ok := decodeSSOBreakGlassIssue(command)
+	if !ok {
+		return false
+	}
+	f, _ := command.Feature()
+	return validSSOBreakGlassIssuePlan(f.Binding, plan) &&
+		plan.CapabilityIssuance.Grants[0].ExpiresAt.Equal(intent.IssuedAt.Add(ssoBreakGlassLifetime))
+}
+
+func validSSOBreakGlassIssueGrant(b identity.CommandBinding, intent SSOBreakGlassIssueIntent, p capability.Payload) bool {
+	return p.Version == 1 && p.Operation == ssoBreakGlassConsumeID && p.Resource == b.RecordID && p.Subject == string(b.UserID) &&
+		p.Tenant == string(b.TenantID) && p.CorrelationID == b.CorrelationID && !p.Bearer && p.MaxUses == 1 &&
+		len(p.Audiences) == 1 && p.Audiences[0] == ssoBreakGlassAudience &&
+		p.IssuedAt == intent.IssuedAt && p.NotBefore == intent.IssuedAt && p.ExpiresAt == intent.IssuedAt.Add(ssoBreakGlassLifetime) &&
+		len(p.Caveats) == 1 && p.Caveats[ssoBreakGlassPolicyVersion] == strconv.FormatUint(intent.PolicyVersion, 10)
+}

@@ -359,18 +359,26 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		}
 	} else {
 		lifecycle := plan.lifecycle
+		var before, after uint64
+		if lifecycle != nil {
+			before, after = lifecycle.BeforeVersion, lifecycle.AfterVersion
+		} else if !breakGlassIssueSelected(plan.feature) || w.state.lifecycle != nil {
+			return invalidPlan()
+		}
 		outcome, reason := audit.OutcomeSucceeded, "completed"
 		if plan.feature != nil && oauthCallbackDenialSelected(plan.feature.Operation) {
 			outcome, reason = audit.OutcomeDenied, "provider_denied"
 		}
 		for i, record := range w.state.audits.records {
 			attrs := record.Attributes()
-			if i == 0 && record.ID() != result.AuditEventID || record.Outcome() != outcome || record.ReasonCode() != reason || !record.Changes().Redacted() || attrs["aggregate.before_version"] != strconv.FormatUint(lifecycle.BeforeVersion, 10) || attrs["aggregate.after_version"] != strconv.FormatUint(lifecycle.AfterVersion, 10) {
+			if i == 0 && record.ID() != result.AuditEventID || record.Outcome() != outcome || record.ReasonCode() != reason || !record.Changes().Redacted() || attrs["aggregate.before_version"] != strconv.FormatUint(before, 10) || attrs["aggregate.after_version"] != strconv.FormatUint(after, 10) {
 				return invalidAudit()
 			}
 		}
-		if _, err := w.StagedLifecycle(); err != nil {
-			return err
+		if lifecycle != nil {
+			if _, err := w.StagedLifecycle(); err != nil {
+				return err
+			}
 		}
 	}
 	if err := c.persistCapabilityIssuance(w); err != nil {
@@ -589,7 +597,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		before := "0"
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
-		} else if r.plan.scimBulkDenial == 0 {
+		} else if !breakGlassIssueSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

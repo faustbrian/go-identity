@@ -313,7 +313,13 @@ func FuzzDecodeFeaturePlan(f *testing.F) {
 	}
 	f.Add(wire)
 	f.Add([]byte{})
-	bindings := []identity.CommandBinding{s.Binding}
+	breakGlassBinding, _, _, breakGlassPlan := breakGlassIssueFixture(f)
+	wire, err = encodeFeaturePlan(breakGlassBinding, [32]byte{1}, breakGlassPlan)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(wire)
+	bindings := []identity.CommandBinding{s.Binding, breakGlassBinding}
 	// Exercise both persisted email-proof profiles through their real binding.
 	// A valid seed for one must never be interpreted as the other's history.
 	for _, op := range []identity.FeatureOperation{registrationEmailVerificationOperation(), managedEmailVerificationOperation(), managedEmailChangeOperation()} {

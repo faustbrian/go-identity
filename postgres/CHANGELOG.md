@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Commit one exact SSO emergency-recovery capability with a protected issuance
+  audit. The owner must recheck original admission at commit. No organization
+  policy change, lifecycle event, credential disclosure or consumption occurs.
+
 - Let a feature fence the original opaque command in both its apply and
   final commit checks. Existing apply-only custody stays unchanged.
 

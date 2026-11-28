@@ -36,6 +36,10 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
 	denialOnly := p.SCIMBulkDenial != 0
+	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
+	if breakGlassIssue && (proofBase || !validSSOBreakGlassIssueBase(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if p.Feature != nil && p.Feature.Operation.OperationID == scimBulkInvalidChildID && !scimBulkInvalidChildDenialCode(p.SCIMBulkDenial) {
 		return nil, invalidPlan()
 	}
@@ -130,7 +134,8 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	if denialOnly {
+	noLifecycle := denialOnly || breakGlassIssue
+	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
 	if p.OTP != nil && p.Feature.Contributor != otpDescriptor() {
@@ -142,14 +147,14 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.CommandCounters != nil && (p.SubjectType == "" || p.RiskEvidence != nil || p.CommandCounters.PolicyVersion == 0 || p.CommandCounters.Fingerprint == ([32]byte{})) {
 		return nil, invalidPlan()
 	}
-	if p.Feature == nil || fingerprint == ([32]byte{}) || binding.ValidateFor(p.Feature.Operation) != nil || !featureContributorOwns(p.Feature.Contributor, p.Feature.Operation) || !validContributorDescriptor(p.Feature.Contributor) || p.Capability != nil || len(p.Contributors) != count || len(p.Audits) == 0 || len(p.Audits) > 64 || !denialOnly && (p.Lifecycle == nil || !featureEventName(p.Lifecycle.EventType)) || validateRiskPlan(binding, p) != nil {
+	if p.Feature == nil || fingerprint == ([32]byte{}) || binding.ValidateFor(p.Feature.Operation) != nil || !featureContributorOwns(p.Feature.Contributor, p.Feature.Operation) || !validContributorDescriptor(p.Feature.Contributor) || p.Capability != nil || len(p.Contributors) != count || len(p.Audits) == 0 || len(p.Audits) > 64 || !noLifecycle && (p.Lifecycle == nil || !featureEventName(p.Lifecycle.EventType)) || validateRiskPlan(binding, p) != nil {
 		return nil, invalidPlan()
 	}
 	if p.SubjectType != "" && !auditName(p.SubjectType) {
 		return nil, invalidPlan()
 	}
 	l := p.Lifecycle
-	if !denialOnly && p.Feature.Operation.ValidateRecordVersions(l.BeforeVersion, l.AfterVersion) != nil {
+	if !noLifecycle && p.Feature.Operation.ValidateRecordVersions(l.BeforeVersion, l.AfterVersion) != nil {
 		return nil, invalidPlan()
 	}
 	entries := make([][]byte, len(p.Contributors))
@@ -207,6 +212,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if breakGlassIssue {
+		fields["profile"] = cborText(ssoBreakGlassIssueProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		return cborMap(fields), nil
+	}
 	if denialOnly {
 		fields["profile"] = cborText(scimBulkDenialProfile)
 		fields["subject_type"] = cborText(p.SubjectType)

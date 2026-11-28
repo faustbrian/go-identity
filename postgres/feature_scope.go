@@ -66,6 +66,9 @@ func (w Work) FeatureScope(p FeatureExecutionContributor) (identity.CommandBindi
 		return identity.CommandBinding{}, FeatureRegistration{}, LifecyclePlan{}, invalidWork()
 	}
 	if w.state.lifecycle == nil {
+		if breakGlassIssueSelected(w.state.feature) {
+			return w.state.binding, *w.state.feature, LifecyclePlan{}, nil
+		}
 		if w.state.execution != nil && w.state.execution.reservation != nil && w.state.execution.reservation.plan != nil && w.state.execution.reservation.plan.scimBulkDenial != 0 {
 			return w.state.binding, *w.state.feature, LifecyclePlan{}, nil
 		}
