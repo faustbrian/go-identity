@@ -294,6 +294,14 @@ An exact `Idempotency-Key` retry returns the original pending receipt without
 issuing any credential. Retain old custody keys while their mappings are
 recoverable; a key-only retry does not cross policy revisions.
 
+Set `HTTPImpersonationApproval` to opt into
+`POST /v1/impersonation/approve` independently of Request and Start. Supply
+separate approval binding custody keys and reuse the shared administrative
+quota and mapped HTTPS origins where selected. A distinct reviewer submits
+their own ordinary session and CSRF proof, one `Idempotency-Key`, the grant
+ID, expected version and private reason. The exact retry returns the
+original decision without starting impersonation or issuing credentials.
+
 ## Managed SCIM User deactivation
 
 Select `HTTPManagedSCIMUsersPatch` and apply its migration plan, which includes

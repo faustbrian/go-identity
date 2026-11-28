@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mount opt-in keyed HTTPS impersonation approval without enabling Start.
+  Retain the distinct reviewer's original decision for an exact retry.
+
 - Mount opt-in keyed HTTPS impersonation requests without enabling Start.
   Return one pending grant and recover its original receipt on exact retry.
 

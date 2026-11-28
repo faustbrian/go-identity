@@ -46,6 +46,16 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 		}
 		ops = append(ops, request.Operations()...)
 	}
+	if n.keyedApproval != nil {
+		approval, err := impersonationhttp.NewApproveFeature(impersonationhttp.ApproveConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.keyedApproval, Rate: n.admin, MaximumDuration: s.budget,
+		}, n.requiredApprovals)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, approval.Operations()...)
+	}
 	if len(ops) == 0 {
 		return nil, nil
 	}

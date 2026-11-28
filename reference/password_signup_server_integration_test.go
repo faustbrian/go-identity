@@ -35,6 +35,7 @@ import (
 	emailhttp "github.com/faustbrian/go-identity/http/email"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
 	magicpg "github.com/faustbrian/go-identity/magiclink/postgres"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -290,6 +291,7 @@ type signupGraphExtensions struct {
 	impersonationConfigurable     bool
 	impersonationRevocation       bool
 	impersonationKeyedRequest     bool
+	impersonationKeyedApproval    bool
 	passwordSigninLocalization    bool
 	scimManagedUsersDeactivation  bool
 	oauthProxyPreview             bool
@@ -712,7 +714,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = impersonationRevocationPolicy
 	}
 	var impersonationKeyedRequestPolicy *referenceImpersonationKeyedRequestPolicy
-	if extensions.impersonationKeyedRequest {
+	if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 		impersonationKeyedRequestPolicy = &referenceImpersonationKeyedRequestPolicy{}
 		selectedAuthorization = impersonationKeyedRequestPolicy
 	}
@@ -1145,8 +1147,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.impersonationRevocation {
 		configureReferenceImpersonationRevocation(t, &c, origin)
 	}
-	if extensions.impersonationKeyedRequest {
+	if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 		configureReferenceImpersonationKeyedRequest(t, &c, origin)
+	}
+	if extensions.impersonationKeyedApproval {
+		c.HTTPImpersonationApproval = &reference.HTTPImpersonationApprovalConfiguration{
+			KeyedApproval: impersonationpg.KeyedApprovalCustody{
+				ConfigurationID: "reference-impersonation-approval-v1", ActiveKey: "approval-binding-v1",
+				Keys: map[string][]byte{"approval-binding-v1": bytes.Repeat([]byte{0xd6}, 32)},
+			},
+		}
 	}
 	if extensions.passwordRecovery {
 		totp := c.PasswordSignin.TOTP
@@ -1888,6 +1898,12 @@ END $$`); err != nil {
 		t.Fatal("impersonation request OpenAPI selection differs from configured HTTP")
 	}
 	if c.HTTPImpersonationRequest != nil {
+		wantOperations++
+	}
+	if seen["identity.impersonation.approve"] != (c.HTTPImpersonationApproval != nil) {
+		t.Fatal("impersonation approval OpenAPI selection differs from configured HTTP")
+	}
+	if c.HTTPImpersonationApproval != nil {
 		wantOperations++
 	}
 	if c.HTTPAPIKey != nil {
@@ -3276,7 +3292,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
-	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest {
+	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 		native, err := features.Impersonation()
 		if err != nil {
 			t.Fatal("selected native impersonation unavailable", err)
@@ -3284,9 +3300,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		requester, requesterCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-requester")
 		approver, approverCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-approver")
 		target := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-target")
-		if extensions.impersonationKeyedRequest {
+		if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 			proveReferenceImpersonationKeyedRequestHTTP(t, ctx, native, client, network.URL, origin, impersonationKeyedRequestPolicy,
-				requester, approver, requesterCSRF, approverCSRF, target.user)
+				requester, approver, requesterCSRF, approverCSRF, target.user, extensions.impersonationKeyedApproval)
 		} else if extensions.impersonationRevocation {
 			proveReferenceImpersonationRevocationHTTP(t, ctx, native, client, network.URL, origin, impersonationRevocationPolicy,
 				requester, approver, requesterCSRF, approverCSRF, target.user)

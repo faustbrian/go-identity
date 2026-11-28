@@ -159,6 +159,8 @@ type StoreConfiguration struct {
 	HTTPImpersonationRevocation *HTTPImpersonationRevocationConfiguration
 	// HTTPImpersonationRequest independently selects HTTPS pending grant requests.
 	HTTPImpersonationRequest *HTTPImpersonationRequestConfiguration
+	// HTTPImpersonationApproval independently selects HTTPS distinct-reviewer approval.
+	HTTPImpersonationApproval *HTTPImpersonationApprovalConfiguration
 	// Passkey explicitly selects native existing-account passkey workflows.
 	// Nil exposes no passkey handle, route or method; HTTP stays independent.
 	Passkey *PasskeyConfiguration

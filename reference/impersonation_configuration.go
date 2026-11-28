@@ -141,10 +141,33 @@ func (HTTPImpersonationRequestConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+// HTTPImpersonationApprovalConfiguration opts into keyed reviewer approval.
+// Omit origins and quota fields when earlier selections own them; otherwise
+// supply origins and all quota fields. Keep the approval custody keys while
+// their original command results remain recoverable.
+type HTTPImpersonationApprovalConfiguration struct {
+	TrustedOrigins []identityhttp.Origin
+	AdminNamespace string
+	AdminKey       [32]byte
+	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
+	KeyedApproval  impersonationpg.KeyedApprovalCustody
+}
+
+func (HTTPImpersonationApprovalConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("reference.HTTPImpersonationApprovalConfiguration(redacted)"))
+}
+func (HTTPImpersonationApprovalConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (HTTPImpersonationApprovalConfiguration) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
 type impersonationState struct {
 	native            *impersonationpg.Service
 	keyed             *impersonationpg.KeyedStartService
 	keyedRequest      *impersonationpg.KeyedRequestService
+	keyedApproval     *impersonationpg.KeyedApprovalService
 	origins           []identityhttp.Origin
 	cookie            string
 	denial            bool
@@ -164,7 +187,7 @@ func (s *impersonationState) close() {
 
 func validateImpersonationSelection(c StoreConfiguration) error {
 	if c.Impersonation == nil && c.HTTPImpersonation == nil && c.HTTPImpersonationDenial == nil &&
-		c.HTTPImpersonationQuorum == nil && c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil {
+		c.HTTPImpersonationQuorum == nil && c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {
 		return nil
 	}
 	if c.Impersonation == nil || c.OTP == nil || c.Delivery == nil || c.Session == nil || c.PasswordSignin == nil ||
@@ -183,6 +206,9 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 	}
 	if c.HTTPImpersonationRequest != nil && c.HTTPRate == nil {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_request"}
+	}
+	if c.HTTPImpersonationApproval != nil && c.HTTPRate == nil {
+		return identity.InvalidInputError{Field: "reference_http_impersonation_approval"}
 	}
 	if c.Impersonation.Policy.RequiredApprovals() > 1 && !c.Impersonation.Denial {
 		return identity.InvalidInputError{Field: "reference_impersonation_configurable_quorum"}
@@ -238,7 +264,7 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 	}
 	owner := &impersonationState{native: native, denial: n.Denial, requiredApprovals: required}
 	if c.HTTPImpersonation == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
-		c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil {
+		c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {
 		return owner, nil
 	}
 	cookie, err := login.Issuance.Cookie.DeletionAttributes()
@@ -263,13 +289,21 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 		}
 		owner.keyedRequest = request
 	}
+	if transport := c.HTTPImpersonationApproval; transport != nil {
+		approval, err := impersonationpg.NewKeyedApprovalService(native, c.OTP.RequestKeys, transport.KeyedApproval)
+		if err != nil {
+			return nil, fmt.Errorf("reference impersonation keyed approval owner: %w", err)
+		}
+		owner.keyedApproval = approval
+	}
 	return owner, nil
 }
 
 func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationState, rate *httpRateState, org *organizationHTTPState, directory *directorySyncState, scim *managedSCIMCreateState) error {
 	deny, quorum := c.HTTPImpersonationDenial, c.HTTPImpersonationQuorum
 	revoke, request := c.HTTPImpersonationRevocation, c.HTTPImpersonationRequest
-	if deny == nil && quorum == nil && revoke == nil && request == nil {
+	approval := c.HTTPImpersonationApproval
+	if deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
 		return nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_impersonation_denial"}
@@ -277,8 +311,10 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		invalid.Field = "reference_http_impersonation_quorum"
 	} else if deny == nil && revoke != nil {
 		invalid.Field = "reference_http_impersonation_revocation"
-	} else if deny == nil {
+	} else if deny == nil && request != nil {
 		invalid.Field = "reference_http_impersonation_request"
+	} else if deny == nil {
+		invalid.Field = "reference_http_impersonation_approval"
 	}
 	if owner == nil || c.HTTPRate == nil || rate == nil || (deny != nil || quorum != nil) && !owner.denial {
 		return invalid
@@ -335,6 +371,25 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 			options.Namespace, options.Key, options.Denied = request.AdminNamespace, request.AdminKey, request.Denied
 		} else if request.AdminNamespace != "" || request.AdminKey != ([32]byte{}) || request.Denied != nil {
 			return requestInvalid
+		}
+	}
+	if approval != nil {
+		approvalInvalid := identity.InvalidInputError{Field: "reference_http_impersonation_approval"}
+		if owner.keyedApproval == nil {
+			return approvalInvalid
+		}
+		if len(owner.origins) == 0 {
+			if len(approval.TrustedOrigins) == 0 {
+				return approvalInvalid
+			}
+			owner.origins = slices.Clone(approval.TrustedOrigins)
+		} else if len(approval.TrustedOrigins) != 0 {
+			return approvalInvalid
+		}
+		if deny == nil && quorum == nil && revoke == nil && request == nil {
+			options.Namespace, options.Key, options.Denied = approval.AdminNamespace, approval.AdminKey, approval.Denied
+		} else if approval.AdminNamespace != "" || approval.AdminKey != ([32]byte{}) || approval.Denied != nil {
+			return approvalInvalid
 		}
 	}
 	var existing [3]*organizationhttp.AdminRateLimiter

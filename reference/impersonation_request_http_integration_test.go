@@ -50,13 +50,16 @@ func configureReferenceImpersonationKeyedRequest(t *testing.T, c *reference.Stor
 	}
 }
 
-// Named request authority, request-key admission and historical disclosure are
+// Named grant authority, request-key admission and historical disclosure are
 // distinct decisions. None grants another ordinary actor access to this key.
 type referenceImpersonationKeyedRequestPolicy struct {
-	mu      sync.RWMutex
-	actor   identity.UserID
-	target  identity.UserID
-	command identity.CommandID
+	mu              sync.RWMutex
+	actor           identity.UserID
+	target          identity.UserID
+	command         identity.CommandID
+	reviewer        identity.UserID
+	reviewGrant     impersonation.GrantID
+	approvalCommand identity.CommandID
 }
 
 func (p *referenceImpersonationKeyedRequestPolicy) selectRequester(actor, target identity.UserID) {
@@ -71,8 +74,20 @@ func (p *referenceImpersonationKeyedRequestPolicy) selectRecovery(command identi
 	p.command = command
 }
 
+func (p *referenceImpersonationKeyedRequestPolicy) selectApproval(reviewer identity.UserID, grant impersonation.GrantID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reviewer, p.reviewGrant = reviewer, grant
+}
+
+func (p *referenceImpersonationKeyedRequestPolicy) selectApprovalRecovery(command identity.CommandID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.approvalCommand = command
+}
+
 func (p *referenceImpersonationKeyedRequestPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
-	if c.Request.Action != "identity.impersonation.request" {
+	if c.Request.Action != "identity.impersonation.request" && c.Request.Action != "identity.impersonation.approve" {
 		return (referenceImpersonationPolicy{}).Decide(ctx, c)
 	}
 	if err := ctx.Err(); err != nil {
@@ -81,15 +96,23 @@ func (p *referenceImpersonationKeyedRequestPolicy) Decide(ctx context.Context, c
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	r := c.Request
+	approval := r.Action == "identity.impersonation.approve"
+	if approval && p.reviewer == "" {
+		return (referenceImpersonationPolicy{}).Decide(ctx, c)
+	}
+	actor, command, record := p.actor, p.command, string(p.command)
+	if approval {
+		actor, command, record = p.reviewer, p.approvalCommand, string(p.reviewGrant)
+	}
 	denied := authorization.Decision{Outcome: authorization.Deny, Revision: 9}
-	if p.actor == "" || p.target == "" || r.Tenant != otpTenant || c.PolicyRevision != 9 ||
-		r.Subject.Kind != authorization.SubjectUser || r.Subject.ID != authorization.SubjectID(p.actor) {
+	if actor == "" || p.target == "" || r.Tenant != otpTenant || c.PolicyRevision != 9 ||
+		r.Subject.Kind != authorization.SubjectUser || r.Subject.ID != authorization.SubjectID(actor) {
 		return denied, nil
 	}
 	if r.Resource.Type == "identity.request-admission" {
 		admission, _ := r.Resource.Attributes["identity.request.admission"].Bool()
 		method, _ := r.Resource.Attributes["identity.request.method"].String()
-		if r.Resource.ID == "identity.impersonation.request" && admission && method == http.MethodPost {
+		if r.Resource.ID == authorization.ResourceID(r.Action) && admission && method == http.MethodPost {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 		return denied, nil
@@ -98,12 +121,18 @@ func (p *referenceImpersonationKeyedRequestPolicy) Decide(ctx context.Context, c
 		return denied, nil
 	}
 	if recovery, _ := r.Resource.Attributes["identity.command.recovery"].Bool(); recovery {
-		command, _ := r.Resource.Attributes["identity.command.id"].String()
-		record, _ := r.Resource.Attributes["identity.command.record-id"].String()
-		if p.command != "" && command == string(p.command) && record == string(p.command) && c.CorrelationID == string(p.command) {
+		observedCommand, _ := r.Resource.Attributes["identity.command.id"].String()
+		observedRecord, _ := r.Resource.Attributes["identity.command.record-id"].String()
+		if command != "" && observedCommand == string(command) && observedRecord == record && c.CorrelationID == string(command) {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 		return denied, nil
+	}
+	if approval {
+		grant, exactGrant := r.Attributes["impersonation.grant-id"].String()
+		if p.reviewGrant == "" || !exactGrant || grant != string(p.reviewGrant) {
+			return denied, nil
+		}
 	}
 	scope, exactScope := r.Attributes["impersonation.scope"].StringSet()
 	if exactScope && len(scope) == 1 && scope[0] == "profile.read" {
@@ -114,7 +143,7 @@ func (p *referenceImpersonationKeyedRequestPolicy) Decide(ctx context.Context, c
 
 // The caller supplies the existing PostgreSQL/TLS graph and real password/TOTP
 // actors. A pending request must never issue an ordinary or child credential.
-func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, policy *referenceImpersonationKeyedRequestPolicy, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID) {
+func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, policy *referenceImpersonationKeyedRequestPolicy, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID, proveApproval bool) {
 	t.Helper()
 	if native == nil || policy == nil || client == nil || !strings.HasPrefix(base, "https://") {
 		t.Fatal("keyed request acceptance requires the real native owner, selected policy and TLS client")
@@ -154,9 +183,12 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 	const requestReason = "synthetic private support case request through HTTPS"
 	const changedReason = "synthetic different private support case request through HTTPS"
 	const approvalReason = "synthetic private pending-grant observation"
+	const approvalKey = "reference-original-keyed-impersonation-approval"
+	const decisionReason = "synthetic private independent HTTPS approval"
+	const changedDecisionReason = "synthetic different private independent HTTPS approval"
 	assertSecretFree := func(data []byte) {
 		t.Helper()
-		for _, secret := range []string{rawKey, requestReason, changedReason, approvalReason, requester.Bearer.Token(), approver.Bearer.Token(), requesterCSRF, approverCSRF} {
+		for _, secret := range []string{rawKey, requestReason, changedReason, approvalReason, approvalKey, decisionReason, changedDecisionReason, requester.Bearer.Token(), approver.Bearer.Token(), requesterCSRF, approverCSRF} {
 			if bytes.Contains(data, []byte(secret)) {
 				t.Fatal("keyed request response exposed a credential, private reason or request key")
 			}
@@ -239,9 +271,9 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 		"durationSeconds": 600, "requiredApprovals": 1,
 	}
 	const path = "/v1/impersonation/request"
-	assertRejected := func(input any, cookies []*http.Cookie, csrf string, status int, code string) {
+	assertRejectedAt := func(route, key string, input any, cookies []*http.Cookie, csrf string, status int, code string) {
 		t.Helper()
-		response, data := invoke(http.MethodPost, path, input, cookies, csrf, origin, rawKey)
+		response, data := invoke(http.MethodPost, route, input, cookies, csrf, origin, key)
 		var result map[string]json.RawMessage
 		var failure struct {
 			CommitOutcome string `json:"commitOutcome"`
@@ -250,6 +282,10 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 		if response.StatusCode != status || json.Unmarshal(data, &result) != nil || json.Unmarshal(data, &failure) != nil || len(result) != 2 || failure.CommitOutcome != "none" || failure.Error != code || result["commandID"] != nil || result["grant"] != nil {
 			t.Fatal("keyed request rejection leaked correlation or lost safe noncommitted metadata", response.StatusCode)
 		}
+	}
+	assertRejected := func(input any, cookies []*http.Cookie, csrf string, status int, code string) {
+		t.Helper()
+		assertRejectedAt(path, rawKey, input, cookies, csrf, status, code)
 	}
 	assertRejected(body, approverCookies, approverCSRF, http.StatusForbidden, "denied")
 	assertRejected(body, requesterCookies, approverCSRF, http.StatusForbidden, "denied")
@@ -268,17 +304,28 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 			RequiredApprovals int                   `json:"requiredApprovals"`
 		} `json:"grant"`
 	}
+	readGrantMetadata := func(response *http.Response, data []byte, status string, version uint64) requestMetadata {
+		t.Helper()
+		var result requestMetadata
+		var fields, grantFields map[string]json.RawMessage
+		if response.StatusCode != http.StatusOK || json.Unmarshal(data, &result) != nil || json.Unmarshal(data, &fields) != nil || len(fields) != 3 ||
+			json.Unmarshal(fields["grant"], &grantFields) != nil || len(grantFields) != 4 || result.CommitOutcome != "committed" ||
+			result.Grant.Status != status || result.Grant.Version != version || result.Grant.RequiredApprovals != 1 {
+			t.Fatal("keyed HTTPS decision did not return exact safe grant metadata", response.StatusCode)
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil {
+			t.Fatal("keyed HTTPS decision did not return a valid original command identity")
+		}
+		if _, err := identity.ParseCommandID(string(result.Grant.GrantID)); err != nil {
+			t.Fatal("keyed HTTPS decision did not return a valid original grant identity")
+		}
+		return result
+	}
 	readPending := func(response *http.Response, data []byte) requestMetadata {
 		t.Helper()
-		var pending requestMetadata
-		var fields, grantFields map[string]json.RawMessage
-		if response.StatusCode != http.StatusOK || json.Unmarshal(data, &pending) != nil || json.Unmarshal(data, &fields) != nil || len(fields) != 3 ||
-			json.Unmarshal(fields["grant"], &grantFields) != nil || len(grantFields) != 4 || pending.CommitOutcome != "committed" ||
-			pending.Grant.GrantID != impersonation.GrantID(pending.CommandID) || pending.Grant.Status != "pending_approval" || pending.Grant.Version != 1 || pending.Grant.RequiredApprovals != 1 {
-			t.Fatal("keyed HTTPS request did not return exact safe pending-grant metadata", response.StatusCode)
-		}
-		if _, err := identity.ParseCommandID(string(pending.CommandID)); err != nil {
-			t.Fatal("keyed HTTPS request did not return a valid original command identity")
+		pending := readGrantMetadata(response, data, "pending_approval", 1)
+		if pending.Grant.GrantID != impersonation.GrantID(pending.CommandID) {
+			t.Fatal("keyed HTTPS request separated its original command and pending grant")
 		}
 		return pending
 	}
@@ -301,8 +348,11 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 		t.Fatal("conflicting intent or rejected authority changed the original keyed request")
 	}
 
-	// Native preparation observes the exact persisted pending grant without
-	// executing approval or introducing another HTTP feature into this proof.
+	if proveApproval {
+		policy.selectApproval(originalApprover.Principal.UserID, pending.Grant.GrantID)
+	}
+	// Native preparation independently observes the exact persisted pending
+	// grant without executing an approval.
 	approvalID, err := identity.NewCommandID()
 	if err != nil {
 		t.Fatal("cannot generate independent pending-grant observation identity")
@@ -320,6 +370,39 @@ func proveReferenceImpersonationKeyedRequestHTTP(t *testing.T, ctx context.Conte
 	binding, err := prepared.Binding()
 	if err != nil || binding.CommandID != approvalID || binding.TenantID != otpTenant || identity.UserID(binding.ActorID) != originalApprover.Principal.UserID || binding.UserID != target || binding.RecordID != string(pending.Grant.GrantID) || binding.OperationID != "identity.impersonation.approve" {
 		t.Fatal("pending grant did not retain its exact tenant, target and independent administrator boundary")
+	}
+	if proveApproval {
+		const approvalPath = "/v1/impersonation/approve"
+		decision := map[string]any{"grantID": pending.Grant.GrantID, "expectedVersion": uint64(1), "reason": decisionReason}
+		assertRejectedAt(approvalPath, approvalKey, decision, requesterCookies, requesterCSRF, http.StatusForbidden, "denied")
+		assertRejectedAt(approvalPath, approvalKey, decision, approverCookies, requesterCSRF, http.StatusForbidden, "denied")
+		foreign, _ := invoke(http.MethodPost, approvalPath, decision, approverCookies, approverCSRF, "https://foreign.example.invalid", approvalKey)
+		if foreign.StatusCode != http.StatusForbidden {
+			t.Fatal("foreign Origin did not reject independent approval")
+		}
+		response, data := invoke(http.MethodPost, approvalPath, decision, approverCookies, approverCSRF, origin, approvalKey)
+		approved := readGrantMetadata(response, data, "approved", 2)
+		if approved.CommandID == pending.CommandID || approved.Grant.GrantID != pending.Grant.GrantID {
+			t.Fatal("keyed HTTPS approval lost its distinct command or original pending grant")
+		}
+		policy.selectApprovalRecovery(approved.CommandID)
+		response, data = invoke(http.MethodPost, approvalPath, decision, approverCookies, approverCSRF, origin, approvalKey)
+		if replay := readGrantMetadata(response, data, "approved", 2); replay != approved {
+			t.Fatal("exact approval retry after advancement replaced the original committed decision")
+		}
+		changedDecision := map[string]any{"grantID": pending.Grant.GrantID, "expectedVersion": uint64(1), "reason": changedDecisionReason}
+		assertRejectedAt(approvalPath, approvalKey, changedDecision, approverCookies, approverCSRF, http.StatusConflict, "conflict")
+		assertRejectedAt(approvalPath, approvalKey, decision, requesterCookies, requesterCSRF, http.StatusForbidden, "denied")
+		assertRejectedAt(approvalPath, approvalKey, decision, approverCookies, requesterCSRF, http.StatusForbidden, "denied")
+		response, data = invoke(http.MethodPost, approvalPath, decision, approverCookies, approverCSRF, origin, approvalKey)
+		if replay := readGrantMetadata(response, data, "approved", 2); replay != approved {
+			t.Fatal("conflicting or rejected approval replaced the original committed decision")
+		}
+		// Grant advancement cannot rewrite the original Request receipt.
+		response, data = invoke(http.MethodPost, path, body, requesterCookies, requesterCSRF, origin, rawKey)
+		if replay := readPending(response, data); replay != pending {
+			t.Fatal("independent approval rewrote the original pending Request receipt")
+		}
 	}
 	if !reflect.DeepEqual(readOriginal(requesterCookies), originalRequester) || !reflect.DeepEqual(readOriginal(approverCookies), originalApprover) {
 		t.Fatal("keyed request, retries or rejected authority changed an original administrator session")
