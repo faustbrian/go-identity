@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define the native typed Request result as the original pending Grant, not
+  its current lifecycle state or authority to activate.
+
 - Allow an explicitly selected no-approval policy to construct bounded direct
   activation metadata without a pending version or any approval decision.
 
