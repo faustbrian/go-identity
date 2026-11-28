@@ -6,9 +6,9 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261123113741-94b876278a93
-	github.com/faustbrian/go-identity/http v0.0.0-20261128130201-aea560018845
+	github.com/faustbrian/go-identity/http v0.0.0-20261128132240-42937fc38535
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261128121103-61541d843dfd
-	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128124931-f3ba2a858177
+	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128132240-42937fc38535
 	github.com/faustbrian/go-identity/session v0.0.0-20261126235901-19a81db3fa1c
 )
 

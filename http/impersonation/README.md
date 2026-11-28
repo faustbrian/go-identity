@@ -9,6 +9,18 @@ before composing native services for the selected routes. Select
 import this adapter. Select `NewDenyFeature` for denial alone or
 `NewStartStopDenyFeature` for all three on the same ingress.
 
+## Request a grant
+
+Select `NewRequestFeature` for the selected native positive approval count.
+Send `POST /v1/impersonation/request` with the original administrator cookie,
+stored `X-CSRF-Token`, exact mapped `Origin`, and one `Idempotency-Key`.
+Send only `targetID`, `scope`, `reason`, `durationSeconds` (1–900), and
+`requiredApprovals` (the configured count). A successful request creates
+version 1 of a pending grant; its ID is also the command ID. An exact retry
+with the same key returns the original metadata after current authorization
+and quota admission. Changed intent conflicts. The route never issues a
+credential or returns the private reason or retry key.
+
 ## Revoke a grant
 
 Select `NewRevokeFeature` for fixed-one approvals or

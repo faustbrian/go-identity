@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in keyed HTTPS requests for pending impersonation grants. Exact
+  authorized retries recover the same receipt without issuing a credential.
+
 - Expose opt-in HTTPS grant revocation for fixed and configurable approval
   profiles. Return only bound terminal status, version and command metadata;
   do not issue, clear or expose credentials or disclose the private reason.
