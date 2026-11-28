@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Issue an explicit SSO recovery pre-auth flow bound to one capability,
+  organization, recipient and policy revision. It uses a distinct strict
+  cookie and cannot be projected or consumed as an ordinary login flow.
+
 - Represent SSO emergency recovery as a separate, non-ordinary session value
   for one organization and revision. Its original short lifetime cannot
   extend the pre-authentication or capability deadline.

@@ -72,7 +72,7 @@ type PreAuthIssuer struct {
 // NewPreAuthIssuer validates trusted composition without IO or entropy. The
 // durable executor must independently enforce the identical selected profile.
 func NewPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig) (*PreAuthIssuer, error) {
-	if c.Cookie.name != "__Host-identity_flow" || c.Action == samlFrontchannelAction {
+	if c.Cookie.name != "__Host-identity_flow" || c.Action == samlFrontchannelAction || c.Purpose == PreAuthSSORecovery {
 		return nil, ErrInvalidIssuer
 	}
 	return newPreAuthIssuer(executor, c, FrontchannelCookiePolicy{}, PreAuthProviderBinding{}, PreAuthIssueOperation())
@@ -108,12 +108,17 @@ func newPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, f
 	// calling the clock or generating credential bytes during construction.
 	remember, _ := ResolveRememberPolicy(BrowserSession, LifetimeConfig{Default: BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute})
 	input := PreAuthPrepareInput{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "configuration", CorrelationID: "configuration", Remember: remember}
-	if c.Purpose == PreAuthPhonePasswordRecovery {
+	var recovery SSORecoveryPreAuthScope
+	switch c.Purpose {
+	case PreAuthPhonePasswordRecovery:
 		input.Remember = RememberPolicy{}
 		input.IdentifierBinding = [32]byte{1}
+	case PreAuthSSORecovery:
+		input.Remember = RememberPolicy{}
+		recovery = SSORecoveryPreAuthScope{OrganizationID: "configuration", RecipientID: "configuration", PolicyVersion: 1, CapabilityID: "configuration"}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	command, err := s.original(input, "AQEBAQEBAQEBAQEBAQEBAQ", [32]byte{1}, stamp, TokenDigest{KeyVersion: c.LookupKey.state.version, Sum: [32]byte{1}})
+	command, err := s.original(input, "AQEBAQEBAQEBAQEBAQEBAQ", [32]byte{1}, stamp, TokenDigest{KeyVersion: c.LookupKey.state.version, Sum: [32]byte{1}}, recovery)
 	if err != nil || s.binding(command).ValidateFor(s.operation) != nil {
 		return nil, ErrInvalidIssuer
 	}
@@ -137,13 +142,13 @@ type preparedPreAuthState struct {
 // clock and is never refreshed by retries or final-session remember policy.
 // No durable work, authentication, policy callback or proof consumption occurs.
 func (s *PreAuthIssuer) Prepare(input PreAuthPrepareInput) (PreparedPreAuthIssuance, error) {
-	if s != nil && s.provider.Mode == PreAuthProviderRedirect {
+	if s != nil && (s.provider.Mode == PreAuthProviderRedirect || s.config.Purpose == PreAuthSSORecovery) {
 		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
 	}
-	return s.prepare(input, "", nil)
+	return s.prepare(input, "", nil, SSORecoveryPreAuthScope{})
 }
 
-func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTransactionID, exact *identity.CommandBinding) (out PreparedPreAuthIssuance, err error) {
+func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTransactionID, exact *identity.CommandBinding, recovery SSORecoveryPreAuthScope) (out PreparedPreAuthIssuance, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = PreparedPreAuthIssuance{}, ErrIssuerUnavailable
@@ -158,7 +163,7 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if validationID == "" {
 		validationID = "AQEBAQEBAQEBAQEBAQEBAQ"
 	}
-	command, err := s.original(input, validationID, [32]byte{1}, now, placeholder)
+	command, err := s.original(input, validationID, [32]byte{1}, now, placeholder, recovery)
 	if err != nil {
 		return out, ErrInvalidIssuance
 	}
@@ -180,7 +185,7 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if err != nil {
 		return out, err
 	}
-	command, err = s.original(input, id, nonce, now, placeholder)
+	command, err = s.original(input, id, nonce, now, placeholder, recovery)
 	if err != nil {
 		return out, err
 	}
@@ -188,24 +193,27 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if err != nil {
 		return out, err
 	}
-	if s.provider.Mode == 0 {
+	switch {
+	case s.config.Purpose == PreAuthSSORecovery:
+		spec.Cookie, err = token.SSORecoveryPreAuthDigest(s.config.LookupKey, spec.Binding, recovery)
+	case s.provider.Mode == 0:
 		spec.Cookie, err = token.PreAuthDigest(s.config.LookupKey, spec.Binding)
-	} else {
+	default:
 		spec.Cookie, err = token.ProviderPreAuthDigest(s.config.LookupKey, spec.Binding, s.provider)
 	}
 	if err != nil {
 		return out, err
 	}
-	command.Record, err = s.newPreAuthRecord(spec)
+	command.Record, err = s.newPreAuthRecord(spec, recovery)
 	if err != nil {
 		return out, err
 	}
 	return PreparedPreAuthIssuance{state: &preparedPreAuthState{owner: s, command: command, token: token}}, nil
 }
 
-func (s *PreAuthIssuer) original(i PreAuthPrepareInput, id identity.PreAuthTransactionID, nonce [32]byte, now time.Time, digest TokenDigest) (PreAuthIssueCommand, error) {
+func (s *PreAuthIssuer) original(i PreAuthPrepareInput, id identity.PreAuthTransactionID, nonce [32]byte, now time.Time, digest TokenDigest, recovery SSORecoveryPreAuthScope) (PreAuthIssueCommand, error) {
 	c := s.config
-	record, err := s.newPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1})
+	record, err := s.newPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1}, recovery)
 	return PreAuthIssueCommand{CommandID: i.CommandID, CorrelationID: strings.Clone(i.CorrelationID), Record: record}, err
 }
 

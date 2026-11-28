@@ -73,7 +73,7 @@ func (s *PreAuthIssuer) PrepareOneTapStart(binding identity.CommandBinding, reme
 		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
 	}
 	input := PreAuthPrepareInput{CommandID: binding.CommandID, TenantID: binding.TenantID, CorrelationID: binding.CorrelationID, Remember: remember}
-	return s.prepare(input, id, &binding)
+	return s.prepare(input, id, &binding, SSORecoveryPreAuthScope{})
 }
 
 func newProviderPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, selected PreAuthProviderBinding, operation identity.FeatureOperation) (*PreAuthIssuer, error) {
@@ -86,7 +86,16 @@ func newProviderPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerC
 	return newPreAuthIssuer(executor, c, FrontchannelCookiePolicy{}, selected, operation)
 }
 
-func (s *PreAuthIssuer) newPreAuthRecord(spec PreAuthTransactionSpec) (PreAuthTransaction, error) {
+func (s *PreAuthIssuer) newPreAuthRecord(spec PreAuthTransactionSpec, recovery SSORecoveryPreAuthScope) (PreAuthTransaction, error) {
+	if s.config.Purpose == PreAuthSSORecovery {
+		if s.provider != (PreAuthProviderBinding{}) {
+			return PreAuthTransaction{}, ErrInvalidPreAuthTransaction
+		}
+		return NewSSORecoveryPreAuthTransaction(SSORecoveryPreAuthTransactionSpec{Transaction: spec, Scope: recovery})
+	}
+	if recovery != (SSORecoveryPreAuthScope{}) {
+		return PreAuthTransaction{}, ErrInvalidPreAuthTransaction
+	}
 	if s.provider.Mode == 0 {
 		return NewPreAuthTransaction(spec)
 	}
@@ -94,6 +103,10 @@ func (s *PreAuthIssuer) newPreAuthRecord(spec PreAuthTransactionSpec) (PreAuthTr
 }
 
 func (s *PreAuthIssuer) projectPreAuthRecord(record PreAuthTransaction) (PreAuthTransactionSpec, error) {
+	if s.config.Purpose == PreAuthSSORecovery {
+		profile, err := record.SSORecoveryBindings()
+		return profile.Transaction, err
+	}
 	if s.provider.Mode == 0 {
 		return record.Bindings()
 	}
@@ -105,6 +118,13 @@ func (s *PreAuthIssuer) projectPreAuthRecord(record PreAuthTransaction) (PreAuth
 }
 
 func (s *PreAuthIssuer) checkPreAuthRecord(record PreAuthTransaction, now time.Time, spec PreAuthTransactionSpec) error {
+	if s.config.Purpose == PreAuthSSORecovery {
+		profile, err := record.SSORecoveryBindings()
+		if err != nil {
+			return ErrPreAuthDenied
+		}
+		return record.CheckSSORecovery(now, spec.Binding, profile.Scope, spec.Cookie)
+	}
 	if s.provider.Mode == 0 {
 		return record.Check(now, spec.Binding, spec.Cookie)
 	}

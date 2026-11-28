@@ -92,7 +92,7 @@ func (t Token) ProviderPreAuthDigest(k DigestKey, binding PreAuthBinding, select
 	if !validProviderPreAuthProfile(binding.Intent, selected) {
 		return TokenDigest{}, ErrInvalidPreAuthTransaction
 	}
-	return t.preAuthDigest(k, binding, selected)
+	return t.preAuthDigest(k, binding, selected, SSORecoveryPreAuthScope{})
 }
 
 func validProviderPreAuthProfile(intent PreAuthIntent, selected PreAuthProviderBinding) bool {
