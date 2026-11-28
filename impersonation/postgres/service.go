@@ -292,30 +292,9 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 	if err != nil {
 		return PreparedCommand{}, identity.ForbiddenError{}
 	}
-	var observed grantRecord
-	var configurable *configurableGrantRecord
-	if s.quorumMode == configurableApprovalStorage {
-		selected, readErr := observeConfigurableGrant(bounded, s.pool, spec.TenantID, input.GrantID)
-		err = readErr
-		observed, configurable = selected.grantRecord, &selected
-	} else {
-		observed, err = observeGrant(bounded, s.pool, spec.TenantID, input.GrantID)
-	}
+	observed, configurable, original, err := s.observeReviewGrant(bounded, spec.TenantID, input.GrantID, spec.UserID)
 	if err != nil {
 		return PreparedCommand{}, err
-	}
-	if observed.requester == spec.UserID || observed.target == spec.UserID {
-		return PreparedCommand{}, identity.ForbiddenError{}
-	}
-	original, err := openRequest(bounded, s.config.Envelopes, observed.tenant, observed.id, observed.requester, observed.target, observed.digest, observed.payload)
-	if err != nil {
-		return PreparedCommand{}, err
-	}
-	if original.request.Policy() != s.config.Policy {
-		return PreparedCommand{}, identity.ForbiddenError{}
-	}
-	if configurable != nil && configurable.requiredApprovals != original.request.Policy().RequiredApprovals() {
-		return PreparedCommand{}, identity.UnavailableError{}
 	}
 	binding := s.binding(approveAction, input.CommandID, input.GrantID, spec.TenantID, spec.UserID, observed.target)
 	if err := s.authorize(bounded, binding, original.request.Scope()); err != nil {
@@ -347,6 +326,38 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 		observed: observed, configurableGrant: configurable, payload: sealed, reason: input.Reason, approver: participant}, input.Network)
 }
 
+// observeReviewGrant opens original request authority for the distinct reviewer.
+// Current lifecycle and expected-predecessor admission belong to fresh prepare,
+// not this immutable-scope read used also before historical keyed recovery.
+func (s *Service) observeReviewGrant(ctx context.Context, tenant identity.TenantID, grant impersonation.GrantID, reviewer identity.UserID) (grantRecord, *configurableGrantRecord, originalRequest, error) {
+	var observed grantRecord
+	var configurable *configurableGrantRecord
+	var err error
+	if s.quorumMode == configurableApprovalStorage {
+		selected, readErr := observeConfigurableGrant(ctx, s.pool, tenant, grant)
+		observed, configurable, err = selected.grantRecord, &selected, readErr
+	} else {
+		observed, err = observeGrant(ctx, s.pool, tenant, grant)
+	}
+	if err != nil {
+		return grantRecord{}, nil, originalRequest{}, err
+	}
+	if observed.requester == reviewer || observed.target == reviewer {
+		return grantRecord{}, nil, originalRequest{}, identity.ForbiddenError{}
+	}
+	original, err := openRequest(ctx, s.config.Envelopes, observed.tenant, observed.id, observed.requester, observed.target, observed.digest, observed.payload)
+	if err != nil {
+		return grantRecord{}, nil, originalRequest{}, err
+	}
+	if original.request.Policy() != s.config.Policy {
+		return grantRecord{}, nil, originalRequest{}, identity.ForbiddenError{}
+	}
+	if configurable != nil && configurable.requiredApprovals != original.request.Policy().RequiredApprovals() {
+		return grantRecord{}, nil, originalRequest{}, identity.UnavailableError{}
+	}
+	return observed, configurable, original, nil
+}
+
 func (s *Service) binding(action string, id identity.CommandID, grantID impersonation.GrantID, tenant identity.TenantID, actor, target identity.UserID) identity.CommandBinding {
 	op, _ := approvalOperation(action)
 	return identity.CommandBinding{CommandID: id, TenantID: tenant, UserID: target, ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: string(grantID), PolicyID: s.config.Policy.ID(), PolicyVersion: s.config.Policy.Version(), SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: string(id)}
@@ -361,9 +372,10 @@ func (s *Service) authorize(ctx context.Context, binding identity.CommandBinding
 	if err != nil {
 		return err
 	}
-	if binding.OperationID == approveAction && s.quorumMode == configurableApprovalStorage {
-		caller.Request.Attributes["impersonation.grant-id"] = authorization.StringValue(binding.RecordID)
-	}
+	return s.authorizeDecision(ctx, caller)
+}
+
+func (s *Service) authorizeDecision(ctx context.Context, caller authorization.DecisionContext) error {
 	decision, err := s.config.Authorization.Decide(ctx, caller)
 	if ctx.Err() != nil {
 		return ctx.Err()

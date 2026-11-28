@@ -22,6 +22,9 @@ func (p *approvalPhase) PrepareRequestKey(ctx context.Context, b kernel.RequestK
 	if p.keyedRequest != nil {
 		return p.keyedRequest.prepare(ctx, b, intent)
 	}
+	if p.keyedApproval != nil {
+		return p.keyedApproval.prepare(ctx, b, intent)
+	}
 	if p.keyed == nil {
 		return nil, identity.ForbiddenError{}
 	}
@@ -71,6 +74,9 @@ func sealKeyedImpersonationBinding(ctx context.Context, custody *envelope.Servic
 func (p *approvalPhase) RestoreRequestKey(ctx context.Context, b kernel.RequestKeyPreparationBinding, wire []byte) (identity.CommandBinding, error) {
 	if p.keyedRequest != nil {
 		return p.keyedRequest.restore(ctx, b, wire)
+	}
+	if p.keyedApproval != nil {
+		return p.keyedApproval.restore(ctx, b, wire)
 	}
 	var zero identity.CommandBinding
 	if p.keyed == nil || ctx == nil || len(wire) == 0 || len(wire) > maxKeyedStartBinding+4096 {

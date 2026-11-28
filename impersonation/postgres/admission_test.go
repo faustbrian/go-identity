@@ -34,6 +34,11 @@ func TestDecisionBindsAdministratorTargetAndRequestedScope(t *testing.T) {
 		if !ok || !slices.Equal(permissions, []string{"address.read", "profile.read"}) {
 			t.Fatal("decision was made without the selected permissions")
 		}
+		if name == approveAction {
+			if grant, _ := caller.Request.Attributes["impersonation.grant-id"].String(); grant != binding.RecordID {
+				t.Fatal("approval decision omitted the exact named grant")
+			}
+		}
 		binding.ActorID = identity.ActorID(binding.UserID)
 		if _, err := actorDecision(binding, scope, now); err == nil {
 			t.Fatal("target authority substituted for the administrator")

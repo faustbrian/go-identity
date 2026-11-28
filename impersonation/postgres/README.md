@@ -92,6 +92,22 @@ not permission to execute it again. No result issues a child credential.
 Use `RequestWithAdmission` to apply the caller's shared quota once before
 looking up the key, with the current ordinary actor and exact target policy.
 
+## Opt in to keyed Approval
+
+Construct `NewKeyedApprovalService` with the same kernel preparation history
+as keyed Request and the selected native positive-approval profile. Set a
+stable approval custody configuration and retain its encryption keys while
+existing mappings may be recovered. `Approve` takes the original reviewer's
+ordinary session and CSRF proof, the exact grant and expected predecessor,
+the private reason, and the retry key. Authorization names the exact grant,
+original scope and target for both fixed-one and configurable quorum.
+
+Only the original acknowledged invocation can apply that decision. An exact
+retry returns its original receipt, even if another reviewer has advanced the
+grant. Changed intent conflicts; a stale attempt with a new key cannot append
+another decision. `ApproveWithAdmission` adds one current reviewer quota
+check before looking up the key. No outcome issues a child credential.
+
 ## Opt in to pending denial
 
 Apply `DenialMigrationSource{}` through version 9 before enabling

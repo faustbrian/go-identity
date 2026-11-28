@@ -57,7 +57,7 @@ func actorDecision(binding identity.CommandBinding, scope impersonation.Scope, n
 		return authorization.DecisionContext{}, impersonation.ErrInvalidInput
 	}
 	attributes := authorization.Attributes{scopeAttribute: authorization.StringSetValue(permissions)}
-	if binding.OperationID == denyAction {
+	if binding.OperationID == approveAction || binding.OperationID == denyAction {
 		attributes["impersonation.grant-id"] = authorization.StringValue(binding.RecordID)
 	}
 	return authorization.DecisionContext{

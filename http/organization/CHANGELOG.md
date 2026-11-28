@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add exact impersonation-approve admission on the existing atomic
+  administrative quota shared with request and revoke. Preserve shared actor,
+  tenant and trusted full-IP budgets, exact denial auditing and bounded retry
+  hints without granting approval authority or broadening other admission.
+
 - Add exact impersonation-request admission on the existing atomic
   administrative quota shared with impersonation revoke. Preserve canonical
   actor, tenant and trusted full-IP debits, exact denial auditing and fail-closed

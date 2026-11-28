@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Correlate a distinct reviewer's approval with its exact original grant,
+  predecessor and reason. Same-key recovery keeps the original decision
+  after later approvals. Fixed-one policy now receives the exact grant ID.
+
 - Correlate pending grant requests with an idempotency key. Exact retries
   recover the original grant and never refresh its preparation or issue a
   child credential. Optional transport admission uses the current ordinary

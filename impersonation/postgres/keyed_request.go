@@ -35,7 +35,11 @@ func (KeyedRequestCustody) MarshalText() ([]byte, error) { return nil, session.E
 
 // KeyedRequestService uses the existing request-key mapping and journal for
 // an exact pending grant request. It never grants or issues a child session.
-type KeyedRequestService struct {
+type KeyedRequestService struct{ keyedGrantOwner }
+
+// keyedGrantOwner holds the shared non-issuing request-key custody. Request
+// and approval select distinct operations and authenticated ciphertext domains.
+type keyedGrantOwner struct {
 	native          *Service
 	requestKeys     kernel.RequestKeyConfig
 	custody         *envelope.Service
@@ -54,27 +58,36 @@ func (KeyedRequestService) MarshalText() ([]byte, error) { return nil, session.E
 // positive-approval profile. Install the kernel request-key and preparation
 // migrations before use. The constructor does not access the database.
 func NewKeyedRequestService(native *Service, keys kernel.RequestKeyConfig, custody KeyedRequestCustody) (*KeyedRequestService, error) {
+	owner, err := newKeyedGrantOwner(native, keys, custody)
+	if err != nil {
+		return nil, err
+	}
+	return &KeyedRequestService{keyedGrantOwner: owner}, nil
+}
+
+func newKeyedGrantOwner(native *Service, keys kernel.RequestKeyConfig, custody KeyedRequestCustody) (keyedGrantOwner, error) {
+	var zero keyedGrantOwner
 	if native == nil || keys.Policy.PolicyVersion != native.config.Policy.Version() ||
 		!validStorageID(custody.ConfigurationID) || !validStorageID(custody.ActiveKey) ||
 		len(custody.Keys) > 16 || len(custody.Keys[custody.ActiveKey]) != 32 {
-		return nil, impersonation.ErrInvalidInput
+		return zero, impersonation.ErrInvalidInput
 	}
 	for _, key := range custody.Keys {
 		if len(key) != 32 || [32]byte(key) == ([32]byte{}) {
-			return nil, impersonation.ErrInvalidInput
+			return zero, impersonation.ErrInvalidInput
 		}
 	}
 	local, err := keyring.New(custody.Keys)
 	if err != nil {
-		return nil, impersonation.ErrInvalidInput
+		return zero, impersonation.ErrInvalidInput
 	}
 	sealer, err := envelope.NewService(local)
 	if err != nil {
-		return nil, impersonation.ErrInvalidInput
+		return zero, impersonation.ErrInvalidInput
 	}
-	s := &KeyedRequestService{native: native, requestKeys: keys, custody: sealer, configurationID: custody.ConfigurationID, activeKey: custody.ActiveKey}
+	s := keyedGrantOwner{native: native, requestKeys: keys, custody: sealer, configurationID: custody.ConfigurationID, activeKey: custody.ActiveKey}
 	if _, err := s.coordinator(&approvalPhase{service: native}); err != nil {
-		return nil, impersonation.ErrInvalidInput
+		return zero, impersonation.ErrInvalidInput
 	}
 	return s, nil
 }
@@ -174,56 +187,50 @@ func (s *KeyedRequestService) authorizeQuotaAttempt(ctx context.Context, scope k
 	if caller.Validate() != nil {
 		return identity.ForbiddenError{}
 	}
-	decision, err := s.native.config.Authorization.Decide(ctx, caller)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		return identity.UnavailableError{}
-	}
-	if decision.Outcome != authorization.Allow || decision.Revision != caller.PolicyRevision {
-		return identity.ForbiddenError{}
-	}
-	return nil
+	return s.native.authorizeDecision(ctx, caller)
 }
 
 func (s *KeyedRequestService) recover(ctx context.Context, c *kernel.Coordinator, phase *approvalPhase, original identity.CommandBinding, input KeyedRequestInput) (identity.CommandResult, error) {
+	return s.recoverGrant(ctx, c, phase, phase.keyedRequest.scope, keyedRequestRegistration(), original, input.Authentication, input.Scope)
+}
+
+func (s *keyedGrantOwner) recoverGrant(ctx context.Context, c *kernel.Coordinator, phase *approvalPhase, scope kernel.RequestKeyScope, feature kernel.FeatureRegistration, original identity.CommandBinding, auth Authentication, permissions impersonation.Scope) (identity.CommandResult, error) {
 	var zero identity.CommandResult
-	if err := s.native.authorize(ctx, original, input.Scope); err != nil {
+	if err := s.native.authorize(ctx, original, permissions); err != nil {
 		return zero, err
 	}
-	if err := s.native.requireActor(ctx, input.Authentication, original); err != nil {
+	if err := s.native.requireActor(ctx, auth, original); err != nil {
 		return zero, err
 	}
 	query := identity.RecoveryQuery{CommandID: original.CommandID, TenantID: original.TenantID, UserID: original.UserID,
 		ActorID: original.ActorID, ActorKind: original.ActorKind, OperationID: original.OperationID, RecordID: original.RecordID}
-	caller := s.caller(phase.keyedRequest.scope, "identity.user", string(original.UserID), original.CorrelationID)
-	result, err := c.RecoverPreparedFeatureCommand(ctx, query, caller, keyedRequestRegistration(), phase)
+	caller := s.caller(scope, "identity.user", string(original.UserID), original.CorrelationID)
+	result, err := c.RecoverPreparedFeatureCommand(ctx, query, caller, feature, phase)
 	if result.Outcome == identity.CommitOutcomeInvalid {
 		return zero, err
 	}
 	if result.Binding != original || result.Validate() != nil {
 		return zero, identity.ForbiddenError{}
 	}
-	if authErr := s.native.requireActor(ctx, input.Authentication, original); authErr != nil {
+	if authErr := s.native.requireActor(ctx, auth, original); authErr != nil {
 		return zero, authErr
 	}
 	return result, err
 }
 
-func (s *KeyedRequestService) caller(scope kernel.RequestKeyScope, resourceType, resourceID, correlation string) authorization.DecisionContext {
+func (s *keyedGrantOwner) caller(scope kernel.RequestKeyScope, resourceType, resourceID, correlation string) authorization.DecisionContext {
 	return authorization.DecisionContext{
 		PolicyRevision: authorization.Revision(s.native.config.Policy.Version()), CorrelationID: correlation,
 		Request: authorization.Request{
 			Subject: authorization.Subject{Kind: scope.ActorKind, ID: authorization.SubjectID(scope.ActorID)},
-			Action:  authorization.Action(requestAction), Tenant: authorization.TenantID(scope.TenantID),
+			Action:  authorization.Action(scope.RouteID), Tenant: authorization.TenantID(scope.TenantID),
 			Resource:    authorization.Resource{Type: authorization.ResourceType(resourceType), ID: authorization.ResourceID(resourceID)},
 			Environment: authorization.Environment{Time: s.native.config.Session.Validation.Clock.Now().UTC()},
 		},
 	}
 }
 
-func (s *KeyedRequestService) coordinator(phase *approvalPhase) (*kernel.Coordinator, error) {
+func (s *keyedGrantOwner) coordinator(phase *approvalPhase) (*kernel.Coordinator, error) {
 	registry, err := s.native.registry(phase)
 	if err != nil {
 		return nil, err
