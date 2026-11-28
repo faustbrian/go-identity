@@ -62,6 +62,16 @@ func NewKeyedApprovalService(native *Service, keys kernel.RequestKeyConfig, cust
 	return &KeyedApprovalService{keyedGrantOwner: owner}, nil
 }
 
+// RequiredApprovals returns the immutable selected positive quorum for this
+// owner. Transport composition must match it before projecting approval status.
+// Nil or zero services return zero; this method authorizes no decision.
+func (s *KeyedApprovalService) RequiredApprovals() int {
+	if s == nil || s.native == nil {
+		return 0
+	}
+	return s.native.config.Policy.RequiredApprovals()
+}
+
 // Approve returns the original outcome for a matching key and current named
 // grant/recovery authority. Only the acknowledged preparation winner executes
 // the versioned write; a retained key never invokes fresh approval admission.

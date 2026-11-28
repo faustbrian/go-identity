@@ -54,6 +54,9 @@ func TestImpersonationKeyedApprovalOriginalReceiptAndRestartPostgres(t *testing.
 		Keys: map[string][]byte{"m24-approval-v1": bytes.Repeat([]byte{97}, 32)},
 	}
 	service := m24Must(NewKeyedApprovalService(native, keys, custody))
+	if service.RequiredApprovals() != 1 || (*KeyedApprovalService)(nil).RequiredApprovals() != 0 {
+		t.Fatal("approval service did not expose only its actual selected quorum")
+	}
 	const rawKey = "m24-original-distinct-grant-approval"
 	input := KeyedApprovalInput{
 		Authentication: reviewer, GrantID: grantID, ExpectedVersion: 1,
@@ -245,6 +248,9 @@ func TestImpersonationKeyedApprovalPartialReceiptAfterLaterReviewerPostgres(t *t
 		Keys: map[string][]byte{"m24-approval-v1": bytes.Repeat([]byte{97}, 32)},
 	}
 	service := m24Must(NewKeyedApprovalService(native, keys, custody))
+	if service.RequiredApprovals() != 2 {
+		t.Fatal("approval service did not expose its selected two-reviewer quorum")
+	}
 	firstInput := KeyedApprovalInput{
 		Authentication: firstReviewer, GrantID: grantID, ExpectedVersion: 1,
 		Reason: m24Must(impersonation.NewReason("private first distinct approval")), Network: "192.0.2.12",

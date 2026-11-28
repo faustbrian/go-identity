@@ -5,6 +5,7 @@
 - Correlate a distinct reviewer's approval with its exact original grant,
   predecessor and reason. Same-key recovery keeps the original decision
   after later approvals. Fixed-one policy now receives the exact grant ID.
+  Expose the native approval quorum so transport cannot misstate the result.
 
 - Correlate pending grant requests with an idempotency key. Exact retries
   recover the original grant and never refresh its preparation or issue a
