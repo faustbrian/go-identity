@@ -37,7 +37,7 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
 	denialOnly := p.SCIMBulkDenial != 0
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
-	if breakGlassIssue && (proofBase || !validSSOBreakGlassIssueBase(binding, p)) {
+	if breakGlassIssue && (proofBase || !validSSOBreakGlassIssueBase(binding, p)) || !breakGlassIssue && p.SSOBreakGlassPolicyVersion != 0 {
 		return nil, invalidPlan()
 	}
 	if p.Feature != nil && p.Feature.Operation.OperationID == scimBulkInvalidChildID && !scimBulkInvalidChildDenialCode(p.SCIMBulkDenial) {
@@ -215,6 +215,10 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if breakGlassIssue {
 		fields["profile"] = cborText(ssoBreakGlassIssueProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
+		if p.SSOBreakGlassPolicyVersion != 0 {
+			fields["profile"] = cborText(ssoBreakGlassIssueVersionedProfile)
+			fields["policy_version"] = cborUint(p.SSOBreakGlassPolicyVersion)
+		}
 		return cborMap(fields), nil
 	}
 	if denialOnly {
@@ -270,6 +274,15 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	if binding != spec.Binding || p.Feature == nil || p.Feature.Operation != spec.Operation {
 		return fail()
 	}
+	if breakGlassIssueSelected(p.Feature) {
+		intent, ok := decodeSSOBreakGlassIssue(command)
+		if !ok || p.SSOBreakGlassPolicyVersion != 0 && p.SSOBreakGlassPolicyVersion != intent.PolicyVersion {
+			return fail()
+		}
+		p.SSOBreakGlassPolicyVersion = intent.PolicyVersion
+	} else if p.SSOBreakGlassPolicyVersion != 0 {
+		return fail()
+	}
 	if _, err := c.registry.selectFeatureOperation(*p.Feature); err != nil {
 		return fail()
 	}
@@ -295,6 +308,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	}
 	snapshot := CommandPlan{Contributors: append([]ContributorDescriptor(nil), p.Contributors...), Audits: append([]AuditPlan(nil), p.Audits...), Capability: p.Capability, SubjectType: p.SubjectType, CaptchaReplayReservation: p.CaptchaReplayReservation, SignupAcceptance: p.SignupAcceptance}
 	snapshot.APIKeyVerification = cloneAPIKeyVerificationPlan(p.APIKeyVerification)
+	snapshot.SSOBreakGlassPolicyVersion = p.SSOBreakGlassPolicyVersion
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance

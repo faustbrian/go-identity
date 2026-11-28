@@ -11,15 +11,16 @@ import (
 )
 
 const (
-	ssoBreakGlassIssueID       = "identity.sso.break-glass.issue"
-	ssoBreakGlassConsumeID     = "identity.sso.break-glass.consume"
-	ssoBreakGlassIssueAudit    = "identity.sso.issue_break_glass"
-	ssoBreakGlassIssueProfile  = "identity-sso-break-glass-issue-v1"
-	ssoBreakGlassAudience      = "identity.sso.break-glass"
-	ssoBreakGlassPolicyVersion = "sso.break-glass.policy-version"
-	ssoBreakGlassIssuedAt      = "sso.break-glass.issued-at"
-	ssoBreakGlassReasonDigest  = "sso.break-glass.reason-digest"
-	ssoBreakGlassLifetime      = 15 * time.Minute
+	ssoBreakGlassIssueID               = "identity.sso.break-glass.issue"
+	ssoBreakGlassConsumeID             = "identity.sso.break-glass.consume"
+	ssoBreakGlassIssueAudit            = "identity.sso.issue_break_glass"
+	ssoBreakGlassIssueProfile          = "identity-sso-break-glass-issue-v1"
+	ssoBreakGlassIssueVersionedProfile = "identity-sso-break-glass-issue-v2"
+	ssoBreakGlassAudience              = "identity.sso.break-glass"
+	ssoBreakGlassPolicyVersion         = "sso.break-glass.policy-version"
+	ssoBreakGlassIssuedAt              = "sso.break-glass.issued-at"
+	ssoBreakGlassReasonDigest          = "sso.break-glass.reason-digest"
+	ssoBreakGlassLifetime              = 15 * time.Minute
 )
 
 // SSOBreakGlassIssueOperation selects issuance only. The command record is an
@@ -72,6 +73,7 @@ func breakGlassIssueSelected(f *FeatureRegistration) bool {
 
 func validSSOBreakGlassIssueBase(b identity.CommandBinding, p CommandPlan) bool {
 	return validSSOBreakGlassIssueBinding(b) && breakGlassIssueSelected(p.Feature) &&
+		p.SSOBreakGlassPolicyVersion != ^uint64(0) &&
 		p.Feature.Contributor == SSOBreakGlassIssueDescriptor() && p.SubjectType == "organization" && p.Lifecycle == nil &&
 		len(p.Audits) == 1 && p.Audits[0].EventType == ssoBreakGlassIssueAudit && p.Audits[0].RetentionClass == "protected" &&
 		p.Audits[0].EventIndex == 0 && p.Audits[0].Required && p.SCIMBulkDenial == 0 && p.SCIMUserUpdate == nil &&
@@ -128,6 +130,7 @@ func validSSOBreakGlassIssueCommand(command identity.Command, plan CommandPlan) 
 	}
 	f, _ := command.Feature()
 	return validSSOBreakGlassIssuePlan(f.Binding, plan) &&
+		plan.SSOBreakGlassPolicyVersion == intent.PolicyVersion &&
 		plan.CapabilityIssuance.Grants[0].ExpiresAt.Equal(intent.IssuedAt.Add(ssoBreakGlassLifetime))
 }
 

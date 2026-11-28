@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recover the exact unchanged enforcement revision from a committed
+  break-glass issuance receipt, without inventing a lifecycle transition.
+
 - Commit one exact SSO emergency-recovery capability with a protected issuance
   audit. The owner must recheck original admission at commit. No organization
   policy change, lifecycle event, credential disclosure or consumption occurs.

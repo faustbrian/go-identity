@@ -301,8 +301,15 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 	if *observed.state == "committed" {
 		// A locally valid successor is not this command's declared transition.
 		// Compare against immutable history, never today's aggregate or registry.
-		if feature != nil && (plan.Lifecycle == nil || result.Feature.BeforeVersion != plan.Lifecycle.BeforeVersion || result.Feature.AfterVersion != plan.Lifecycle.AfterVersion) {
-			return identity.CommandResult{}, identity.UnavailableError{}
+		if feature != nil {
+			if breakGlassIssueSelected(plan.Feature) {
+				version := plan.SSOBreakGlassPolicyVersion
+				if version == 0 || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+			} else if plan.Lifecycle == nil || result.Feature.BeforeVersion != plan.Lifecycle.BeforeVersion || result.Feature.AfterVersion != plan.Lifecycle.AfterVersion {
+				return identity.CommandResult{}, identity.UnavailableError{}
+			}
 		}
 		if *observed.class != "committed" {
 			return identity.CommandResult{}, identity.UnavailableError{}

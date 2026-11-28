@@ -94,7 +94,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if !ok || fields != 7 && fields != 8 && fields != 9 && fields != 10 && fields != 11 {
 		return fail()
 	}
-	breakGlassIssue := fields == 7 && validSSOBreakGlassIssueBinding(binding)
+	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -184,14 +184,18 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if breakGlassIssue {
+		if fields == 8 {
+			r.consume(cborText(ssoBreakGlassIssueVersionedProfile))
+		} else {
+			r.consume(cborText(ssoBreakGlassIssueProfile))
+		}
 	} else if fields == 8 {
 		profile := r.string(64)
 		denialOnly = profile == scimBulkDenialProfile
 		if !denialOnly && profile != "identity-feature-plan-v2" {
 			return fail()
 		}
-	} else if breakGlassIssue {
-		r.consume(cborText(ssoBreakGlassIssueProfile))
 	} else {
 		r.consume(cborText("identity-feature-plan-v1"))
 	}
@@ -243,6 +247,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if p.SubjectType == "" {
 			return fail()
 		}
+	}
+	if breakGlassIssue && fields == 8 {
+		r.key("policy_version")
+		p.SSOBreakGlassPolicyVersion = r.number(math.MaxUint64 - 1)
 	}
 	if captchaUseProfile || otpProfile {
 		tail := fields - 8

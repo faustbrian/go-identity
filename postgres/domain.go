@@ -162,6 +162,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	}
 	result := CommandPlan{Contributors: descriptors, Audits: append([]AuditPlan(nil), p.audits...), Digest: p.digest, CaptchaReplayReservation: p.captchaReplay, SignupAcceptance: p.signupAcceptance}
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
+	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial
 	result.MagicLinkRequestAcceptance = p.magicLinkRequestAcceptance

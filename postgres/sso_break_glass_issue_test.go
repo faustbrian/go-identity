@@ -27,7 +27,8 @@ func breakGlassIssueFixture(t testing.TB) (identity.CommandBinding, SSOBreakGlas
 	}
 	issuer := ContributorDescriptor{Owner: "capability/postgres", ContractID: "capability.issuance", Version: 1}
 	plan := CommandPlan{
-		Feature: &FeatureRegistration{Contributor: descriptor, Operation: op}, SubjectType: "organization",
+		SSOBreakGlassPolicyVersion: intent.PolicyVersion,
+		Feature:                    &FeatureRegistration{Contributor: descriptor, Operation: op}, SubjectType: "organization",
 		Contributors: []ContributorDescriptor{{Owner: "identity/postgres", ContractID: "identity.domain", Version: 1}, descriptor,
 			{Owner: "audit/postgres", ContractID: "identity.security_audit", Version: 1}, issuer},
 		Audits: []AuditPlan{{EventType: "identity.sso.issue_break_glass", SchemaVersion: 1, BindingDigest: [32]byte{1}, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 1024, MaxAggregateBytes: 1024, Required: true}},
@@ -48,11 +49,12 @@ func TestSSOBreakGlassIssuePlanIsExactAuditOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored, err := decodeFeaturePlan(b, fingerprint, encoded)
-	if err != nil || restored.Lifecycle != nil || !validSSOBreakGlassIssuePlan(b, restored) {
+	if err != nil || restored.Lifecycle != nil || restored.SSOBreakGlassPolicyVersion != plan.SSOBreakGlassPolicyVersion || !validSSOBreakGlassIssuePlan(b, restored) {
 		t.Fatal("stored plan lost its issuance-only shape", err)
 	}
 	for name, mutate := range map[string]func(*CommandPlan){
-		"consume audit": func(p *CommandPlan) { p.Audits[0].EventType = "identity.sso.use_break_glass" },
+		"another policy revision": func(p *CommandPlan) { p.SSOBreakGlassPolicyVersion++ },
+		"consume audit":           func(p *CommandPlan) { p.Audits[0].EventType = "identity.sso.use_break_glass" },
 		"lifecycle effect": func(p *CommandPlan) {
 			p.Lifecycle = &LifecyclePlan{EventType: "sso.policy.changed", BeforeVersion: 7, AfterVersion: 8}
 		},
@@ -66,6 +68,61 @@ func TestSSOBreakGlassIssuePlanIsExactAuditOnly(t *testing.T) {
 			mutate(&candidate)
 			if validSSOBreakGlassIssueCommand(cmd, candidate) {
 				t.Fatal("changed plan treated as original issuance")
+			}
+		})
+	}
+}
+
+func TestSSOBreakGlassIssueObservationBindsOriginalPolicyVersion(t *testing.T) {
+	b, intent, command, plan := breakGlassIssueFixture(t)
+	claim, err := prepareClaim(command, [32]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := claimFingerprint([32]byte{1}, claim.canonical)
+	wire, err := encodeFeaturePlan(b, fingerprint, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := intent.IssuedAt
+	until := now.Add(time.Second)
+	state, class, resultVersion := "committed", "committed", int32(1)
+	base := commandObservation{tenant: string(b.TenantID), purpose: b.OperationID, scope: claim.safeFields,
+		state: &state, now: now, until: &until, plan: wire, fingerprint: fingerprint[:], class: &class, resultVersion: &resultVersion}
+	query, _ := queryInputs(b)
+	for _, tc := range []struct {
+		name    string
+		version uint64
+		legacy  bool
+		want    bool
+	}{
+		{"exact original", intent.PolicyVersion, false, true},
+		{"other unchanged revision", intent.PolicyVersion + 1, false, false},
+		{"old plan without original revision", intent.PolicyVersion, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			observed := base
+			if tc.legacy {
+				legacy := plan
+				legacy.SSOBreakGlassPolicyVersion = 0
+				observed.plan, err = encodeFeaturePlan(b, fingerprint, legacy)
+				if err != nil {
+					t.Fatal("retain old plan framing", err)
+				}
+			}
+			observed.result, err = encodeJournalResult(claim, identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "audit-a",
+				Feature: &identity.FeatureReceipt{Operation: SSOBreakGlassIssueOperation(), BeforeVersion: tc.version, AfterVersion: tc.version}})
+			if err != nil {
+				t.Fatal("test must use a structurally valid unchanged receipt", err)
+			}
+			got, err := commandReceipt(query, observed, nil)
+			if tc.want {
+				if err != nil || got.Outcome != identity.CommitOutcomeCommitted || got.Feature == nil ||
+					got.Feature.BeforeVersion != intent.PolicyVersion || got.Feature.AfterVersion != intent.PolicyVersion {
+					t.Fatal("lost exact original revision", err)
+				}
+			} else if err == nil || got.Outcome != identity.CommitOutcomeInvalid {
+				t.Fatal("disclosed a receipt without its original enforcement revision", err)
 			}
 		})
 	}
