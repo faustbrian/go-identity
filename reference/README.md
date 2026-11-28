@@ -284,6 +284,18 @@ and recover using its original binding rather than issuing another command.
 `RecoverStart` supplies historical metadata, never new credentials. None of
 these results are added to the HTTP response schemas.
 
+To list grants from Go, enable `Impersonation.Inventory` with a separate
+cursor key and an audit budget within the native operation deadline. Use the
+fixed or configurable Denial profile, or explicit direct activation. The
+current ordinary password/TOTP administrator must be allowed
+`identity.impersonation.list` on `identity.impersonation.inventory:grants`
+in the authenticated tenant. Obtain the service with `FeatureSet.Impersonation`
+and call `ListGrants` with the ordinary credential and a limit of 1–100. For each continuation,
+pass the cursor unchanged with the same administrator, tenant and page size.
+The audit store must acknowledge access and current authority must still
+allow it before a page is returned. The result omits credentials, reasons and
+proof; a derived session's listed lifecycle status does not authorize use.
+
 To expose Start and Stop, also select `HTTPImpersonation` with exact trusted
 origins and independent, retained keyed-Start envelope keys. Start requires
 the original ordinary cookie and CSRF proof, the approved grant and version,

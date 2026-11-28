@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-audit"
 	"github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -35,6 +37,9 @@ func configureReferenceImpersonationTyped(t *testing.T, c *reference.StoreConfig
 	startCustody := c.HTTPImpersonation.KeyedStart
 	c.HTTPImpersonation = nil
 	c.Impersonation.Denial = true
+	c.Impersonation.Inventory = &reference.ImpersonationInventoryConfiguration{
+		CursorKey: [32]byte{0xe3}, AuditMaximumDuration: 100 * time.Millisecond,
+	}
 	c.Impersonation.Typed = &reference.ImpersonationTypedConfiguration{
 		KeyedStart: &startCustody,
 		KeyedRequest: &impersonationpg.KeyedRequestCustody{
@@ -50,13 +55,30 @@ func configureReferenceImpersonationTyped(t *testing.T, c *reference.StoreConfig
 }
 
 type referenceImpersonationTypedPolicy struct {
-	keyed  referenceImpersonationKeyedRequestPolicy
-	quorum referenceImpersonationQuorumPolicy
-	revoke referenceImpersonationRevocationPolicy
+	keyed          referenceImpersonationKeyedRequestPolicy
+	quorum         referenceImpersonationQuorumPolicy
+	revoke         referenceImpersonationRevocationPolicy
+	inventoryMu    sync.RWMutex
+	inventoryActor identity.UserID
+	inventoryOnce  bool
 }
 
 func (p *referenceImpersonationTypedPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	switch c.Request.Action {
+	case "identity.impersonation.list":
+		if err := ctx.Err(); err != nil {
+			return authorization.Decision{}, err
+		}
+		p.inventoryMu.Lock()
+		defer p.inventoryMu.Unlock()
+		r := c.Request
+		if p.inventoryActor != "" && c.PolicyRevision == 9 && r.Tenant == otpTenant && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == authorization.SubjectID(p.inventoryActor) && r.Resource.Type == "identity.impersonation.inventory" && r.Resource.ID == "grants" {
+			if p.inventoryOnce {
+				p.inventoryActor, p.inventoryOnce = "", false
+			}
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 	case "identity.impersonation.quorum":
 		return p.quorum.Decide(ctx, c)
 	case "identity.impersonation.revoke":
@@ -239,6 +261,80 @@ func proveReferenceImpersonationTyped(t *testing.T, ctx context.Context, f liveS
 	}
 	if !reflect.DeepEqual(snapshot(), settled) {
 		t.Fatal("Go-only private recovery repeated effects or issued a session")
+	}
+	policy.inventoryMu.Lock()
+	policy.inventoryActor = reviewerHuman.user
+	policy.inventoryMu.Unlock()
+	inventoryInput := impersonationpg.GrantInventoryInput{Tenant: otpTenant, Bearer: reviewer.Bearer, Limit: 10}
+	accessAudits := func() int64 {
+		t.Helper()
+		var count int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE action='identity.impersonation.list' AND outcome=$1`, int64(audit.OutcomeSucceeded)).Scan(&count); err != nil {
+			t.Fatal("observe durable successful inventory access audit", err)
+		}
+		return count
+	}
+	beforeInventory := accessAudits()
+	page, err := native.ListGrants(ctx, inventoryInput)
+	if err != nil || len(page.Entries) != 1 || page.NextCursor != "" {
+		t.Fatal("Go-only inventory did not return the exact retained revoked grant", err)
+	}
+	entry := page.Entries[0]
+	if entry.GrantID != grantID || entry.ActorID != requesterHuman.user || entry.TargetID != target || entry.Status != impersonation.StatusRevoked || entry.Version != 3 || !entry.RequestedAt.Equal(pending.Grant.RequestedAt()) || !entry.GrantExpiresAt.Equal(pending.Grant.ExpiresAt()) || entry.Child != nil || accessAudits() != beforeInventory+1 {
+		t.Fatal("inventory lost safe original metadata or returned before one durable access audit")
+	}
+	var accessCanonical []byte
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT canonical_record FROM audit.records WHERE action='identity.impersonation.list' AND outcome=$1`, int64(audit.OutcomeSucceeded)).Scan(&accessCanonical); err != nil {
+		t.Fatal("read committed successful inventory access audit", err)
+	}
+	accessRecord, err := audit.ParseCanonicalJSON(accessCanonical, audit.DefaultLimits())
+	if err != nil || accessRecord.Action() != "identity.impersonation.list" || accessRecord.Outcome() != audit.OutcomeSucceeded || accessRecord.Actor().ID() != string(reviewerHuman.user) {
+		t.Fatal("inventory access audit lost the exact genuine ordinary reader", err)
+	}
+	safePage, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal("encode safe inventory metadata", err)
+	}
+	for _, secret := range []string{reason.StorageText(), approvalReason.StorageText(), revokeReason.StorageText(), requester.Bearer.Token(), reviewer.Bearer.Token(), requesterCSRF, reviewerCSRF} {
+		if bytes.Contains(safePage, []byte(secret)) || bytes.Contains(accessCanonical, []byte(secret)) {
+			t.Fatal("inventory page or mandatory access audit disclosed private reasons or ordinary credentials")
+		}
+	}
+	unauthorized := inventoryInput
+	unauthorized.Bearer = requester.Bearer
+	if page, err := native.ListGrants(ctx, unauthorized); !errors.Is(err, identity.ForbiddenError{}) || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
+		t.Fatal("ordinary requester inherited inventory permission or received partial metadata", err)
+	}
+	func() {
+		const installFailure = `CREATE FUNCTION public.reference_inventory_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned inventory access audit failure'; END $$;
+CREATE TRIGGER reference_inventory_audit_failure BEFORE INSERT ON audit.records FOR EACH ROW WHEN (NEW.action='identity.impersonation.list') EXECUTE FUNCTION public.reference_inventory_audit_failure()`
+		if _, err := f.pool.Raw().Exec(ctx, installFailure); err != nil {
+			t.Fatal("install narrow owned inventory audit failure", err)
+		}
+		defer func() {
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stop()
+			if _, err := f.pool.Raw().Exec(cleanup, `DROP TRIGGER IF EXISTS reference_inventory_audit_failure ON audit.records; DROP FUNCTION IF EXISTS public.reference_inventory_audit_failure()`); err != nil {
+				t.Error("remove owned inventory audit failure", err)
+			}
+		}()
+		before := snapshot()
+		if page, err := native.ListGrants(ctx, inventoryInput); err == nil || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
+			t.Fatal("inventory returned safe metadata without its required durable access audit", err)
+		}
+		if !reflect.DeepEqual(snapshot(), before) {
+			t.Fatal("failed mandatory inventory audit changed grants, sessions or protected effects")
+		}
+	}()
+	policy.inventoryMu.Lock()
+	policy.inventoryOnce = true
+	policy.inventoryMu.Unlock()
+	beforeWithdrawal := accessAudits()
+	if page, err := native.ListGrants(ctx, inventoryInput); !errors.Is(err, identity.ForbiddenError{}) || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
+		t.Fatal("inventory disclosed a page after its administrator lost read permission", err)
+	}
+	if accessAudits() != beforeWithdrawal+1 {
+		t.Fatal("test did not reach the acknowledged read before final authorization")
 	}
 	if err := f.stores.Close(ctx); err != nil {
 		t.Fatal("close the shared graph after its Go-only typed journey", err)

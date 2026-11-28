@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into audited, paged Go-only inventory of impersonation grants and
+  derived sessions. No HTTP route or private reason disclosure is added.
+
 - Expose typed Go impersonation operations and recovery through the Reference
   graph. Go-only keyed custody mounts no HTTP routes, and separately authorized
   private history never changes the safe HTTPS projections.

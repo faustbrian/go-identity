@@ -17,6 +17,21 @@ type impersonationPrivateResults struct {
 	stop   *impersonationpg.PrivateStopResultService
 }
 
+// ListGrants returns one authorized, durably audited Go-only inventory page.
+// Missing configuration, unavailable primary authority or audit failure returns
+// no entries or continuation. Listed child status is not permission to use it.
+func (s *ImpersonationService) ListGrants(ctx context.Context, input impersonationpg.GrantInventoryInput) (impersonation.GrantInventoryPage, error) {
+	w, done, owner, err := s.enterOwner(ctx)
+	if err != nil {
+		return impersonation.GrantInventoryPage{}, err
+	}
+	defer done()
+	if owner.inventory == nil {
+		return impersonation.GrantInventoryPage{}, identity.UnavailableError{}
+	}
+	return owner.inventory.ListGrants(w, input)
+}
+
 func (s *impersonationState) configurePrivateResults(policy authorization.Service) error {
 	var result impersonationPrivateResults
 	var err error

@@ -34,12 +34,32 @@ type ImpersonationConfiguration struct {
 	Denial bool
 	// Typed configures optional Go-only custody and private result disclosure.
 	Typed *ImpersonationTypedConfiguration
+	// Inventory enables the audited administrative Go-only grant listing.
+	Inventory *ImpersonationInventoryConfiguration
 }
 
 func (ImpersonationConfiguration) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("reference.ImpersonationConfiguration(redacted)"))
 }
 func (ImpersonationConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// ImpersonationInventoryConfiguration uses the graph's primary audit store
+// for the Go-only grant inventory. Generate an independent cursor key; the
+// audit budget must fit within the native impersonation operation deadline.
+type ImpersonationInventoryConfiguration struct {
+	CursorKey            [32]byte
+	AuditMaximumDuration time.Duration
+}
+
+func (ImpersonationInventoryConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("reference.ImpersonationInventoryConfiguration(redacted)"))
+}
+func (ImpersonationInventoryConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (ImpersonationInventoryConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
@@ -216,6 +236,7 @@ type impersonationState struct {
 	keyedRequest      *impersonationpg.KeyedRequestService
 	keyedApproval     *impersonationpg.KeyedApprovalService
 	private           impersonationPrivateResults
+	inventory         *impersonationpg.GrantInventoryService
 	origins           []identityhttp.Origin
 	cookie            string
 	denial            bool
@@ -279,6 +300,9 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 	if c.Impersonation.Policy.RequiredApprovals() > 1 && !c.Impersonation.Denial {
 		return identity.InvalidInputError{Field: "reference_impersonation_configurable_quorum"}
 	}
+	if c.Impersonation.Inventory != nil && !direct && !c.Impersonation.Denial {
+		return identity.InvalidInputError{Field: "reference_impersonation_inventory"}
+	}
 	return nil
 }
 
@@ -338,6 +362,18 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 	if n.Typed != nil && n.Typed.PrivateAuthorization != nil {
 		if err := owner.configurePrivateResults(n.Typed.PrivateAuthorization); err != nil {
 			return nil, fmt.Errorf("reference impersonation private results: %w", err)
+		}
+	}
+	if selected := n.Inventory; selected != nil {
+		sink, err := auditpg.New(d.PostgreSQL.Raw(), auditpg.Config{})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_impersonation_inventory_audit"}
+		}
+		owner.inventory, err = impersonationpg.NewGrantInventoryService(native, impersonationpg.GrantInventoryConfig{
+			CursorKey: selected.CursorKey, AuditSink: sink, AuditMaximumDuration: selected.AuditMaximumDuration,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("reference impersonation inventory: %w", err)
 		}
 	}
 	if c.HTTPImpersonation == nil && c.HTTPImpersonationDirect == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
