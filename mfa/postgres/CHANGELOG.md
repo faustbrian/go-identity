@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fence the issuing human's original confirmed TOTP enrollment and factor
+  generation during exact native SSO break-glass issue Apply and final Commit,
+  independently of the named recipient. Preserve the published issue intent
+  and lifecycle-free issuance profile without granting permission.
+
 - Fence the original confirmed TOTP enrollment and authority generation for
   a named recovery administrator in exact SSO enforcement-update Work.
 
