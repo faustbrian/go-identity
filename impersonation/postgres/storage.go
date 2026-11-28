@@ -189,6 +189,10 @@ type storedGrantRows interface {
 }
 
 func decodeStoredGrant(ctx context.Context, rows storedGrantRows) (grantRecord, error) {
+	return decodeGrantRecord(ctx, rows, validStoredGrant)
+}
+
+func decodeGrantRecord(ctx context.Context, rows storedGrantRows, valid func(grantRecord) bool) (grantRecord, error) {
 	defer rows.Close()
 	if !rows.Next() {
 		if rows.Err() != nil {
@@ -211,14 +215,18 @@ func decodeStoredGrant(ctx context.Context, rows storedGrantRows) (grantRecord, 
 	copy(g.digest[:], digest)
 	g.version = uint64(version)
 	g.requestedAt, g.expiresAt = g.requestedAt.UTC(), g.expiresAt.UTC()
-	if rows.Next() || rows.Err() != nil || !validStoredGrant(g) {
+	if rows.Next() || rows.Err() != nil || !valid(g) {
 		return grantRecord{}, storageReadError(ctx)
 	}
 	return g, nil
 }
 
 func validStoredGrant(g grantRecord) bool {
-	return validStoredGrantKey(g.tenant, g.id) && validStorageID(string(g.requester)) && validStorageID(string(g.target)) && g.requester != g.target && len(g.payload) > 0 && len(g.payload) <= maxStoredPayloadBytes && storageExactTime(g.requestedAt) && storageExactTime(g.expiresAt) && g.expiresAt.Sub(g.requestedAt) == impersonation.ApprovalLifetime && (g.version == 1 || g.version == 2)
+	return validGrantIntent(g) && g.expiresAt.Sub(g.requestedAt) == impersonation.ApprovalLifetime && (g.version == 1 || g.version == 2)
+}
+
+func validGrantIntent(g grantRecord) bool {
+	return validStoredGrantKey(g.tenant, g.id) && validStorageID(string(g.requester)) && validStorageID(string(g.target)) && g.requester != g.target && len(g.payload) > 0 && len(g.payload) <= maxStoredPayloadBytes && storageExactTime(g.requestedAt) && storageExactTime(g.expiresAt)
 }
 
 func validStoredGrantKey(tenant identity.TenantID, id impersonation.GrantID) bool {

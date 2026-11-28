@@ -70,6 +70,9 @@ func (r revocationIntent) fields(originalDigest [32]byte) []identity.FeatureFiel
 // freezes its expected version without changing authority. Execute commits
 // the terminal transition; Recover only returns the original command receipt.
 func (s *Service) PrepareRevoke(ctx context.Context, input RevokeInput) (PreparedCommand, error) {
+	if s != nil && s.quorumMode == directStartStorage {
+		return s.prepareDirectRevoke(ctx, input)
+	}
 	if s != nil && s.quorumMode == configurableApprovalStorage {
 		return s.prepareConfigurableRevoke(ctx, input)
 	}
@@ -240,6 +243,9 @@ func (s *Service) sealRevocation(ctx context.Context, b identity.CommandBinding,
 func (p *approvalPhase) applyRevocation(ctx context.Context, w kernel.Work, locked grantRecord, at time.Time) error {
 	if p.revoke == nil || !p.service.revocation {
 		return identity.ForbiddenError{}
+	}
+	if p.service.quorumMode == directStartStorage {
+		return p.applyDirectRevocation(ctx, w, locked, at)
 	}
 	if p.service.quorumMode == configurableApprovalStorage {
 		if p.configurableGrant == nil {

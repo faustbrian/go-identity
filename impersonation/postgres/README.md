@@ -25,6 +25,26 @@ recheck all original reviewers, the actor and the original parent authority.
 Approval counts are not authentication proof, and recovery does not reissue
 derived credentials or extend freshness.
 
+## Explicit no-approval Start
+
+Select `impersonation.NewPolicyWithoutApproval` and `NewServiceWithDirectStart`
+only when the named authorization policy permits an administrator to start
+without a reviewer for the exact target and scope. An invalid zero policy and
+positive-approval policies cannot select this path. Install
+`DirectStartMigrationSource` and the existing kernel prepared-request-key
+history first. Version 12 preserves v1–v11 but requires a bounded maintenance
+window to validate checks on populated grant and activation tables.
+
+Compose `NewKeyedStartService` and submit the original ordinary password/TOTP
+session, its CSRF token, target, reason, duration, scope and idempotency key to
+`StartWithoutApproval`. A first acknowledged commit creates active version 1,
+returns its child credential and separate stop synchronizer once, and retains
+no approval. An exact retry returns only the original receipt; an interrupted
+invocation never issues a replacement. `ValidateUse` still checks the exact
+ordinary parent, current actor and target permissions, and live grant.
+`PrepareStop` or an independently authorized `PrepareRevoke` can terminally
+advance that version to 2. `Quorum` reports zero approvals and current status.
+
 ## Compose
 
 Install `MigrationSource{}` through the application's migration runner

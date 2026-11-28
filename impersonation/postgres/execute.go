@@ -52,7 +52,7 @@ func (s *Service) Execute(ctx context.Context, input PreparedCommand) (identity.
 			return identity.CommandResult{}, err
 		}
 	}
-	if b.OperationID == startAction {
+	if b.OperationID == startAction && !phase.directStart() {
 		if phase.configurableGrant != nil {
 			if err := phase.start.quorum.authorize(bounded, s, phase.observed, scope); err != nil {
 				return identity.CommandResult{}, err

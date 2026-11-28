@@ -65,6 +65,7 @@ type approvalStorageProfile uint8
 const (
 	singleApprovalStorage approvalStorageProfile = iota
 	configurableApprovalStorage
+	directStartStorage
 )
 
 // Format prevents printing the coordinator's keys and other runtime secrets.
@@ -88,10 +89,24 @@ func NewServiceWithConfigurableQuorum(pool *database.Pool, c Config, active Acti
 	return newServiceWithDenial(pool, c, active, configurableApprovalStorage)
 }
 
+// NewServiceWithDirectStart explicitly selects the no-approval profile. Apply
+// DirectStartMigrationSource before use. Positive approval policies still
+// use their original constructors and cannot enter this profile.
+func NewServiceWithDirectStart(pool *database.Pool, c Config, active ActivationConfig) (*Service, error) {
+	return newServiceWithDenial(pool, c, active, directStartStorage)
+}
+
+// AllowsDirectActivation reports this service's immutable selection, not
+// permission for any actor, target, scope or request.
+func (s *Service) AllowsDirectActivation() bool {
+	return s != nil && s.activation != nil && s.selfStop && s.quorumMode == directStartStorage && s.config.Policy.AllowsDirectActivation()
+}
+
 func newService(pool *database.Pool, c Config, profile approvalStorageProfile) (*Service, error) {
 	required := c.Policy.RequiredApprovals()
 	if (profile == singleApprovalStorage && required != 1) ||
 		(profile == configurableApprovalStorage && (required < 2 || required > 32)) ||
+		(profile == directStartStorage && !c.Policy.AllowsDirectActivation()) ||
 		pool == nil || pool.Raw() == nil || c.Policy.Version() == 0 || nilOwner(c.Authorization) || c.Risk == nil || nilOwner(c.Audit) || nilOwner(c.Lifecycle) || c.Envelopes == nil || len(c.EnvelopeKey) == 0 || len(c.EnvelopeKey) > 2048 || c.CSRFKey.Version() == 0 {
 		return nil, impersonation.ErrInvalidInput
 	}
@@ -211,7 +226,7 @@ func (s *Service) registry(phase *approvalPhase) (*kernel.ContributorRegistry, e
 // PrepareRequest authenticates, authorizes and freezes the pending request.
 // No grant, approval or command reservation is created until Execute.
 func (s *Service) PrepareRequest(ctx context.Context, input RequestInput) (PreparedCommand, error) {
-	if s == nil || ctx == nil {
+	if s == nil || ctx == nil || s.quorumMode == directStartStorage {
 		return PreparedCommand{}, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.CommandID)); err != nil {
@@ -234,36 +249,44 @@ func (s *Service) PrepareRequest(ctx context.Context, input RequestInput) (Prepa
 	if err := s.authorize(bounded, binding, input.Scope); err != nil {
 		return PreparedCommand{}, err
 	}
-	target, err := s.activeUser(bounded, binding.TenantID, binding.UserID)
+	original, target, err := s.observeOriginalRequest(bounded, actor, binding, input.Scope, input.Reason, input.Duration)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	requesterRecord, err := s.activeUser(bounded, spec.TenantID, spec.UserID)
-	if err != nil {
-		return PreparedCommand{}, err
-	}
-	requester, err := impersonation.NewActor(spec.TenantID, spec.UserID)
-	if err != nil {
-		return PreparedCommand{}, err
-	}
-	targetValue, err := impersonation.NewTarget(spec.TenantID, target.ID, target.Version)
-	if err != nil {
-		return PreparedCommand{}, err
-	}
-	request, err := impersonation.NewRequest(impersonation.RequestInput{Tenant: spec.TenantID, Actor: requester, Target: targetValue, Scope: input.Scope, Reason: input.Reason, Duration: input.Duration, Policy: s.config.Policy})
-	if err != nil {
-		return PreparedCommand{}, err
-	}
-	_, _, policy, err := sessionpg.OriginalMFAPasswordSessionAdmission(s.config.Session.Profile, actor.observed.Session, actorAdmissionBinding(binding))
-	if err != nil {
-		return PreparedCommand{}, identity.ForbiddenError{}
-	}
-	original := originalRequest{request: request, requesterUserVersion: requesterRecord.Version, requesterAuthorityVersion: policy.Version}
 	sealed, err := sealRequest(bounded, s.config.Envelopes, s.config.EnvelopeKey, impersonation.GrantID(binding.RecordID), original)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
 	return s.prepare(bounded, &approvalPhase{service: s, binding: binding, actor: actor, original: original, target: target, payload: sealed}, input.Network)
+}
+
+func (s *Service) observeOriginalRequest(ctx context.Context, actor authenticatedActor, binding identity.CommandBinding, scope impersonation.Scope, reason impersonation.Reason, duration time.Duration) (originalRequest, identity.User, error) {
+	target, err := s.activeUser(ctx, binding.TenantID, binding.UserID)
+	if err != nil {
+		return originalRequest{}, identity.User{}, err
+	}
+	actorID := identity.UserID(binding.ActorID)
+	requesterRecord, err := s.activeUser(ctx, binding.TenantID, actorID)
+	if err != nil {
+		return originalRequest{}, identity.User{}, err
+	}
+	requester, err := impersonation.NewActor(binding.TenantID, actorID)
+	if err != nil {
+		return originalRequest{}, identity.User{}, err
+	}
+	targetValue, err := impersonation.NewTarget(binding.TenantID, target.ID, target.Version)
+	if err != nil {
+		return originalRequest{}, identity.User{}, err
+	}
+	request, err := impersonation.NewRequest(impersonation.RequestInput{Tenant: binding.TenantID, Actor: requester, Target: targetValue, Scope: scope, Reason: reason, Duration: duration, Policy: s.config.Policy})
+	if err != nil {
+		return originalRequest{}, identity.User{}, err
+	}
+	_, _, policy, err := sessionpg.OriginalMFAPasswordSessionAdmission(s.config.Session.Profile, actor.observed.Session, actorAdmissionBinding(binding))
+	if err != nil {
+		return originalRequest{}, identity.User{}, identity.ForbiddenError{}
+	}
+	return originalRequest{request: request, requesterUserVersion: requesterRecord.Version, requesterAuthorityVersion: policy.Version}, target, nil
 }
 
 // PrepareApproval freezes a specific original request, reviewer and reason.

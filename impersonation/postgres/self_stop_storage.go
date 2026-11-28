@@ -41,7 +41,9 @@ func (p *approvalPhase) checkStopWork(ctx context.Context, w kernel.Work, want i
 	frozen := p.stop.row
 	digest := frozen.derivedDigest
 	query, decode := activationSelectSQL, decodeActivation
-	if p.service.quorumMode == configurableApprovalStorage {
+	if p.service.quorumMode == directStartStorage {
+		query, decode = directActivationSelectSQL, decodeDirectActivation
+	} else if p.service.quorumMode == configurableApprovalStorage {
 		query, decode = configurableActivationSelectSQL, decodeConfigurableActivation
 	}
 	rows, err := w.Query(ctx, query, string(frozen.tenant), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])
@@ -86,13 +88,19 @@ func (p *approvalPhase) checkStopWork(ctx context.Context, w kernel.Work, want i
 func (p *approvalPhase) storeStop(ctx context.Context, w kernel.Work, locked grantRecord, at time.Time) error {
 	row := p.stop.row
 	activeVersion := stopProofActiveVersion(row)
+	var anchorVersion uint64
+	if row.policy.AllowsDirectActivation() {
+		anchorVersion = 1
+	} else if activeVersion != 0 {
+		anchorVersion = activeVersion - 1
+	}
 	if locked.tenant != row.tenant || locked.id != row.grantID || locked.requester != row.actor ||
 		locked.target != row.target || locked.digest != row.requestDigest || activeVersion == 0 ||
-		locked.version != activeVersion-1 || row.status != impersonation.StatusActive || row.version != activeVersion {
+		locked.version != anchorVersion || row.status != impersonation.StatusActive || row.version != activeVersion {
 		return identity.ForbiddenError{}
 	}
 	query, args := stopActiveSQL, stopActiveArgs(row)
-	if p.service.quorumMode == configurableApprovalStorage {
+	if p.service.quorumMode != singleApprovalStorage {
 		query = configurableStopActiveSQL
 		args = append(args, int16(activeVersion))
 	}

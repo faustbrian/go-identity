@@ -39,6 +39,7 @@ type approvalPhase struct {
 	keyed             *keyedStartInvocation
 	keyedRequest      *keyedRequestInvocation
 	keyedApproval     *keyedApprovalInvocation
+	keyedDirectStart  *keyedDirectStartInvocation
 	command           identity.Command
 	counters          kernel.CommandCounterPlan
 	audit             kernel.AuditPlan
@@ -72,6 +73,9 @@ func (p *approvalPhase) FeatureOperations() []identity.FeatureOperation {
 }
 
 func (p *approvalPhase) lifecycle() kernel.LifecyclePlan {
+	if p.directStart() {
+		return configurableStartLifecycle(0)
+	}
 	if p.binding.OperationID == approveAction && p.configurableGrant != nil {
 		return configurableApprovalLifecycle(p.configurableGrant.requiredApprovals, p.configurableGrant.version)
 	}
@@ -79,7 +83,7 @@ func (p *approvalPhase) lifecycle() kernel.LifecyclePlan {
 		return configurableStartLifecycle(p.configurableGrant.version)
 	}
 	if p.stop != nil {
-		if p.service.quorumMode == configurableApprovalStorage {
+		if p.service.quorumMode != singleApprovalStorage {
 			return configurableStopLifecycle(p.stop.row.version)
 		}
 		return stopLifecycle
@@ -135,7 +139,7 @@ func (s *Service) prepare(ctx context.Context, p *approvalPhase, network string)
 			identity.FeatureField{Name: "impersonation.grant-expires", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: p.observed.expiresAt}},
 		)
 	}
-	if b.OperationID == approveAction || b.OperationID == startAction {
+	if b.OperationID == approveAction || b.OperationID == startAction && !p.directStart() {
 		fields = append(fields, p.approver.commandFields()...)
 	}
 	if p.start != nil {
@@ -185,7 +189,7 @@ func (s *Service) prepareCommand(ctx context.Context, p *approvalPhase, network 
 			return PreparedCommand{}, err
 		}
 	}
-	if b.OperationID == approveAction || b.OperationID == startAction || b.OperationID == denyAction {
+	if b.OperationID == approveAction || b.OperationID == startAction && !p.directStart() || b.OperationID == denyAction {
 		if !at.Before(p.observed.expiresAt) {
 			return PreparedCommand{}, impersonation.ErrExpired
 		}
@@ -263,9 +267,11 @@ func (p *approvalPhase) ApplyFeature(ctx context.Context, w kernel.Work, command
 	}
 	var locked grantRecord
 	b := p.binding
-	if b.OperationID != requestAction {
+	if b.OperationID != requestAction && !p.directStart() {
 		var err error
-		if p.configurableGrant != nil || p.stop != nil && p.service.quorumMode == configurableApprovalStorage {
+		if (p.stop != nil || p.revoke != nil) && p.service.quorumMode == directStartStorage {
+			locked, err = lockDirectStartGrant(ctx, w, b)
+		} else if p.configurableGrant != nil || p.stop != nil && p.service.quorumMode == configurableApprovalStorage {
 			var selected configurableGrantRecord
 			selected, err = lockConfigurableGrant(ctx, w, b.TenantID, impersonation.GrantID(b.RecordID))
 			if err == nil && p.configurableGrant != nil && (selected.status != p.configurableGrant.status || selected.requiredApprovals != p.configurableGrant.requiredApprovals) {
@@ -404,13 +410,13 @@ func (p *approvalPhase) checkInvocation(ctx context.Context, w kernel.Work, comm
 			if err := w.RequireActiveImpersonationApprovers(ctx, p, command, p.start.quorum.admissions()); err != nil {
 				return time.Time{}, err
 			}
-		} else {
+		} else if !p.directStart() {
 			if err := w.RequireActiveImpersonationApprover(ctx, p, command, p.approver.user, p.approver.admission()); err != nil {
 				return time.Time{}, err
 			}
 		}
 	}
-	if b.OperationID == startAction {
+	if b.OperationID == startAction && !p.directStart() {
 		if err := p.checkRetainedActivationApproval(ctx, w); err != nil {
 			return time.Time{}, err
 		}
@@ -420,7 +426,7 @@ func (p *approvalPhase) checkInvocation(ctx context.Context, w kernel.Work, comm
 		return time.Time{}, err
 	}
 	at = at.UTC()
-	if b.OperationID != requestAction && b.OperationID != revokeAction && !at.Before(p.observed.expiresAt) {
+	if b.OperationID != requestAction && b.OperationID != revokeAction && !p.directStart() && !at.Before(p.observed.expiresAt) {
 		return time.Time{}, identity.ConflictError{CommandID: b.CommandID}
 	}
 	// Resolve expiry against the latest in-transaction primary time after the
@@ -444,6 +450,12 @@ func (p *approvalPhase) RecoverParticipant(ctx context.Context, w kernel.Recover
 	op, selected := approvalOperation(b.OperationID)
 	if err != nil || !selected || registration != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}) {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
+	}
+	if b.OperationID == startAction && l == configurableStartLifecycle(0) && p.service.activation != nil {
+		return recoverDirectStart(ctx, w, b)
+	}
+	if b.OperationID == stopAction && l == configurableStopLifecycle(1) && p.service.selfStop {
+		return recoverStopEffect(ctx, w, b)
 	}
 	// A restart can select fixed-one writers on an already migrated database.
 	// Nonlegacy frozen transitions still require their original quorum reader.

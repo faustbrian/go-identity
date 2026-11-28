@@ -138,6 +138,7 @@ func (a approvalParticipant) commandFields() []identity.FeatureField {
 }
 
 type activationIntent struct {
+	direct     bool
 	approved   impersonation.Grant
 	approval   impersonation.Approval
 	retained   approvalRecord
@@ -152,10 +153,14 @@ type activationIntent struct {
 
 func (a *activationIntent) commandFields() []identity.FeatureField {
 	fields := []identity.FeatureField{
-		{Name: "impersonation.approval-command", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(a.retained.commandID)}},
-		{Name: "impersonation.approved-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: a.retained.decidedAt}},
 		{Name: "impersonation.derived-lookup", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: a.digest.Sum[:]}},
 		{Name: "impersonation.derived-key", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(a.digest.KeyVersion)}},
+	}
+	if !a.direct {
+		fields = append([]identity.FeatureField{
+			{Name: "impersonation.approval-command", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(a.retained.commandID)}},
+			{Name: "impersonation.approved-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: a.retained.decidedAt}},
+		}, fields...)
 	}
 	if a.stopProof.KeyVersion != 0 {
 		fields = append(fields,
@@ -172,7 +177,7 @@ func (s *Service) PrepareStart(ctx context.Context, input StartInput) (PreparedA
 	if s != nil && s.quorumMode == configurableApprovalStorage {
 		return s.prepareConfigurableStart(ctx, input)
 	}
-	if s == nil || s.activation == nil || ctx == nil || input.ExpectedVersion != 2 || string(input.CommandID) == string(input.GrantID) {
+	if s == nil || s.activation == nil || s.quorumMode == directStartStorage || ctx == nil || input.ExpectedVersion != 2 || string(input.CommandID) == string(input.GrantID) {
 		return PreparedActivation{}, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.CommandID)); err != nil {
@@ -386,6 +391,9 @@ func (p *approvalPhase) activationAt(at time.Time) (impersonation.ActiveBindings
 		Approval: start.approval, Actor: p.original.request.Actor(), CurrentTarget: p.original.request.Target(),
 		CurrentPolicy: p.service.config.Policy, ParentSessionID: start.parent.SessionID, ParentSessionVersion: start.parent.SessionVersion,
 		ParentExpiresAt: lifetime.ExpiresAt, At: at}
+	if p.directStart() {
+		return p.directActivationAt(at, input)
+	}
 	if p.configurableGrant != nil {
 		_, active, err := impersonation.ActivateWithQuorum(start.approved, input, start.approved.Approvals())
 		return active.Bindings(), err
@@ -411,6 +419,13 @@ func (p *approvalPhase) applyActivation(ctx context.Context, w kernel.Work, at t
 		parentDigest: p.start.parent.Lookup, derivedDigest: p.start.digest,
 		startedAt: active.StartedAt, expiresAt: active.ExpiresAt.UTC().Truncate(time.Microsecond), version: active.GrantVersion, status: impersonation.StatusActive}
 	save := insertActivation
+	if p.directStart() {
+		record.authorityNamespace = p.service.config.Session.Profile.PolicyNamespace
+		if err := insertDirectActivation(ctx, w, record, p.payload); err != nil {
+			return err
+		}
+		return storeStopProof(ctx, w, record, p.start.stopProof)
+	}
 	if p.configurableGrant != nil {
 		save = insertConfigurableActivation
 	}
@@ -429,7 +444,9 @@ func (p *approvalPhase) checkStoredActivationDeadline(ctx context.Context, w ker
 	}
 	digest := p.start.digest
 	query, decode := activationSelectSQL, decodeActivation
-	if p.configurableGrant != nil {
+	if p.directStart() {
+		query, decode = directActivationSelectSQL, decodeDirectActivation
+	} else if p.configurableGrant != nil {
 		query, decode = configurableActivationSelectSQL, decodeConfigurableActivation
 	}
 	rows, err := w.Query(ctx, query, string(p.binding.TenantID), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])

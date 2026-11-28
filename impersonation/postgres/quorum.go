@@ -114,6 +114,19 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 		}
 	}
 	now := readConfig.Validation.Clock.Now().UTC()
+	if s.quorumMode == directStartStorage {
+		result, err := loadDirectQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		if err != nil {
+			return QuorumResult{}, err
+		}
+		if err := bounded.Err(); err != nil {
+			return QuorumResult{}, err
+		}
+		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
+			return QuorumResult{}, err
+		}
+		return result, nil
+	}
 	if s.quorumMode == configurableApprovalStorage {
 		result, err := loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
 		if bounded.Err() != nil {

@@ -97,7 +97,7 @@ type keyedStartInvocation struct {
 // reissues: it recovers only the original command's observed result.
 func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (StoppableActivationResult, error) {
 	var zero StoppableActivationResult
-	if s == nil || s.native == nil || ctx == nil || input.ExpectedVersion != uint64(s.native.config.Policy.RequiredApprovals())+1 {
+	if s == nil || s.native == nil || s.native.quorumMode == directStartStorage || ctx == nil || input.ExpectedVersion != uint64(s.native.config.Policy.RequiredApprovals())+1 {
 		return zero, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.GrantID)); err != nil {
@@ -107,11 +107,8 @@ func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (S
 	bounded, cancel := context.WithTimeout(ctx, n.config.Coordinator.MaximumDuration)
 	defer cancel()
 	actor, err := authenticateActor(bounded, n.sessions, n.config.Session, n.config.CSRFKey, input.Authentication)
-	if errors.Is(err, session.ErrUnauthenticated) {
-		return zero, identity.ForbiddenError{}
-	}
 	if err != nil {
-		return zero, err
+		return zero, startAuthenticationError(err)
 	}
 	spec, err := actor.observed.Session.Bindings()
 	if err != nil {
@@ -148,6 +145,13 @@ func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (S
 		return n.ExecuteStoppableStart(bounded, p.local)
 	}
 	return s.recoverStart(bounded, coordinator, phase, original, input.Authentication)
+}
+
+func startAuthenticationError(err error) error {
+	if errors.Is(err, session.ErrUnauthenticated) {
+		return identity.ForbiddenError{}
+	}
+	return err
 }
 
 func (s *KeyedStartService) startInvocation(scope kernel.RequestKeyScope, input KeyedStartInput) (*approvalPhase, error) {

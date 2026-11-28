@@ -66,15 +66,11 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	defer stop()
 	clock := s.config.Session.Validation.Clock
 	before := clock.Now()
-	read := readActivation
-	if s.quorumMode == configurableApprovalStorage {
-		read = readConfigurableActivation
-	}
-	row, err := read(bounded, s.pool, input.Tenant, digest)
+	row, err := s.readSelectedActivation(bounded, input.Tenant, digest)
 	if err != nil {
 		return UseResult{}, err
 	}
-	if row.status != impersonation.StatusActive || row.version != uint64(s.config.Policy.RequiredApprovals())+2 || row.policy != s.config.Policy ||
+	if row.status != impersonation.StatusActive || row.version != stopProofActiveVersion(row) || row.policy != s.config.Policy ||
 		row.authorityNamespace != s.config.Session.Profile.PolicyNamespace ||
 		before.Before(row.startedAt) || !before.Before(row.expiresAt) || !slices.Contains(row.scope.Permissions(), input.Permission) {
 		return UseResult{}, identity.ForbiddenError{}
@@ -95,7 +91,7 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 		if err := liveReviews.authorize(bounded, s, originalGrant.grantRecord, row.scope); err != nil {
 			return UseResult{}, err
 		}
-	} else {
+	} else if s.quorumMode != directStartStorage {
 		approver := s.binding(approveAction, row.approvalID, row.grantID, row.tenant, row.approver, row.target)
 		if err := s.authorize(bounded, approver, row.scope); err != nil {
 			return UseResult{}, err
@@ -134,7 +130,7 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	}
 	// The final primary read follows every policy/parent callback. A committed
 	// stop/revocation during those calls cannot survive this exact-state check.
-	current, err := read(bounded, s.pool, input.Tenant, digest)
+	current, err := s.readSelectedActivation(bounded, input.Tenant, digest)
 	if err != nil {
 		return UseResult{}, err
 	}
@@ -213,6 +209,11 @@ func (s *Service) checkUseParticipants(ctx context.Context, row activationRecord
 		if current.Version != subject.version {
 			return identity.ForbiddenError{}
 		}
+	}
+	if row.policy.AllowsDirectActivation() {
+		// The exact ordinary parent observer still checks its complete current
+		// account, credential, authorization and factor state on every use.
+		return nil
 	}
 	return s.checkUseReviewer(ctx, row.tenant, row.approver, row.approverVersion,
 		approvalEpoch{userVersion: row.approverVersion, authorizationVersion: row.approverAuthorityVersion, namespace: row.authorityNamespace})

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add an opt-in keyed direct Start for an explicitly selected no-approval
+  policy. It creates one bounded marked child and no approval record, retains
+  its original receipt across retries, and uses the existing online authority,
+  independent revoke, self-stop, audit and lifecycle owners. The forward-only
+  v12 schema preserves previously installed migration histories.
+
 - Correlate a distinct reviewer's approval with its exact original grant,
   predecessor and reason. Same-key recovery keeps the original decision
   after later approvals. Fixed-one policy now receives the exact grant ID.

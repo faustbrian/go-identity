@@ -30,7 +30,7 @@ func newStopProof(tenant identity.TenantID, grant impersonation.GrantID, key ses
 }
 
 func newStopProofForVersion(tenant identity.TenantID, grant impersonation.GrantID, key session.CSRFKey, activeVersion uint64) (session.CSRFToken, session.CSRFStateSpec, error) {
-	if !validStoredGrantKey(tenant, grant) || activeVersion < 3 || activeVersion > 34 {
+	if !validStoredGrantKey(tenant, grant) || activeVersion != 1 && (activeVersion < 3 || activeVersion > 34) {
 		return session.CSRFToken{}, session.CSRFStateSpec{}, impersonation.ErrInvalidInput
 	}
 	token, err := session.NewCSRFToken()
@@ -101,6 +101,9 @@ func loadStopProof(ctx context.Context, rows storedGrantRows, row activationReco
 // Terminal metadata advances the row version, never the originally issued
 // child's proof binding. Both readers retain the immutable policy threshold.
 func stopProofActiveVersion(row activationRecord) uint64 {
+	if row.policy.AllowsDirectActivation() {
+		return 1
+	}
 	required := row.policy.RequiredApprovals()
 	if required < 1 || required > 32 {
 		return 0

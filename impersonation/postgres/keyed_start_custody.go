@@ -19,6 +19,9 @@ const maxKeyedStartBinding = 4096
 var _ kernel.RequestKeyRecoveryContributor = (*approvalPhase)(nil)
 
 func (p *approvalPhase) PrepareRequestKey(ctx context.Context, b kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	if p.keyedDirectStart != nil {
+		return p.keyedDirectStart.prepare(ctx, b, intent)
+	}
 	if p.keyedRequest != nil {
 		return p.keyedRequest.prepare(ctx, b, intent)
 	}
@@ -72,6 +75,9 @@ func sealKeyedImpersonationBinding(ctx context.Context, custody *envelope.Servic
 }
 
 func (p *approvalPhase) RestoreRequestKey(ctx context.Context, b kernel.RequestKeyPreparationBinding, wire []byte) (identity.CommandBinding, error) {
+	if p.keyedDirectStart != nil {
+		return p.keyedDirectStart.restore(ctx, b, wire)
+	}
 	if p.keyedRequest != nil {
 		return p.keyedRequest.restore(ctx, b, wire)
 	}

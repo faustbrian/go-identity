@@ -193,11 +193,7 @@ func (s *Service) observeStop(ctx context.Context, auth StopAuthentication) (sto
 	if err != nil {
 		return stopIntent{}, identity.ForbiddenError{}
 	}
-	read := readActivation
-	if s.quorumMode == configurableApprovalStorage {
-		read = readConfigurableActivation
-	}
-	row, err := read(ctx, s.pool, auth.Tenant, digest)
+	row, err := s.readSelectedActivation(ctx, auth.Tenant, digest)
 	if err != nil {
 		return stopIntent{}, err
 	}
@@ -223,11 +219,7 @@ func (p stopIntent) checkPreparedStop(ctx context.Context, s *Service, b identit
 	if !p.matches(b) {
 		return identity.ForbiddenError{}
 	}
-	read := readActivation
-	if s.quorumMode == configurableApprovalStorage {
-		read = readConfigurableActivation
-	}
-	row, err := read(ctx, s.pool, b.TenantID, p.row.derivedDigest)
+	row, err := s.readSelectedActivation(ctx, b.TenantID, p.row.derivedDigest)
 	if err != nil {
 		return err
 	}

@@ -46,7 +46,7 @@ type custodyRequestPayload struct {
 	PolicyVersion             uint64            `json:"policy_version"`
 	RequesterAuthorityVersion uint64            `json:"requester_authority_version"`
 	RequesterUserVersion      uint64            `json:"requester_user_version"`
-	RequiredApprovals         int               `json:"required_approvals,omitempty"`
+	RequiredApprovals         *int              `json:"required_approvals,omitempty"`
 }
 
 type custodyApprovalPayload struct {
@@ -199,11 +199,15 @@ func marshalCustodyRequest(original originalRequest) ([]byte, error) {
 		RequesterAuthorityVersion: original.requesterAuthorityVersion,
 		RequesterUserVersion:      original.requesterUserVersion,
 	}
-	// Keep existing single-approval envelopes byte-for-byte canonical. Only
-	// the multi-approval format can carry an explicit threshold.
-	if required := request.Policy().RequiredApprovals(); required > 1 {
+	// Keep existing single-approval envelopes byte-for-byte canonical. Direct
+	// activation requires a separate version with zero explicitly present.
+	required := request.Policy().RequiredApprovals()
+	if request.Policy().AllowsDirectActivation() {
+		payload.Version = 3
+		payload.RequiredApprovals = &required
+	} else if required > 1 {
 		payload.Version = 2
-		payload.RequiredApprovals = required
+		payload.RequiredApprovals = &required
 	}
 	return canonicalCustodyJSON(payload)
 }
@@ -242,12 +246,16 @@ func originalFromCustody(payload custodyRequestPayload) (originalRequest, error)
 func custodyRequestPolicy(payload custodyRequestPayload) (impersonation.Policy, error) {
 	switch payload.Version {
 	case 1:
-		if payload.RequiredApprovals == 0 {
+		if payload.RequiredApprovals == nil {
 			return impersonation.NewPolicy(payload.PolicyID, payload.PolicyVersion)
 		}
 	case 2:
-		if payload.RequiredApprovals > 1 {
-			return impersonation.NewPolicyWithQuorum(payload.PolicyID, payload.PolicyVersion, payload.RequiredApprovals)
+		if payload.RequiredApprovals != nil && *payload.RequiredApprovals > 1 {
+			return impersonation.NewPolicyWithQuorum(payload.PolicyID, payload.PolicyVersion, *payload.RequiredApprovals)
+		}
+	case 3:
+		if payload.RequiredApprovals != nil && *payload.RequiredApprovals == 0 {
+			return impersonation.NewPolicyWithoutApproval(payload.PolicyID, payload.PolicyVersion)
 		}
 	}
 	return impersonation.Policy{}, errCustody

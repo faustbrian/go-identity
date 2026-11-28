@@ -117,6 +117,59 @@ func TestImpersonationCustodyBindsRequiredApprovals(t *testing.T) {
 	}
 }
 
+func TestImpersonationCustodyDirectStartRequiresExplicitZero(t *testing.T) {
+	ctx := t.Context()
+	service, _ := newCustodyTestService(t)
+	id := impersonation.GrantID("AQEBAQEBAQEBAQEBAQEBAQ")
+	original := custodyTestOriginal(t)
+	input := original.request.Input()
+	var err error
+	input.Policy, err = impersonation.NewPolicyWithoutApproval(input.Policy.ID(), input.Policy.Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.request, err = impersonation.NewRequest(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := marshalCustodyRequest(original)
+	defer clear(plain)
+	if err != nil || !bytes.Contains(plain, []byte(`"version":3`)) || !bytes.Contains(plain, []byte(`"required_approvals":0`)) {
+		t.Fatal("direct Start custody did not encode explicit zero in its own version", err)
+	}
+	digest := original.request.Digest()
+	open := func(wire []byte) (originalRequest, error) {
+		return openRequest(ctx, service, input.Tenant, id, input.Actor.User(), input.Target.User(), digest, wire)
+	}
+	wire, err := sealRequest(ctx, service, "custody-v1", id, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := open(wire)
+	if err != nil || opened.request.Policy() != input.Policy || opened.request.Digest() != digest || opened.requesterUserVersion != original.requesterUserVersion || opened.requesterAuthorityVersion != original.requesterAuthorityVersion {
+		t.Fatal("direct Start lost its policy, exact request or actor epochs", err)
+	}
+	binding, err := custodyBinding("request", input.Tenant, id, input.Actor.User(), input.Target.User(), "", digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ from, to string }{
+		{`,"required_approvals":0`, ""},
+		{`"required_approvals":0`, `"required_approvals":1`},
+		{`"version":3`, `"version":1`},
+	} {
+		changed := bytes.Replace(plain, []byte(tc.from), []byte(tc.to), 1)
+		authenticated, err := encryptCustody(ctx, service, "custody-v1", binding, changed, maximumRequestPlaintext)
+		clear(changed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := open(authenticated); err == nil || got.request.Digest() != ([32]byte{}) {
+			t.Fatal("accepted authenticated custody with wrong profile or omitted zero")
+		}
+	}
+}
+
 func TestImpersonationCustodyRequestRejectsSubstitution(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newCustodyTestService(t)
