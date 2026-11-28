@@ -59,12 +59,12 @@ github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 h1
 github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907 h1:dLBvHl7G/7ZAuvrlF/BtO3KDEnvIGXNVMvOU9YslG0s=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907/go.mod h1:2YBtrqktF4lVGs0LyLWmeYZ78ZGdzanYddXxSV+m5R0=
-github.com/faustbrian/go-identity/http v0.0.0-20261128132240-42937fc38535 h1:AEpdmIC/8zqGwBhjKBRPfmBNGhZDQs31hC37uzflRLQ=
-github.com/faustbrian/go-identity/http v0.0.0-20261128132240-42937fc38535/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
+github.com/faustbrian/go-identity/http v0.0.0-20261128133828-2c920541eb69 h1:MZ/pTkWyEPBxJC4ARc//cS41deKR2Ux8e9cRUP559KU=
+github.com/faustbrian/go-identity/http v0.0.0-20261128133828-2c920541eb69/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261128121103-61541d843dfd h1:1wFUqVWLb3Q2CmcpD65EZ6p8c1aNYMG1ZDAon0v8H4k=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261128121103-61541d843dfd/go.mod h1:eUj+X+CzHwS55FgjHW33m4aMF1Sh4LT+HCfzjUygrPI=
-github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128132240-42937fc38535 h1:5Rvkin36eQPiKrYlJtjiBfAdPFFkn/06pl+P5h9KRKo=
-github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128132240-42937fc38535/go.mod h1:3ymRk8U+lbKmrERljqulOzN+vf0J95maVn07bn1bzi4=
+github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128134350-d9eb87eca953 h1:wxuUixCQ7EinoFTdOfpC9MUpCnY0vfpVVTmAnWWiUd0=
+github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261128134350-d9eb87eca953/go.mod h1:3ymRk8U+lbKmrERljqulOzN+vf0J95maVn07bn1bzi4=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261025081547-dcd89dfc3e34 h1:tA0vza2BfdWWMWPR31Z0IjBLbSrfprlrLlNUZwi6XHA=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261025081547-dcd89dfc3e34/go.mod h1:mHmrn9LRl/lICJbM1cpafYTMVJkwX5bz9dOhFxpJq/M=
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128081822-ca0b012d1048 h1:oRuxh9+b/atwAsK06YMX0aHRCNvncQQHYawEUi0J0GE=

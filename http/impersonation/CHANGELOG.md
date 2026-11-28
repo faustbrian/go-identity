@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in keyed HTTPS approval of one exact grant version. An authorized
+  retry returns its original pending or approved receipt; no credential is issued.
+
 - Add opt-in keyed HTTPS requests for pending impersonation grants. Exact
   authorized retries recover the same receipt without issuing a credential.
 

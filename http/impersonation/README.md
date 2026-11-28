@@ -21,6 +21,17 @@ with the same key returns the original metadata after current authorization
 and quota admission. Changed intent conflicts. The route never issues a
 credential or returns the private reason or retry key.
 
+## Approve a grant
+
+Select `NewApproveFeature` for the native owner's exact positive quorum. A distinct
+reviewer sends `POST /v1/impersonation/approve` with their own ordinary cookie,
+stored `X-CSRF-Token`, exact mapped `Origin`, one `Idempotency-Key`, and only
+`grantID`, `expectedVersion`, and private `reason` in the body. A committed
+decision advances the original version once, returning `pending_approval`
+below quorum and `approved` at quorum. An exact retry returns that original
+decision, not today's grant state. The route never starts impersonation or
+issues credentials.
+
 ## Revoke a grant
 
 Select `NewRevokeFeature` for fixed-one approvals or
