@@ -66,7 +66,18 @@ func (s *ImpersonationService) PrepareDenial(ctx context.Context, input imperson
 	return native.PrepareDenial(w, input)
 }
 
-// Execute commits the native request, approval, or selected denial.
+// PrepareRevoke authorizes revocation of the exact grant version. Use Execute
+// to commit the transition through the native owner.
+func (s *ImpersonationService) PrepareRevoke(ctx context.Context, input impersonationpg.RevokeInput) (impersonationpg.PreparedCommand, error) {
+	w, done, native, err := s.enter(ctx)
+	if err != nil {
+		return impersonationpg.PreparedCommand{}, err
+	}
+	defer done()
+	return native.PrepareRevoke(w, input)
+}
+
+// Execute commits the native request, approval, selected denial, or revocation.
 func (s *ImpersonationService) Execute(ctx context.Context, input impersonationpg.PreparedCommand) (identity.CommandResult, error) {
 	w, done, native, err := s.enter(ctx)
 	if err != nil {
@@ -76,11 +87,11 @@ func (s *ImpersonationService) Execute(ctx context.Context, input impersonationp
 	return native.Execute(w, input)
 }
 
-// Recover reconciles an exact original request, approval, or denial with current
-// administrator authentication. It cannot mint or transfer credentials.
+// Recover reconciles an exact original request, approval, denial, or revocation
+// with current administrator authentication. It cannot mint or transfer credentials.
 func (s *ImpersonationService) Recover(ctx context.Context, auth impersonationpg.Authentication, binding identity.CommandBinding) (identity.CommandResult, error) {
 	switch binding.OperationID {
-	case "identity.impersonation.request", "identity.impersonation.approve", "identity.impersonation.deny":
+	case "identity.impersonation.request", "identity.impersonation.approve", "identity.impersonation.deny", "identity.impersonation.revoke":
 	default:
 		return identity.CommandResult{}, identity.ForbiddenError{}
 	}

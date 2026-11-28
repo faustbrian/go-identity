@@ -288,6 +288,7 @@ type signupGraphExtensions struct {
 	impersonationQuorum           bool
 	impersonationQuorumStandalone bool
 	impersonationConfigurable     bool
+	impersonationRevocation       bool
 	passwordSigninLocalization    bool
 	scimManagedUsersDeactivation  bool
 	oauthProxyPreview             bool
@@ -703,6 +704,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.impersonationConfigurable {
 		impersonationConfigurablePolicy = &referenceImpersonationConfigurablePolicy{}
 		selectedAuthorization = impersonationConfigurablePolicy
+	}
+	var impersonationRevocationPolicy *referenceImpersonationRevocationPolicy
+	if extensions.impersonationRevocation {
+		impersonationRevocationPolicy = &referenceImpersonationRevocationPolicy{}
+		selectedAuthorization = impersonationRevocationPolicy
 	}
 	calls := configureReferenceRegistration(t, &c, origin, selectedAuthorization)
 	var socialIssuer *referenceSocialOIDCIssuer
@@ -1129,6 +1135,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.impersonationConfigurable {
 		configureReferenceImpersonationConfigurable(t, &c, origin)
+	}
+	if extensions.impersonationRevocation {
+		configureReferenceImpersonationRevocation(t, &c, origin)
 	}
 	if extensions.passwordRecovery {
 		totp := c.PasswordSignin.TOTP
@@ -1858,6 +1867,12 @@ END $$`); err != nil {
 		t.Fatal("impersonation quorum OpenAPI selection differs from configured HTTP")
 	}
 	if c.HTTPImpersonationQuorum != nil {
+		wantOperations++
+	}
+	if seen["identity.impersonation.revoke"] != (c.HTTPImpersonationRevocation != nil) {
+		t.Fatal("impersonation revocation OpenAPI selection differs from configured HTTP")
+	}
+	if c.HTTPImpersonationRevocation != nil {
 		wantOperations++
 	}
 	if c.HTTPAPIKey != nil {
@@ -3246,7 +3261,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
-	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable {
+	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation {
 		native, err := features.Impersonation()
 		if err != nil {
 			t.Fatal("selected native impersonation unavailable", err)
@@ -3254,7 +3269,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		requester, requesterCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-requester")
 		approver, approverCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-approver")
 		target := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-target")
-		if extensions.impersonationConfigurable {
+		if extensions.impersonationRevocation {
+			proveReferenceImpersonationRevocationHTTP(t, ctx, native, client, network.URL, origin, impersonationRevocationPolicy,
+				requester, approver, requesterCSRF, approverCSRF, target.user)
+		} else if extensions.impersonationConfigurable {
 			// The tenant has made four genuine TOTP checks. Model ordinary
 			// rollover of those exact disposable windows before enrolling the
 			// third administrator; do not alter policy, charges, or authority.

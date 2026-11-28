@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into HTTPS impersonation revoke using the original administrator
+  session and native grant owner. Immediately deny derived online use
+  without changing either ordinary session.
+
 - Compose an explicitly configured multi-reviewer impersonation policy
   with opt-in HTTPS Start, Stop, Deny, and quorum inspection. Keep the
   original one-approval profile and history compatible.

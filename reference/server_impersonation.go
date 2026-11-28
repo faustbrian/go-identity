@@ -17,8 +17,27 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 	} else {
 		ops, err = s.singleApprovalImpersonationOperations(network, n)
 	}
-	if err != nil || len(ops) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if n.httpRevoke {
+		config := impersonationhttp.RevokeConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.native, Rate: n.admin, MaximumDuration: s.budget,
+		}
+		var revoke identityhttp.Feature
+		if n.requiredApprovals > 1 {
+			revoke, err = impersonationhttp.NewConfigurableRevokeFeature(config, n.requiredApprovals)
+		} else {
+			revoke, err = impersonationhttp.NewRevokeFeature(config)
+		}
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, revoke.Operations()...)
+	}
+	if len(ops) == 0 {
+		return nil, nil
 	}
 	for i := range ops {
 		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}

@@ -271,6 +271,18 @@ owner, configure the quorum admin namespace, key and durable denial
 auditor. Success returns only approval count, safe approver metadata and
 grant status without issuing credentials or changing grant state.
 
+Set `HTTPImpersonationRevocation` to opt into
+`POST /v1/impersonation/revoke`. Configure `HTTPRate` and the shared
+administrative quota. For revocation alone, supply its trusted origins and,
+if no shared quota exists, the admin namespace, key and durable denial auditor.
+When Start/Stop or Deny already supplies origins, omit revoke's origin list.
+Use the original password/TOTP cookie and `X-CSRF-Token` with the exact
+grant ID, expected version, and private reason. Omit `Idempotency-Key`.
+A committed response returns only the command ID and revoked grant metadata;
+the child is immediately denied by authoritative use checks, and ordinary
+sessions are unchanged. Direct Go callers can use `PrepareRevoke`, `Execute`,
+and `Recover` with the original binding.
+
 ## Managed SCIM User deactivation
 
 Select `HTTPManagedSCIMUsersPatch` and apply its migration plan, which includes

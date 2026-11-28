@@ -155,6 +155,8 @@ type StoreConfiguration struct {
 	HTTPImpersonationDenial *HTTPImpersonationDenialConfiguration
 	// HTTPImpersonationQuorum independently selects the HTTPS quorum read.
 	HTTPImpersonationQuorum *HTTPImpersonationQuorumConfiguration
+	// HTTPImpersonationRevocation independently selects HTTPS administrator revoke.
+	HTTPImpersonationRevocation *HTTPImpersonationRevocationConfiguration
 	// Passkey explicitly selects native existing-account passkey workflows.
 	// Nil exposes no passkey handle, route or method; HTTP stays independent.
 	Passkey *PasskeyConfiguration
