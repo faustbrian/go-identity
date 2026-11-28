@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fence the original confirmed TOTP enrollment and authority generation for
+  a named recovery administrator in exact SSO enforcement-update Work.
+
 - Add a separate original-administrator TOTP fence for exact native
   administrator session-revoke-all Work, bound to the target user's session-set
   aggregate. Keep single-session, self-service and impersonation admission
