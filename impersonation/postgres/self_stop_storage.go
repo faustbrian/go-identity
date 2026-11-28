@@ -12,6 +12,8 @@ import (
 
 const stopActiveSQL = `UPDATE identity_impersonation.active_grants SET state='stopped',version=4
  WHERE tenant_id=$1 AND grant_id=$2 AND activation_command_id=$3 AND state='active' AND version=3`
+const configurableStopActiveSQL = `UPDATE identity_impersonation.active_grants SET state='stopped',version=$4::smallint+1
+ WHERE tenant_id=$1 AND grant_id=$2 AND activation_command_id=$3 AND state='active' AND version=$4::smallint`
 const stopInsertSQL = `INSERT INTO identity_impersonation.stops
  (tenant_id,grant_id,command_id,activation_command_id,actor_id,target_id,policy_id,policy_version,stopped_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9) ON CONFLICT DO NOTHING`
@@ -38,11 +40,15 @@ func (p *approvalPhase) checkStopWork(ctx context.Context, w kernel.Work, want i
 	}
 	frozen := p.stop.row
 	digest := frozen.derivedDigest
-	rows, err := w.Query(ctx, activationSelectSQL, string(frozen.tenant), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])
+	query, decode := activationSelectSQL, decodeActivation
+	if p.service.quorumMode == configurableApprovalStorage {
+		query, decode = configurableActivationSelectSQL, decodeConfigurableActivation
+	}
+	rows, err := w.Query(ctx, query, string(frozen.tenant), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])
 	if err != nil {
 		return time.Time{}, err
 	}
-	row, err := decodeActivation(ctx, rows)
+	row, err := decode(ctx, rows)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -79,11 +85,18 @@ func (p *approvalPhase) checkStopWork(ctx context.Context, w kernel.Work, want i
 // audit, outbox and journal. The old activation reader sees terminal state.
 func (p *approvalPhase) storeStop(ctx context.Context, w kernel.Work, locked grantRecord, at time.Time) error {
 	row := p.stop.row
+	activeVersion := stopProofActiveVersion(row)
 	if locked.tenant != row.tenant || locked.id != row.grantID || locked.requester != row.actor ||
-		locked.target != row.target || locked.digest != row.requestDigest || locked.version != 2 {
+		locked.target != row.target || locked.digest != row.requestDigest || activeVersion == 0 ||
+		locked.version != activeVersion-1 || row.status != impersonation.StatusActive || row.version != activeVersion {
 		return identity.ForbiddenError{}
 	}
-	count, err := w.Exec(ctx, stopActiveSQL, stopActiveArgs(row)...)
+	query, args := stopActiveSQL, stopActiveArgs(row)
+	if p.service.quorumMode == configurableApprovalStorage {
+		query = configurableStopActiveSQL
+		args = append(args, int16(activeVersion))
+	}
+	count, err := w.Exec(ctx, query, args...)
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,15 @@ type Service struct {
 	revocation bool
 	selfStop   bool
 	denial     bool
+	quorumMode approvalStorageProfile
 }
+
+type approvalStorageProfile uint8
+
+const (
+	singleApprovalStorage approvalStorageProfile = iota
+	configurableApprovalStorage
+)
 
 // Format prevents printing the coordinator's keys and other runtime secrets.
 func (Service) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("impersonation.Service(redacted)")) }
@@ -69,7 +77,22 @@ func (Service) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSeri
 // Neither an application-supplied session reader nor a second result journal
 // may substitute for the native primary owner.
 func NewService(pool *database.Pool, c Config) (*Service, error) {
-	if pool == nil || pool.Raw() == nil || c.Policy.Version() == 0 || nilOwner(c.Authorization) || c.Risk == nil || nilOwner(c.Audit) || nilOwner(c.Lifecycle) || c.Envelopes == nil || len(c.EnvelopeKey) == 0 || len(c.EnvelopeKey) > 2048 || c.CSRFKey.Version() == 0 {
+	return newService(pool, c, singleApprovalStorage)
+}
+
+// NewServiceWithConfigurableQuorum selects the versioned native request and
+// approval profile for policies requiring multiple independent reviewers.
+// Apply ConfigurableQuorumLifecycleMigrationSource before serving requests,
+// including the unchanged original grant and approval predecessors.
+func NewServiceWithConfigurableQuorum(pool *database.Pool, c Config, active ActivationConfig) (*Service, error) {
+	return newServiceWithDenial(pool, c, active, configurableApprovalStorage)
+}
+
+func newService(pool *database.Pool, c Config, profile approvalStorageProfile) (*Service, error) {
+	required := c.Policy.RequiredApprovals()
+	if (profile == singleApprovalStorage && required != 1) ||
+		(profile == configurableApprovalStorage && (required < 2 || required > 32)) ||
+		pool == nil || pool.Raw() == nil || c.Policy.Version() == 0 || nilOwner(c.Authorization) || c.Risk == nil || nilOwner(c.Audit) || nilOwner(c.Lifecycle) || c.Envelopes == nil || len(c.EnvelopeKey) == 0 || len(c.EnvelopeKey) > 2048 || c.CSRFKey.Version() == 0 {
 		return nil, impersonation.ErrInvalidInput
 	}
 	if c.Coordinator.MaximumDuration < time.Millisecond || c.Coordinator.MaximumDuration > 5*time.Second || c.Coordinator.FinalAuthentication != nil {
@@ -101,7 +124,7 @@ func NewService(pool *database.Pool, c Config) (*Service, error) {
 	if err != nil {
 		return nil, impersonation.ErrInvalidInput
 	}
-	s := &Service{pool: pool, directory: directory, sessions: sessions, config: c}
+	s := &Service{pool: pool, directory: directory, sessions: sessions, config: c, quorumMode: profile}
 	if _, _, err := s.coordinator(&approvalPhase{service: s}); err != nil {
 		return nil, impersonation.ErrInvalidInput
 	}
@@ -246,7 +269,11 @@ func (s *Service) PrepareRequest(ctx context.Context, input RequestInput) (Prepa
 // PrepareApproval freezes a specific original request, reviewer and reason.
 // It does not disclose the original reason or perform a write.
 func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (PreparedCommand, error) {
-	if s == nil || ctx == nil || input.ExpectedVersion != 1 || input.Reason.StorageText() == "" {
+	if s == nil || ctx == nil || input.ExpectedVersion == 0 || input.Reason.StorageText() == "" {
+		return PreparedCommand{}, impersonation.ErrInvalidInput
+	}
+	if s.quorumMode == singleApprovalStorage && input.ExpectedVersion != 1 ||
+		input.ExpectedVersion > uint64(s.config.Policy.RequiredApprovals()) {
 		return PreparedCommand{}, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.CommandID)); err != nil {
@@ -265,7 +292,15 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 	if err != nil {
 		return PreparedCommand{}, identity.ForbiddenError{}
 	}
-	observed, err := observeGrant(bounded, s.pool, spec.TenantID, input.GrantID)
+	var observed grantRecord
+	var configurable *configurableGrantRecord
+	if s.quorumMode == configurableApprovalStorage {
+		selected, readErr := observeConfigurableGrant(bounded, s.pool, spec.TenantID, input.GrantID)
+		err = readErr
+		observed, configurable = selected.grantRecord, &selected
+	} else {
+		observed, err = observeGrant(bounded, s.pool, spec.TenantID, input.GrantID)
+	}
 	if err != nil {
 		return PreparedCommand{}, err
 	}
@@ -279,11 +314,14 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 	if original.request.Policy() != s.config.Policy {
 		return PreparedCommand{}, identity.ForbiddenError{}
 	}
+	if configurable != nil && configurable.requiredApprovals != original.request.Policy().RequiredApprovals() {
+		return PreparedCommand{}, identity.UnavailableError{}
+	}
 	binding := s.binding(approveAction, input.CommandID, input.GrantID, spec.TenantID, spec.UserID, observed.target)
 	if err := s.authorize(bounded, binding, original.request.Scope()); err != nil {
 		return PreparedCommand{}, err
 	}
-	if observed.version != input.ExpectedVersion {
+	if observed.version != input.ExpectedVersion || (configurable != nil && configurable.status != impersonation.StatusPendingApproval) {
 		return PreparedCommand{}, impersonation.ErrConflict
 	}
 	if err := s.authorize(bounded, s.originalRequesterBinding(observed), original.request.Scope()); err != nil {
@@ -305,7 +343,8 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 		return PreparedCommand{}, err
 	}
 	participant := approvalParticipant{user: approver, epoch: epoch}
-	return s.prepare(bounded, &approvalPhase{service: s, binding: binding, actor: actor, original: original, target: target, observed: observed, payload: sealed, reason: input.Reason, approver: participant}, input.Network)
+	return s.prepare(bounded, &approvalPhase{service: s, binding: binding, actor: actor, original: original, target: target,
+		observed: observed, configurableGrant: configurable, payload: sealed, reason: input.Reason, approver: participant}, input.Network)
 }
 
 func (s *Service) binding(action string, id identity.CommandID, grantID impersonation.GrantID, tenant identity.TenantID, actor, target identity.UserID) identity.CommandBinding {
@@ -321,6 +360,9 @@ func (s *Service) authorize(ctx context.Context, binding identity.CommandBinding
 	caller, err := actorDecision(binding, scope, s.config.Session.Validation.Clock.Now())
 	if err != nil {
 		return err
+	}
+	if binding.OperationID == approveAction && s.quorumMode == configurableApprovalStorage {
+		caller.Request.Attributes["impersonation.grant-id"] = authorization.StringValue(binding.RecordID)
 	}
 	decision, err := s.config.Authorization.Decide(ctx, caller)
 	if ctx.Err() != nil {

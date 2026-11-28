@@ -43,7 +43,7 @@ type QuorumResult struct {
 	Status            impersonation.Status  `json:"status"`
 }
 
-// Quorum reads the current fixed-one approval profile and latest retained
+// Quorum reads the selected approval profile and latest retained
 // state. The selected Denial profile and its complete history are required to
 // distinguish all terminal states. Explicit current read permission addresses
 // the exact grant. No reason, envelope, credential, or mutation is involved.
@@ -113,7 +113,21 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 			return QuorumResult{}, err
 		}
 	}
-	result, err := loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, readConfig.Validation.Clock.Now().UTC())
+	now := readConfig.Validation.Clock.Now().UTC()
+	if s.quorumMode == configurableApprovalStorage {
+		result, err := loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		if bounded.Err() != nil {
+			return QuorumResult{}, bounded.Err()
+		}
+		if err != nil {
+			return QuorumResult{}, err
+		}
+		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
+			return QuorumResult{}, err
+		}
+		return result, nil
+	}
+	result, err := loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
 	if bounded.Err() != nil {
 		return QuorumResult{}, bounded.Err()
 	}

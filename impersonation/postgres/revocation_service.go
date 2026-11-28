@@ -20,7 +20,11 @@ import (
 // grants access to the versioned administrator revoke operation. Install the
 // full RevocationMigrationSource first; no constructor applies DDL.
 func NewServiceWithRevocation(pool *database.Pool, c Config, active ActivationConfig) (*Service, error) {
-	s, err := NewServiceWithActivation(pool, c, active)
+	return newServiceWithRevocation(pool, c, active, singleApprovalStorage)
+}
+
+func newServiceWithRevocation(pool *database.Pool, c Config, active ActivationConfig, profile approvalStorageProfile) (*Service, error) {
+	s, err := newServiceWithActivation(pool, c, active, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +35,8 @@ func NewServiceWithRevocation(pool *database.Pool, c Config, active ActivationCo
 	return s, nil
 }
 
-// RevokeInput selects a pending (1), approved (2) or active (3) grant.
+// RevokeInput selects an exact pending, approved or active grant version.
+// Fixed-one versions are 1, 2 and 3; configurable activation is required+2.
 // Authentication must be a fresh non-impersonated administrator with the
 // named revoke permission. Reason is private and excluded from the receipt.
 type RevokeInput struct {
@@ -65,6 +70,9 @@ func (r revocationIntent) fields(originalDigest [32]byte) []identity.FeatureFiel
 // freezes its expected version without changing authority. Execute commits
 // the terminal transition; Recover only returns the original command receipt.
 func (s *Service) PrepareRevoke(ctx context.Context, input RevokeInput) (PreparedCommand, error) {
+	if s != nil && s.quorumMode == configurableApprovalStorage {
+		return s.prepareConfigurableRevoke(ctx, input)
+	}
 	if s == nil || !s.revocation || ctx == nil || input.ExpectedVersion < 1 || input.ExpectedVersion > 3 ||
 		string(input.CommandID) == string(input.GrantID) {
 		return PreparedCommand{}, impersonation.ErrInvalidInput
@@ -115,6 +123,64 @@ func (s *Service) PrepareRevoke(ctx context.Context, input RevokeInput) (Prepare
 		return PreparedCommand{}, err
 	}
 	return s.prepare(bounded, &approvalPhase{service: s, binding: binding, actor: actor, observed: grant, revoke: &intent}, input.Network)
+}
+
+func (s *Service) prepareConfigurableRevoke(ctx context.Context, input RevokeInput) (PreparedCommand, error) {
+	required := s.config.Policy.RequiredApprovals()
+	if !s.revocation || ctx == nil || required < 1 || required > 32 || input.ExpectedVersion < 1 || input.ExpectedVersion > uint64(required)+2 ||
+		string(input.CommandID) == string(input.GrantID) {
+		return PreparedCommand{}, impersonation.ErrInvalidInput
+	}
+	if _, err := identity.ParseCommandID(string(input.CommandID)); err != nil {
+		return PreparedCommand{}, impersonation.ErrInvalidInput
+	}
+	if _, err := identity.ParseCommandID(string(input.GrantID)); err != nil {
+		return PreparedCommand{}, impersonation.ErrInvalidInput
+	}
+	reason, err := impersonation.NewReason(input.Reason.StorageText())
+	if err != nil {
+		return PreparedCommand{}, err
+	}
+	bounded, stop := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
+	defer stop()
+	actor, err := authenticateActor(bounded, s.sessions, s.config.Session, s.config.CSRFKey, input.Authentication)
+	if err != nil {
+		return PreparedCommand{}, err
+	}
+	session, err := actor.observed.Session.Bindings()
+	if err != nil {
+		return PreparedCommand{}, identity.ForbiddenError{}
+	}
+	grant, err := observeConfigurableGrant(bounded, s.pool, session.TenantID, input.GrantID)
+	if errors.Is(err, impersonation.ErrConflict) {
+		return PreparedCommand{}, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return PreparedCommand{}, err
+	}
+	if grant.requiredApprovals != required {
+		return PreparedCommand{}, identity.ForbiddenError{}
+	}
+	binding := s.binding(revokeAction, input.CommandID, grant.id, grant.tenant, session.UserID, grant.target)
+	if err := s.authorizeRevocation(bounded, binding); err != nil {
+		return PreparedCommand{}, err
+	}
+	rows, err := s.pool.Raw().Query(bounded, configurableRevocableVersionSQL, configurableRevocableArgs(grant)...)
+	if err != nil {
+		return PreparedCommand{}, storageReadError(bounded)
+	}
+	if err := requireConfigurableRevocableVersion(bounded, rows, input.ExpectedVersion, required); err != nil {
+		if errors.Is(err, impersonation.ErrConflict) {
+			return PreparedCommand{}, identity.ConflictError{CommandID: binding.CommandID}
+		}
+		return PreparedCommand{}, err
+	}
+	intent, err := s.sealRevocation(bounded, binding, grant.grantRecord, reason, input.ExpectedVersion)
+	if err != nil {
+		return PreparedCommand{}, err
+	}
+	return s.prepare(bounded, &approvalPhase{service: s, binding: binding, actor: actor,
+		observed: grant.grantRecord, configurableGrant: &grant, revoke: &intent}, input.Network)
 }
 
 func (s *Service) authorizeRevocation(ctx context.Context, b identity.CommandBinding) error {
@@ -174,6 +240,21 @@ func (s *Service) sealRevocation(ctx context.Context, b identity.CommandBinding,
 func (p *approvalPhase) applyRevocation(ctx context.Context, w kernel.Work, locked grantRecord, at time.Time) error {
 	if p.revoke == nil || !p.service.revocation {
 		return identity.ForbiddenError{}
+	}
+	if p.service.quorumMode == configurableApprovalStorage {
+		if p.configurableGrant == nil {
+			return identity.ForbiddenError{}
+		}
+		grant := *p.configurableGrant
+		grant.grantRecord = locked
+		rows, err := w.Query(ctx, configurableRevocableVersionSQL, configurableRevocableArgs(grant)...)
+		if err != nil {
+			return err
+		}
+		if err := requireConfigurableRevocableVersion(ctx, rows, p.revoke.before, grant.requiredApprovals); err != nil {
+			return err
+		}
+		return storeConfigurableRevocation(ctx, w, grant, p.binding, *p.revoke, at)
 	}
 	rows, err := w.Query(ctx, revocableVersionSQL, string(locked.tenant), string(locked.id))
 	if err != nil {

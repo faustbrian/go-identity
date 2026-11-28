@@ -32,6 +32,57 @@ const revocationRecoverySQL = `SELECT 1 FROM identity_impersonation.revocations 
  AND command_id=$3 AND revoker_id=$4 AND target_id=$5 AND policy_id=$6 AND policy_version=$7::text::numeric
  AND before_version=$8 AND after_version=$9`
 
+// V11 keeps the original threshold authoritative. An active version is
+// accepted only with its exact original actor/target/digest and last ordinal;
+// a malformed retained active row cannot masquerade as an inactive grant.
+const configurableRevocableVersionSQL = `SELECT coalesce(a.version,g.version)::integer
+ FROM identity_impersonation.grants g
+ LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id
+ LEFT JOIN identity_impersonation.approvals p ON p.tenant_id=g.tenant_id AND p.grant_id=g.grant_id
+  AND p.request_version=g.required_approvals
+ WHERE g.tenant_id=$1 AND g.grant_id=$2 AND g.required_approvals=$3
+ AND (a.grant_id IS NULL OR (
+  a.state='active' AND a.version=g.required_approvals+2
+  AND g.state='approved' AND g.version=g.required_approvals+1
+  AND a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest
+  AND a.approval_command_id=p.command_id AND a.approver_id=p.approver_id
+  AND p.requester_id=g.requester_id AND p.target_id=g.target_id AND p.request_digest=g.request_digest
+  AND g.requested_at<=p.decided_at AND p.decided_at<=a.started_at AND a.started_at<g.expires_at))
+ AND NOT EXISTS (SELECT 1 FROM identity_impersonation.revocations r WHERE r.tenant_id=g.tenant_id AND r.grant_id=g.grant_id)
+ AND NOT EXISTS (SELECT 1 FROM identity_impersonation.denials d WHERE d.tenant_id=g.tenant_id AND d.grant_id=g.grant_id)
+ AND NOT EXISTS (SELECT 1 FROM identity_impersonation.stops s WHERE s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id)
+ AND identity_impersonation.revocation_ready()`
+
+const configurableRevocationActiveSQL = `UPDATE identity_impersonation.active_grants a
+ SET state='revoked',version=version+1
+ WHERE a.tenant_id=$1 AND a.grant_id=$2 AND a.actor_id=$3 AND a.target_id=$4
+ AND a.request_digest=$5 AND a.state='active' AND a.version=$6 AND a.version=$7::smallint+2
+ AND a.started_at<=$8
+ AND a.approval_command_id=(SELECT p.command_id FROM identity_impersonation.approvals p
+  WHERE p.tenant_id=a.tenant_id AND p.grant_id=a.grant_id AND p.request_version=$7)`
+
+func configurableRevocableArgs(g configurableGrantRecord) []any {
+	return []any{string(g.tenant), string(g.id), int16(g.requiredApprovals)}
+}
+
+func requireConfigurableRevocableVersion(ctx context.Context, rows storedGrantRows, expected uint64, required int) error {
+	defer rows.Close()
+	if !rows.Next() {
+		if rows.Err() != nil || ctx.Err() != nil {
+			return storageReadError(ctx)
+		}
+		return impersonation.ErrConflict
+	}
+	var version int32
+	if err := rows.Scan(&version); err != nil || rows.Next() || rows.Err() != nil || ctx.Err() != nil || required < 1 || required > 32 || version < 1 || version > int32(required)+2 {
+		return storageReadError(ctx)
+	}
+	if uint64(version) != expected {
+		return impersonation.ErrConflict
+	}
+	return nil
+}
+
 func requireRevocableVersion(ctx context.Context, rows storedGrantRows, expected uint64) error {
 	defer rows.Close()
 	if !rows.Next() {
@@ -89,6 +140,39 @@ func storeRevocation(ctx context.Context, w kernel.Work, g grantRecord, b identi
 	return nil
 }
 
+func storeConfigurableRevocation(ctx context.Context, w kernel.Work, g configurableGrantRecord, b identity.CommandBinding, r revocationIntent, at time.Time) error {
+	op, _ := approvalOperation(revokeAction)
+	activeVersion := uint64(g.requiredApprovals) + 2
+	if ctx == nil || !validConfigurableGrant(g) || b.ValidateFor(op) != nil || b.TenantID != g.tenant || b.RecordID != string(g.id) || b.UserID != g.target ||
+		b.ActorKind != authorization.SubjectUser || identity.UserID(b.ActorID) == g.target || r.before < 1 || r.before > activeVersion ||
+		len(r.payload) == 0 || len(r.payload) > maximumCustodyEnvelope || !storageExactTime(at) || at.Before(g.requestedAt) {
+		return invalidStorageInput()
+	}
+	if r.before == activeVersion {
+		if g.status != impersonation.StatusApproved || g.version+1 != activeVersion {
+			return impersonation.ErrConflict
+		}
+		args := append(revocationActiveArgs(g.grantRecord), int16(activeVersion), int16(g.requiredApprovals), at)
+		count, err := w.Exec(ctx, configurableRevocationActiveSQL, args...)
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return impersonation.ErrConflict
+		}
+	} else if r.before != g.version {
+		return impersonation.ErrConflict
+	}
+	count, err := w.Exec(ctx, revocationInsertSQL, revocationInsertArgs(g.grantRecord, b, r, at)...)
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return impersonation.ErrConflict
+	}
+	return nil
+}
+
 func revocationRecoveryArgs(b identity.CommandBinding, l kernel.LifecyclePlan) []any {
 	return []any{string(b.TenantID), b.RecordID, string(b.CommandID), string(b.ActorID), string(b.UserID),
 		b.PolicyID, strconv.FormatUint(b.PolicyVersion, 10), int16(l.BeforeVersion), int16(l.AfterVersion)}
@@ -99,6 +183,22 @@ func recoverRevocationEffect(ctx context.Context, w kernel.RecoveryWork, b ident
 	if ctx == nil || b.ValidateFor(op) != nil || b.ActorKind != authorization.SubjectUser || identity.UserID(b.ActorID) == b.UserID ||
 		!validStoredGrantKey(b.TenantID, impersonation.GrantID(b.RecordID)) || b.RecordID == string(b.CommandID) ||
 		l.BeforeVersion < 1 || l.BeforeVersion > 3 || l != revocationLifecycle(l.BeforeVersion) {
+		return kernel.RecoveryUnknown, invalidStorageInput()
+	}
+	rows, err := w.Query(ctx, revocationRecoverySQL, revocationRecoveryArgs(b, l)...)
+	if err != nil {
+		return kernel.RecoveryUnknown, err
+	}
+	return decodeGrantEffect(ctx, rows)
+}
+
+// The unchanged marker owns original command recovery for every v11 version.
+// The selected service also checks its threshold-specific lifecycle bound.
+func recoverConfigurableRevocationEffect(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding, l kernel.LifecyclePlan) (kernel.RecoveryStatus, error) {
+	op, _ := approvalOperation(revokeAction)
+	if ctx == nil || b.ValidateFor(op) != nil || b.ActorKind != authorization.SubjectUser || identity.UserID(b.ActorID) == b.UserID ||
+		!validStoredGrantKey(b.TenantID, impersonation.GrantID(b.RecordID)) || b.RecordID == string(b.CommandID) ||
+		l.BeforeVersion < 1 || l.BeforeVersion > 34 || l != revocationLifecycle(l.BeforeVersion) {
 		return kernel.RecoveryUnknown, invalidStorageInput()
 	}
 	rows, err := w.Query(ctx, revocationRecoverySQL, revocationRecoveryArgs(b, l)...)

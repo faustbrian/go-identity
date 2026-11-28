@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select a durable quorum of distinct reviewers. Keep a grant pending
+  until its exact configured threshold is met, preserve the original
+  receipts, and require every reviewer to remain current at Start and Use.
+  Support version-bound self-stop, partial denial and administrative revoke.
+  Reconcile interrupted commands using the original grant's quorum even after
+  the currently authorized policy changes its threshold.
+
 - Read the quorum and safe approval metadata for one exact grant using an
   explicitly authorized, fresh ordinary administrator over the Denial profile.
 

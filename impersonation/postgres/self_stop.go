@@ -18,7 +18,11 @@ import (
 // NewServiceWithSelfStop opts into an exact child-bound stop operation and
 // separately issued stop synchronizer. Install SelfStopMigrationSource first.
 func NewServiceWithSelfStop(pool *database.Pool, c Config, active ActivationConfig) (*Service, error) {
-	s, err := NewServiceWithRevocation(pool, c, active)
+	return newServiceWithSelfStop(pool, c, active, singleApprovalStorage)
+}
+
+func newServiceWithSelfStop(pool *database.Pool, c Config, active ActivationConfig, profile approvalStorageProfile) (*Service, error) {
+	s, err := newServiceWithRevocation(pool, c, active, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +193,11 @@ func (s *Service) observeStop(ctx context.Context, auth StopAuthentication) (sto
 	if err != nil {
 		return stopIntent{}, identity.ForbiddenError{}
 	}
-	row, err := readActivation(ctx, s.pool, auth.Tenant, digest)
+	read := readActivation
+	if s.quorumMode == configurableApprovalStorage {
+		read = readConfigurableActivation
+	}
+	row, err := read(ctx, s.pool, auth.Tenant, digest)
 	if err != nil {
 		return stopIntent{}, err
 	}
@@ -215,7 +223,11 @@ func (p stopIntent) checkPreparedStop(ctx context.Context, s *Service, b identit
 	if !p.matches(b) {
 		return identity.ForbiddenError{}
 	}
-	row, err := readActivation(ctx, s.pool, b.TenantID, p.row.derivedDigest)
+	read := readActivation
+	if s.quorumMode == configurableApprovalStorage {
+		read = readConfigurableActivation
+	}
+	row, err := read(ctx, s.pool, b.TenantID, p.row.derivedDigest)
 	if err != nil {
 		return err
 	}

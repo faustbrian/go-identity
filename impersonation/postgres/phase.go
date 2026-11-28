@@ -22,23 +22,24 @@ const grantSubject = "impersonation"
 // An invocation is immutable once returned by Prepare. Recovery registers a
 // fresh phase with no session, plaintext or prepared command to restore.
 type approvalPhase struct {
-	service  *Service
-	binding  identity.CommandBinding
-	actor    authenticatedActor
-	original originalRequest
-	target   identity.User
-	observed grantRecord
-	payload  []byte
-	reason   impersonation.Reason
-	approver approvalParticipant
-	start    *activationIntent
-	revoke   *revocationIntent
-	deny     *denialIntent
-	stop     *stopIntent
-	keyed    *keyedStartInvocation
-	command  identity.Command
-	counters kernel.CommandCounterPlan
-	audit    kernel.AuditPlan
+	service           *Service
+	binding           identity.CommandBinding
+	actor             authenticatedActor
+	original          originalRequest
+	target            identity.User
+	observed          grantRecord
+	configurableGrant *configurableGrantRecord
+	payload           []byte
+	reason            impersonation.Reason
+	approver          approvalParticipant
+	start             *activationIntent
+	revoke            *revocationIntent
+	deny              *denialIntent
+	stop              *stopIntent
+	keyed             *keyedStartInvocation
+	command           identity.Command
+	counters          kernel.CommandCounterPlan
+	audit             kernel.AuditPlan
 }
 
 var _ kernel.FeatureCommitContributor = (*approvalPhase)(nil)
@@ -69,8 +70,20 @@ func (p *approvalPhase) FeatureOperations() []identity.FeatureOperation {
 }
 
 func (p *approvalPhase) lifecycle() kernel.LifecyclePlan {
+	if p.binding.OperationID == approveAction && p.configurableGrant != nil {
+		return configurableApprovalLifecycle(p.configurableGrant.requiredApprovals, p.configurableGrant.version)
+	}
+	if p.start != nil && p.configurableGrant != nil {
+		return configurableStartLifecycle(p.configurableGrant.version)
+	}
 	if p.stop != nil {
+		if p.service.quorumMode == configurableApprovalStorage {
+			return configurableStopLifecycle(p.stop.row.version)
+		}
 		return stopLifecycle
+	}
+	if p.deny != nil && p.configurableGrant != nil {
+		return configurableDenialLifecycle(p.configurableGrant.version)
 	}
 	if p.revoke != nil {
 		return revocationLifecycle(p.revoke.before)
@@ -125,6 +138,13 @@ func (s *Service) prepare(ctx context.Context, p *approvalPhase, network string)
 	}
 	if p.start != nil {
 		fields = append(fields, p.start.commandFields()...)
+		if p.configurableGrant != nil {
+			set, err := kernel.ImpersonationApproverSetField(b, p.start.quorum.admissions())
+			if err != nil {
+				return PreparedCommand{}, err
+			}
+			fields = append(fields, set)
+		}
 	}
 	return s.prepareCommand(ctx, p, network, fields)
 }
@@ -243,7 +263,16 @@ func (p *approvalPhase) ApplyFeature(ctx context.Context, w kernel.Work, command
 	b := p.binding
 	if b.OperationID != requestAction {
 		var err error
-		locked, err = lockGrant(ctx, w, b.TenantID, impersonation.GrantID(b.RecordID))
+		if p.configurableGrant != nil || p.stop != nil && p.service.quorumMode == configurableApprovalStorage {
+			var selected configurableGrantRecord
+			selected, err = lockConfigurableGrant(ctx, w, b.TenantID, impersonation.GrantID(b.RecordID))
+			if err == nil && p.configurableGrant != nil && (selected.status != p.configurableGrant.status || selected.requiredApprovals != p.configurableGrant.requiredApprovals) {
+				return identity.FeatureReceipt{}, identity.ConflictError{CommandID: b.CommandID}
+			}
+			locked = selected.grantRecord
+		} else {
+			locked, err = lockGrant(ctx, w, b.TenantID, impersonation.GrantID(b.RecordID))
+		}
 		if err != nil {
 			return identity.FeatureReceipt{}, p.storageError(err)
 		}
@@ -261,12 +290,29 @@ func (p *approvalPhase) ApplyFeature(ctx context.Context, w kernel.Work, command
 		if err != nil {
 			return identity.FeatureReceipt{}, err
 		}
-		err = insertPendingGrant(ctx, w, grantRecord{tenant: b.TenantID, id: id, requester: identity.UserID(b.ActorID), target: b.UserID,
-			digest: p.original.request.Digest(), payload: p.payload, requestedAt: grant.RequestedAt(), expiresAt: grant.ExpiresAt(), version: grant.Version()})
+		record := grantRecord{tenant: b.TenantID, id: id, requester: identity.UserID(b.ActorID), target: b.UserID,
+			digest: p.original.request.Digest(), payload: p.payload, requestedAt: grant.RequestedAt(), expiresAt: grant.ExpiresAt(), version: grant.Version()}
+		if p.service.quorumMode == configurableApprovalStorage {
+			err = insertConfigurableGrant(ctx, w, configurableGrantRecord{grantRecord: record, requiredApprovals: p.original.request.Policy().RequiredApprovals(), status: grant.Status()})
+		} else {
+			err = insertPendingGrant(ctx, w, record)
+		}
 		if err != nil {
 			return identity.FeatureReceipt{}, p.storageError(err)
 		}
 	} else if b.OperationID == approveAction {
+		if p.configurableGrant != nil {
+			selected := *p.configurableGrant
+			selected.grantRecord = locked
+			err := saveConfigurableApproval(ctx, w, selected, approvalRecord{commandID: b.CommandID, approver: identity.UserID(b.ActorID),
+				payload: p.payload, decidedAt: at})
+			if err != nil {
+				return identity.FeatureReceipt{}, p.storageError(err)
+			}
+			op, _ := approvalOperation(b.OperationID)
+			l := p.lifecycle()
+			return identity.FeatureReceipt{Operation: op, BeforeVersion: l.BeforeVersion, AfterVersion: l.AfterVersion}, nil
+		}
 		grant, err := impersonation.NewPendingGrant(id, p.original.request, locked.requestedAt)
 		if err != nil || !locked.expiresAt.Equal(grant.ExpiresAt()) {
 			return identity.FeatureReceipt{}, identity.UnavailableError{}
@@ -352,8 +398,14 @@ func (p *approvalPhase) checkInvocation(ctx context.Context, w kernel.Work, comm
 		if err := w.RequireActiveImpersonationRequester(ctx, p, command, requester, policy); err != nil {
 			return time.Time{}, err
 		}
-		if err := w.RequireActiveImpersonationApprover(ctx, p, command, p.approver.user, p.approver.admission()); err != nil {
-			return time.Time{}, err
+		if p.start != nil && p.configurableGrant != nil {
+			if err := w.RequireActiveImpersonationApprovers(ctx, p, command, p.start.quorum.admissions()); err != nil {
+				return time.Time{}, err
+			}
+		} else {
+			if err := w.RequireActiveImpersonationApprover(ctx, p, command, p.approver.user, p.approver.admission()); err != nil {
+				return time.Time{}, err
+			}
 		}
 	}
 	if b.OperationID == startAction {
@@ -391,17 +443,52 @@ func (p *approvalPhase) RecoverParticipant(ctx context.Context, w kernel.Recover
 	if err != nil || !selected || registration != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}) {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
 	}
+	// A restart can select fixed-one writers on an already migrated database.
+	// Nonlegacy frozen transitions still require their original quorum reader.
+	// Exact legacy shapes keep working before v10 without reading new columns.
+	configurable := p.service.quorumMode == configurableApprovalStorage || !matchesFixedRecoveryLifecycle(b.OperationID, l)
+	required := 1
+	if configurable && b.OperationID != requestAction {
+		required, err = readConfigurableRecoveryQuorum(ctx, w, b)
+		if err != nil {
+			return kernel.RecoveryUnknown, err
+		}
+	}
 	if b.OperationID == revokeAction {
-		if !p.service.revocation || l.BeforeVersion < 1 || l.BeforeVersion > 3 || l != revocationLifecycle(l.BeforeVersion) {
+		maxVersion := uint64(required) + 2
+		if !p.service.revocation || l.BeforeVersion < 1 || l.BeforeVersion > maxVersion || l != revocationLifecycle(l.BeforeVersion) {
 			return kernel.RecoveryUnknown, identity.ForbiddenError{}
+		}
+		if configurable {
+			return recoverConfigurableRevocationEffect(ctx, w, b, l)
 		}
 		return recoverRevocationEffect(ctx, w, b, l)
 	}
 	if b.OperationID == stopAction {
-		if !p.service.selfStop || l != stopLifecycle {
+		want := stopLifecycle
+		if configurable {
+			want = configurableStopLifecycle(uint64(required) + 2)
+		}
+		if !p.service.selfStop || l != want {
 			return kernel.RecoveryUnknown, identity.ForbiddenError{}
 		}
 		return recoverStopEffect(ctx, w, b)
+	}
+	if b.OperationID == approveAction && configurable {
+		return recoverConfigurableApproval(ctx, w, b, l, required)
+	}
+	if b.OperationID == startAction && configurable {
+		if p.service.activation == nil || l != configurableStartLifecycle(uint64(required)+1) {
+			return kernel.RecoveryUnknown, identity.ForbiddenError{}
+		}
+		return recoverActivationEffect(ctx, w, b)
+	}
+	if b.OperationID == denyAction && configurable {
+		if !p.service.denial || l.BeforeVersion < 1 || l.BeforeVersion > uint64(required) ||
+			l != configurableDenialLifecycle(l.BeforeVersion) {
+			return kernel.RecoveryUnknown, identity.ForbiddenError{}
+		}
+		return recoverConfigurableDenialEffect(ctx, w, b, l.BeforeVersion)
 	}
 	if l != grantLifecycle(b.OperationID) {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
@@ -416,4 +503,15 @@ func (p *approvalPhase) RecoverParticipant(ctx context.Context, w kernel.Recover
 		return recoverActivationEffect(ctx, w, b)
 	}
 	return recoverGrantEffect(ctx, w, b)
+}
+
+func matchesFixedRecoveryLifecycle(operation string, l kernel.LifecyclePlan) bool {
+	switch operation {
+	case revokeAction:
+		return l.BeforeVersion >= 1 && l.BeforeVersion <= 3 && l == revocationLifecycle(l.BeforeVersion)
+	case stopAction:
+		return l == stopLifecycle
+	default:
+		return l == grantLifecycle(operation)
+	}
 }

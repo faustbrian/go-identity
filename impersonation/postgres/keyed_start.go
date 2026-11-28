@@ -97,7 +97,7 @@ type keyedStartInvocation struct {
 // reissues: it recovers only the original command's observed result.
 func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (StoppableActivationResult, error) {
 	var zero StoppableActivationResult
-	if s == nil || s.native == nil || ctx == nil || input.ExpectedVersion != 2 {
+	if s == nil || s.native == nil || ctx == nil || input.ExpectedVersion != uint64(s.native.config.Policy.RequiredApprovals())+1 {
 		return zero, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.GrantID)); err != nil {
@@ -195,19 +195,34 @@ func (s *KeyedStartService) recoverStart(ctx context.Context, c *kernel.Coordina
 	n := s.native
 	// Check the frozen grant and today's action policy even on historical
 	// replay. An expired grant can yield metadata, never renewed authority.
-	g, err := observeGrant(ctx, n.pool, b.TenantID, impersonation.GrantID(b.RecordID))
+	grant := impersonation.GrantID(b.RecordID)
+	var g grantRecord
+	var err error
+	if n.quorumMode == configurableApprovalStorage {
+		selected, readErr := observeConfigurableGrant(ctx, n.pool, b.TenantID, grant)
+		err = readErr
+		if err == nil && (selected.status != impersonation.StatusApproved || selected.requiredApprovals != n.config.Policy.RequiredApprovals()) {
+			return out, identity.ForbiddenError{}
+		}
+		g = selected.grantRecord
+	} else {
+		g, err = observeGrant(ctx, n.pool, b.TenantID, grant)
+	}
 	if errors.Is(err, impersonation.ErrConflict) {
 		return out, identity.ForbiddenError{}
 	}
 	if err != nil {
 		return out, err
 	}
-	if g.requester != identity.UserID(b.ActorID) || g.target != b.UserID || g.version != 2 {
+	if g.requester != identity.UserID(b.ActorID) || g.target != b.UserID || g.version != p.keyed.input.ExpectedVersion {
 		return out, identity.ForbiddenError{}
 	}
 	frozen, err := openRequest(ctx, n.config.Envelopes, g.tenant, g.id, g.requester, g.target, g.digest, g.payload)
 	if err != nil {
 		return out, identity.UnavailableError{}
+	}
+	if n.quorumMode == configurableApprovalStorage && frozen.request.Policy() != n.config.Policy {
+		return out, identity.ForbiddenError{}
 	}
 	if err := n.authorize(ctx, b, frozen.request.Scope()); err != nil {
 		return out, err

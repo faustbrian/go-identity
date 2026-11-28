@@ -38,7 +38,11 @@ type activationService struct {
 // Install ActivationMigrationSource before selecting this constructor.
 // The service borrows all primary dependencies and never applies DDL.
 func NewServiceWithActivation(pool *database.Pool, c Config, active ActivationConfig) (*Service, error) {
-	s, err := NewService(pool, c)
+	return newServiceWithActivation(pool, c, active, singleApprovalStorage)
+}
+
+func newServiceWithActivation(pool *database.Pool, c Config, active ActivationConfig, profile approvalStorageProfile) (*Service, error) {
+	s, err := newService(pool, c, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +141,7 @@ type activationIntent struct {
 	approved   impersonation.Grant
 	approval   impersonation.Approval
 	retained   approvalRecord
+	quorum     retainedQuorum
 	parent     sessionpg.OriginalPasswordTOTPParentReference
 	credential DerivedCredential
 	digest     session.TokenDigest
@@ -164,6 +169,9 @@ func (a *activationIntent) commandFields() []identity.FeatureField {
 // PrepareStart binds the original ordinary TOTP/CSRF requester, exact
 // approval and current policy. It does not reserve or activate anything.
 func (s *Service) PrepareStart(ctx context.Context, input StartInput) (PreparedActivation, error) {
+	if s != nil && s.quorumMode == configurableApprovalStorage {
+		return s.prepareConfigurableStart(ctx, input)
+	}
 	if s == nil || s.activation == nil || ctx == nil || input.ExpectedVersion != 2 || string(input.CommandID) == string(input.GrantID) {
 		return PreparedActivation{}, impersonation.ErrInvalidInput
 	}
@@ -228,6 +236,14 @@ func (s *Service) PrepareStart(ctx context.Context, input StartInput) (PreparedA
 	if err != nil {
 		return PreparedActivation{}, identity.ForbiddenError{}
 	}
+	return s.prepareDerivedStart(bounded, input.Network, &approvalPhase{service: s, binding: b, actor: actor, original: original, observed: g,
+		start:    &activationIntent{approved: approved, approval: approval, retained: retained},
+		target:   identity.User{ID: g.target, TenantID: g.tenant, Status: identity.StatusActive, Version: original.request.Target().Version()},
+		approver: approvalParticipant{user: identity.User{ID: retained.approver, TenantID: g.tenant, Status: identity.StatusActive, Version: epoch.userVersion}, epoch: epoch}}, spec)
+}
+
+func (s *Service) prepareDerivedStart(ctx context.Context, network string, p *approvalPhase, spec session.SessionSpec) (PreparedActivation, error) {
+	g, start := p.observed, p.start
 	credential, err := newDerivedCredential()
 	if err != nil {
 		return PreparedActivation{}, err
@@ -236,22 +252,19 @@ func (s *Service) PrepareStart(ctx context.Context, input StartInput) (PreparedA
 	if err != nil {
 		return PreparedActivation{}, err
 	}
-	start := &activationIntent{approved: approved, approval: approval, retained: retained,
-		parent: sessionpg.OriginalPasswordTOTPParentReference{TenantID: spec.TenantID, ActorID: spec.UserID,
-			SessionID: spec.SessionID, SessionVersion: spec.Version, Lookup: spec.Lookup}, credential: credential, digest: digest}
+	start.credential, start.digest = credential, digest
+	start.parent = sessionpg.OriginalPasswordTOTPParentReference{TenantID: spec.TenantID, ActorID: spec.UserID,
+		SessionID: spec.SessionID, SessionVersion: spec.Version, Lookup: spec.Lookup}
 	if s.selfStop {
-		start.stopCSRF, start.stopProof, err = newStopProof(g.tenant, g.id, s.config.CSRFKey)
+		start.stopCSRF, start.stopProof, err = newStopProofForVersion(g.tenant, g.id, s.config.CSRFKey, start.approved.Version()+1)
 		if err != nil {
 			return PreparedActivation{}, err
 		}
 	}
-	p := &approvalPhase{service: s, binding: b, actor: actor, original: original, observed: g, start: start,
-		target:   identity.User{ID: g.target, TenantID: g.tenant, Status: identity.StatusActive, Version: original.request.Target().Version()},
-		approver: approvalParticipant{user: identity.User{ID: retained.approver, TenantID: g.tenant, Status: identity.StatusActive, Version: epoch.userVersion}, epoch: epoch}}
 	if _, err := p.activationAt(s.config.Session.Validation.Clock.Now()); err != nil {
 		return PreparedActivation{}, err
 	}
-	command, err := s.prepare(bounded, p, input.Network)
+	command, err := s.prepare(ctx, p, network)
 	return PreparedActivation{command: command}, err
 }
 
@@ -330,6 +343,20 @@ func (p *approvalPhase) checkRetainedActivationApproval(ctx context.Context, w k
 	if p.start == nil {
 		return identity.ForbiddenError{}
 	}
+	if p.configurableGrant != nil {
+		rows, err := w.Query(ctx, configurableRetainedApprovalsSQL, string(p.binding.TenantID), p.binding.RecordID)
+		if err != nil {
+			return err
+		}
+		current, err := decodeConfigurableRetainedApprovals(ctx, rows, *p.configurableGrant)
+		if err != nil {
+			return err
+		}
+		if !sameRetainedReviews(current, p.start.quorum.records) {
+			return identity.ForbiddenError{}
+		}
+		return nil
+	}
 	rows, err := w.Query(ctx, retainedActivationApprovalSQL, string(p.binding.TenantID), p.binding.RecordID)
 	if err != nil {
 		return err
@@ -355,10 +382,15 @@ func (p *approvalPhase) activationAt(at time.Time) (impersonation.ActiveBindings
 	if err != nil {
 		return impersonation.ActiveBindings{}, identity.ForbiddenError{}
 	}
-	_, active, err := impersonation.Activate(start.approved, impersonation.ActivationInput{GrantID: p.observed.id, ExpectedVersion: 2,
+	input := impersonation.ActivationInput{GrantID: p.observed.id, ExpectedVersion: p.observed.version,
 		Approval: start.approval, Actor: p.original.request.Actor(), CurrentTarget: p.original.request.Target(),
 		CurrentPolicy: p.service.config.Policy, ParentSessionID: start.parent.SessionID, ParentSessionVersion: start.parent.SessionVersion,
-		ParentExpiresAt: lifetime.ExpiresAt, At: at})
+		ParentExpiresAt: lifetime.ExpiresAt, At: at}
+	if p.configurableGrant != nil {
+		_, active, err := impersonation.ActivateWithQuorum(start.approved, input, start.approved.Approvals())
+		return active.Bindings(), err
+	}
+	_, active, err := impersonation.Activate(start.approved, input)
 	return active.Bindings(), err
 }
 
@@ -378,7 +410,11 @@ func (p *approvalPhase) applyActivation(ctx context.Context, w kernel.Work, at t
 		authorityNamespace: p.approver.epoch.namespace, parentID: p.start.parent.SessionID, parentVersion: p.start.parent.SessionVersion,
 		parentDigest: p.start.parent.Lookup, derivedDigest: p.start.digest,
 		startedAt: active.StartedAt, expiresAt: active.ExpiresAt.UTC().Truncate(time.Microsecond), version: active.GrantVersion, status: impersonation.StatusActive}
-	if err := insertActivation(ctx, w, record); err != nil {
+	save := insertActivation
+	if p.configurableGrant != nil {
+		save = insertConfigurableActivation
+	}
+	if err := save(ctx, w, record); err != nil {
 		return err
 	}
 	if p.service.selfStop {
@@ -392,11 +428,15 @@ func (p *approvalPhase) checkStoredActivationDeadline(ctx context.Context, w ker
 		return identity.ForbiddenError{}
 	}
 	digest := p.start.digest
-	rows, err := w.Query(ctx, activationSelectSQL, string(p.binding.TenantID), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])
+	query, decode := activationSelectSQL, decodeActivation
+	if p.configurableGrant != nil {
+		query, decode = configurableActivationSelectSQL, decodeConfigurableActivation
+	}
+	rows, err := w.Query(ctx, query, string(p.binding.TenantID), strconv.FormatUint(uint64(digest.KeyVersion), 10), digest.Sum[:])
 	if err != nil {
 		return err
 	}
-	stored, err := decodeActivation(ctx, rows)
+	stored, err := decode(ctx, rows)
 	if err != nil {
 		return err
 	}

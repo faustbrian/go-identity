@@ -66,11 +66,15 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	defer stop()
 	clock := s.config.Session.Validation.Clock
 	before := clock.Now()
-	row, err := readActivation(bounded, s.pool, input.Tenant, digest)
+	read := readActivation
+	if s.quorumMode == configurableApprovalStorage {
+		read = readConfigurableActivation
+	}
+	row, err := read(bounded, s.pool, input.Tenant, digest)
 	if err != nil {
 		return UseResult{}, err
 	}
-	if row.status != impersonation.StatusActive || row.version != 3 || row.policy != s.config.Policy ||
+	if row.status != impersonation.StatusActive || row.version != uint64(s.config.Policy.RequiredApprovals())+2 || row.policy != s.config.Policy ||
 		row.authorityNamespace != s.config.Session.Profile.PolicyNamespace ||
 		before.Before(row.startedAt) || !before.Before(row.expiresAt) || !slices.Contains(row.scope.Permissions(), input.Permission) {
 		return UseResult{}, identity.ForbiddenError{}
@@ -81,9 +85,21 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	if err := s.authorizeDerivedUse(bounded, row, input.Permission, row.target); err != nil {
 		return UseResult{}, err
 	}
-	approver := s.binding(approveAction, row.approvalID, row.grantID, row.tenant, row.approver, row.target)
-	if err := s.authorize(bounded, approver, row.scope); err != nil {
-		return UseResult{}, err
+	var originalGrant configurableGrantRecord
+	var liveReviews retainedQuorum
+	if s.quorumMode == configurableApprovalStorage {
+		originalGrant, liveReviews, err = s.observeUseQuorum(bounded, row)
+		if err != nil {
+			return UseResult{}, err
+		}
+		if err := liveReviews.authorize(bounded, s, originalGrant.grantRecord, row.scope); err != nil {
+			return UseResult{}, err
+		}
+	} else {
+		approver := s.binding(approveAction, row.approvalID, row.grantID, row.tenant, row.approver, row.target)
+		if err := s.authorize(bounded, approver, row.scope); err != nil {
+			return UseResult{}, err
+		}
 	}
 	if err := s.checkUseParticipants(bounded, row); err != nil {
 		return UseResult{}, err
@@ -96,9 +112,29 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	if err != nil {
 		return UseResult{}, err
 	}
+	if s.quorumMode == configurableApprovalStorage {
+		// The last reviewer is already bound and checked through the active
+		// row's anchor. Check every earlier current epoch too.
+		for _, member := range liveReviews.participants[:len(liveReviews.participants)-1] {
+			if err := s.checkUseReviewer(bounded, row.tenant, member.user.ID, member.user.Version, member.epoch); err != nil {
+				return UseResult{}, err
+			}
+		}
+		rows, err := s.pool.Raw().Query(bounded, configurableRetainedApprovalsSQL, string(row.tenant), string(row.grantID))
+		if err != nil {
+			return UseResult{}, storageReadError(bounded)
+		}
+		retained, err := decodeConfigurableRetainedApprovals(bounded, rows, originalGrant)
+		if err != nil {
+			return UseResult{}, err
+		}
+		if !sameRetainedReviews(liveReviews.records, retained) {
+			return UseResult{}, identity.ForbiddenError{}
+		}
+	}
 	// The final primary read follows every policy/parent callback. A committed
 	// stop/revocation during those calls cannot survive this exact-state check.
-	current, err := readActivation(bounded, s.pool, input.Tenant, digest)
+	current, err := read(bounded, s.pool, input.Tenant, digest)
 	if err != nil {
 		return UseResult{}, err
 	}
@@ -169,7 +205,7 @@ func (s *Service) checkUseParticipants(ctx context.Context, row activationRecord
 	for _, subject := range []struct {
 		id      identity.UserID
 		version uint64
-	}{{row.actor, row.actorVersion}, {row.target, row.targetVersion}, {row.approver, row.approverVersion}} {
+	}{{row.actor, row.actorVersion}, {row.target, row.targetVersion}} {
 		current, err := s.activeUser(ctx, row.tenant, subject.id)
 		if err != nil {
 			return err
@@ -178,7 +214,19 @@ func (s *Service) checkUseParticipants(ctx context.Context, row activationRecord
 			return identity.ForbiddenError{}
 		}
 	}
-	scope := authority.AuthorityScope{TenantID: authorization.TenantID(row.tenant), SubjectID: authorization.SubjectID(row.approver), PolicyNamespace: row.authorityNamespace}
+	return s.checkUseReviewer(ctx, row.tenant, row.approver, row.approverVersion,
+		approvalEpoch{userVersion: row.approverVersion, authorizationVersion: row.approverAuthorityVersion, namespace: row.authorityNamespace})
+}
+
+func (s *Service) checkUseReviewer(ctx context.Context, tenant identity.TenantID, reviewer identity.UserID, version uint64, expected approvalEpoch) error {
+	current, err := s.activeUser(ctx, tenant, reviewer)
+	if err != nil {
+		return err
+	}
+	if current.Version != version {
+		return identity.ForbiddenError{}
+	}
+	scope := authority.AuthorityScope{TenantID: authorization.TenantID(tenant), SubjectID: authorization.SubjectID(reviewer), PolicyNamespace: expected.namespace}
 	epoch, err := s.activation.authorities.Get(ctx, scope)
 	if errors.Is(err, authority.ErrAuthorityDenied) {
 		return identity.ForbiddenError{}
@@ -186,7 +234,7 @@ func (s *Service) checkUseParticipants(ctx context.Context, row activationRecord
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	if epoch.Scope != scope || epoch.Version != row.approverAuthorityVersion {
+	if epoch.Scope != scope || epoch.Version != expected.authorizationVersion {
 		return identity.ForbiddenError{}
 	}
 	return nil

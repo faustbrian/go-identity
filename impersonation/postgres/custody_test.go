@@ -53,6 +53,70 @@ func TestImpersonationCustodyRequestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestImpersonationCustodyBindsRequiredApprovals(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newCustodyTestService(t)
+	id := impersonation.GrantID("AQEBAQEBAQEBAQEBAQEBAQ")
+	original := custodyTestOriginal(t)
+	legacy, err := marshalCustodyRequest(original)
+	if err != nil || !bytes.Contains(legacy, []byte(`"version":1`)) || bytes.Contains(legacy, []byte("required_approvals")) {
+		t.Fatal("legacy request storage shape changed", err)
+	}
+	defer clear(legacy)
+	input := original.request.Input()
+	input.Policy, err = impersonation.NewPolicyWithQuorum(input.Policy.ID(), input.Policy.Version(), 2)
+	if err != nil {
+		t.Fatal("construct required-approval policy", err)
+	}
+	original.request, err = impersonation.NewRequest(input)
+	if err != nil {
+		t.Fatal("construct exact multi-approval request", err)
+	}
+	digest := original.request.Digest()
+	encoded, err := sealRequest(ctx, service, "custody-v1", id, original)
+	if err != nil {
+		t.Fatal("seal original multi-approval request", err)
+	}
+	open := func(wire []byte) (originalRequest, error) {
+		return openRequest(ctx, service, input.Tenant, id, input.Actor.User(), input.Target.User(), digest, wire)
+	}
+	opened, err := open(encoded)
+	if err != nil || opened.request.Digest() != digest || opened.request.Policy() != input.Policy {
+		t.Fatal("open changed the bound approval threshold", err)
+	}
+	binding, err := custodyBinding("request", input.Tenant, id, input.Actor.User(), input.Target.User(), "", digest)
+	if err != nil {
+		t.Fatal("construct existing protected request context", err)
+	}
+	plain, err := marshalCustodyRequest(original)
+	if err != nil {
+		t.Fatal("encode canonical quorum request", err)
+	}
+	defer clear(plain)
+	for _, tc := range []struct{ name, from, to string }{
+		{"downgrade format", `"version":2`, `"version":1`},
+		{"omit threshold", `,"required_approvals":2`, ""},
+		{"reduce threshold", `"required_approvals":2`, `"required_approvals":1`},
+		{"increase threshold", `"required_approvals":2`, `"required_approvals":3`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !bytes.Contains(plain, []byte(tc.from)) {
+				t.Fatal("fixture did not exercise the intended wire variant")
+			}
+			changed := bytes.Replace(plain, []byte(tc.from), []byte(tc.to), 1)
+			defer clear(changed)
+			wire, err := encryptCustody(ctx, service, "custody-v1", binding, changed, maximumRequestPlaintext)
+			if err != nil {
+				t.Fatal("seal authenticated fixture", err)
+			}
+			opened, err := open(wire)
+			if err == nil || opened.request.Digest() != ([32]byte{}) {
+				t.Fatal("accepted a changed or missing approval threshold")
+			}
+		})
+	}
+}
+
 func TestImpersonationCustodyRequestRejectsSubstitution(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newCustodyTestService(t)

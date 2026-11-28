@@ -7,6 +7,24 @@ Separate selections add administrator revocation, impersonated self-stop
 and terminal denial of a pending request.
 The adapter does not expose HTTP routes or ordinary session issuance.
 
+## Configurable approval quorum
+
+Use `NewServiceWithConfigurableQuorum` with a policy from
+`impersonation.NewPolicyWithQuorum` requiring 2–32 distinct reviewers.
+Apply `ConfigurableQuorumLifecycleMigrationSource` first. Its v10 and v11
+steps preserve the earlier history and require an explicit maintenance
+window on populated stores.
+
+Each approval compares the current pending grant version and appends one
+decision. A request with a threshold of two remains pending at version 2,
+becomes approved at version 3, and activates at version 4. Partial denial,
+revocation, and self-stop record their own exact next version.
+The policy receives the exact `impersonation.grant-id` and scope for each
+review; no reviewer may be the requester or target. Start and online Use
+recheck all original reviewers, the actor and the original parent authority.
+Approval counts are not authentication proof, and recovery does not reissue
+derived credentials or extend freshness.
+
 ## Compose
 
 Install `MigrationSource{}` through the application's migration runner

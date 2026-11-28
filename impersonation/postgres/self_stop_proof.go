@@ -16,21 +16,28 @@ const stopProofInsertSQL = `INSERT INTO identity_impersonation.stop_proofs
 const stopProofSelectSQL = `SELECT activation_command_id,csrf_key::text,csrf_digest
  FROM identity_impersonation.stop_proofs WHERE tenant_id=$1 AND grant_id=$2`
 
-// A stop proof belongs to the originally issued child (version 3), even
-// when authenticating its already-terminal metadata-only replay.
+// Preserve the fixed-one binding bytes for existing issued children.
 func stopProofBinding(tenant identity.TenantID, grant impersonation.GrantID) session.CSRFBinding {
-	return session.CSRFBinding{TenantID: tenant, SessionID: "impersonation:" + string(grant), SessionVersion: 3}
+	return stopProofBindingForVersion(tenant, grant, 3)
+}
+
+func stopProofBindingForVersion(tenant identity.TenantID, grant impersonation.GrantID, activeVersion uint64) session.CSRFBinding {
+	return session.CSRFBinding{TenantID: tenant, SessionID: "impersonation:" + string(grant), SessionVersion: activeVersion}
 }
 
 func newStopProof(tenant identity.TenantID, grant impersonation.GrantID, key session.CSRFKey) (session.CSRFToken, session.CSRFStateSpec, error) {
-	if !validStoredGrantKey(tenant, grant) {
+	return newStopProofForVersion(tenant, grant, key, 3)
+}
+
+func newStopProofForVersion(tenant identity.TenantID, grant impersonation.GrantID, key session.CSRFKey, activeVersion uint64) (session.CSRFToken, session.CSRFStateSpec, error) {
+	if !validStoredGrantKey(tenant, grant) || activeVersion < 3 || activeVersion > 34 {
 		return session.CSRFToken{}, session.CSRFStateSpec{}, impersonation.ErrInvalidInput
 	}
 	token, err := session.NewCSRFToken()
 	if err != nil {
 		return session.CSRFToken{}, session.CSRFStateSpec{}, err
 	}
-	proof, err := token.Digest(key, stopProofBinding(tenant, grant))
+	proof, err := token.Digest(key, stopProofBindingForVersion(tenant, grant, activeVersion))
 	if err != nil {
 		return session.CSRFToken{}, session.CSRFStateSpec{}, err
 	}
@@ -43,7 +50,9 @@ func stopProofInsertArgs(row activationRecord, proof session.CSRFStateSpec) []an
 }
 
 func storeStopProof(ctx context.Context, w kernel.Work, row activationRecord, proof session.CSRFStateSpec) error {
-	if proof.Binding != stopProofBinding(row.tenant, row.grantID) {
+	activeVersion := stopProofActiveVersion(row)
+	if activeVersion == 0 || row.status != impersonation.StatusActive || row.version != activeVersion ||
+		proof.Binding != stopProofBindingForVersion(row.tenant, row.grantID, activeVersion) {
 		return invalidStorageInput()
 	}
 	if _, err := session.NewCSRFState(proof); err != nil {
@@ -77,12 +86,26 @@ func loadStopProof(ctx context.Context, rows storedGrantRows, row activationReco
 	if err != nil || version == 0 || strconv.FormatUint(version, 10) != key {
 		return session.CSRFStateSpec{}, storageReadError(ctx)
 	}
-	spec := session.CSRFStateSpec{Binding: stopProofBinding(row.tenant, row.grantID), KeyVersion: uint32(version)}
+	activeVersion := stopProofActiveVersion(row)
+	if activeVersion == 0 {
+		return session.CSRFStateSpec{}, storageReadError(ctx)
+	}
+	spec := session.CSRFStateSpec{Binding: stopProofBindingForVersion(row.tenant, row.grantID, activeVersion), KeyVersion: uint32(version)}
 	copy(spec.Digest[:], digest)
 	if _, err := session.NewCSRFState(spec); err != nil {
 		return session.CSRFStateSpec{}, storageReadError(ctx)
 	}
 	return spec, nil
+}
+
+// Terminal metadata advances the row version, never the originally issued
+// child's proof binding. Both readers retain the immutable policy threshold.
+func stopProofActiveVersion(row activationRecord) uint64 {
+	required := row.policy.RequiredApprovals()
+	if required < 1 || required > 32 {
+		return 0
+	}
+	return uint64(required) + 2
 }
 
 func checkStopProof(proof session.CSRFStateSpec, token session.CSRFToken, key session.CSRFKey) error {

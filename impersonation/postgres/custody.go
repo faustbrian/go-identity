@@ -46,6 +46,7 @@ type custodyRequestPayload struct {
 	PolicyVersion             uint64            `json:"policy_version"`
 	RequesterAuthorityVersion uint64            `json:"requester_authority_version"`
 	RequesterUserVersion      uint64            `json:"requester_user_version"`
+	RequiredApprovals         int               `json:"required_approvals,omitempty"`
 }
 
 type custodyApprovalPayload struct {
@@ -102,7 +103,7 @@ func openRequest(ctx context.Context, service *secretenvelope.Service, tenant id
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return originalRequest{}, errCustody
 	}
-	if payload.Version != 1 || payload.Tenant != tenant || payload.Requester != requester || payload.Target != target || payload.RequesterAuthorityVersion == 0 || payload.RequesterUserVersion == 0 {
+	if payload.Tenant != tenant || payload.Requester != requester || payload.Target != target || payload.RequesterAuthorityVersion == 0 || payload.RequesterUserVersion == 0 {
 		return originalRequest{}, errCustody
 	}
 
@@ -184,7 +185,7 @@ func custodyBinding(action string, tenant identity.TenantID, id impersonation.Gr
 
 func marshalCustodyRequest(original originalRequest) ([]byte, error) {
 	request := original.request
-	return canonicalCustodyJSON(custodyRequestPayload{
+	payload := custodyRequestPayload{
 		Version:                   1,
 		Tenant:                    request.Tenant(),
 		Requester:                 request.Actor().User(),
@@ -197,7 +198,14 @@ func marshalCustodyRequest(original originalRequest) ([]byte, error) {
 		PolicyVersion:             request.Policy().Version(),
 		RequesterAuthorityVersion: original.requesterAuthorityVersion,
 		RequesterUserVersion:      original.requesterUserVersion,
-	})
+	}
+	// Keep existing single-approval envelopes byte-for-byte canonical. Only
+	// the multi-approval format can carry an explicit threshold.
+	if required := request.Policy().RequiredApprovals(); required > 1 {
+		payload.Version = 2
+		payload.RequiredApprovals = required
+	}
+	return canonicalCustodyJSON(payload)
 }
 
 func originalFromCustody(payload custodyRequestPayload) (originalRequest, error) {
@@ -217,7 +225,7 @@ func originalFromCustody(payload custodyRequestPayload) (originalRequest, error)
 	if err != nil {
 		return originalRequest{}, errCustody
 	}
-	policy, err := impersonation.NewPolicy(payload.PolicyID, payload.PolicyVersion)
+	policy, err := custodyRequestPolicy(payload)
 	if err != nil {
 		return originalRequest{}, errCustody
 	}
@@ -229,6 +237,20 @@ func originalFromCustody(payload custodyRequestPayload) (originalRequest, error)
 		return originalRequest{}, errCustody
 	}
 	return originalRequest{request: request, requesterAuthorityVersion: payload.RequesterAuthorityVersion, requesterUserVersion: payload.RequesterUserVersion}, nil
+}
+
+func custodyRequestPolicy(payload custodyRequestPayload) (impersonation.Policy, error) {
+	switch payload.Version {
+	case 1:
+		if payload.RequiredApprovals == 0 {
+			return impersonation.NewPolicy(payload.PolicyID, payload.PolicyVersion)
+		}
+	case 2:
+		if payload.RequiredApprovals > 1 {
+			return impersonation.NewPolicyWithQuorum(payload.PolicyID, payload.PolicyVersion, payload.RequiredApprovals)
+		}
+	}
+	return impersonation.Policy{}, errCustody
 }
 
 func canonicalCustodyJSON(value any) ([]byte, error) {

@@ -53,10 +53,16 @@ func (s *Service) Execute(ctx context.Context, input PreparedCommand) (identity.
 		}
 	}
 	if b.OperationID == startAction {
-		approval := phase.start.retained
-		approver := s.binding(approveAction, approval.commandID, phase.observed.id, b.TenantID, approval.approver, b.UserID)
-		if err := s.authorize(bounded, approver, scope); err != nil {
-			return identity.CommandResult{}, err
+		if phase.configurableGrant != nil {
+			if err := phase.start.quorum.authorize(bounded, s, phase.observed, scope); err != nil {
+				return identity.CommandResult{}, err
+			}
+		} else {
+			approval := phase.start.retained
+			approver := s.binding(approveAction, approval.commandID, phase.observed.id, b.TenantID, approval.approver, b.UserID)
+			if err := s.authorize(bounded, approver, scope); err != nil {
+				return identity.CommandResult{}, err
+			}
 		}
 	}
 	reserved, result, err := p.coordinator.ReserveCommand(bounded, b, phase.command, p.plan)
