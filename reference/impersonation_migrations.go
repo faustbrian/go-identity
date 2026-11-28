@@ -73,5 +73,21 @@ func (s StoreSet) impersonationMigrationCatalog(ctx context.Context, catalog []m
 			functions:   []string{"bind_direct_activation", "reject_direct_approval", "retain_direct_intent"},
 		})
 	}
-	return append(catalog, history), nil
+	catalog = append(catalog, history)
+	if !profile.inventorySearch {
+		return catalog, nil
+	}
+	steps, err = (impersonationpg.GrantInventorySearchMigrationSource{}).LoadOffline(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: "identity_impersonation_inventory_search",
+		history:   steps,
+		owners:    map[migrations.Version]ModuleID{1: "identity/impersonation/postgres", 2: "identity/impersonation/postgres"},
+		guards: []migrationGuard{
+			{version: 1, schema: "identity_impersonation", tables: []string{"grant_inventory_by_actor"}},
+			{version: 2, schema: "identity_impersonation", tables: []string{"grant_inventory_by_target"}},
+		},
+	}), nil
 }

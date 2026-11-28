@@ -38,7 +38,7 @@ func configureReferenceImpersonationTyped(t *testing.T, c *reference.StoreConfig
 	c.HTTPImpersonation = nil
 	c.Impersonation.Denial = true
 	c.Impersonation.Inventory = &reference.ImpersonationInventoryConfiguration{
-		CursorKey: [32]byte{0xe3}, AuditMaximumDuration: 100 * time.Millisecond,
+		CursorKey: [32]byte{0xe3}, AuditMaximumDuration: 100 * time.Millisecond, Search: true,
 	}
 	c.Impersonation.Typed = &reference.ImpersonationTypedConfiguration{
 		KeyedStart: &startCustody,
@@ -300,8 +300,37 @@ func proveReferenceImpersonationTyped(t *testing.T, ctx context.Context, f liveS
 			t.Fatal("inventory page or mandatory access audit disclosed private reasons or ordinary credentials")
 		}
 	}
+	beforeSearch := accessAudits()
+	var validSearchIndexes int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='identity_impersonation' AND i.indisvalid
+AND c.relname IN ('grant_inventory_by_actor','grant_inventory_by_target')`).Scan(&validSearchIndexes); err != nil || validSearchIndexes != 2 {
+		t.Fatal("the selected Reference migration plan did not install both valid search indexes", err)
+	}
+	for _, selector := range []impersonationpg.GrantInventoryInput{
+		{Tenant: otpTenant, Bearer: reviewer.Bearer, Limit: 1, ActorID: requesterHuman.user},
+		{Tenant: otpTenant, Bearer: reviewer.Bearer, Limit: 1, TargetID: target},
+	} {
+		filtered, err := native.ListGrants(ctx, selector)
+		if err != nil || len(filtered.Entries) != 1 || filtered.NextCursor != "" || !reflect.DeepEqual(filtered.Entries[0], entry) {
+			t.Fatal("exact indexed search did not return the same safe retained grant", err)
+		}
+	}
+	miss := inventoryInput
+	miss.TargetID = reviewerHuman.user
+	if filtered, err := native.ListGrants(ctx, miss); err != nil || len(filtered.Entries) != 0 || filtered.NextCursor != "" || accessAudits() != beforeSearch+3 {
+		t.Fatal("exact search leaked a nonmatching grant or skipped its access audit", err)
+	}
+	combined := miss
+	combined.ActorID = requesterHuman.user
+	if filtered, err := native.ListGrants(ctx, combined); !errors.Is(err, impersonation.ErrInvalidInput) || !reflect.DeepEqual(filtered, impersonation.GrantInventoryPage{}) || accessAudits() != beforeSearch+3 {
+		t.Fatal("unsupported combinations must be rejected before reading or auditing", err)
+	}
 	unauthorized := inventoryInput
 	unauthorized.Bearer = requester.Bearer
+	unauthorized.TargetID = target
 	if page, err := native.ListGrants(ctx, unauthorized); !errors.Is(err, identity.ForbiddenError{}) || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
 		t.Fatal("ordinary requester inherited inventory permission or received partial metadata", err)
 	}
@@ -319,7 +348,9 @@ CREATE TRIGGER reference_inventory_audit_failure BEFORE INSERT ON audit.records 
 			}
 		}()
 		before := snapshot()
-		if page, err := native.ListGrants(ctx, inventoryInput); err == nil || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
+		filtered := inventoryInput
+		filtered.ActorID = requesterHuman.user
+		if page, err := native.ListGrants(ctx, filtered); err == nil || !reflect.DeepEqual(page, impersonation.GrantInventoryPage{}) {
 			t.Fatal("inventory returned safe metadata without its required durable access audit", err)
 		}
 		if !reflect.DeepEqual(snapshot(), before) {

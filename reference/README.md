@@ -296,6 +296,13 @@ The audit store must acknowledge access and current authority must still
 allow it before a page is returned. The result omits credentials, reasons and
 proof; a derived session's listed lifecycle status does not authorize use.
 
+Set `Impersonation.Inventory.Search` to enable exact `ActorID` or `TargetID`
+filters (one at a time). Reuse the same filter when continuing. Reference's
+atomic Plan/Apply installs the search indexes using a separate offline history;
+use it only on a fresh database or with traffic stopped. For a live populated
+database, the standalone PostgreSQL adapter has a distinct concurrent migration
+history. Do not interchange those histories after installing either one.
+
 To expose Start and Stop, also select `HTTPImpersonation` with exact trusted
 origins and independent, retained keyed-Start envelope keys. Start requires
 the original ordinary cookie and CSRF proof, the approved grant and version,

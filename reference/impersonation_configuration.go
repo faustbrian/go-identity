@@ -51,6 +51,9 @@ func (ImpersonationConfiguration) MarshalJSON() ([]byte, error) {
 type ImpersonationInventoryConfiguration struct {
 	CursorKey            [32]byte
 	AuditMaximumDuration time.Duration
+	// Search selects the exact actor/target search indexes in Reference Plan
+	// and Apply. Its transactional build is for offline installation only.
+	Search bool
 }
 
 func (ImpersonationInventoryConfiguration) Format(w fmt.State, _ rune) {
@@ -237,6 +240,7 @@ type impersonationState struct {
 	keyedApproval     *impersonationpg.KeyedApprovalService
 	private           impersonationPrivateResults
 	inventory         *impersonationpg.GrantInventoryService
+	inventorySearch   bool
 	origins           []identityhttp.Origin
 	cookie            string
 	denial            bool
@@ -370,11 +374,12 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 			return nil, identity.InvalidInputError{Field: "reference_impersonation_inventory_audit"}
 		}
 		owner.inventory, err = impersonationpg.NewGrantInventoryService(native, impersonationpg.GrantInventoryConfig{
-			CursorKey: selected.CursorKey, AuditSink: sink, AuditMaximumDuration: selected.AuditMaximumDuration,
+			CursorKey: selected.CursorKey, AuditSink: sink, AuditMaximumDuration: selected.AuditMaximumDuration, Search: selected.Search,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("reference impersonation inventory: %w", err)
 		}
+		owner.inventorySearch = selected.Search
 	}
 	if c.HTTPImpersonation == nil && c.HTTPImpersonationDirect == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
 		c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {

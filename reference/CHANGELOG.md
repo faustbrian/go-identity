@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in indexed actor or target search to the Go impersonation inventory.
+
 - Opt into audited, paged Go-only inventory of impersonation grants and
   derived sessions. No HTTP route or private reason disclosure is added.
 
