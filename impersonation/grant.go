@@ -124,7 +124,7 @@ func writeUint(h hash.Hash, value uint64) {
 }
 
 // Grant is an immutable versioned snapshot, not a bearer credential or store.
-// Pending, approved and active snapshots can be constructed in this profile.
+// Pending, approved, active and revoked snapshots can be constructed in this profile.
 type Grant struct {
 	id          GrantID
 	request     Request

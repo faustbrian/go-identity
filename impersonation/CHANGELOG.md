@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reconstruct a typed revoked Grant from its original request, decisions and
+  activation, preserving the relevant original expiry and private evidence.
+
 - Define the native typed Approval result as the original post-command
   quorum and version, with decision metadata but no private reasons.
 
