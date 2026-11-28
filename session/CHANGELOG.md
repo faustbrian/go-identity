@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Represent SSO emergency recovery as a separate, non-ordinary session value
+  for one organization and revision. Its original short lifetime cannot
+  extend the pre-authentication or capability deadline.
+
 - Authorize a complete administrator revocation of one user's session set.
   Report the affected count and a session-only invalidation version, even
   when no sessions were active. The original administrator custody is reused.
