@@ -78,6 +78,7 @@ type workState struct {
 	featureCommitCommand      *identity.Command
 	featureInvocation         FeatureExecutionContributor
 	featureApplying           bool
+	featureCommitting         bool
 	featureFailure            FeatureFailureCode
 	scimBulkChildStarted      bool
 	featureApplyCommand       *identity.Command
@@ -326,6 +327,7 @@ func invalidateWork(w Work) {
 	w.state.counterCommand = nil
 	w.state.featureCommitCommand = nil
 	w.state.featureApplyCommand = nil
+	w.state.featureCommitting = false
 	w.state.ssoOIDCExplicitLink = nil
 	w.state.passkeyRemoval = nil
 	w.state.emailVerification = nil

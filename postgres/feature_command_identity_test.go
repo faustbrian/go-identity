@@ -57,6 +57,68 @@ func TestRequireFeatureCommandConservesOriginalCustody(t *testing.T) {
 	}
 }
 
+func TestRequireFeatureExecutionCommandConservesOriginalCustody(t *testing.T) {
+	for _, mode := range []string{
+		"apply-original", "commit-original", "commit-reconstructed", "commit-foreign-owner",
+		"commit-missing-original", "commit-nil-context", "commit-cancelled-context",
+		"apply-only-guard-at-commit", "retained-command-outside-commit", "returned",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			_, command, plan := featurePlanFixture(t)
+			spec, _ := command.Feature()
+			owner := &scopeFeatureParticipant{operations: []identity.FeatureOperation{spec.Operation}}
+			plan.Feature.Contributor = owner.Descriptor()
+			frozen := &admittedKernelPlan{binding: spec.Binding, feature: plan.Feature, lifecycle: plan.Lifecycle, fingerprint: [32]byte{7}}
+			reservation := &reservationState{plan: frozen, journal: journalReservation{generation: 3}}
+			w := Work{state: &workState{
+				ctx: t.Context(), binding: spec.Binding, generation: 3,
+				feature: plan.Feature, lifecycle: &workLifecycle{plan: *plan.Lifecycle},
+				featureInvocation: owner, featureCommitCommand: &command, featureCommitting: true,
+				execution: &domainExecution{reservation: reservation},
+			}}
+			candidate, participant, ctx := command, FeatureExecutionContributor(owner), t.Context()
+			switch mode {
+			case "apply-original":
+				w.state.featureCommitting, w.state.featureCommitCommand = false, nil
+				w.state.featureApplying, w.state.featureApplyCommand = true, &command
+			case "commit-reconstructed":
+				var err error
+				candidate, err = identity.NewFeatureCommand(spec)
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "commit-foreign-owner":
+				participant = &scopeFeatureParticipant{operations: owner.operations}
+			case "commit-missing-original":
+				w.state.featureCommitCommand = nil
+			case "commit-nil-context":
+				ctx = nil
+			case "commit-cancelled-context":
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = cancelled
+			case "retained-command-outside-commit":
+				w.state.featureCommitting = false
+			case "returned":
+				w.state.featureCommitting, w.state.featureInvocation = false, nil
+			}
+			var err error
+			if mode == "apply-only-guard-at-commit" {
+				err = w.RequireFeatureCommand(ctx, participant, candidate)
+			} else {
+				err = w.RequireFeatureExecutionCommand(ctx, participant, candidate)
+			}
+			if mode == "apply-original" || mode == "commit-original" {
+				if err != nil || w.state.failed != nil {
+					t.Fatal("original command denied during an admitted phase", err)
+				}
+			} else if err == nil || w.state.failed == nil || w.RequireFeatureExecutionCommand(t.Context(), owner, command) == nil {
+				t.Fatal("invalid phase or command failed to poison earlier effects")
+			}
+		})
+	}
+}
+
 func TestFeatureCommandIdentityRequiresExactProtectedInvocation(t *testing.T) {
 	_, command, plan := featurePlanFixture(t)
 	spec, _ := command.Feature()

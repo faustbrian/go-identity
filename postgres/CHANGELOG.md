@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let a feature fence the original opaque command in both its apply and
+  final commit checks. Existing apply-only custody stays unchanged.
+
 - Fence the complete ordered set of original impersonation reviewers inside
   native configurable Start. Compare each current account and authorization
   epoch in the original coordinator transaction.

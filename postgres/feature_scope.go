@@ -29,6 +29,31 @@ func (w Work) RequireFeatureCommand(ctx context.Context, p FeatureExecutionContr
 	return nil
 }
 
+// RequireFeatureExecutionCommand verifies the original opaque command during
+// the registered participant's synchronous ApplyFeature or CheckFeatureCommit
+// callback. No other phase may use it. It does not disclose command identity,
+// authorize effects or refresh proof; use RequireFeatureCommand for guards
+// that must remain apply-only. A rejection poisons usable Work.
+func (w Work) RequireFeatureExecutionCommand(ctx context.Context, p FeatureExecutionContributor, command identity.Command) error {
+	if err := w.usable(); err != nil {
+		return err
+	}
+	if w.state.featureApplying && !w.state.featureCommitting {
+		return w.RequireFeatureCommand(ctx, p, command)
+	}
+	if ctx == nil {
+		return w.fail(w.state.ctx, invalidWork())
+	}
+	if err := ctx.Err(); err != nil {
+		return w.fail(ctx, err)
+	}
+	if _, _, _, err := w.FeatureScope(p); err != nil || !w.state.featureCommitting || w.state.featureApplying ||
+		w.state.featureCommitCommand == nil || *w.state.featureCommitCommand != command {
+		return w.fail(ctx, invalidWork())
+	}
+	return nil
+}
+
 // FeatureScope lets a native adapter verify that this exact comparable instance
 // is the coordinator's currently invoked feature participant. It returns owned
 // frozen scope/schema/version declarations, not policy or proof admission.

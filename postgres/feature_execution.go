@@ -1084,7 +1084,9 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 		return w.fail(w.state.ctx, invalidWork())
 	}
 	w.state.featureInvocation = phase
+	w.state.featureCommitting = true
 	defer func() {
+		w.state.featureCommitting = false
 		w.state.featureInvocation = nil
 		if recover() != nil {
 			err = w.fail(w.state.ctx, identity.UnavailableError{})
