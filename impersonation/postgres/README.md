@@ -265,6 +265,17 @@ revoked or expired grant cannot be stopped by a new command. Retain the
 original binding and derived proof for `RecoverStop`, which runs current
 recovery policy and returns only the command receipt.
 
+Go consumers that need the full stopped Grant may opt into
+`NewPrivateStopResultService` and separately authorize
+`identity.impersonation.stop-result-private`. Its `Execute` still commits the
+ordinary child Stop first. A zero typed result or disclosure error does not
+undo a committed Stop or change the checked `Parent` in its native result.
+Full history requires the original actor's fresh ordinary authentication
+and synchronizer as well as the child proof. `Recover` checks both forms of
+authentication and never resumes a parent or returns a bearer. The parent
+in an execution result is an observation of the original session, not a new
+issuance. HTTP continues to use the existing safe Stop response.
+
 ## Opt in to keyed Start
 
 Install the existing kernel request-key and request-key preparation

@@ -32,6 +32,8 @@ func authorizePrivateGrantResult(ctx context.Context, authorizer authorization.S
 		action = "identity.impersonation.deny-result-private"
 	case startAction:
 		action = "identity.impersonation.start-result-private"
+	case stopAction:
+		action = "identity.impersonation.stop-result-private"
 	default:
 		return identity.ForbiddenError{}
 	}
@@ -42,7 +44,7 @@ func authorizePrivateGrantResult(ctx context.Context, authorizer authorization.S
 		binding.CorrelationID != string(binding.CommandID) || binding.ActorKind != authorization.SubjectUser ||
 		identity.UserID(binding.ActorID) == binding.UserID || requester == binding.UserID || len(reviewers) > 32 ||
 		operation == denyAction && requester == identity.UserID(binding.ActorID) ||
-		operation == startAction && requester != identity.UserID(binding.ActorID) {
+		(operation == startAction || operation == stopAction) && requester != identity.UserID(binding.ActorID) {
 		return identity.ForbiddenError{}
 	}
 	if _, err := impersonation.NewActor(binding.TenantID, requester); err != nil {

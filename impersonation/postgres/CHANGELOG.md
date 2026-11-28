@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recover the exact original stopped Grant under separate private permission
+  without changing child Stop or replacing the checked ordinary parent.
+
 - Recover the original typed active Grant and historical child metadata with
   separate private-result permission. Start's original reveal-once delivery
   stays independent; historical recovery never restores a bearer or CSRF.

@@ -87,6 +87,19 @@ func TestImpersonationSelfStopStoragePointQueryEvidence(t *testing.T) {
 					{"terminal-insert", stopInsertSQL, stopInsertArgs(binding, row, grant.requestedAt.Add(time.Minute)), true, insertCount},
 					{"recover-exact", stopRecoverySQL, stopRecoveryArgs(binding), false, terminalCount},
 					{"recover-competitor", stopRecoverySQL, stopRecoveryArgs(competitor), false, 0},
+					{"result-marker-exact", stopResultMarkerSQL, stopRecoveryArgs(binding), false, terminalCount},
+					{"result-marker-competitor", stopResultMarkerSQL, stopRecoveryArgs(competitor), false, 0},
+				}
+				for _, mismatch := range []struct {
+					name  string
+					index int
+					value string
+				}{{"actor", 3, "another-actor"}, {"target", 4, "another-target"}, {"policy", 5, "another-policy"}, {"policy-version", 6, "1"}} {
+					args := stopRecoveryArgs(binding)
+					args[mismatch.index] = mismatch.value
+					operations = append(operations,
+						queryCase{"recover-wrong-" + mismatch.name, stopRecoverySQL, args, false, 0},
+						queryCase{"result-marker-wrong-" + mismatch.name, stopResultMarkerSQL, args, false, 0})
 				}
 				if !proofPresent {
 					operations = append(operations, queryCase{"proof-insert", stopProofInsertSQL, stopProofInsertArgs(row, proof), true, 1})
@@ -127,12 +140,21 @@ func TestImpersonationSelfStopStoragePointQueryEvidence(t *testing.T) {
 										t.Fatal("decode measured self-stop plan", err)
 									}
 									assertRevocationPointPlan(t, plans[0].Plan)
+									if !operation.write && plans[0].Plan.Rows*plans[0].Plan.Loops != float64(operation.want) {
+										t.Fatal("self-stop measured result cardinality changed", operation.want)
+									}
 									t.Logf("measured plan=%s", raw)
 									return
 								}
 								started := time.Now()
 								rows := revocationNativeQuery(t, ctx, tx, operation.query, operation.args)
 								defer rows.Close()
+								if operation.query == stopResultMarkerSQL {
+									fields := rows.FieldDescriptions()
+									if len(fields) != 2 || fields[0].Name != "activation_command_id" || fields[1].Name != "stopped_at" {
+										t.Fatal("self-stop result marker projection changed")
+									}
+								}
 								var count int64
 								for rows.Next() {
 									count++
@@ -141,6 +163,12 @@ func TestImpersonationSelfStopStoragePointQueryEvidence(t *testing.T) {
 										var digest []byte
 										if err := rows.Scan(&command, &key, &digest); err != nil || command != string(row.commandID) || key != "4294967295" || !bytes.Equal(digest, proof.Digest[:]) {
 											t.Fatal("exact self-stop proof changed", err)
+										}
+									} else if operation.query == stopResultMarkerSQL {
+										var activationCommand string
+										var stoppedAt time.Time
+										if err := rows.Scan(&activationCommand, &stoppedAt); err != nil || activationCommand != string(row.commandID) || !stoppedAt.Equal(grant.requestedAt.Add(time.Minute+2*time.Second)) {
+											t.Fatal("self-stop result marker changed retained activation or stop time", err)
 										}
 									}
 								}
@@ -165,6 +193,7 @@ func TestImpersonationSelfStopStoragePointQueryEvidence(t *testing.T) {
 			})
 		}
 	}
+	t.Log("exact self-stop result marker is compared with the existing recovery existence lookup using identical native string bindings, dense/sparse retained history and scope misses; the two-column projection adds no authority; five warm samples and indexed one-candidate plans exclude the owning operation and end-to-end latency")
 	t.Log("incremental self-stop storage: activation adds one proof insert; PrepareStop adds one proof read; successful fresh ExecuteStop adds three proof reads (preflight, apply and commit), one active CAS and one terminal append; successful ExecuteStop replay adds two proof reads (before and after reservation); successful recovery authenticates twice with one proof read each and uses one exact terminal read when participant reconciliation is needed; each named proof read is paired with an additional invocation of the unchanged child-digest lookup shape, already covered by activation query evidence and not remeasured here; existing grant locks, authentication, authorization, coordinator, commit, optional parent lookup and end-to-end latency are excluded; standalone inserts have no grant foreign key and accept missing keys or inconsistent lifecycle metadata, while the owning operation authenticates the exact active child first")
 }
 

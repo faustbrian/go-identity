@@ -142,8 +142,9 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 	assertM24KeyedStartNoSecrets(t, conflicted)
 
 	policy.stopGrant = string(grantID)
+	child := StopAuthentication{Tenant: requester.Tenant, Bearer: bearer, CSRF: stopCSRF}
 	stop := m24Must(restartedNative.PrepareStop(ctx, StopInput{
-		Authentication: StopAuthentication{Tenant: requester.Tenant, Bearer: bearer, CSRF: stopCSRF},
+		Authentication: child,
 		CommandID:      m24Must(identity.NewCommandID()), Network: input.Network,
 	}))
 	stopped := m24Must(restartedNative.ExecuteStop(ctx, stop, requester.Bearer))
@@ -187,6 +188,21 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 	}
 	if _, err := restartedNative.ValidateUse(ctx, use); !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatal("private direct Start recovery restored the stopped child's authority", err)
+	}
+	policy.activation.legacy.recovery[string(stopped.Receipt.Binding.CommandID)] = stopped.Receipt.Binding
+	stopDisclosure := &privateRevokeTestAuthorizer{decision: authorization.Decision{Outcome: authorization.Allow, Revision: authorization.Revision(cfg.Policy.Version())}}
+	privateStop := m24Must(NewPrivateStopResultService(restartedNative, stopDisclosure))
+	beforeStopRecovery := m24KeyedStartEffects(t, ctx, pool)
+	stopResult, stopReceipt, err := privateStop.Recover(ctx, child, requester, stopped.Receipt.Binding)
+	if err != nil || !reflect.DeepEqual(stopReceipt, stopped.Receipt) || stopResult.Grant.ID() != grantID || stopResult.Grant.Status() != impersonation.StatusStopped || stopResult.Grant.Version() != 2 ||
+		!reflect.DeepEqual(stopResult.Grant.Request(), originalRequest) || len(stopResult.Grant.Approvals()) != 0 || !stopResult.Grant.RequestedAt().Equal(originalUse.StartedAt) || !stopResult.Grant.ExpiresAt().Equal(originalUse.ExpiresAt) {
+		t.Fatal("private direct Stop recovery changed the exact receipt, stopped v2 intent or original zero-reviewer lifetime", err)
+	}
+	if len(stopDisclosure.calls) != 1 || stopDisclosure.calls[0].Request.Action != "identity.impersonation.stop-result-private" {
+		t.Fatal("private direct Stop recovery skipped separate disclosure authorization")
+	}
+	if m24KeyedStartEffects(t, ctx, pool) != beforeStopRecovery {
+		t.Fatal("private direct Stop recovery repeated effects or child credential issuance")
 	}
 
 	other := input
