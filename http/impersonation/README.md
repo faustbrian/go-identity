@@ -1,13 +1,26 @@
 # Impersonation HTTP
 
-This opt-in contribution exposes approved-grant Start, browser self-stop
-and distinct-administrator denial of a pending grant.
+This opt-in contribution exposes approved-grant Start, browser self-stop,
+distinct-administrator denial, quorum inspection, and grant revocation.
 Install the native self-stop and existing request-key preparation migrations
 before composing native services for the selected routes. Select
 `NewStartStopFeature` to use one ingress policy for both, or
 `NewStartFeature` or `NewStopFeature` to expose just one. Base HTTP does not
 import this adapter. Select `NewDenyFeature` for denial alone or
 `NewStartStopDenyFeature` for all three on the same ingress.
+
+## Revoke a grant
+
+Select `NewRevokeFeature` for fixed-one approvals or
+`NewConfigurableRevokeFeature` with the native policy's required approvals.
+Send `POST /v1/impersonation/revoke` with the original ordinary administrator
+cookie, exact mapped `Origin`, stored `X-CSRF-Token`, and only `grantID`,
+`expectedVersion`, and private `reason` in the JSON body. Do not send
+`Idempotency-Key`. The native service authorizes the exact grant, and the
+route checks the shared administrative quota before execution. A committed response
+contains the original command ID and the grant ID, `revoked` status, and
+committed version. It has no cookies or private reason. Stale versions do not
+repeat the effect; an ambiguous result carries no grant state.
 
 ## Read a grant's quorum
 

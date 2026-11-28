@@ -1,13 +1,18 @@
 package impersonationhttp
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
 	"strings"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/impersonation"
+	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
+	"github.com/faustbrian/go-identity/session"
 )
 
 type cookieIngress struct {
@@ -62,6 +67,68 @@ func (h cookieIngress) facts(r *http.Request) (identityhttp.NetworkFacts, error)
 		return identityhttp.NetworkFacts{}, identityhttp.OriginError{}
 	}
 	return facts, nil
+}
+
+type terminalCookieIntent struct {
+	Authentication  impersonationpg.Authentication
+	CommandID       identity.CommandID
+	GrantID         impersonation.GrantID
+	ExpectedVersion uint64
+	Reason          impersonation.Reason
+	Network         string
+}
+
+// Denial and revocation take the same versioned terminal intent. Their callers
+// supply the maximum admitted predecessor for the selected approval profile.
+func (h cookieIngress) decodeTerminalIntent(r *http.Request, maximumVersion uint64) (terminalCookieIntent, identityhttp.NetworkFacts, error) {
+	var input terminalCookieIntent
+	var empty identityhttp.NetworkFacts
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
+		return input, empty, identityhttp.DecodeError{}
+	}
+	if _, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
+		return input, empty, err
+	}
+	facts, err := h.facts(r)
+	if err != nil {
+		return input, empty, err
+	}
+	actor, _, err := h.decoder.CookieBearer(r, h.parentCookie, identityhttp.HeaderRequired)
+	if err != nil {
+		return input, empty, err
+	}
+	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](h.decoder, r)
+	if err != nil {
+		return input, empty, err
+	}
+	var grantID, reason string
+	var expected uint64
+	if len(fields) != 3 || json.Unmarshal(fields["grantID"], &grantID) != nil ||
+		json.Unmarshal(fields["expectedVersion"], &expected) != nil || expected < 1 || expected > maximumVersion ||
+		json.Unmarshal(fields["reason"], &reason) != nil {
+		return input, empty, identityhttp.DecodeError{}
+	}
+	grant, err := identity.ParseCommandID(grantID)
+	if err != nil {
+		return input, empty, identityhttp.DecodeError{}
+	}
+	private, err := impersonation.NewReason(reason)
+	if err != nil {
+		return input, empty, err
+	}
+	csrf, _, err := identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)
+	if err != nil {
+		return input, empty, err
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return input, empty, err
+	}
+	return terminalCookieIntent{
+		Authentication: impersonationpg.Authentication{Tenant: facts.TenantID(), Bearer: actor, CSRF: csrf},
+		CommandID:      command, GrantID: impersonation.GrantID(grant), ExpectedVersion: expected, Reason: private,
+		Network: facts.ClientIP().String(),
+	}, facts, nil
 }
 
 func validOrdinaryCookie(name string, duration time.Duration) bool {

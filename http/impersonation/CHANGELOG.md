@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose opt-in HTTPS grant revocation for fixed and configurable approval
+  profiles. Return only bound terminal status, version and command metadata;
+  do not issue, clear or expose credentials or disclose the private reason.
+
 - Add explicit configurable-quorum HTTPS selectors that check the native
   lifecycle versions for Start, Deny, and Stop, and expose bounded distinct
   approvals in the quorum view. Keep the fixed-one selectors unchanged.

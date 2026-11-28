@@ -2,7 +2,6 @@ package impersonationhttp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/impersonation"
 	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
-	"github.com/faustbrian/go-identity/session"
 )
 
 const denyPath = "/v1/impersonation/deny"
@@ -167,54 +165,8 @@ func (h denyHandler) denyRequest(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h denyHandler) decodeDenial(r *http.Request) (impersonationpg.DenyInput, identityhttp.NetworkFacts, error) {
-	var input impersonationpg.DenyInput
-	var empty identityhttp.NetworkFacts
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
-		return input, empty, identityhttp.DecodeError{}
-	}
-	if _, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
-		return input, empty, err
-	}
-	facts, err := h.facts(r)
-	if err != nil {
-		return input, empty, err
-	}
-	actor, _, err := h.decoder.CookieBearer(r, h.parentCookie, identityhttp.HeaderRequired)
-	if err != nil {
-		return input, empty, err
-	}
-	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](h.decoder, r)
-	if err != nil {
-		return input, empty, err
-	}
-	var grantID, reason string
-	var expected uint64
-	if len(fields) != 3 || json.Unmarshal(fields["grantID"], &grantID) != nil ||
-		json.Unmarshal(fields["expectedVersion"], &expected) != nil || expected < 1 || expected > h.maximumPendingVersion ||
-		json.Unmarshal(fields["reason"], &reason) != nil {
-		return input, empty, identityhttp.DecodeError{}
-	}
-	grant, err := identity.ParseCommandID(grantID)
-	if err != nil {
-		return input, empty, identityhttp.DecodeError{}
-	}
-	private, err := impersonation.NewReason(reason)
-	if err != nil {
-		return input, empty, err
-	}
-	csrf, _, err := identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)
-	if err != nil {
-		return input, empty, err
-	}
-	command, err := identity.NewCommandID()
-	if err != nil {
-		return input, empty, err
-	}
-	return impersonationpg.DenyInput{
-		Authentication: impersonationpg.Authentication{Tenant: facts.TenantID(), Bearer: actor, CSRF: csrf},
-		CommandID:      command, GrantID: impersonation.GrantID(grant), ExpectedVersion: expected, Reason: private,
-		Network: facts.ClientIP().String(),
-	}, facts, nil
+	input, facts, err := h.decodeTerminalIntent(r, h.maximumPendingVersion)
+	return impersonationpg.DenyInput(input), facts, err
 }
 
 func validDenialBinding(b identity.CommandBinding, input impersonationpg.DenyInput) bool {
