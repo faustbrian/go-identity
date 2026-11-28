@@ -37,6 +37,18 @@ func ReadProviderPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R]
 }
 
 func readSelectedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.PreAuthTransactionID, selected session.PreAuthProviderBinding) (session.PreAuthTransaction, error) {
+	return readPreAuthProfile(ctx, q, c, tenant, id, selected, false)
+}
+
+// ReadSSORecoveryPreAuth loads only the exact original scoped SSO recovery
+// record from the borrowed primary. It validates physical index agreement,
+// not expiry, cookie possession, capability, membership or consumption rights.
+// The consumer must check the original Scope and possession separately.
+func ReadSSORecoveryPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.PreAuthTransactionID) (session.PreAuthTransaction, error) {
+	return readPreAuthProfile(ctx, q, c, tenant, id, session.PreAuthProviderBinding{}, true)
+}
+
+func readPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.PreAuthTransactionID, selected session.PreAuthProviderBinding, recovery bool) (session.PreAuthTransaction, error) {
 	if ctx == nil || nilSessionHandle(q) || !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !scopeID(string(tenant)) {
 		return session.PreAuthTransaction{}, identity.InvalidInputError{Field: "session_preauth"}
 	}
@@ -78,7 +90,7 @@ func readSelectedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R]
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.UnavailableError{}
 	}
-	s, err := selectedPreAuthProjection(record, selected)
+	s, err := (&preAuthIssueProfile{provider: selected, recovery: recovery}).projection(record)
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.ForbiddenError{}
 	}

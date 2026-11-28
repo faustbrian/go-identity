@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist explicitly selected SSO recovery pre-auth flows through the same
+  coordinator. Preserve their original capability and organization binding,
+  keep legacy login access separate, and never replay the cookie.
+
 - Revoke an authorized user's sessions across all audiences in one transaction.
   Retain the exact original count and session-only subject version for recovery,
   including a committed zero-count result.

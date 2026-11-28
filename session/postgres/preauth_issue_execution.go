@@ -35,6 +35,7 @@ type PreAuthIssueExecutorConfig struct {
 	PolicyVersion, AuditRetentionVersion  uint64
 	// Purpose selects only the matching core profile; zero preserves login.
 	// Phone recovery has no session choice and requires identifier binding.
+	// SSO recovery requires its explicitly selected executor constructor.
 	Purpose session.PreAuthPurpose
 }
 
@@ -75,7 +76,25 @@ func NewProviderPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutor
 }
 
 func newPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig, provider session.PreAuthProviderBinding) (*PreAuthIssueExecutor, error) {
+	return newSelectedPreAuthIssueExecutor(pool, c, provider, false)
+}
+
+// NewSSORecoveryPreAuthIssueExecutor selects only scoped SSO recovery flow
+// initiation at one trusted HTTPS origin, without redirect or login authority.
+// It uses the existing issue transaction, journal, audit and outbox owners and
+// borrows the pool. No capability is verified or consumed and no session issues.
+func NewSSORecoveryPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig) (*PreAuthIssueExecutor, error) {
+	if c.Purpose != session.PreAuthSSORecovery || c.Action != session.SSORecoveryPreAuthAction || c.CallbackURL != "" {
+		return nil, session.ErrInvalidInput
+	}
+	return newSelectedPreAuthIssueExecutor(pool, c, session.PreAuthProviderBinding{}, true)
+}
+
+func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig, provider session.PreAuthProviderBinding, recovery bool) (*PreAuthIssueExecutor, error) {
 	if pool == nil || pool.Raw() == nil || nilIssueDependency(c.Authorization) || nilIssueDependency(c.Clock) || !scopeID(string(c.ActorID)) || !scopeID(c.PolicyID) || c.PolicyVersion == 0 || c.AuditRetentionVersion == 0 || c.Coordinator.MaximumDuration < time.Millisecond || c.Coordinator.MaximumDuration > 30*time.Second {
+		return nil, session.ErrInvalidInput
+	}
+	if !recovery && c.Purpose == session.PreAuthSSORecovery {
 		return nil, session.ErrInvalidInput
 	}
 	// The core owns exact URL/action validation. Use a fixed non-issuing template
@@ -89,8 +108,16 @@ func newPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig, 
 		remember = session.RememberPolicy{}
 		identifier = [32]byte{1}
 	}
+	if recovery {
+		remember = session.RememberPolicy{}
+	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	_, err = buildPreAuthRecord(session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: "AQEBAQEBAQEBAQEBAQEBAQ", Intent: session.PreAuthIntent{TenantID: "configuration", Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: [32]byte{1}, Remember: remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: identifier, Purpose: c.Purpose}, IssuedAt: stamp, ExpiresAt: stamp.Add(5 * time.Minute)}, Cookie: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, Version: 1}, provider)
+	template := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: "AQEBAQEBAQEBAQEBAQEBAQ", Intent: session.PreAuthIntent{TenantID: "configuration", Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: [32]byte{1}, Remember: remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: identifier, Purpose: c.Purpose}, IssuedAt: stamp, ExpiresAt: stamp.Add(5 * time.Minute)}, Cookie: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, Version: 1}
+	if recovery {
+		_, err = session.NewSSORecoveryPreAuthTransaction(session.SSORecoveryPreAuthTransactionSpec{Transaction: template, Scope: session.SSORecoveryPreAuthScope{OrganizationID: "configuration", RecipientID: "configuration", PolicyVersion: 1, CapabilityID: "configuration"}})
+	} else {
+		_, err = buildPreAuthRecord(template, provider)
+	}
 	if err != nil {
 		return nil, session.ErrInvalidInput
 	}
@@ -98,7 +125,7 @@ func newPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig, 
 	if err != nil {
 		return nil, err
 	}
-	native.preAuthIssue = &preAuthIssueProfile{actor: identity.ActorID(strings.Clone(string(c.ActorID))), action: strings.Clone(c.Action), origin: strings.Clone(c.Origin), callback: strings.Clone(c.CallbackURL), policy: strings.Clone(c.PolicyID), version: c.PolicyVersion, purpose: c.Purpose, provider: provider}
+	native.preAuthIssue = &preAuthIssueProfile{actor: identity.ActorID(strings.Clone(string(c.ActorID))), action: strings.Clone(c.Action), origin: strings.Clone(c.Origin), callback: strings.Clone(c.CallbackURL), policy: strings.Clone(c.PolicyID), version: c.PolicyVersion, purpose: c.Purpose, provider: provider, recovery: recovery}
 	domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: c.Coordinator.MaximumDuration})
 	if err != nil {
 		return nil, err
@@ -129,7 +156,7 @@ func (e *PreAuthIssueExecutor) preparePreAuth(input PreAuthIssueCommand) (identi
 		return identity.CommandBinding{}, identity.Command{}, session.ErrInvalidInput
 	}
 	p := e.owned.native.preAuthIssue
-	s, err := selectedPreAuthProjection(input.Record, p.provider)
+	s, err := p.projection(input.Record)
 	if err != nil {
 		return identity.CommandBinding{}, identity.Command{}, session.ErrInvalidPreAuthTransaction
 	}
@@ -240,6 +267,8 @@ func unknownPreAuthIssue(b identity.CommandBinding) identity.CommandResult {
 // or renew state, reserve a missing command or infer noncommit from flow absence.
 // Restart scope must retain tenant, flow, actor, operation and record exactly.
 // Live pending retains its lease; expired pending uses frozen native evidence.
+// Explicit SSO recovery additionally requires its original retained scoped flow;
+// the ordinary executor's outcome-only retirement behavior is unchanged.
 func (e *PreAuthIssueExecutor) RecoverPreAuthIssue(ctx context.Context, q identity.RecoveryQuery) (identity.CommandResult, error) {
 	if ctx == nil || e == nil || e.owned == nil || e.owned.coordinator == nil || e.owned.native == nil || e.owned.native.preAuthIssue == nil {
 		return identity.CommandResult{}, session.ErrInvalidInput
@@ -250,7 +279,21 @@ func (e *PreAuthIssueExecutor) RecoverPreAuthIssue(ctx context.Context, q identi
 	}
 	bounded, stop := context.WithTimeout(ctx, e.owned.maximumDuration)
 	defer stop()
-	b := identity.CommandBinding{TenantID: q.TenantID, AnonymousFlowID: q.AnonymousFlowID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID}
+	b := identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, AnonymousFlowID: q.AnonymousFlowID, RecordID: q.RecordID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID, PolicyID: p.policy, PolicyVersion: p.version}
+	if p.recovery {
+		// This explicit recovery-only executor must not turn an ordinary flow's
+		// historical receipt into recovery-profile evidence. The generic receipt
+		// API retains its existing outcome-only behavior after flow retirement.
+		native := e.owned.native
+		config := Config{Schema: strings.Trim(native.schema, "\""), MaximumDuration: native.maximumDuration}
+		record, err := ReadSSORecoveryPreAuth(bounded, native.pool.Raw(), config, q.TenantID, identity.PreAuthTransactionID(q.AnonymousFlowID))
+		if err != nil {
+			return identity.CommandResult{}, err
+		}
+		if !p.matches(b, record) {
+			return identity.CommandResult{}, identity.ForbiddenError{}
+		}
+	}
 	return e.owned.coordinator.RecoverFeatureCommand(bounded, q, e.preAuthCaller(b))
 }
 

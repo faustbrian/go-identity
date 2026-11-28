@@ -15,7 +15,7 @@ func preAuthIssueOperation() identity.FeatureOperation {
 }
 
 func mapPreAuthIssue(b identity.CommandBinding, record session.PreAuthTransaction) (identity.Command, error) {
-	s, provider, err := preAuthRecordProjection(record)
+	s, provider, recovery, err := preAuthCodecProjection(record)
 	op := preAuthIssueOperation()
 	if err != nil || b.ValidateFor(op) != nil || s.Version != 1 || b.TenantID != s.Binding.Intent.TenantID || b.AnonymousFlowID != string(s.Binding.ID) || b.RecordID != string(s.Binding.ID) || b.PolicyID != s.Binding.Intent.PolicyID || b.PolicyVersion != s.Binding.Intent.PolicyVersion {
 		return identity.Command{}, session.ErrInvalidPreAuthTransaction
@@ -61,6 +61,12 @@ func mapPreAuthIssue(b identity.CommandBinding, record session.PreAuthTransactio
 		text("flow.provider.client", provider.ClientID)
 		number("flow.provider.version", provider.ProviderVersion)
 		number("flow.provider.mode", uint64(provider.Mode))
+	}
+	if i.Purpose == session.PreAuthSSORecovery {
+		text("flow.sso-recovery.organization", recovery.OrganizationID)
+		text("flow.sso-recovery.recipient", string(recovery.RecipientID))
+		number("flow.sso-recovery.policy-version", recovery.PolicyVersion)
+		text("flow.sso-recovery.capability", recovery.CapabilityID)
 	}
 	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 }
@@ -122,10 +128,10 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 	}
 	if _, present := values["flow.purpose"]; present {
 		purpose := number("flow.purpose")
-		if purpose != uint64(session.PreAuthPhonePasswordRecovery) {
+		if purpose != uint64(session.PreAuthPhonePasswordRecovery) && purpose != uint64(session.PreAuthSSORecovery) {
 			return bad()
 		}
-		b.Intent.Purpose = session.PreAuthPhonePasswordRecovery
+		b.Intent.Purpose = session.PreAuthPurpose(purpose)
 	}
 	if b.Intent.Purpose == session.PreAuthSessionIssuance {
 		choice := number("remember.choice")
@@ -159,10 +165,25 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 			return bad()
 		}
 	}
+	var recovery session.SSORecoveryPreAuthScope
+	if b.Intent.Purpose == session.PreAuthSSORecovery {
+		if provider.Mode != 0 {
+			return bad()
+		}
+		recovery = session.SSORecoveryPreAuthScope{OrganizationID: text("flow.sso-recovery.organization"),
+			RecipientID: identity.UserID(text("flow.sso-recovery.recipient")), PolicyVersion: number("flow.sso-recovery.policy-version"),
+			CapabilityID: text("flow.sso-recovery.capability")}
+	}
 	if !valid || len(values) != 0 {
 		return bad()
 	}
-	record, err := buildPreAuthRecord(s, provider)
+	var record session.PreAuthTransaction
+	var err error
+	if b.Intent.Purpose == session.PreAuthSSORecovery {
+		record, err = session.NewSSORecoveryPreAuthTransaction(session.SSORecoveryPreAuthTransactionSpec{Transaction: s, Scope: recovery})
+	} else {
+		record, err = buildPreAuthRecord(s, provider)
+	}
 	if err != nil {
 		return bad()
 	}

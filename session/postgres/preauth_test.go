@@ -158,6 +158,11 @@ func FuzzPreAuthStoredRecord(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(b)
+	b, err = encodePreAuth(testSSORecoveryPreAuth(f))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(b)
 	f.Add([]byte("null"))
 	f.Add([]byte("{}"))
 	f.Fuzz(func(t *testing.T, b []byte) {

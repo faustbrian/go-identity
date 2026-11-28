@@ -22,17 +22,29 @@ type preAuthIssueProfile struct {
 	version                          uint64
 	purpose                          session.PreAuthPurpose
 	provider                         session.PreAuthProviderBinding
+	recovery                         bool
+}
+
+func (p *preAuthIssueProfile) projection(record session.PreAuthTransaction) (session.PreAuthTransactionSpec, error) {
+	if p != nil && p.recovery {
+		bound, err := record.SSORecoveryBindings()
+		return bound.Transaction, err
+	}
+	if p == nil {
+		return session.PreAuthTransactionSpec{}, session.ErrInvalidPreAuthTransaction
+	}
+	return selectedPreAuthProjection(record, p.provider)
 }
 
 func (p *preAuthIssueProfile) matches(b identity.CommandBinding, record session.PreAuthTransaction) bool {
 	if p == nil {
 		return false
 	}
-	s, err := selectedPreAuthProjection(record, p.provider)
+	s, err := p.projection(record)
 	if err != nil {
 		return false
 	}
-	if p.provider.Mode != 0 && s.Binding.ExpiresAt.Sub(s.Binding.IssuedAt) != 5*time.Minute {
+	if (p.provider.Mode != 0 || p.recovery) && s.Binding.ExpiresAt.Sub(s.Binding.IssuedAt) != 5*time.Minute {
 		return false
 	}
 	i := s.Binding.Intent
@@ -61,19 +73,23 @@ func (r *Repository) applyPreAuthIssue(ctx context.Context, w kernel.Work, comma
 		return identity.FeatureReceipt{}, session.ErrInvalidPreAuthTransaction
 	}
 	config := Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}
-	if err := stagePreAuthIssue(ctx, w, config, b, record, r.preAuthIssue.provider); err != nil {
+	if err := stagePreAuthIssueProfile(ctx, w, config, b, record, r.preAuthIssue.provider, r.preAuthIssue.recovery); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	return identity.FeatureReceipt{Operation: preAuthIssueOperation(), AfterVersion: 1}, nil
 }
 
 func stagePreAuthIssue[R SessionRows](ctx context.Context, w PreAuthWriter[R], c Config, b identity.CommandBinding, record session.PreAuthTransaction, provider session.PreAuthProviderBinding) error {
-	if err := insertSelectedPreAuth(ctx, w, c, record, provider); err != nil {
+	return stagePreAuthIssueProfile(ctx, w, c, b, record, provider, false)
+}
+
+func stagePreAuthIssueProfile[R SessionRows](ctx context.Context, w PreAuthWriter[R], c Config, b identity.CommandBinding, record session.PreAuthTransaction, provider session.PreAuthProviderBinding, recovery bool) error {
+	if err := insertPreAuthProfile(ctx, w, c, record, provider, recovery); err != nil {
 		return err
 	}
 	// Admission uses locked primary time and the exact original commitment. An
 	// expired/changed flow aborts issuance and its retained evidence together.
-	if err := requireSelectedPreAuth(ctx, w, c, record, provider); err != nil {
+	if err := requirePreAuthProfile(ctx, w, c, record, provider, recovery); err != nil {
 		return err
 	}
 	original, err := preAuthIssueRecordDigest(record)

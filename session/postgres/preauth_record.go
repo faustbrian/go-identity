@@ -25,9 +25,10 @@ type storedPreAuth struct {
 	IssuedAt, ExpiresAt         time.Time
 	Cookie                      session.TokenDigest
 	Version                     uint64
-	IdentifierBinding           *[32]byte              `json:",omitempty"`
-	Purpose                     session.PreAuthPurpose `json:",omitempty"`
-	Provider                    *storedPreAuthProvider `json:",omitempty"`
+	IdentifierBinding           *[32]byte                 `json:",omitempty"`
+	Purpose                     session.PreAuthPurpose    `json:",omitempty"`
+	Provider                    *storedPreAuthProvider    `json:",omitempty"`
+	SSORecovery                 *storedPreAuthSSORecovery `json:",omitempty"`
 }
 
 // Only the canonical native bytea record may serialize this private profile.
@@ -36,6 +37,24 @@ type storedPreAuthProvider struct {
 	ID, ClientID string
 	Version      uint64
 	Mode         session.PreAuthProviderMode
+}
+
+type storedPreAuthSSORecovery struct {
+	OrganizationID string
+	RecipientID    identity.UserID
+	PolicyVersion  uint64
+	CapabilityID   string
+}
+
+// Codec projection is deliberately separate from ordinary/provider selectors:
+// serializing a recovery record must not make it usable by either owner.
+func preAuthCodecProjection(record session.PreAuthTransaction) (session.PreAuthTransactionSpec, session.PreAuthProviderBinding, session.SSORecoveryPreAuthScope, error) {
+	base, provider, err := preAuthRecordProjection(record)
+	if err == nil {
+		return base, provider, session.SSORecoveryPreAuthScope{}, nil
+	}
+	bound, err := record.SSORecoveryBindings()
+	return bound.Transaction, session.PreAuthProviderBinding{}, bound.Scope, err
 }
 
 func preAuthRecordProjection(record session.PreAuthTransaction) (session.PreAuthTransactionSpec, session.PreAuthProviderBinding, error) {
@@ -65,13 +84,13 @@ func buildPreAuthRecord(spec session.PreAuthTransactionSpec, provider session.Pr
 }
 
 func encodePreAuth(record session.PreAuthTransaction) ([]byte, error) {
-	s, selected, err := preAuthRecordProjection(record)
+	s, selected, recovery, err := preAuthCodecProjection(record)
 	if err != nil {
 		return nil, ErrInvalidRecord
 	}
 	b := s.Binding
 	r, err := b.Intent.Remember.Bindings()
-	if err != nil && b.Intent.Purpose != session.PreAuthPhonePasswordRecovery {
+	if err != nil && b.Intent.Purpose != session.PreAuthPhonePasswordRecovery && b.Intent.Purpose != session.PreAuthSSORecovery {
 		return nil, ErrInvalidRecord
 	}
 	i := b.Intent
@@ -84,14 +103,20 @@ func encodePreAuth(record session.PreAuthTransaction) ([]byte, error) {
 		identifierBinding = &original
 	}
 	var provider *storedPreAuthProvider
+	var recoveryScope *storedPreAuthSSORecovery
 	schema := uint32(1)
 	if selected.Mode != 0 {
 		schema = 2
 		provider = &storedPreAuthProvider{ID: selected.ProviderID, ClientID: selected.ClientID, Version: selected.ProviderVersion, Mode: selected.Mode}
 	}
+	if i.Purpose == session.PreAuthSSORecovery {
+		schema = 3
+		recoveryScope = &storedPreAuthSSORecovery{OrganizationID: recovery.OrganizationID, RecipientID: recovery.RecipientID,
+			PolicyVersion: recovery.PolicyVersion, CapabilityID: recovery.CapabilityID}
+	}
 	payload, err := json.Marshal(storedPreAuth{Schema: schema, ID: b.ID, TenantID: i.TenantID, Action: i.Action, Origin: i.Origin, CallbackURL: i.CallbackURL,
 		Nonce: i.Nonce, Remember: r, PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt,
-		Cookie: s.Cookie, Version: s.Version, IdentifierBinding: identifierBinding, Purpose: i.Purpose, Provider: provider})
+		Cookie: s.Cookie, Version: s.Version, IdentifierBinding: identifierBinding, Purpose: i.Purpose, Provider: provider, SSORecovery: recoveryScope})
 	if err != nil || len(payload) > maximumPreAuthRecordBytes {
 		return nil, ErrInvalidRecord
 	}
@@ -109,16 +134,17 @@ func decodePreAuth(payload []byte) (session.PreAuthTransaction, error) {
 	}
 	var selected session.PreAuthProviderBinding
 	switch {
-	case stored.Schema == 1 && stored.Provider == nil:
-	case stored.Schema == 2 && stored.Provider != nil &&
+	case stored.Schema == 1 && stored.Provider == nil && stored.SSORecovery == nil:
+	case stored.Schema == 2 && stored.Provider != nil && stored.SSORecovery == nil &&
 		(stored.Provider.Mode == session.PreAuthProviderCallback || stored.Provider.Mode == session.PreAuthProviderRedirect):
 		selected = session.PreAuthProviderBinding{ProviderID: stored.Provider.ID, ClientID: stored.Provider.ClientID,
 			ProviderVersion: stored.Provider.Version, Mode: stored.Provider.Mode}
+	case stored.Schema == 3 && stored.Provider == nil && stored.SSORecovery != nil && stored.Purpose == session.PreAuthSSORecovery:
 	default:
 		return bad()
 	}
 	var remember session.RememberPolicy
-	if stored.Purpose == session.PreAuthPhonePasswordRecovery {
+	if stored.Purpose == session.PreAuthPhonePasswordRecovery || stored.Purpose == session.PreAuthSSORecovery {
 		if stored.Remember != (session.RememberPolicySpec{}) {
 			return bad()
 		}
@@ -133,7 +159,16 @@ func decodePreAuth(payload []byte) (session.PreAuthTransaction, error) {
 	if stored.IdentifierBinding != nil {
 		identifierBinding = *stored.IdentifierBinding
 	}
-	result, err := buildPreAuthRecord(session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: stored.ID, Intent: session.PreAuthIntent{TenantID: stored.TenantID, Action: stored.Action, Origin: stored.Origin, CallbackURL: stored.CallbackURL, Nonce: stored.Nonce, Remember: remember, PolicyID: stored.PolicyID, PolicyVersion: stored.PolicyVersion, IdentifierBinding: identifierBinding, Purpose: stored.Purpose}, IssuedAt: stored.IssuedAt, ExpiresAt: stored.ExpiresAt}, Cookie: stored.Cookie, Version: stored.Version}, selected)
+	spec := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: stored.ID, Intent: session.PreAuthIntent{TenantID: stored.TenantID, Action: stored.Action, Origin: stored.Origin, CallbackURL: stored.CallbackURL, Nonce: stored.Nonce, Remember: remember, PolicyID: stored.PolicyID, PolicyVersion: stored.PolicyVersion, IdentifierBinding: identifierBinding, Purpose: stored.Purpose}, IssuedAt: stored.IssuedAt, ExpiresAt: stored.ExpiresAt}, Cookie: stored.Cookie, Version: stored.Version}
+	var result session.PreAuthTransaction
+	var err error
+	if stored.SSORecovery != nil {
+		result, err = session.NewSSORecoveryPreAuthTransaction(session.SSORecoveryPreAuthTransactionSpec{Transaction: spec,
+			Scope: session.SSORecoveryPreAuthScope{OrganizationID: stored.SSORecovery.OrganizationID, RecipientID: stored.SSORecovery.RecipientID,
+				PolicyVersion: stored.SSORecovery.PolicyVersion, CapabilityID: stored.SSORecovery.CapabilityID}})
+	} else {
+		result, err = buildPreAuthRecord(spec, selected)
+	}
 	if err != nil {
 		return bad()
 	}
