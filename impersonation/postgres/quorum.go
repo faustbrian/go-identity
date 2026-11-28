@@ -43,12 +43,32 @@ type QuorumResult struct {
 	Status            impersonation.Status  `json:"status"`
 }
 
+// quorumObservation keeps the stored version from the same snapshot without
+// changing the existing public native result or its HTTP projection.
+type quorumObservation struct {
+	QuorumResult
+	version uint64
+}
+
+func (o quorumObservation) typed() impersonation.QuorumResult {
+	if o.version == 0 {
+		return impersonation.QuorumResult{}
+	}
+	approvals := make([]impersonation.QuorumApproval, len(o.Approvals))
+	for i, approval := range o.Approvals {
+		approvals[i] = impersonation.QuorumApproval{ApproverID: approval.ApproverID, DecidedAt: approval.DecidedAt}
+	}
+	return impersonation.QuorumResult{GrantID: o.GrantID, RequiredApprovals: o.RequiredApprovals,
+		Approvals: approvals, Status: o.Status, Version: o.version}
+}
+
 // Quorum reads the selected approval profile and latest retained
 // state. The selected Denial profile and its complete history are required to
 // distinguish all terminal states. Explicit current read permission addresses
 // the exact grant. No reason, envelope, credential, or mutation is involved.
 func (s *Service) Quorum(ctx context.Context, input QuorumInput) (QuorumResult, error) {
-	return s.quorum(ctx, input, nil)
+	observation, err := s.quorum(ctx, input, nil)
+	return observation.QuorumResult, err
 }
 
 // QuorumWithAdmission adds the transport's required quota check to Quorum.
@@ -59,23 +79,43 @@ func (s *Service) QuorumWithAdmission(ctx context.Context, input QuorumInput, ad
 	if admit == nil {
 		return QuorumResult{}, impersonation.ErrInvalidInput
 	}
-	return s.quorum(ctx, input, admit)
+	observation, err := s.quorum(ctx, input, admit)
+	return observation.QuorumResult, err
 }
 
-func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(context.Context, identity.UserID) error) (QuorumResult, error) {
+// CurrentQuorum reads the same authorized safe metadata as Quorum with the
+// exact stored version. Natural expiry changes the observed status, not that
+// version. A configured direct-start grant has zero required approvals.
+func (s *Service) CurrentQuorum(ctx context.Context, input QuorumInput) (impersonation.QuorumResult, error) {
+	observation, err := s.quorum(ctx, input, nil)
+	return observation.typed(), err
+}
+
+// CurrentQuorumWithAdmission adds the same once-per-attempt admission as
+// QuorumWithAdmission, before reading any quorum metadata.
+func (s *Service) CurrentQuorumWithAdmission(ctx context.Context, input QuorumInput, admit func(context.Context, identity.UserID) error) (impersonation.QuorumResult, error) {
+	if admit == nil {
+		return impersonation.QuorumResult{}, impersonation.ErrInvalidInput
+	}
+	observation, err := s.quorum(ctx, input, admit)
+	return observation.typed(), err
+}
+
+func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(context.Context, identity.UserID) error) (quorumObservation, error) {
+	var zero quorumObservation
 	if s == nil || !s.denial || ctx == nil || !validStoredGrantKey(input.Tenant, input.GrantID) {
-		return QuorumResult{}, impersonation.ErrInvalidInput
+		return zero, impersonation.ErrInvalidInput
 	}
 	bounded, stop := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
 	defer stop()
 	readConfig := s.config.Session
 	actor, err := authenticateOrdinaryActor(bounded, s.sessions, readConfig, Authentication{Tenant: input.Tenant, Bearer: input.Bearer})
 	if err != nil {
-		return QuorumResult{}, err
+		return zero, err
 	}
 	spec, err := actor.observed.Session.Bindings()
 	if err != nil || spec.TenantID != input.Tenant {
-		return QuorumResult{}, identity.ForbiddenError{}
+		return zero, identity.ForbiddenError{}
 	}
 	policy := s.config.Policy
 	request := authorization.DecisionContext{
@@ -89,68 +129,53 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 		},
 	}
 	if err := request.Validate(); err != nil {
-		return QuorumResult{}, identity.ForbiddenError{}
+		return zero, identity.ForbiddenError{}
 	}
 	decision, err := s.config.Authorization.Decide(bounded, request)
 	if bounded.Err() != nil {
-		return QuorumResult{}, bounded.Err()
+		return zero, bounded.Err()
 	}
 	if err != nil {
-		return QuorumResult{}, identity.UnavailableError{}
+		return zero, identity.UnavailableError{}
 	}
 	if decision.Outcome != authorization.Allow || decision.Revision != request.PolicyRevision {
-		return QuorumResult{}, identity.ForbiddenError{}
+		return zero, identity.ForbiddenError{}
 	}
 	if admit != nil {
 		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
-			return QuorumResult{}, err
+			return zero, err
 		}
 		err := checkImpersonationAdmission(bounded, spec.UserID, admit)
 		if bounded.Err() != nil {
-			return QuorumResult{}, bounded.Err()
+			return zero, bounded.Err()
 		}
 		if err != nil {
-			return QuorumResult{}, err
+			return zero, err
 		}
 	}
 	now := readConfig.Validation.Clock.Now().UTC()
-	if s.quorumMode == directStartStorage {
-		result, err := loadDirectQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
-		if err != nil {
-			return QuorumResult{}, err
-		}
-		if err := bounded.Err(); err != nil {
-			return QuorumResult{}, err
-		}
-		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
-			return QuorumResult{}, err
-		}
-		return result, nil
+	var result quorumObservation
+	switch s.quorumMode {
+	case directStartStorage:
+		result, err = loadDirectQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+	case configurableApprovalStorage:
+		result, err = loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+	default:
+		result, err = loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		result.RequiredApprovals = policy.RequiredApprovals()
 	}
-	if s.quorumMode == configurableApprovalStorage {
-		result, err := loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
-		if bounded.Err() != nil {
-			return QuorumResult{}, bounded.Err()
-		}
-		if err != nil {
-			return QuorumResult{}, err
-		}
-		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
-			return QuorumResult{}, err
-		}
-		return result, nil
-	}
-	result, err := loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
 	if bounded.Err() != nil {
-		return QuorumResult{}, bounded.Err()
+		return zero, bounded.Err()
 	}
 	if err != nil {
-		return QuorumResult{}, err
+		return zero, err
 	}
 	if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
-		return QuorumResult{}, err
+		return zero, err
 	}
-	result.RequiredApprovals = policy.RequiredApprovals()
+	if result.version == 0 {
+		return zero, identity.UnavailableError{}
+	}
 	return result, nil
 }
 

@@ -93,9 +93,18 @@ func TestImpersonationKeyedDirectStartPostgres(t *testing.T) {
 	assertQuorum := func(grant impersonation.GrantID, status impersonation.Status) {
 		t.Helper()
 		decide.quorumGrant = grant
-		got, err := native.Quorum(ctx, QuorumInput{Tenant: requester.Tenant, Bearer: requester.Bearer, GrantID: grant})
+		read := QuorumInput{Tenant: requester.Tenant, Bearer: requester.Bearer, GrantID: grant}
+		got, err := native.Quorum(ctx, read)
 		if err != nil || got.GrantID != grant || got.Status != status || got.RequiredApprovals != 0 || got.Approvals == nil || len(got.Approvals) != 0 {
 			t.Fatal("direct grant did not report honest zero-reviewer state", status, got, err)
+		}
+		version := uint64(1)
+		if status == impersonation.StatusStopped || status == impersonation.StatusRevoked {
+			version = 2
+		}
+		typed := m24Must(native.CurrentQuorum(ctx, read))
+		if typed.GrantID != grant || typed.Status != status || typed.Version != version || typed.RequiredApprovals != 0 || typed.Approvals == nil || len(typed.Approvals) != 0 {
+			t.Fatal("typed direct quorum lost the stored version or invented a reviewer", typed.Status, typed.Version)
 		}
 	}
 	assertQuorum(grantID, impersonation.StatusActive)

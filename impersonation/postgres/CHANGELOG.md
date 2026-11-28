@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read current typed quorum and its exact stored version in one authorized
+  snapshot. Natural expiry does not advance the version. The existing Go and
+  HTTP quorum responses are unchanged.
+
 - Opt in to an exact typed denied Grant result with separate private-policy
   permission. Preserve any original partial approvals and the original
   deadline without changing receipt-only recovery or HTTP.

@@ -126,10 +126,16 @@ func TestImpersonationConfigurableQuorumPartialDenialPostgres(t *testing.T) {
 	if err := pool.Raw().QueryRow(ctx, custodySQL, string(requester.Tenant), string(grantID)).Scan(&retainedRequest, &retainedApproval); err != nil || originalRequest != retainedRequest || originalApproval != retainedApproval {
 		t.Fatal("denial or stale approval rewrote the original request or first-review custody", err)
 	}
-	projected := m24Must(service.Quorum(ctx, QuorumInput{Tenant: reviewer.Tenant, Bearer: reviewer.Bearer, GrantID: grantID}))
+	read := QuorumInput{Tenant: reviewer.Tenant, Bearer: reviewer.Bearer, GrantID: grantID}
+	projected := m24Must(service.Quorum(ctx, read))
 	if projected.Status != impersonation.StatusDenied || projected.RequiredApprovals != 2 ||
 		len(projected.Approvals) != 1 || projected.Approvals[0].ApproverID != "approve-admin" {
 		t.Fatal("terminal denial did not retain the original partial quorum metadata")
+	}
+	typed := m24Must(service.CurrentQuorum(ctx, read))
+	if typed.GrantID != grantID || typed.Status != impersonation.StatusDenied || typed.Version != 3 || typed.RequiredApprovals != 2 ||
+		len(typed.Approvals) != 1 || typed.Approvals[0].ApproverID != "approve-admin" || !typed.Approvals[0].DecidedAt.Equal(projected.Approvals[0].DecidedAt) {
+		t.Fatal("typed current quorum did not report the committed denial marker version", typed.Status, typed.Version)
 	}
 	assertM24QuorumActivationNoSessionIssuance(t, ctx, pool)
 	var active, markers int

@@ -63,10 +63,15 @@ func TestImpersonationConfigurableQuorumDistinctApprovalsPostgres(t *testing.T) 
 		if result.GrantID != grantID || result.RequiredApprovals != 2 || result.Status != status || len(result.Approvals) != len(decisions) {
 			t.Fatal("quorum did not expose the exact selected requirement, state and distinct decision count", result.Status, result.RequiredApprovals, len(result.Approvals))
 		}
+		typed := m24Must(service.CurrentQuorum(ctx, read))
+		if typed.GrantID != grantID || typed.RequiredApprovals != 2 || typed.Status != status || typed.Version != uint64(len(decisions)+1) || len(typed.Approvals) != len(decisions) {
+			t.Fatal("typed configurable quorum lost the stored grant version or safe metadata", typed.Status, typed.Version)
+		}
 		seen := make(map[identity.UserID]bool)
-		for _, approval := range result.Approvals {
+		for i, approval := range result.Approvals {
 			at, found := decisions[approval.ApproverID]
-			if !found || seen[approval.ApproverID] || !approval.DecidedAt.Equal(at) {
+			if !found || seen[approval.ApproverID] || !approval.DecidedAt.Equal(at) ||
+				typed.Approvals[i].ApproverID != approval.ApproverID || !typed.Approvals[i].DecidedAt.Equal(at) {
 				t.Fatal("quorum changed, duplicated or invented a reviewer or retained decision time")
 			}
 			seen[approval.ApproverID] = true

@@ -64,13 +64,14 @@ func TestImpersonationQuorumStoragePointQueryEvidence(t *testing.T) {
 			offset   uint64
 			status   impersonation.Status
 			approved bool
+			version  uint64
 		}{
-			{"pending", 1, impersonation.StatusPendingApproval, false},
-			{"approved", 2, impersonation.StatusApproved, true},
-			{"active", 3, impersonation.StatusActive, true},
-			{"revoked", 4, impersonation.StatusRevoked, true},
-			{"denied", 5, impersonation.StatusDenied, false},
-			{"stopped", 7, impersonation.StatusStopped, true},
+			{"pending", 1, impersonation.StatusPendingApproval, false, 1},
+			{"approved", 2, impersonation.StatusApproved, true, 2},
+			{"active", 3, impersonation.StatusActive, true, 3},
+			{"revoked", 4, impersonation.StatusRevoked, true, 4},
+			{"denied", 5, impersonation.StatusDenied, false, 2},
+			{"stopped", 7, impersonation.StatusStopped, true, 4},
 		} {
 			t.Run(tenant.name+"/"+state.name, func(t *testing.T) {
 				grant := storageTestGrant(tenant.base + state.offset)
@@ -123,11 +124,7 @@ func TestImpersonationQuorumStoragePointQueryEvidence(t *testing.T) {
 						var snapshot quorumSnapshot
 						for rows.Next() {
 							count++
-							if err := rows.Scan(&snapshot.requester, &snapshot.target, &snapshot.requestedAt, &snapshot.expiresAt,
-								&snapshot.state, &snapshot.version, &snapshot.digestValid,
-								&snapshot.approvalID, &snapshot.approver, &snapshot.decidedAt, &snapshot.approvalBound,
-								&snapshot.activeState, &snapshot.activeVersion, &snapshot.startedAt, &snapshot.activeExpiresAt, &snapshot.activeBound,
-								&snapshot.denied, &snapshot.denialBound, &snapshot.revoked, &snapshot.revocationBound, &snapshot.stopped, &snapshot.stopBound); err != nil {
+							if err := snapshot.scan(rows); err != nil {
 								t.Fatal("scan exact native quorum projection", err)
 							}
 						}
@@ -139,9 +136,9 @@ func TestImpersonationQuorumStoragePointQueryEvidence(t *testing.T) {
 							t.Fatal("quorum point query cardinality", count, want)
 						}
 						if count == 1 {
-							result, err := snapshot.result(grant.id, grant.requestedAt.Add(2*time.Minute))
-							if err != nil || result.GrantID != grant.id || result.Status != state.status {
-								t.Fatal("quorum snapshot lost current lifecycle state", result.Status, state.status, err)
+							result, err := snapshot.observation(grant.id, grant.requestedAt.Add(2*time.Minute))
+							if err != nil || result.GrantID != grant.id || result.Status != state.status || result.version != state.version {
+								t.Fatal("quorum snapshot lost current lifecycle state or stored version", result.Status, result.version, state.status, state.version, err)
 							}
 							if state.approved {
 								approval := storageTestApproval(grant)

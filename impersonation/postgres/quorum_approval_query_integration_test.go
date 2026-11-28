@@ -333,7 +333,7 @@ func TestImpersonationConfigurableQuorumStorageQueryEvidence(t *testing.T) {
 										t.Fatal("missing snapshot lost its forbidden result", err)
 									}
 								} else {
-									if err != nil || got.GrantID != g.id || got.RequiredApprovals != g.requiredApprovals || got.Status != g.status || len(got.Approvals) != int(g.version)-1 {
+									if err != nil || got.GrantID != g.id || got.RequiredApprovals != g.requiredApprovals || got.Status != g.status || got.version != g.version || len(got.Approvals) != int(g.version)-1 {
 										t.Fatal("bounded snapshot lost the exact quorum or decisions", err)
 									}
 									for ordinal, approval := range got.Approvals {

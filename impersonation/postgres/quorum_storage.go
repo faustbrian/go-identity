@@ -57,7 +57,8 @@ const quorumSnapshotSQL = `SELECT
   AND s.command_id<>'AAAAAAAAAAAAAAAAAAAAAA'
   AND s.command_id<>g.grant_id AND s.command_id<>a.activation_command_id AND s.command_id<>p.command_id
   AND s.stopped_at>=a.started_at AND s.stopped_at<a.expires_at
- END
+ END,
+ d.after_version,r.after_version
  FROM identity_impersonation.grants g
  LEFT JOIN identity_impersonation.approvals p ON p.tenant_id=g.tenant_id AND p.grant_id=g.grant_id
  LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id
@@ -82,35 +83,67 @@ type quorumSnapshot struct {
 	denied, denialBound        bool
 	revoked, revocationBound   bool
 	stopped, stopBound         bool
+	denialVersion              sql.NullInt16
+	revocationVersion          sql.NullInt16
 }
 
-func loadQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time) (QuorumResult, error) {
+func loadQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
 	if ctx == nil || pool == nil || !validStoredGrantKey(tenant, grant) || now.IsZero() {
-		return QuorumResult{}, invalidStorageInput()
+		return quorumObservation{}, invalidStorageInput()
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	rows, err := pool.Raw().Query(bounded, quorumSnapshotSQL, string(tenant), string(grant))
 	if err != nil {
-		return QuorumResult{}, storageReadError(bounded)
+		return quorumObservation{}, storageReadError(bounded)
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if rows.Err() != nil || bounded.Err() != nil {
-			return QuorumResult{}, storageReadError(bounded)
+			return quorumObservation{}, storageReadError(bounded)
 		}
-		return QuorumResult{}, identity.ForbiddenError{}
+		return quorumObservation{}, identity.ForbiddenError{}
 	}
 	var snapshot quorumSnapshot
-	err = rows.Scan(&snapshot.requester, &snapshot.target, &snapshot.requestedAt, &snapshot.expiresAt,
-		&snapshot.state, &snapshot.version, &snapshot.digestValid,
-		&snapshot.approvalID, &snapshot.approver, &snapshot.decidedAt, &snapshot.approvalBound,
-		&snapshot.activeState, &snapshot.activeVersion, &snapshot.startedAt, &snapshot.activeExpiresAt, &snapshot.activeBound,
-		&snapshot.denied, &snapshot.denialBound, &snapshot.revoked, &snapshot.revocationBound, &snapshot.stopped, &snapshot.stopBound)
+	err = snapshot.scan(rows)
 	if err != nil || rows.Next() || rows.Err() != nil || bounded.Err() != nil {
-		return QuorumResult{}, storageReadError(bounded)
+		return quorumObservation{}, storageReadError(bounded)
 	}
-	return snapshot.result(grant, now)
+	return snapshot.observation(grant, now)
+}
+
+func (s *quorumSnapshot) scan(rows storedGrantRows) error {
+	return rows.Scan(&s.requester, &s.target, &s.requestedAt, &s.expiresAt, &s.state, &s.version, &s.digestValid,
+		&s.approvalID, &s.approver, &s.decidedAt, &s.approvalBound,
+		&s.activeState, &s.activeVersion, &s.startedAt, &s.activeExpiresAt, &s.activeBound,
+		&s.denied, &s.denialBound, &s.revoked, &s.revocationBound, &s.stopped, &s.stopBound, &s.denialVersion, &s.revocationVersion)
+}
+
+func (s quorumSnapshot) observation(grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
+	result, err := s.result(grant, now)
+	if err != nil {
+		return quorumObservation{}, err
+	}
+	if s.denied != s.denialVersion.Valid || s.revoked != s.revocationVersion.Valid ||
+		s.denied && s.denialVersion.Int16 != 2 {
+		return quorumObservation{}, identity.UnavailableError{}
+	}
+	version := s.version
+	switch {
+	case s.activeState.Valid:
+		version = s.activeVersion.Int16
+		if s.revoked && s.revocationVersion.Int16 != version {
+			return quorumObservation{}, identity.UnavailableError{}
+		}
+	case s.denied:
+		version = s.denialVersion.Int16
+	case s.revoked:
+		version = s.revocationVersion.Int16
+		if version != s.version+1 {
+			return quorumObservation{}, identity.UnavailableError{}
+		}
+	}
+	return quorumObservation{QuorumResult: result, version: uint64(version)}, nil
 }
 
 func (s quorumSnapshot) result(grant impersonation.GrantID, now time.Time) (QuorumResult, error) {

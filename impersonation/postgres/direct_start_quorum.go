@@ -68,29 +68,29 @@ type directQuorumSnapshot struct {
 	stopped, stopBound         bool
 }
 
-func loadDirectQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time) (QuorumResult, error) {
+func loadDirectQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validStoredGrantKey(tenant, grant) || now.IsZero() {
-		return QuorumResult{}, invalidStorageInput()
+		return quorumObservation{}, invalidStorageInput()
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	rows, err := pool.Raw().Query(bounded, directQuorumSnapshotSQL, string(tenant), string(grant))
 	if err != nil {
-		return QuorumResult{}, storageReadError(bounded)
+		return quorumObservation{}, storageReadError(bounded)
 	}
 	return decodeDirectQuorumSnapshot(bounded, rows, grant, now)
 }
 
-func decodeDirectQuorumSnapshot(ctx context.Context, rows storedGrantRows, grant impersonation.GrantID, now time.Time) (QuorumResult, error) {
+func decodeDirectQuorumSnapshot(ctx context.Context, rows storedGrantRows, grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
 	defer rows.Close()
 	if ctx == nil || now.IsZero() {
-		return QuorumResult{}, invalidStorageInput()
+		return quorumObservation{}, invalidStorageInput()
 	}
 	if !rows.Next() {
 		if rows.Err() != nil || ctx.Err() != nil {
-			return QuorumResult{}, storageReadError(ctx)
+			return quorumObservation{}, storageReadError(ctx)
 		}
-		return QuorumResult{}, identity.ForbiddenError{}
+		return quorumObservation{}, identity.ForbiddenError{}
 	}
 	var snapshot directQuorumSnapshot
 	err := rows.Scan(&snapshot.requester, &snapshot.target, &snapshot.requestedAt, &snapshot.expiresAt,
@@ -98,12 +98,12 @@ func decodeDirectQuorumSnapshot(ctx context.Context, rows storedGrantRows, grant
 		&snapshot.activeState, &snapshot.activeVersion, &snapshot.startedAt, &snapshot.activeExpiresAt, &snapshot.activeBound,
 		&snapshot.approved, &snapshot.denied, &snapshot.revoked, &snapshot.revocationBound, &snapshot.stopped, &snapshot.stopBound)
 	if err != nil || rows.Next() || rows.Err() != nil || ctx.Err() != nil {
-		return QuorumResult{}, storageReadError(ctx)
+		return quorumObservation{}, storageReadError(ctx)
 	}
 	return snapshot.result(grant, now)
 }
 
-func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time) (QuorumResult, error) {
+func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
 	s.requestedAt, s.expiresAt = s.requestedAt.UTC(), s.expiresAt.UTC()
 	s.startedAt.Time, s.activeExpiresAt.Time = s.startedAt.Time.UTC(), s.activeExpiresAt.Time.UTC()
 	if !validStorageID(s.requester) || !validStorageID(s.target) || s.requester == s.target ||
@@ -113,31 +113,35 @@ func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time)
 		!s.activeState.Valid || !s.activeVersion.Valid || !s.startedAt.Valid || !s.activeExpiresAt.Valid ||
 		!s.startedAt.Time.Equal(s.requestedAt) || !s.activeExpiresAt.Time.Equal(s.expiresAt) || now.Before(s.startedAt.Time) ||
 		s.approved || s.denied || !s.revocationBound || !s.stopBound {
-		return QuorumResult{}, identity.UnavailableError{}
+		return quorumObservation{}, identity.UnavailableError{}
 	}
 	status := impersonation.Status(s.activeState.String)
 	switch status {
 	case impersonation.StatusActive:
 		if s.activeVersion.Int16 != 1 || s.stopped || s.revoked {
-			return QuorumResult{}, identity.UnavailableError{}
+			return quorumObservation{}, identity.UnavailableError{}
 		}
 		if !now.Before(s.expiresAt) {
 			status = impersonation.StatusExpired
 		}
 	case impersonation.StatusStopped:
 		if s.activeVersion.Int16 != 2 || !s.stopped || s.revoked {
-			return QuorumResult{}, identity.UnavailableError{}
+			return quorumObservation{}, identity.UnavailableError{}
 		}
 	case impersonation.StatusRevoked:
 		if s.activeVersion.Int16 != 2 || !s.revoked || s.stopped {
-			return QuorumResult{}, identity.UnavailableError{}
+			return quorumObservation{}, identity.UnavailableError{}
 		}
 	case impersonation.StatusExpired:
 		if s.activeVersion.Int16 != 2 || s.stopped || s.revoked || now.Before(s.expiresAt) {
-			return QuorumResult{}, identity.UnavailableError{}
+			return quorumObservation{}, identity.UnavailableError{}
 		}
 	default:
-		return QuorumResult{}, identity.UnavailableError{}
+		return quorumObservation{}, identity.UnavailableError{}
 	}
-	return QuorumResult{GrantID: grant, RequiredApprovals: 0, Approvals: []QuorumApproval{}, Status: status}, nil
+	// Natural expiry changes the observed status, not the retained version.
+	return quorumObservation{
+		QuorumResult: QuorumResult{GrantID: grant, RequiredApprovals: 0, Approvals: []QuorumApproval{}, Status: status},
+		version:      uint64(s.activeVersion.Int16),
+	}, nil
 }
