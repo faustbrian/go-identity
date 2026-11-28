@@ -18,6 +18,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	impersonationhttp "github.com/faustbrian/go-identity/http/impersonation"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/impersonation"
 	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
@@ -29,6 +30,31 @@ func TestReferencePostgresImpersonationStartStopHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, impersonation: true,
 	}, true)
+}
+
+func TestReferencePostgresImpersonationDirectStartStopHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, impersonation: true, impersonationDirect: true,
+	}, true)
+}
+
+func configureReferenceDirectImpersonation(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	policy, err := impersonation.NewPolicyWithoutApproval("reference-direct-support-v1", c.OTP.RequestKeys.Policy.PolicyVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Impersonation.Policy = policy
+	approved := c.HTTPImpersonation
+	c.HTTPImpersonation = nil
+	c.HTTPImpersonationDirect = &reference.HTTPImpersonationDirectConfiguration{
+		TrustedOrigins: approved.TrustedOrigins, KeyedStart: approved.KeyedStart,
+		AdminNamespace: "reference-impersonation-direct-start", AdminKey: [32]byte{0xd7},
+		Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
+			t.Error("unexpected direct Start quota denial in the isolated graph")
+			return ctx.Err()
+		},
+	}
 }
 
 func configureReferenceImpersonation(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -79,7 +105,7 @@ func (referenceImpersonationPolicy) Decide(ctx context.Context, c authorization.
 
 // The caller owns the real PostgreSQL/TLS graph and obtains both ordinary
 // administrator sessions through password and TOTP, not seeded session rows.
-func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID) {
+func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID, direct bool) {
 	t.Helper()
 	if native == nil || client == nil || !strings.HasPrefix(base, "https://") {
 		t.Fatal("impersonation acceptance requires the real native owner and TLS client")
@@ -170,55 +196,65 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	if err != nil {
 		t.Fatal("cannot generate impersonation request identity")
 	}
-	scope, err := impersonation.NewScope([]string{"profile.read"})
-	if err != nil {
-		t.Fatal("cannot construct approved application scope")
-	}
-	reason, err := impersonation.NewReason("synthetic reference support request")
-	if err != nil {
-		t.Fatal("cannot construct impersonation request reason")
-	}
-	prepared, err := native.PrepareRequest(ctx, impersonationpg.RequestInput{Authentication: requester, CommandID: requestID, Target: target, Scope: scope, Reason: reason, Duration: 10 * time.Minute, Network: "127.0.0.1"})
-	if err != nil {
-		t.Fatal("real password/TOTP requester could not prepare a grant")
-	}
-	requestBinding, err := prepared.Binding()
-	if err != nil || requestBinding.TenantID != otpTenant || identity.UserID(requestBinding.ActorID) != original.Principal.UserID || requestBinding.UserID != target {
-		t.Fatal("request binding lost original actor, target or tenant")
-	}
-	pending, err := native.Execute(ctx, prepared)
-	if err != nil || pending.Outcome != identity.CommitOutcomeCommitted || pending.Binding != requestBinding || pending.Feature == nil || pending.Feature.AfterVersion != 1 {
-		t.Fatal("real grant request did not commit exact pending metadata")
-	}
-	approvalID, err := identity.NewCommandID()
-	if err != nil {
-		t.Fatal("cannot generate independent approval identity")
-	}
-	approvalReason, err := impersonation.NewReason("synthetic independent administrator approval")
-	if err != nil {
-		t.Fatal("cannot construct independent approval reason")
-	}
-	approval, err := native.PrepareApproval(ctx, impersonationpg.ApproveInput{Authentication: approver, CommandID: approvalID, GrantID: impersonation.GrantID(requestID), ExpectedVersion: 1, Reason: approvalReason, Network: "127.0.0.1"})
-	if err != nil {
-		t.Fatal("distinct real password/TOTP administrator could not prepare approval")
-	}
-	approvalBinding, err := approval.Binding()
-	if err != nil || approvalBinding.ActorID == requestBinding.ActorID || approvalBinding.UserID != target || approvalBinding.TenantID != otpTenant {
-		t.Fatal("approval did not preserve a distinct actual administrator")
-	}
-	approved, err := native.Execute(ctx, approval)
-	if err != nil || approved.Outcome != identity.CommitOutcomeCommitted || approved.Binding != approvalBinding || approved.Feature == nil || approved.Feature.BeforeVersion != 1 || approved.Feature.AfterVersion != 2 {
-		t.Fatal("distinct administrator approval did not commit exact approved metadata")
-	}
-	recovered, err := native.Recover(ctx, approver, approvalBinding)
-	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Binding != approvalBinding || recovered.Feature == nil || recovered.Feature.AfterVersion != 2 {
-		t.Fatal("original approver could not reconcile the committed approval")
-	}
-	if _, err := native.Recover(ctx, requester, approvalBinding); !errors.Is(err, identity.ForbiddenError{}) {
-		t.Fatal("requester unexpectedly recovered the independent approval")
-	}
+	const directReason = "synthetic private direct support reason"
+	var body map[string]any
+	var expectedGrantID impersonation.GrantID
+	activeVersion := uint64(3)
+	if direct {
+		body = map[string]any{"targetID": target, "reason": directReason, "durationSeconds": 120, "scope": []string{"profile.read"}}
+		activeVersion = 1
+	} else {
+		scope, err := impersonation.NewScope([]string{"profile.read"})
+		if err != nil {
+			t.Fatal("cannot construct approved application scope")
+		}
+		reason, err := impersonation.NewReason("synthetic reference support request")
+		if err != nil {
+			t.Fatal("cannot construct impersonation request reason")
+		}
+		prepared, err := native.PrepareRequest(ctx, impersonationpg.RequestInput{Authentication: requester, CommandID: requestID, Target: target, Scope: scope, Reason: reason, Duration: 10 * time.Minute, Network: "127.0.0.1"})
+		if err != nil {
+			t.Fatal("real password/TOTP requester could not prepare a grant")
+		}
+		requestBinding, err := prepared.Binding()
+		if err != nil || requestBinding.TenantID != otpTenant || identity.UserID(requestBinding.ActorID) != original.Principal.UserID || requestBinding.UserID != target {
+			t.Fatal("request binding lost original actor, target or tenant")
+		}
+		pending, err := native.Execute(ctx, prepared)
+		if err != nil || pending.Outcome != identity.CommitOutcomeCommitted || pending.Binding != requestBinding || pending.Feature == nil || pending.Feature.AfterVersion != 1 {
+			t.Fatal("real grant request did not commit exact pending metadata")
+		}
+		approvalID, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal("cannot generate independent approval identity")
+		}
+		approvalReason, err := impersonation.NewReason("synthetic independent administrator approval")
+		if err != nil {
+			t.Fatal("cannot construct independent approval reason")
+		}
+		approval, err := native.PrepareApproval(ctx, impersonationpg.ApproveInput{Authentication: approver, CommandID: approvalID, GrantID: impersonation.GrantID(requestID), ExpectedVersion: 1, Reason: approvalReason, Network: "127.0.0.1"})
+		if err != nil {
+			t.Fatal("distinct real password/TOTP administrator could not prepare approval")
+		}
+		approvalBinding, err := approval.Binding()
+		if err != nil || approvalBinding.ActorID == requestBinding.ActorID || approvalBinding.UserID != target || approvalBinding.TenantID != otpTenant {
+			t.Fatal("approval did not preserve a distinct actual administrator")
+		}
+		approved, err := native.Execute(ctx, approval)
+		if err != nil || approved.Outcome != identity.CommitOutcomeCommitted || approved.Binding != approvalBinding || approved.Feature == nil || approved.Feature.BeforeVersion != 1 || approved.Feature.AfterVersion != 2 {
+			t.Fatal("distinct administrator approval did not commit exact approved metadata")
+		}
+		recovered, err := native.Recover(ctx, approver, approvalBinding)
+		if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Binding != approvalBinding || recovered.Feature == nil || recovered.Feature.AfterVersion != 2 {
+			t.Fatal("original approver could not reconcile the committed approval")
+		}
+		if _, err := native.Recover(ctx, requester, approvalBinding); !errors.Is(err, identity.ForbiddenError{}) {
+			t.Fatal("requester unexpectedly recovered the independent approval")
+		}
 
-	body := map[string]any{"grantID": requestID, "expectedVersion": uint64(2)}
+		expectedGrantID = impersonation.GrantID(requestID)
+		body = map[string]any{"grantID": requestID, "expectedVersion": uint64(2)}
+	}
 	key := "reference-impersonation-" + string(requestID)
 	assertDenied := func(path string, cookies []*http.Cookie, csrf, requestOrigin, requestKey string, input any) {
 		t.Helper()
@@ -242,8 +278,8 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 		Error            string                `json:"error"`
 	}
 	var started startMetadata
-	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &started) != nil || !started.Started || !started.CredentialIssued || started.CommitOutcome != "committed" || started.Error != "" || started.CommandID == "" || started.CommandID == requestID || started.GrantID != impersonation.GrantID(requestID) || started.ActorID != requestBinding.ActorID || started.TargetID != target {
-		t.Fatal("HTTP Start lost exact approved grant, original actor or target metadata", response.StatusCode)
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &started) != nil || !started.Started || !started.CredentialIssued || started.CommitOutcome != "committed" || started.Error != "" || started.CommandID == "" || started.GrantID == "" || string(started.CommandID) == string(started.GrantID) || started.ActorID != identity.ActorID(original.Principal.UserID) || started.TargetID != target || !direct && started.GrantID != expectedGrantID {
+		t.Fatal("HTTP Start lost exact grant, original actor or target metadata", response.StatusCode)
 	}
 	childCookies := response.Cookies()
 	if len(response.Header.Values("Set-Cookie")) != 2 || len(childCookies) != 2 {
@@ -263,7 +299,7 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	}
 	assertSecretFree := func(payload []byte) {
 		t.Helper()
-		for _, secret := range []string{requester.Bearer.Token(), approver.Bearer.Token(), requesterCSRF, approverCSRF, childBearer, childCSRF} {
+		for _, secret := range []string{requester.Bearer.Token(), approver.Bearer.Token(), requesterCSRF, approverCSRF, childBearer, childCSRF, key, directReason} {
 			if bytes.Contains(payload, []byte(secret)) {
 				t.Fatal("impersonation response exposed credential material")
 			}
@@ -274,8 +310,8 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	assertActiveUse := func() {
 		t.Helper()
 		used, err := native.ValidateUse(ctx, use)
-		if err != nil || used.TenantID != otpTenant || used.ActorID != original.Principal.UserID || used.TargetID != target || used.GrantID != started.GrantID || used.GrantVersion != 3 || used.Permission != "profile.read" {
-			t.Fatal("real child credential did not authorize exact approved application use")
+		if err != nil || used.TenantID != otpTenant || used.ActorID != original.Principal.UserID || used.TargetID != target || used.GrantID != started.GrantID || used.GrantVersion != activeVersion || used.Permission != "profile.read" {
+			t.Fatal("real child credential did not authorize exact application use")
 		}
 	}
 	assertActiveUse()
@@ -291,6 +327,14 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 		t.Fatal("same-key HTTP Start retry changed original committed metadata")
 	}
 	assertSecretFree(data)
+	if direct {
+		body["durationSeconds"] = 121
+		conflict, body := invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+		if conflict.StatusCode != http.StatusConflict || len(conflict.Cookies()) != 0 || bytes.Contains(body, []byte(started.GrantID)) {
+			t.Fatal("changed direct Start intent reused its original correlation or cookies", conflict.StatusCode)
+		}
+		assertSecretFree(body)
+	}
 	assertDenied("/v1/impersonation/start", requesterCookies, childCSRF, origin, key, body)
 	combinedCookies := append(append([]*http.Cookie(nil), requesterCookies...), childCookies...)
 	assertDenied("/v1/impersonation/stop", combinedCookies, childCSRF, "https://foreign.example.invalid", "", struct{}{})

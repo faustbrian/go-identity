@@ -15,7 +15,9 @@ func (s StoreSet) impersonationMigrationCatalog(ctx context.Context, catalog []m
 	// counter, lockout and session predecessors in baseMigrationCatalog.
 	var source migrations.Source = impersonationpg.SelfStopMigrationSource{}
 	profile := s.state.features.impersonation
-	if profile.requiredApprovals > 1 {
+	if profile.direct {
+		source = impersonationpg.DirectStartMigrationSource{}
+	} else if profile.requiredApprovals > 1 {
 		source = impersonationpg.ConfigurableQuorumLifecycleMigrationSource{}
 	} else if profile.denial {
 		source = impersonationpg.DenialMigrationSource{}
@@ -49,17 +51,27 @@ func (s StoreSet) impersonationMigrationCatalog(ctx context.Context, catalog []m
 			migrationGuard{version: 9, schema: "identity_impersonation", functions: []string{"reject_denied_revocation", "denial_ready"}},
 		)
 	}
-	if profile.requiredApprovals > 1 {
+	if profile.direct || profile.requiredApprovals > 1 {
+		lifecycleConstraints := []string{
+			"denials.denials_quorum_before_version_check", "denials.denials_quorum_after_version_check",
+			"revocations.revocations_quorum_before_version_check",
+		}
+		// v12 replaces the earlier active-state constraint on the same table.
+		if !profile.direct {
+			lifecycleConstraints = append(lifecycleConstraints, "active_grants.active_grants_quorum_state_check")
+		}
 		history.guards = append(history.guards,
 			migrationGuard{version: 10, schema: "identity_impersonation", columns: []string{
 				"grants.required_approvals", "approvals.request_version",
 			}},
-			migrationGuard{version: 11, schema: "identity_impersonation", constraints: []string{
-				"active_grants.active_grants_quorum_state_check",
-				"denials.denials_quorum_before_version_check", "denials.denials_quorum_after_version_check",
-				"revocations.revocations_quorum_before_version_check",
-			}},
+			migrationGuard{version: 11, schema: "identity_impersonation", constraints: lifecycleConstraints},
 		)
+	}
+	if profile.direct {
+		history.guards = append(history.guards, migrationGuard{version: 12, schema: "identity_impersonation",
+			constraints: []string{"grants.grants_direct_state_check", "grants.grants_intent_expiry_check", "active_grants.active_grants_reviewer_state_check"},
+			functions:   []string{"bind_direct_activation", "reject_direct_approval", "retain_direct_intent"},
+		})
 	}
 	return append(catalog, history), nil
 }

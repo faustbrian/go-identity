@@ -285,6 +285,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 
 type signupGraphExtensions struct {
 	impersonation                 bool
+	impersonationDirect           bool
 	impersonationDenial           bool
 	impersonationQuorum           bool
 	impersonationQuorumStandalone bool
@@ -1127,6 +1128,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.impersonation {
 		configureReferenceImpersonation(t, &c, origin)
+		if extensions.impersonationDirect {
+			configureReferenceDirectImpersonation(t, &c)
+		}
 	}
 	if extensions.impersonationDenial {
 		configureReferenceImpersonationDenial(t, &c, origin)
@@ -1869,10 +1873,10 @@ END $$`); err != nil {
 		wantOperations++
 	}
 	for _, op := range []string{"identity.impersonation.start", "identity.impersonation.stop"} {
-		if seen[op] != (c.HTTPImpersonation != nil) {
+		if seen[op] != (c.HTTPImpersonation != nil || c.HTTPImpersonationDirect != nil) {
 			t.Fatal("impersonation OpenAPI selection differs from configured HTTP", op)
 		}
-		if c.HTTPImpersonation != nil {
+		if c.HTTPImpersonation != nil || c.HTTPImpersonationDirect != nil {
 			wantOperations++
 		}
 	}
@@ -3329,7 +3333,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		} else if extensions.impersonationDenial {
 			proveReferenceImpersonationDenialHTTP(t, ctx, native, deps.PostgreSQL, c.Session.Native.Execution.Repository.Schema, impersonationDenialPolicy, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user)
 		} else {
-			proveReferenceImpersonationHTTP(t, ctx, native, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user)
+			proveReferenceImpersonationHTTP(t, ctx, native, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user, extensions.impersonationDirect)
 		}
 		return
 	}

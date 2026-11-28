@@ -12,7 +12,9 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 	n := s.state.features.impersonation
 	var ops []identityhttp.OperationDescriptor
 	var err error
-	if n.requiredApprovals > 1 {
+	if n.direct {
+		ops, err = s.directImpersonationOperations(network, n)
+	} else if n.requiredApprovals > 1 {
 		ops, err = s.configurableImpersonationOperations(network, n)
 	} else {
 		ops, err = s.singleApprovalImpersonationOperations(network, n)
@@ -26,7 +28,9 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 			Native: n.native, Rate: n.admin, MaximumDuration: s.budget,
 		}
 		var revoke identityhttp.Feature
-		if n.requiredApprovals > 1 {
+		if n.direct {
+			revoke, err = impersonationhttp.NewDirectRevokeFeature(config)
+		} else if n.requiredApprovals > 1 {
 			revoke, err = impersonationhttp.NewConfigurableRevokeFeature(config, n.requiredApprovals)
 		} else {
 			revoke, err = impersonationhttp.NewRevokeFeature(config)
@@ -64,6 +68,38 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 	}
 	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/impersonation", Operations: ops})
 	return &feature, err
+}
+
+func (s *Server) directImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {
+	var ops []identityhttp.OperationDescriptor
+	if n.keyed != nil {
+		start, err := impersonationhttp.NewDirectStartFeature(impersonationhttp.DirectStartConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.keyed, Rate: n.admin, MaximumDuration: s.budget,
+		})
+		if err != nil {
+			return nil, err
+		}
+		stop, err := impersonationhttp.NewDirectStopFeature(impersonationhttp.StopConfig{
+			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
+			Native: n.native, MaximumDuration: s.budget,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, start.Operations()...)
+		ops = append(ops, stop.Operations()...)
+	}
+	if n.httpQuorum {
+		quorum, err := impersonationhttp.NewDirectQuorumReadFeature(impersonationhttp.QuorumConfig{
+			Network: network, OriginalCookieName: n.cookie, Native: n.native, Rate: n.admin, MaximumDuration: s.budget,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, quorum.Operations()...)
+	}
+	return ops, nil
 }
 
 func (s *Server) singleApprovalImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {

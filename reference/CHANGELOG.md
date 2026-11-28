@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicitly approval-free HTTPS Start and child-only Stop using
+  the same native grant owner and shared administrative quota. Keep the
+  approval-required HTTP profiles unchanged.
+
 - Mount opt-in keyed HTTPS impersonation approval without enabling Start.
   Retain the distinct reviewer's original decision for an exact retry.
 

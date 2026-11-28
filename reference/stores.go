@@ -151,6 +151,8 @@ type StoreConfiguration struct {
 	Impersonation *ImpersonationConfiguration
 	// HTTPImpersonation independently selects only HTTPS Start and self-Stop.
 	HTTPImpersonation *HTTPImpersonationConfiguration
+	// HTTPImpersonationDirect independently selects direct HTTPS Start and self-Stop.
+	HTTPImpersonationDirect *HTTPImpersonationDirectConfiguration
 	// HTTPImpersonationDenial independently selects HTTPS administrator Deny.
 	HTTPImpersonationDenial *HTTPImpersonationDenialConfiguration
 	// HTTPImpersonationQuorum independently selects the HTTPS quorum read.

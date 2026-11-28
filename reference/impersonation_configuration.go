@@ -55,6 +55,28 @@ func (HTTPImpersonationConfiguration) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+// HTTPImpersonationDirectConfiguration opts into direct HTTPS Start and Stop.
+// Use the same administrative quota as other features; otherwise provide all
+// three quota fields. Denied durably audits a rejected admission.
+type HTTPImpersonationDirectConfiguration struct {
+	TrustedOrigins []identityhttp.Origin
+	KeyedStart     impersonationpg.KeyedStartCustody
+	AdminNamespace string
+	AdminKey       [32]byte
+	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
+}
+
+func (HTTPImpersonationDirectConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("reference.HTTPImpersonationDirectConfiguration(redacted)"))
+}
+
+func (HTTPImpersonationDirectConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (HTTPImpersonationDirectConfiguration) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
 // HTTPImpersonationDenialConfiguration selects the independent HTTPS Deny
 // route. With Start/Stop, omit TrustedOrigins to share its origin policy.
 // With an existing administrative quota owner, leave AdminNamespace, AdminKey
@@ -171,6 +193,7 @@ type impersonationState struct {
 	origins           []identityhttp.Origin
 	cookie            string
 	denial            bool
+	direct            bool
 	httpDeny          bool
 	httpQuorum        bool
 	httpRevoke        bool
@@ -186,7 +209,7 @@ func (s *impersonationState) close() {
 }
 
 func validateImpersonationSelection(c StoreConfiguration) error {
-	if c.Impersonation == nil && c.HTTPImpersonation == nil && c.HTTPImpersonationDenial == nil &&
+	if c.Impersonation == nil && c.HTTPImpersonation == nil && c.HTTPImpersonationDirect == nil && c.HTTPImpersonationDenial == nil &&
 		c.HTTPImpersonationQuorum == nil && c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {
 		return nil
 	}
@@ -195,10 +218,17 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 		c.ProviderDiscovery != nil || c.OAuthWorkload != nil || c.Passkey != nil && c.Passkey.Standalone != nil {
 		return identity.InvalidInputError{Field: "reference_impersonation"}
 	}
+	direct := c.Impersonation.Policy.AllowsDirectActivation()
+	if direct && (c.HTTPImpersonation != nil || c.HTTPImpersonationDenial != nil || c.HTTPImpersonationRequest != nil || c.HTTPImpersonationApproval != nil) {
+		return identity.InvalidInputError{Field: "reference_impersonation_direct_policy"}
+	}
+	if c.HTTPImpersonationDirect != nil && (!direct || c.HTTPRate == nil) {
+		return identity.InvalidInputError{Field: "reference_http_impersonation_direct"}
+	}
 	if c.HTTPImpersonationDenial != nil && (!c.Impersonation.Denial || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_denial"}
 	}
-	if c.HTTPImpersonationQuorum != nil && (!c.Impersonation.Denial || c.HTTPRate == nil) {
+	if c.HTTPImpersonationQuorum != nil && (!direct && !c.Impersonation.Denial || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_quorum"}
 	}
 	if c.HTTPImpersonationRevocation != nil && c.HTTPRate == nil {
@@ -253,7 +283,10 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 	}
 	newNative := impersonationpg.NewServiceWithSelfStop
 	required := n.Policy.RequiredApprovals()
-	if required > 1 {
+	direct := n.Policy.AllowsDirectActivation()
+	if direct {
+		newNative = impersonationpg.NewServiceWithDirectStart
+	} else if required > 1 {
 		newNative = impersonationpg.NewServiceWithConfigurableQuorum
 	} else if n.Denial {
 		newNative = impersonationpg.NewServiceWithDenial
@@ -262,8 +295,8 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 	if err != nil {
 		return nil, fmt.Errorf("reference impersonation native owner: %w", err)
 	}
-	owner := &impersonationState{native: native, denial: n.Denial, requiredApprovals: required}
-	if c.HTTPImpersonation == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
+	owner := &impersonationState{native: native, denial: n.Denial || direct, direct: direct, requiredApprovals: required}
+	if c.HTTPImpersonation == nil && c.HTTPImpersonationDirect == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
 		c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {
 		return owner, nil
 	}
@@ -272,15 +305,23 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 		return nil, identity.InvalidInputError{Field: "reference_http_impersonation"}
 	}
 	owner.cookie = cookie.Name
+	var startOrigins []identityhttp.Origin
+	var startCustody impersonationpg.KeyedStartCustody
+	var startSelected bool
 	if transport := c.HTTPImpersonation; transport != nil {
-		if len(transport.TrustedOrigins) == 0 {
+		startOrigins, startCustody, startSelected = transport.TrustedOrigins, transport.KeyedStart, true
+	} else if transport := c.HTTPImpersonationDirect; transport != nil {
+		startOrigins, startCustody, startSelected = transport.TrustedOrigins, transport.KeyedStart, true
+	}
+	if startSelected {
+		if len(startOrigins) == 0 {
 			return nil, identity.InvalidInputError{Field: "reference_http_impersonation"}
 		}
-		keyed, err := impersonationpg.NewKeyedStartService(native, c.OTP.RequestKeys, transport.KeyedStart)
+		keyed, err := impersonationpg.NewKeyedStartService(native, c.OTP.RequestKeys, startCustody)
 		if err != nil {
 			return nil, fmt.Errorf("reference impersonation keyed start owner: %w", err)
 		}
-		owner.keyed, owner.origins = keyed, slices.Clone(transport.TrustedOrigins)
+		owner.keyed, owner.origins = keyed, slices.Clone(startOrigins)
 	}
 	if transport := c.HTTPImpersonationRequest; transport != nil {
 		request, err := impersonationpg.NewKeyedRequestService(native, c.OTP.RequestKeys, transport.KeyedRequest)
@@ -303,11 +344,14 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 	deny, quorum := c.HTTPImpersonationDenial, c.HTTPImpersonationQuorum
 	revoke, request := c.HTTPImpersonationRevocation, c.HTTPImpersonationRequest
 	approval := c.HTTPImpersonationApproval
-	if deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
+	directStart := owner != nil && owner.direct && owner.keyed != nil
+	if !directStart && deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
 		return nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_impersonation_denial"}
-	if deny == nil && quorum != nil {
+	if directStart {
+		invalid.Field = "reference_http_impersonation_direct"
+	} else if deny == nil && quorum != nil {
 		invalid.Field = "reference_http_impersonation_quorum"
 	} else if deny == nil && revoke != nil {
 		invalid.Field = "reference_http_impersonation_revocation"
@@ -320,6 +364,11 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		return invalid
 	}
 	options := organizationhttp.AdminRateConfig{Shared: rate.backend, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration}
+	if directStart {
+		start := c.HTTPImpersonationDirect
+		options.Namespace, options.Key, options.Denied = start.AdminNamespace, start.AdminKey, start.Denied
+	}
+	quotaSupplied := func() bool { return options.Namespace != "" || options.Key != ([32]byte{}) || options.Denied != nil }
 	if deny != nil {
 		if owner.keyed == nil {
 			if len(deny.TrustedOrigins) == 0 {
@@ -332,7 +381,7 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		options.Namespace, options.Key, options.Denied = deny.AdminNamespace, deny.AdminKey, deny.Denied
 	}
 	if quorum != nil {
-		if deny == nil {
+		if deny == nil && !quotaSupplied() {
 			options.Namespace, options.Key, options.Denied = quorum.AdminNamespace, quorum.AdminKey, quorum.Denied
 		} else if quorum.AdminNamespace != "" || quorum.AdminKey != ([32]byte{}) || quorum.Denied != nil {
 			return identity.InvalidInputError{Field: "reference_http_impersonation_quorum"}
@@ -348,7 +397,7 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		} else if len(revoke.TrustedOrigins) != 0 {
 			return revokeInvalid
 		}
-		if deny == nil && quorum == nil {
+		if deny == nil && quorum == nil && !quotaSupplied() {
 			options.Namespace, options.Key, options.Denied = revoke.AdminNamespace, revoke.AdminKey, revoke.Denied
 		} else if revoke.AdminNamespace != "" || revoke.AdminKey != ([32]byte{}) || revoke.Denied != nil {
 			return revokeInvalid

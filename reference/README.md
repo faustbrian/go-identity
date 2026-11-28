@@ -209,7 +209,28 @@ with at most six fractional digits. Unban accepts `{ "userID": "…",
 admission captures the internal versions. Exact retries reuse those versions
 and do not renew authority or complete pending cleanup.
 
-## Approved impersonation
+## Impersonation
+
+For an explicit no-approval profile, set `Impersonation.Policy` with
+`impersonation.NewPolicyWithoutApproval`. Reference selects the same native
+grant owner and its forward-only v12 migration history. Apply migrations
+before use; schedule a maintenance window for populated stores. The selected
+authorization service must permit Start for the current administrator, exact
+target and scope. No implicit or empty policy selects this profile.
+
+`HTTPImpersonationDirect` opts into direct `POST /v1/impersonation/start` and the
+companion child-only Stop. Supply the existing ordinary administrator cookie,
+stored CSRF value, trusted origin and idempotency key. The Start JSON body
+contains `targetID`, `reason`, `durationSeconds` and `scope`. It takes no
+grant ID, version or approval count. Enable `HTTPRate` and reuse the shared
+administrative quota; if no other feature owns it, set `AdminNamespace`,
+`AdminKey` and `Denied` on `HTTPImpersonationDirect`. Only the first acknowledged
+commit sets the child cookies. An exact retry returns the original metadata
+without issuing more cookies. Stop never replaces the ordinary session.
+
+Quorum and Revoke remain separate selections. A direct grant has zero
+reviewers and active version 1. The pending Request, Approve and Deny HTTPS
+features are not compatible with this explicit policy.
 
 Select `StoreConfiguration.Impersonation` on the native password-plus-TOTP
 graph. Provide an explicit impersonation policy, a dedicated child lookup key
