@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Correlate pending grant requests with an idempotency key. Exact retries
+  recover the original grant and never refresh its preparation or issue a
+  child credential. Optional transport admission uses the current ordinary
+  administrator and runs before key lookup or mutation.
+
 - Select a durable quorum of distinct reviewers. Keep a grant pending
   until its exact configured threshold is met, preserve the original
   receipts, and require every reviewer to remain current at Start and Use.

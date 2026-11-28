@@ -21,9 +21,9 @@ import (
 // AdminRateEvent is required denial auditing without request secrets, tenant,
 // actor, network address, submitted fields or underlying diagnostics. Operation
 // retains the exact selected organization, directory-sync, SCIM-create,
-// impersonation-deny, impersonation-revoke, impersonation-quorum, user-status or
-// session-administration ID. Reason is exactly limited or unavailable. This
-// event is not a protected domain audit.
+// impersonation-deny, impersonation-request, impersonation-revoke,
+// impersonation-quorum, user-status or session-administration ID. Reason is
+// exactly limited or unavailable. This event is not a protected domain audit.
 type AdminRateEvent struct {
 	Operation organization.Operation
 	Reason    string
@@ -70,6 +70,7 @@ type adminRateState struct {
 // finite organization profile; AdmitDirectorySync selects directory-sync start
 // and cancel, AdmitSCIMConnectionCreate selects only SCIM connection create,
 // AdmitImpersonationDeny selects only impersonation deny,
+// AdmitImpersonationRequest selects only impersonation request,
 // AdmitImpersonationRevoke selects only impersonation revoke, and
 // AdmitImpersonationQuorum selects only the quorum read, and AdmitUserStatus
 // selects only administrative user ban/unban. AdmitSessionAdministration selects
@@ -218,6 +219,30 @@ func (l *AdminRateLimiter) AdmitImpersonationDeny(ctx context.Context, facts ide
 		return 0, identityhttp.ErrInvalidInput
 	}
 	out, err := l.admitOperation(ctx, facts, "identity.impersonation.deny", user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitImpersonationRequest admits exactly identity.impersonation.request through
+// this owner's existing atomic actor, tenant and trusted full-IP budgets, as
+// selected by http/catalog.json's rate.admin. The caller must supply resolver-
+// owned tenant facts and the actual current authenticated user; admission grants
+// no impersonation authority. Each call charges a fresh attempt, including a
+// keyed retry. Nil error means admitted; an audited limit returns ErrRateLimited
+// and bounded ceiling seconds in retryAfter. Backend ambiguity or failed auditing
+// returns ErrRateUnavailable without a retry hint. Invalid inputs and nil/closed
+// owners return ErrInvalidInput before backend access. Denial audits retain the
+// exact request operation without broadening other admission methods.
+func (l *AdminRateLimiter) AdmitImpersonationRequest(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (retryAfter time.Duration, err error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, "identity.impersonation.request", user)
 	if err != nil {
 		return out.RetryAfter, err
 	}

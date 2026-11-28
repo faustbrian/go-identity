@@ -74,6 +74,24 @@ receipt, audit or lifecycle event. Authorization is not delegated to the
 approver's target session or to a caller-selected identity. This profile
 does not treat a committed counter charge or denial audit as grant approval.
 
+## Opt in to keyed Request
+
+Apply the existing kernel request-key and preparation migrations; no new
+impersonation schema is required. Construct `NewKeyedRequestService` with the
+ordinary grant owner, request-key configuration, and separate retained
+encryption keys for the original binding. Keep its configuration ID stable.
+Call `Request` with the original administrator's session and CSRF proof,
+exact target, reason, scope, duration, configured approval count, and key.
+
+The committed result is version 1 of one pending grant; the command ID is
+also the grant ID. Retry the same key and input for the original receipt.
+A changed policy revision conflicts on key-only retry; a trusted native
+caller can use `Recover` with the original binding under current authority.
+Recovering a mapped command whose execution never began returns unknown,
+not permission to execute it again. No result issues a child credential.
+Use `RequestWithAdmission` to apply the caller's shared quota once before
+looking up the key, with the current ordinary actor and exact target policy.
+
 ## Opt in to pending denial
 
 Apply `DenialMigrationSource{}` through version 9 before enabling

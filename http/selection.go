@@ -470,7 +470,8 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		// Only stop uses the distinct child grant. These native impersonation
 		// operations validate a stored synchronizer without header-age fallback.
 		if (r.OperationID == "identity.impersonation.start" || r.OperationID == "identity.impersonation.stop" ||
-			r.OperationID == "identity.impersonation.deny" || r.OperationID == "identity.impersonation.revoke") &&
+			r.OperationID == "identity.impersonation.deny" || r.OperationID == "identity.impersonation.revoke" ||
+			r.OperationID == "identity.impersonation.request") &&
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" &&
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true

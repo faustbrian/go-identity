@@ -105,7 +105,7 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 		if err := actor.requireFresh(readConfig.Validation.Clock.Now()); err != nil {
 			return QuorumResult{}, err
 		}
-		err := checkQuorumAdmission(bounded, spec.UserID, admit)
+		err := checkImpersonationAdmission(bounded, spec.UserID, admit)
 		if bounded.Err() != nil {
 			return QuorumResult{}, bounded.Err()
 		}
@@ -141,7 +141,7 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 	return result, nil
 }
 
-func checkQuorumAdmission(ctx context.Context, actor identity.UserID, admit func(context.Context, identity.UserID) error) (err error) {
+func checkImpersonationAdmission(ctx context.Context, actor identity.UserID, admit func(context.Context, identity.UserID) error) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = identity.UnavailableError{}

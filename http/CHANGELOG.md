@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the original stored-session synchronizer for opt-in keyed
+  impersonation request without weakening its canonical admin contract.
+
 - Admit the original stored-session synchronizer for the selected
   impersonation revoke route without changing its repeat contract.
 

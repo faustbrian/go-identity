@@ -173,6 +173,7 @@ func TestCanonicalImpersonationCookieOperationsRequireStoredSynchronizer(t *test
 		{"identity.impersonation.stop", "/v1/impersonation/stop", "repeat"},
 		{"identity.impersonation.deny", "/v1/impersonation/deny", "repeat"},
 		{"identity.impersonation.revoke", "/v1/impersonation/revoke", "repeat"},
+		{"identity.impersonation.request", "/v1/impersonation/request", "keyed"},
 	} {
 		t.Run(item.operation, func(t *testing.T) {
 			config := identityhttp.CanonicalOperationConfig{

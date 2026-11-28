@@ -37,6 +37,7 @@ type approvalPhase struct {
 	deny              *denialIntent
 	stop              *stopIntent
 	keyed             *keyedStartInvocation
+	keyedRequest      *keyedRequestInvocation
 	command           identity.Command
 	counters          kernel.CommandCounterPlan
 	audit             kernel.AuditPlan
