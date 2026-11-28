@@ -272,5 +272,6 @@ func (f *referenceEnforcementAdminFixture) proveAdmission(t *testing.T, ctx cont
 			reject(t, denied, request)
 		})
 	}
+	f.proveWorkAdmission(t, ctx, stores, authenticated, cookie, owner, admission, csrf)
 	f.proven = true
 }

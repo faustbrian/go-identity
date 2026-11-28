@@ -133,8 +133,8 @@ github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261015113658-45633
 github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261015113658-456332dee9d2/go.mod h1:m/dHR9FAKSLMsShqtada1M5j2nRPqrL2+hYGqWqH2rs=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261025081547-dcd89dfc3e34 h1:tA0vza2BfdWWMWPR31Z0IjBLbSrfprlrLlNUZwi6XHA=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261025081547-dcd89dfc3e34/go.mod h1:mHmrn9LRl/lICJbM1cpafYTMVJkwX5bz9dOhFxpJq/M=
-github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128112050-85857e3ab513 h1:nb4KAD24qvzN28Md3gtv6+r6nN2c4yOvoSa10pThWq8=
-github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128112050-85857e3ab513/go.mod h1:w2XKieH2o4ts+hTRJQiH63wcN6RzD6cR+QIEGszohZQ=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128165141-1ae94c3c7982 h1:Apx5+R5IMdpXbl0kaH5RSO4KQOYEA8kfBG8xheiDXqQ=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128165141-1ae94c3c7982/go.mod h1:PajABUYEHu5uDoMV8nUwC3Tk3tDs9e/9tWOaLTYrk1c=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261127054005-4f4c9ad64628 h1:Kr+F/IMlVMcxNnQZUYlRmmVrPhmgJttQrEkaiuoqklI=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261127054005-4f4c9ad64628/go.mod h1:/s2y3YI+rRLF0r2NvSjjNffRyCo3YKfl2cGUpevyqnU=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13 h1:eYz0iIKW2ubv9gNy+lJmsl9SejZQfYcon87bLwCPBds=
@@ -155,8 +155,8 @@ github.com/faustbrian/go-identity/password/postgres v0.0.0-20261122025034-f17a5d
 github.com/faustbrian/go-identity/password/postgres v0.0.0-20261122025034-f17a5dc39fa2/go.mod h1:misSM2Y8r0vKapfUkcuLFEk8IYgoge3BsDuAYd9prQ4=
 github.com/faustbrian/go-identity/phone v0.0.0-20261020215141-387cc56b91f6 h1:D+H1oYaOCQYGuvltxahVnzZCmVQTd7s5jzdV3RLkrUc=
 github.com/faustbrian/go-identity/phone v0.0.0-20261020215141-387cc56b91f6/go.mod h1:rQXIEiPXU/DMLt80tkafJnol/ayyUHFoS2ya3hVR1nE=
-github.com/faustbrian/go-identity/postgres v0.0.0-20261128121103-61541d843dfd h1:t65i9huTruQGDx7Kgrri0RmYtU9pOi12JqAgWIKPN2Q=
-github.com/faustbrian/go-identity/postgres v0.0.0-20261128121103-61541d843dfd/go.mod h1:2se0pU/UH8LwiF7kP2TWfBCYFYuJq1TXPb47soXnwRM=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261128164840-54b1021096ee h1:P8vKDIEbOWIjhamf+crFzMVtCsim6tyzAJUWOt9gOHI=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261128164840-54b1021096ee/go.mod h1:2se0pU/UH8LwiF7kP2TWfBCYFYuJq1TXPb47soXnwRM=
 github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4 h1:9puAovRO+2Yf89Pmxb9oL2l3/trAoRUVp/3M4YOjh3k=
 github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4/go.mod h1:zgNZ4X6AUlAWF12+6VIXijPginf0xGML8wBYVkv+FvY=
 github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261026030542-4e0bab3755d5 h1:o94bPnI3iLsHJDRg+/STlfZ8lCeMJA/5qN7dHEvtijc=
@@ -225,8 +225,8 @@ github.com/faustbrian/go-sso/oauth2 v0.0.0-20261122223739-e37b8cc451db h1:xti7iY
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261122223739-e37b8cc451db/go.mod h1:NjsH0PHgTEWNmOy5J8CN3vpV1+tAMxzulMSwDGVxIZY=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7 h1:uTAK484FW2rqPpGoQcRdJq20C0WgMSEUJLbhG9r9KEo=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7/go.mod h1:PSGCTBHtunjbbLRHOJ3wgyJZrDnkOqjzIgDg8E/KNO0=
-github.com/faustbrian/go-sso/postgres v0.0.0-20261128170419-b8dccc8f7a62 h1:sW/VSMBaSpGnX0KznYM6HWAttLScHgNPZz/cqesNMA4=
-github.com/faustbrian/go-sso/postgres v0.0.0-20261128170419-b8dccc8f7a62/go.mod h1:QruytokXkNGTwwX9La9M09lB2O+EIQ8XYUU1xZbQFEI=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261128171706-367491ff937b h1:2m70CxlKDYCO1fmPXc4fh+qo4WdYC0/FiFS0Z4Gak00=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261128171706-367491ff937b/go.mod h1:gj87+fefYpop7/z6yUOAU96umNrGQG3rzwXtHLSCwlk=
 github.com/faustbrian/go-sso/saml v0.0.0-20261124105739-9ee486c62479 h1:zookJCVH77qR/YcANYIh8EDwo4J3pRJHktyhh+sBNQU=
 github.com/faustbrian/go-sso/saml v0.0.0-20261124105739-9ee486c62479/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261026011803-e03d6969b19b h1:CeHhZjRWDLDjhvzCLOTEpwe3ujAxwZWZLvSSUGp1nwU=
