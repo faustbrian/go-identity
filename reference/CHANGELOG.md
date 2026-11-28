@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mount opt-in keyed HTTPS impersonation requests without enabling Start.
+  Return one pending grant and recover its original receipt on exact retry.
+
 - Opt into HTTPS impersonation revoke using the original administrator
   session and native grant owner. Immediately deny derived online use
   without changing either ordinary session.

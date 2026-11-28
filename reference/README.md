@@ -283,6 +283,17 @@ the child is immediately denied by authoritative use checks, and ordinary
 sessions are unchanged. Direct Go callers can use `PrepareRevoke`, `Execute`,
 and `Recover` with the original binding.
 
+Set `HTTPImpersonationRequest` to opt into keyed
+`POST /v1/impersonation/request` without selecting Start, Stop, or any other
+impersonation route. Configure the shared admin quota and mapped HTTPS
+origins if not already selected, and give `KeyedRequest` a stable
+configuration ID and retained binding-encryption keys. The request selects
+the target, scope, reason, duration in seconds, and exactly the configured
+approval count under the original administrator's cookie and CSRF proof.
+An exact `Idempotency-Key` retry returns the original pending receipt without
+issuing any credential. Retain old custody keys while their mappings are
+recoverable; a key-only retry does not cross policy revisions.
+
 ## Managed SCIM User deactivation
 
 Select `HTTPManagedSCIMUsersPatch` and apply its migration plan, which includes
