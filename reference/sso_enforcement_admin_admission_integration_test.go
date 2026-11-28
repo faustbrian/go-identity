@@ -51,6 +51,7 @@ type referenceEnforcementAdminFixture struct {
 	singleCSRF       session.CSRFToken
 	epoch            uint64
 	proven           bool
+	breakGlass       *referenceBreakGlassFixture
 }
 
 func (f *referenceEnforcementAdminFixture) createOrganization(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, cookies []*http.Cookie, csrf string) {
@@ -209,6 +210,11 @@ func (f *referenceEnforcementAdminFixture) proveAdmission(t *testing.T, ctx cont
 	csrf, err := session.ParseCSRFToken(csrfWire)
 	if err != nil {
 		t.Fatal("completed password/TOTP CSRF unavailable")
+	}
+	if f.breakGlass != nil {
+		f.proveBreakGlassIssue(t, ctx, stores, cookie, csrf)
+		f.proven = true
+		return
 	}
 	var now time.Time
 	if err := stores.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {

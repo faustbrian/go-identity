@@ -285,6 +285,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 
 type signupGraphExtensions struct {
 	enforcementAdminAdmission     bool
+	breakGlassIssue               bool
 	impersonation                 bool
 	impersonationDirect           bool
 	impersonationDenial           bool
@@ -3368,10 +3369,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixtureConfiguration := c
 		fixtureConfiguration.Organization = enforcementOrganization
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
+		if extensions.breakGlassIssue {
+			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
+		}
 		enforcementAdmission = fixture
 		ctx = context.WithValue(ctx, referenceEnforcementAdminContextKey{}, fixture)
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			fixture.createOrganization(t, ctx, f, features, cookies, csrf)
+			if fixture.breakGlass != nil {
+				recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "break-glass-recipient")
+				fixture.breakGlass.recipient = recipient.user
+			}
 			proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, cookies, csrf, fixture.primarySessionID, true)
 		}
 	}
