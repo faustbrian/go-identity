@@ -24,7 +24,7 @@ const (
 	ErrInvalidInput Error = "impersonation: invalid input"
 	// ErrConflict rejects stale versions, terminal grants and mismatched intent.
 	ErrConflict Error = "impersonation: conflict"
-	// ErrExpired rejects decisions at or after the fixed approval deadline.
+	// ErrExpired rejects decisions at or after their exclusive deadline.
 	ErrExpired Error = "impersonation: expired"
 )
 
@@ -109,6 +109,18 @@ func NewPolicyWithQuorum(id string, version uint64, required int) (Policy, error
 	return Policy{id: id, version: version, requiredApprovals: required}, nil
 }
 
+// NewPolicyWithoutApproval explicitly selects a case-sensitive policy ID and
+// nonzero revision permitting direct activation without an approval decision.
+// It authorizes nobody: adapters must still enforce current actor authority,
+// recent ordinary authentication, target eligibility and bounded session state.
+// Existing constructors never select this profile implicitly.
+func NewPolicyWithoutApproval(id string, version uint64) (Policy, error) {
+	if _, err := NewActor(identity.TenantID(id), "policy"); err != nil || version == 0 {
+		return Policy{}, ErrInvalidInput
+	}
+	return Policy{id: id, version: version}, nil
+}
+
 // ID returns the exact policy identity.
 func (p Policy) ID() string { return p.id }
 
@@ -116,9 +128,17 @@ func (p Policy) ID() string { return p.id }
 func (p Policy) Version() uint64 { return p.version }
 
 // RequiredApprovals returns the selected requirement, not a count of existing
-// approvals or authority to activate. It returns zero for the invalid zero policy.
+// approvals or authority to activate. Zero also describes an invalid zero policy;
+// use AllowsDirectActivation to distinguish the explicit direct profile.
 func (p Policy) RequiredApprovals() int {
 	return p.requiredApprovals
+}
+
+// AllowsDirectActivation reports whether an explicit valid policy permits the
+// no-approval transition. It is false for the invalid zero value and all positive
+// approval requirements; true is not authentication or authorization evidence.
+func (p Policy) AllowsDirectActivation() bool {
+	return p.id != "" && p.version != 0 && p.requiredApprovals == 0
 }
 
 // Scope is an immutable sorted set of 1..64 distinct permissions. Each is

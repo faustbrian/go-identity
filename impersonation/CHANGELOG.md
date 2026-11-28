@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow an explicitly selected no-approval policy to construct bounded direct
+  activation metadata without a pending version or any approval decision.
+
 - Bind a selected approval quorum to new requests. Keep one-reviewer
   request digests unchanged; for a larger quorum, require every distinct
   retained approval before the pure activation transition.

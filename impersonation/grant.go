@@ -58,7 +58,8 @@ func (r Request) Input() RequestInput { return r.input }
 // Digest returns a versioned canonical intent binding, not a keyed command
 // fingerprint, secret or authority. Persist it with the original typed inputs.
 // One-approval policies retain the historical v1 binding; counts above one use
-// a separate v2 domain and encode the count after the policy revision.
+// a separate v2 domain and encode the count after the policy revision. Explicit
+// no-approval policies use a v3 domain with an encoded zero approval count.
 func (r Request) Digest() [32]byte { return r.digest }
 
 // Tenant returns the bound tenant partition.
@@ -84,7 +85,9 @@ func (r Request) Policy() Policy { return r.input.Policy }
 
 func requestDigest(input RequestInput) [32]byte {
 	h := sha256.New()
-	if input.Policy.RequiredApprovals() == 1 {
+	if input.Policy.AllowsDirectActivation() {
+		writeString(h, "identity.impersonation.request.binding.v3")
+	} else if input.Policy.RequiredApprovals() == 1 {
 		writeString(h, "identity.impersonation.request.binding.v1")
 	} else {
 		writeString(h, "identity.impersonation.request.binding.v2")
@@ -102,7 +105,7 @@ func requestDigest(input RequestInput) [32]byte {
 	writeUint(h, uint64(input.Duration))
 	writeString(h, input.Policy.id)
 	writeUint(h, input.Policy.version)
-	if input.Policy.RequiredApprovals() > 1 {
+	if input.Policy.AllowsDirectActivation() || input.Policy.RequiredApprovals() > 1 {
 		writeUint(h, uint64(input.Policy.RequiredApprovals()))
 	}
 	var digest [32]byte
@@ -141,9 +144,10 @@ func (g Grant) GoString() string { return g.String() }
 
 // NewPendingGrant creates a version-one pending snapshot at supplied trusted
 // time. The caller must persist it atomically with keyed outcome and effects.
-// Times are UTC without monotonic clock data for exact persistence round trips.
+// Only positive-approval policies enter this lifecycle. Times are UTC without
+// monotonic clock data for exact persistence round trips.
 func NewPendingGrant(id GrantID, request Request, at time.Time) (Grant, error) {
-	if !validGrantID(id) || request.input.Actor.user == "" || at.IsZero() {
+	if !validGrantID(id) || request.input.Actor.user == "" || request.Policy().RequiredApprovals() < 1 || at.IsZero() {
 		return Grant{}, ErrInvalidInput
 	}
 	at = at.Round(0).UTC()
@@ -165,8 +169,10 @@ func (g Grant) Version() uint64 { return g.version }
 // RequestedAt returns the original trusted creation time.
 func (g Grant) RequestedAt() time.Time { return g.requestedAt }
 
-// ExpiresAt returns the exclusive decision/activation deadline, never extended
-// by approval or activation. ActiveSession.Bindings exposes the active expiry.
+// ExpiresAt returns the exclusive decision/activation deadline for an approval
+// lifecycle, never extended by approval or activation. For direct activation it
+// is the bounded active expiry; no approval deadline exists. ActiveSession's
+// bindings always expose the active expiry.
 func (g Grant) ExpiresAt() time.Time { return g.expiresAt }
 
 // Approvals returns a caller-owned snapshot in decision order. A partial list
