@@ -48,15 +48,12 @@ func (s *Service) readRevokedGrant(ctx context.Context, receipt identity.Command
 	var digest []byte
 	var revokedAt time.Time
 	err := s.pool.Raw().QueryRow(ctx, revocationResultMarkerSQL, revocationRecoveryArgs(b, lifecycle)...).Scan(&requester, &digest, &revokedAt)
-	if err != nil || !validStorageID(requester) || requester == string(b.UserID) || len(digest) != 32 || !storageExactTime(revokedAt.UTC()) {
+	if err != nil {
 		return zero, storageReadError(ctx)
 	}
-	g := grantRecord{tenant: b.TenantID, id: impersonation.GrantID(b.RecordID), requester: identity.UserID(requester), target: b.UserID, digest: [32]byte(digest)}
-	err = s.pool.Raw().QueryRow(ctx, grantRequestOriginalSQL, string(g.tenant), string(g.id), requester, string(g.target)).
-		Scan(&digest, &g.payload, &g.requestedAt, &g.expiresAt)
-	g.requestedAt, g.expiresAt = g.requestedAt.UTC(), g.expiresAt.UTC()
-	if err != nil || !bytes.Equal(digest, g.digest[:]) || !validGrantIntent(g) || !g.requestedAt.Before(g.expiresAt) || revokedAt.Before(g.requestedAt) {
-		return zero, storageReadError(ctx)
+	g, err := s.readTerminalOriginalGrant(ctx, b, requester, digest, revokedAt)
+	if err != nil {
+		return zero, err
 	}
 	active, err := s.readRevokedActivation(ctx, b, g, lifecycle)
 	if err != nil {
@@ -82,11 +79,7 @@ func (s *Service) readRevokedGrant(ctx context.Context, receipt identity.Command
 		}
 		approvals = []approvalRecord{approval}
 	default:
-		rows, err := s.pool.Raw().Query(ctx, configurableRetainedApprovalsSQL, string(g.tenant), string(g.id))
-		if err != nil {
-			return zero, storageReadError(ctx)
-		}
-		approvals, err = decodeRetainedApprovalCount(ctx, rows, g, count)
+		approvals, err = s.readTerminalApprovalOrdinals(ctx, g, count)
 		if err != nil {
 			return zero, err
 		}
@@ -174,17 +167,9 @@ func (s *Service) restoreRevokedGrant(ctx context.Context, retained retainedRevo
 		bindings.Policy = policy
 		history.Activation = &bindings
 	}
-	for i, approval := range retained.approvals {
-		actor, err := impersonation.NewActor(g.tenant, approval.approver)
-		if err != nil {
-			return impersonation.Grant{}, storageReadError(ctx)
-		}
-		reason, err := openRevocationApprovalReason(ctx, s.config.Envelopes, g, approval)
-		if err != nil {
-			return impersonation.Grant{}, storageReadError(ctx)
-		}
-		history.Approvals = append(history.Approvals, impersonation.ApprovalInput{GrantID: g.id, ExpectedVersion: uint64(i + 1),
-			Request: original.request, Approver: actor, Reason: reason, At: approval.decidedAt})
+	history.Approvals, err = s.openTerminalApprovalInputs(ctx, g, original.request, retained.approvals)
+	if err != nil {
+		return impersonation.Grant{}, err
 	}
 	revoked, err := impersonation.RestoreRevokedGrant(history)
 	if err != nil || !revoked.ExpiresAt().Equal(g.expiresAt) {

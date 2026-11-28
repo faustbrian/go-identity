@@ -9,7 +9,7 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-clock v1.2.0
 	github.com/faustbrian/go-identity v0.0.0-20261123113741-94b876278a93
-	github.com/faustbrian/go-identity/impersonation v0.0.0-20261128145443-0b78a11258f8
+	github.com/faustbrian/go-identity/impersonation v0.0.0-20261128150957-ba874d3c2c3a
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261128081822-ca0b012d1048
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261128121103-61541d843dfd
 	github.com/faustbrian/go-identity/risk v0.0.0-20261124125401-3845f97fe8aa

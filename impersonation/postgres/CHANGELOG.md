@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to an exact typed denied Grant result with separate private-policy
+  permission. Preserve any original partial approvals and the original
+  deadline without changing receipt-only recovery or HTTP.
+
 - Opt in to the full native typed revoked Grant with an explicit private
   result policy. It returns the original history without changing revocation,
   receipt-only recovery or HTTPS disclosure.

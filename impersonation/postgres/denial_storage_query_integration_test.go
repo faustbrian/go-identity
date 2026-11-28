@@ -3,6 +3,7 @@
 package impersonationpostgres
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -131,6 +132,10 @@ func TestImpersonationDenialStoragePointQueryEvidence(t *testing.T) {
 					{"pending", denialPendingSQL, denialKeyArgs(binding), false, pending},
 					{"recovery-exact", denialRecoverySQL, denialRecoveryArgs(binding), false, denied},
 					{"recovery-mismatch", denialRecoverySQL, denialRecoveryArgs(mismatch), false, 0},
+					{"result-marker-exact", denialResultMarkerSQL, append(denialRecoveryArgs(binding), int16(1), int16(2)), false, denied},
+					{"result-marker-command-mismatch", denialResultMarkerSQL, append(denialRecoveryArgs(mismatch), int16(1), int16(2)), false, 0},
+					{"result-marker-historical-version-mismatch", denialResultMarkerSQL, append(denialRecoveryArgs(binding), int16(2), int16(3)), false, 0},
+					{"result-marker-after-version-mismatch", denialResultMarkerSQL, append(denialRecoveryArgs(binding), int16(1), int16(3)), false, 0},
 					{"both-legacy-fence-denial-lookups", guard, denialKeyArgs(binding), false, denied},
 				}
 				if tenant != "tenant-missing" && (state.name == "pending" || state.name == "denied") {
@@ -176,6 +181,17 @@ func TestImpersonationDenialStoragePointQueryEvidence(t *testing.T) {
 										assertRevocationPointPlan(t, plans[0].Plan)
 										t.Logf("measured plan=%s", raw)
 									}
+									if sample != 0 && operation.name == "result-marker-exact" {
+										var requester string
+										var digest []byte
+										var deniedAt time.Time
+										if len(rows.FieldDescriptions()) != 3 {
+											t.Fatal("denial marker expanded beyond its safe three-column projection")
+										}
+										if err := rows.Scan(&requester, &digest, &deniedAt); err != nil || requester != string(grant.requester) || !bytes.Equal(digest, grant.digest[:]) || !deniedAt.Equal(at) {
+											t.Fatal("denial marker metadata changed", err)
+										}
+									}
 								}
 								if rows.Err() != nil {
 									t.Fatal(rows.Err())
@@ -208,5 +224,6 @@ func TestImpersonationDenialStoragePointQueryEvidence(t *testing.T) {
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_impersonation.denials`).Scan(&retained); err != nil || retained != denials {
 		t.Fatal("measured inserts escaped rollback", retained, denials, err)
 	}
-	t.Log("incremental denial storage: Prepare adds one pending lookup; fresh Apply adds one pending lookup and one denial append; participant reconciliation adds one exact recovery read; legacy approval and revocation each add the same denial point lookup; original grant lock, authentication, authorization, coordinator, commit and service end-to-end latency are excluded; sequential warm samples have no competing load and make no production-cardinality or concurrency guarantee; these queries have no predecessor baseline")
+	t.Log("incremental denial storage: Prepare adds one pending lookup; fresh Apply adds one pending lookup and one denial append; participant reconciliation adds one exact recovery read; legacy approval and revocation each add the same denial point lookup; original grant lock, authentication, authorization, coordinator, commit and service end-to-end latency are excluded; sequential warm samples have no competing load and make no production-cardinality or concurrency guarantee; original denial-write queries had no predecessor baseline")
+	t.Log("result marker compares the three safe metadata columns with the existing existence recovery read on the same fixture and exact command scope; marker adds native int16 historical before/after bindings, tests exact and mismatched versions, and excludes encrypted envelopes; reconstruction adds one marker lookup, not a write")
 }

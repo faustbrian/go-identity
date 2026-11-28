@@ -14,18 +14,32 @@ import (
 // permission to mutate or recover the original command does not disclose its
 // private request and approval reasons. Participants come from retained intent.
 func authorizePrivateRevokeResult(ctx context.Context, authorizer authorization.Service, revision uint64, now time.Time, binding identity.CommandBinding, requester identity.UserID, reviewers []identity.UserID) error {
+	return authorizePrivateTerminalResult(ctx, authorizer, revision, now, revokeAction, binding, requester, reviewers)
+}
+
+func authorizePrivateTerminalResult(ctx context.Context, authorizer authorization.Service, revision uint64, now time.Time, operation string, binding identity.CommandBinding, requester identity.UserID, reviewers []identity.UserID) error {
 	if ctx == nil {
 		return identity.ForbiddenError{}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	op, _ := approvalOperation(revokeAction)
+	var action authorization.Action
+	switch operation {
+	case revokeAction:
+		action = "identity.impersonation.revoke-result-private"
+	case denyAction:
+		action = "identity.impersonation.deny-result-private"
+	default:
+		return identity.ForbiddenError{}
+	}
+	op, _ := approvalOperation(operation)
 	_, grantErr := identity.ParseCommandID(binding.RecordID)
 	if nilOwner(authorizer) || revision == 0 || now.IsZero() || now.Location() != time.UTC ||
 		binding.ValidateFor(op) != nil || grantErr != nil || binding.RecordID == string(binding.CommandID) ||
 		binding.CorrelationID != string(binding.CommandID) || binding.ActorKind != authorization.SubjectUser ||
-		identity.UserID(binding.ActorID) == binding.UserID || requester == binding.UserID || len(reviewers) > 32 {
+		identity.UserID(binding.ActorID) == binding.UserID || requester == binding.UserID || len(reviewers) > 32 ||
+		operation == denyAction && requester == identity.UserID(binding.ActorID) {
 		return identity.ForbiddenError{}
 	}
 	if _, err := impersonation.NewActor(binding.TenantID, requester); err != nil {
@@ -58,7 +72,7 @@ func authorizePrivateRevokeResult(ctx context.Context, authorizer authorization.
 		PolicyRevision: authorization.Revision(revision), CorrelationID: binding.CorrelationID,
 		Request: authorization.Request{
 			Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(binding.ActorID)},
-			Action:  "identity.impersonation.revoke-result-private", Tenant: authorization.TenantID(binding.TenantID),
+			Action:  action, Tenant: authorization.TenantID(binding.TenantID),
 			Resource:   authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(binding.UserID)},
 			Attributes: attributes, Environment: authorization.Environment{Time: now},
 		},
