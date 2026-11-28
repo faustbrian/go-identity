@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose typed Go impersonation operations and recovery through the Reference
+  graph. Go-only keyed custody mounts no HTTP routes, and separately authorized
+  private history never changes the safe HTTPS projections.
+
 - Compose explicitly approval-free HTTPS Start and child-only Stop using
   the same native grant owner and shared administrative quota. Keep the
   approval-required HTTP profiles unchanged.

@@ -293,6 +293,7 @@ type signupGraphExtensions struct {
 	impersonationRevocation       bool
 	impersonationKeyedRequest     bool
 	impersonationKeyedApproval    bool
+	impersonationTyped            bool
 	passwordSigninLocalization    bool
 	scimManagedUsersDeactivation  bool
 	oauthProxyPreview             bool
@@ -718,6 +719,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 		impersonationKeyedRequestPolicy = &referenceImpersonationKeyedRequestPolicy{}
 		selectedAuthorization = impersonationKeyedRequestPolicy
+	}
+	var impersonationTypedPolicy *referenceImpersonationTypedPolicy
+	var impersonationTypedDisclosure *referenceImpersonationTypedDisclosure
+	if extensions.impersonationTyped {
+		impersonationTypedPolicy = &referenceImpersonationTypedPolicy{}
+		impersonationTypedDisclosure = &referenceImpersonationTypedDisclosure{}
+		selectedAuthorization = impersonationTypedPolicy
 	}
 	calls := configureReferenceRegistration(t, &c, origin, selectedAuthorization)
 	var socialIssuer *referenceSocialOIDCIssuer
@@ -1161,6 +1169,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				Keys: map[string][]byte{"approval-binding-v1": bytes.Repeat([]byte{0xd6}, 32)},
 			},
 		}
+	}
+	if extensions.impersonationTyped {
+		configureReferenceImpersonationTyped(t, &c, origin, impersonationTypedDisclosure)
 	}
 	if extensions.passwordRecovery {
 		totp := c.PasswordSignin.TOTP
@@ -1852,6 +1863,13 @@ END $$`); err != nil {
 	seen := map[string]bool{}
 	for _, op := range server.OpenAPI().Operations() {
 		seen[op.Record.OperationID] = true
+	}
+	if extensions.impersonationTyped {
+		for operation := range seen {
+			if strings.HasPrefix(operation, "identity.impersonation.") {
+				t.Fatal("Go-only typed selection advertised an impersonation HTTP operation", operation)
+			}
+		}
 	}
 	wantOperations := 8
 	if seen["identity.admin.session-list"] != (c.HTTPAdminSessionList != nil) {
@@ -3296,7 +3314,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
-	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
+	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval || extensions.impersonationTyped {
 		native, err := features.Impersonation()
 		if err != nil {
 			t.Fatal("selected native impersonation unavailable", err)
@@ -3304,7 +3322,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		requester, requesterCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-requester")
 		approver, approverCSRF := referenceImpersonationAdmin(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-approver")
 		target := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "impersonation-target")
-		if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
+		if extensions.impersonationTyped {
+			proveReferenceImpersonationTyped(t, ctx, f, features, native, c, impersonationTypedPolicy, impersonationTypedDisclosure,
+				requester, approver, requesterCSRF, approverCSRF, target.user)
+		} else if extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval {
 			proveReferenceImpersonationKeyedRequestHTTP(t, ctx, native, client, network.URL, origin, impersonationKeyedRequestPolicy,
 				requester, approver, requesterCSRF, approverCSRF, target.user, extensions.impersonationKeyedApproval)
 		} else if extensions.impersonationRevocation {

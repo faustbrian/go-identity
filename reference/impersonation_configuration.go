@@ -7,6 +7,7 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
@@ -31,12 +32,36 @@ type ImpersonationConfiguration struct {
 	// Denial adds terminal pending-grant denial and its migration history.
 	// It does not expose an HTTP route.
 	Denial bool
+	// Typed configures optional Go-only custody and private result disclosure.
+	Typed *ImpersonationTypedConfiguration
 }
 
 func (ImpersonationConfiguration) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("reference.ImpersonationConfiguration(redacted)"))
 }
 func (ImpersonationConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// ImpersonationTypedConfiguration selects Go-only keyed operations and
+// separately authorized access to private history. For each keyed operation,
+// leave its custody unset here when using the corresponding HTTP selection:
+// both consumers then share that selection's native owner and key history.
+// PrivateAuthorization is optional and never changes the HTTP projection.
+type ImpersonationTypedConfiguration struct {
+	KeyedRequest         *impersonationpg.KeyedRequestCustody
+	KeyedApproval        *impersonationpg.KeyedApprovalCustody
+	KeyedStart           *impersonationpg.KeyedStartCustody
+	PrivateAuthorization authorization.Service
+}
+
+func (ImpersonationTypedConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("reference.ImpersonationTypedConfiguration(redacted)"))
+}
+func (ImpersonationTypedConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (ImpersonationTypedConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
@@ -190,10 +215,14 @@ type impersonationState struct {
 	keyed             *impersonationpg.KeyedStartService
 	keyedRequest      *impersonationpg.KeyedRequestService
 	keyedApproval     *impersonationpg.KeyedApprovalService
+	private           impersonationPrivateResults
 	origins           []identityhttp.Origin
 	cookie            string
 	denial            bool
 	direct            bool
+	httpStart         bool
+	httpRequest       bool
+	httpApproval      bool
 	httpDeny          bool
 	httpQuorum        bool
 	httpRevoke        bool
@@ -221,6 +250,13 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 	direct := c.Impersonation.Policy.AllowsDirectActivation()
 	if direct && (c.HTTPImpersonation != nil || c.HTTPImpersonationDenial != nil || c.HTTPImpersonationRequest != nil || c.HTTPImpersonationApproval != nil) {
 		return identity.InvalidInputError{Field: "reference_impersonation_direct_policy"}
+	}
+	if typed := c.Impersonation.Typed; typed != nil {
+		if typed.KeyedStart != nil && (c.HTTPImpersonation != nil || c.HTTPImpersonationDirect != nil) ||
+			typed.KeyedRequest != nil && (direct || c.HTTPImpersonationRequest != nil) ||
+			typed.KeyedApproval != nil && (direct || c.HTTPImpersonationApproval != nil) {
+			return identity.InvalidInputError{Field: "reference_impersonation_typed_custody"}
+		}
 	}
 	if c.HTTPImpersonationDirect != nil && (!direct || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_direct"}
@@ -296,6 +332,14 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 		return nil, fmt.Errorf("reference impersonation native owner: %w", err)
 	}
 	owner := &impersonationState{native: native, denial: n.Denial || direct, direct: direct, requiredApprovals: required}
+	if err := composeImpersonationKeyed(c, owner); err != nil {
+		return nil, err
+	}
+	if n.Typed != nil && n.Typed.PrivateAuthorization != nil {
+		if err := owner.configurePrivateResults(n.Typed.PrivateAuthorization); err != nil {
+			return nil, fmt.Errorf("reference impersonation private results: %w", err)
+		}
+	}
 	if c.HTTPImpersonation == nil && c.HTTPImpersonationDirect == nil && c.HTTPImpersonationDenial == nil && c.HTTPImpersonationQuorum == nil &&
 		c.HTTPImpersonationRevocation == nil && c.HTTPImpersonationRequest == nil && c.HTTPImpersonationApproval == nil {
 		return owner, nil
@@ -305,46 +349,59 @@ func composeImpersonation(c StoreConfiguration, d ReferenceDependencies, session
 		return nil, identity.InvalidInputError{Field: "reference_http_impersonation"}
 	}
 	owner.cookie = cookie.Name
-	var startOrigins []identityhttp.Origin
-	var startCustody impersonationpg.KeyedStartCustody
-	var startSelected bool
-	if transport := c.HTTPImpersonation; transport != nil {
-		startOrigins, startCustody, startSelected = transport.TrustedOrigins, transport.KeyedStart, true
-	} else if transport := c.HTTPImpersonationDirect; transport != nil {
-		startOrigins, startCustody, startSelected = transport.TrustedOrigins, transport.KeyedStart, true
+	return owner, nil
+}
+
+func composeImpersonationKeyed(c StoreConfiguration, owner *impersonationState) error {
+	var startCustody *impersonationpg.KeyedStartCustody
+	var requestCustody *impersonationpg.KeyedRequestCustody
+	var approvalCustody *impersonationpg.KeyedApprovalCustody
+	if typed := c.Impersonation.Typed; typed != nil {
+		startCustody, requestCustody, approvalCustody = typed.KeyedStart, typed.KeyedRequest, typed.KeyedApproval
 	}
-	if startSelected {
-		if len(startOrigins) == 0 {
-			return nil, identity.InvalidInputError{Field: "reference_http_impersonation"}
-		}
-		keyed, err := impersonationpg.NewKeyedStartService(native, c.OTP.RequestKeys, startCustody)
+	if transport := c.HTTPImpersonation; transport != nil {
+		owner.origins, owner.httpStart, startCustody = slices.Clone(transport.TrustedOrigins), true, &transport.KeyedStart
+	} else if transport := c.HTTPImpersonationDirect; transport != nil {
+		owner.origins, owner.httpStart, startCustody = slices.Clone(transport.TrustedOrigins), true, &transport.KeyedStart
+	}
+	if owner.httpStart && len(owner.origins) == 0 {
+		return identity.InvalidInputError{Field: "reference_http_impersonation"}
+	}
+	if startCustody != nil {
+		keyed, err := impersonationpg.NewKeyedStartService(owner.native, c.OTP.RequestKeys, *startCustody)
 		if err != nil {
-			return nil, fmt.Errorf("reference impersonation keyed start owner: %w", err)
+			return fmt.Errorf("reference impersonation keyed start owner: %w", err)
 		}
-		owner.keyed, owner.origins = keyed, slices.Clone(startOrigins)
+		owner.keyed = keyed
 	}
 	if transport := c.HTTPImpersonationRequest; transport != nil {
-		request, err := impersonationpg.NewKeyedRequestService(native, c.OTP.RequestKeys, transport.KeyedRequest)
+		owner.httpRequest, requestCustody = true, &transport.KeyedRequest
+	}
+	if requestCustody != nil {
+		request, err := impersonationpg.NewKeyedRequestService(owner.native, c.OTP.RequestKeys, *requestCustody)
 		if err != nil {
-			return nil, fmt.Errorf("reference impersonation keyed request owner: %w", err)
+			return fmt.Errorf("reference impersonation keyed request owner: %w", err)
 		}
 		owner.keyedRequest = request
 	}
 	if transport := c.HTTPImpersonationApproval; transport != nil {
-		approval, err := impersonationpg.NewKeyedApprovalService(native, c.OTP.RequestKeys, transport.KeyedApproval)
+		owner.httpApproval, approvalCustody = true, &transport.KeyedApproval
+	}
+	if approvalCustody != nil {
+		approval, err := impersonationpg.NewKeyedApprovalService(owner.native, c.OTP.RequestKeys, *approvalCustody)
 		if err != nil {
-			return nil, fmt.Errorf("reference impersonation keyed approval owner: %w", err)
+			return fmt.Errorf("reference impersonation keyed approval owner: %w", err)
 		}
 		owner.keyedApproval = approval
 	}
-	return owner, nil
+	return nil
 }
 
 func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationState, rate *httpRateState, org *organizationHTTPState, directory *directorySyncState, scim *managedSCIMCreateState) error {
 	deny, quorum := c.HTTPImpersonationDenial, c.HTTPImpersonationQuorum
 	revoke, request := c.HTTPImpersonationRevocation, c.HTTPImpersonationRequest
 	approval := c.HTTPImpersonationApproval
-	directStart := owner != nil && owner.direct && owner.keyed != nil
+	directStart := owner != nil && owner.direct && owner.httpStart
 	if !directStart && deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
 		return nil
 	}
@@ -370,7 +427,7 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 	}
 	quotaSupplied := func() bool { return options.Namespace != "" || options.Key != ([32]byte{}) || options.Denied != nil }
 	if deny != nil {
-		if owner.keyed == nil {
+		if !owner.httpStart {
 			if len(deny.TrustedOrigins) == 0 {
 				return invalid
 			}

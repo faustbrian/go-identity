@@ -40,7 +40,7 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 		}
 		ops = append(ops, revoke.Operations()...)
 	}
-	if n.keyedRequest != nil {
+	if n.httpRequest {
 		request, err := impersonationhttp.NewRequestFeature(impersonationhttp.RequestConfig{
 			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 			Native: n.keyedRequest, Rate: n.admin, MaximumDuration: s.budget,
@@ -50,7 +50,7 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 		}
 		ops = append(ops, request.Operations()...)
 	}
-	if n.keyedApproval != nil {
+	if n.httpApproval {
 		approval, err := impersonationhttp.NewApproveFeature(impersonationhttp.ApproveConfig{
 			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 			Native: n.keyedApproval, Rate: n.admin, MaximumDuration: s.budget,
@@ -72,7 +72,7 @@ func (s *Server) impersonationFeature(network identityhttp.NetworkConfig) (*iden
 
 func (s *Server) directImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {
 	var ops []identityhttp.OperationDescriptor
-	if n.keyed != nil {
+	if n.httpStart {
 		start, err := impersonationhttp.NewDirectStartFeature(impersonationhttp.DirectStartConfig{
 			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 			Native: n.keyed, Rate: n.admin, MaximumDuration: s.budget,
@@ -110,9 +110,9 @@ func (s *Server) singleApprovalImpersonationOperations(network identityhttp.Netw
 	var feature identityhttp.Feature
 	var err error
 	switch {
-	case n.keyed != nil && n.httpDeny:
+	case n.httpStart && n.httpDeny:
 		feature, err = impersonationhttp.NewStartStopDenyFeature(start, n.native, n.native, n.admin)
-	case n.keyed != nil:
+	case n.httpStart:
 		feature, err = impersonationhttp.NewStartStopFeature(start, n.native)
 	case n.httpDeny:
 		feature, err = impersonationhttp.NewDenyFeature(impersonationhttp.DenyConfig{
@@ -138,7 +138,7 @@ func (s *Server) singleApprovalImpersonationOperations(network identityhttp.Netw
 
 func (s *Server) configurableImpersonationOperations(network identityhttp.NetworkConfig, n *impersonationState) ([]identityhttp.OperationDescriptor, error) {
 	var ops []identityhttp.OperationDescriptor
-	if n.keyed != nil {
+	if n.httpStart {
 		start, err := impersonationhttp.NewConfigurableStartFeature(impersonationhttp.StartConfig{
 			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 			Native: n.keyed, MaximumDuration: s.budget,

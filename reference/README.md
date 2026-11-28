@@ -255,6 +255,35 @@ reconcile ambiguous request and approval outcomes. The native
 `ValidateUse` method verifies exact approved application permissions without
 authenticating an ordinary session.
 
+For keyed Go callers, set `Impersonation.Typed` with the retained
+`KeyedRequest`, `KeyedApproval`, or `KeyedStart` custody you need. This does
+not mount or advertise any HTTP route. If the corresponding HTTP selection
+already supplies custody, leave that field unset in `Typed` to share the
+same native owner. Reference rejects two custody selections for one operation.
+
+After Plan, Apply and readiness, call `RequestGrant` with the original
+ordinary administrator authentication and an idempotency key. Use the
+returned grant ID and version with a different administrator's `ApproveQuorum`.
+Retain command bindings for `RecoverRequestGrant` and `RecoverApproveQuorum`:
+they return the original result even after later decisions. `CurrentQuorum`
+instead returns the latest authorized version and safe decisions. Enable the
+native Denial profile for this read with approval-based grants.
+
+Use `Start` for an approved grant or `StartWithoutApproval` for the explicit
+direct profile. Only the first acknowledged Start can reveal the child
+credential and synchronizer. Use them with `PrepareStop` and `ExecuteStop`
+to stop the child without issuing a replacement ordinary session.
+
+For full private history, explicitly supply `Typed.PrivateAuthorization`.
+It must allow the named `deny-result-private`, `revoke-result-private`,
+`start-result-private` or `stop-result-private` action under
+`identity.impersonation`, separately from ordinary operation authority.
+`ExecuteDeny`, `ExecuteRevoke` and `ExecuteTypedStop` can return a committed
+receipt with a disclosure error and no private result. Inspect that receipt
+and recover using its original binding rather than issuing another command.
+`RecoverStart` supplies historical metadata, never new credentials. None of
+these results are added to the HTTP response schemas.
+
 To expose Start and Stop, also select `HTTPImpersonation` with exact trusted
 origins and independent, retained keyed-Start envelope keys. Start requires
 the original ordinary cookie and CSRF proof, the approved grant and version,

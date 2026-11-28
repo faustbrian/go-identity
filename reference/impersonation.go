@@ -25,6 +25,14 @@ func (f FeatureSet) Impersonation() (*ImpersonationService, error) {
 }
 
 func (s *ImpersonationService) enter(ctx context.Context) (context.Context, func(), *impersonationpg.Service, error) {
+	w, done, owner, err := s.enterOwner(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return w, done, owner.native, nil
+}
+
+func (s *ImpersonationService) enterOwner(ctx context.Context) (context.Context, func(), *impersonationState, error) {
 	if s == nil || s.state == nil {
 		return nil, nil, nil, identity.UnavailableError{}
 	}
@@ -32,7 +40,7 @@ func (s *ImpersonationService) enter(ctx context.Context) (context.Context, func
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return w, done, s.state.features.impersonation.native, nil
+	return w, done, s.state.features.impersonation, nil
 }
 
 // PrepareRequest prepares a pending grant without creating authority.
