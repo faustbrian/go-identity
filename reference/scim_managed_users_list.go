@@ -191,6 +191,7 @@ type managedSCIMUsersState struct {
 	getGroup        bool
 	listGroups      bool
 	searchGroups    bool
+	searchRoot      bool
 	createGroup     bool
 	replaceGroup    bool
 	patchGroup      bool
@@ -252,6 +253,7 @@ func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListCon
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsPatch), managedSCIMGroupsPatchField},
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsDelete), managedSCIMGroupsDeleteField},
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsSearch), managedSCIMGroupsSearchField},
+		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMRootSearch), managedSCIMRootSearchField},
 	} {
 		groups := option.groups
 		if groups == nil {
@@ -353,6 +355,9 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 	}
 	if groups := c.HTTPManagedSCIMGroupsSearch; groups != nil {
 		selected.searchGroups, selected.maxGroupMembers = true, groups.MaximumMembers
+	}
+	if root := c.HTTPManagedSCIMRootSearch; root != nil {
+		selected.searchRoot, selected.maxGroupMembers = true, root.MaximumMembers
 	}
 	if bulk != nil {
 		selected.rate = bulk.rate
@@ -517,6 +522,16 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: managedSCIMGroupsSearchField}
+		}
+		operations = append(operations, feature.Operations()...)
+	}
+	if selected.searchRoot {
+		feature, err := scimhttp.NewManagedRootSearchFeature(scimhttp.ManagedRootSearchConfig{
+			Network: network, Executor: referenceManagedGroupsExecutor{state: s.state, native: selected.native},
+			Rate: selected.rate, Limits: selected.limits, MaximumDuration: selected.maximum, MaximumMembers: selected.maxGroupMembers,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMRootSearchField}
 		}
 		operations = append(operations, feature.Operations()...)
 	}

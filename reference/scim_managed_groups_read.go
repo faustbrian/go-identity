@@ -12,6 +12,7 @@ import (
 
 const managedSCIMGroupsReadField = "reference_http_managed_scim_groups_read"
 const managedSCIMGroupsSearchField = "reference_http_managed_scim_groups_search"
+const managedSCIMRootSearchField = "reference_http_managed_scim_root_search"
 const managedSCIMGroupsCreateField = "reference_http_managed_scim_groups_create"
 const managedSCIMGroupsReplaceField = "reference_http_managed_scim_groups_replace"
 const managedSCIMGroupsPatchField = "reference_http_managed_scim_groups_patch"
@@ -59,6 +60,23 @@ func (HTTPManagedSCIMGroupsSearchConfiguration) MarshalJSON() ([]byte, error) {
 }
 
 func (c HTTPManagedSCIMGroupsSearchConfiguration) MarshalText() ([]byte, error) {
+	return c.MarshalJSON()
+}
+
+// HTTPManagedSCIMRootSearchConfiguration selects mixed User and Group Search.
+// Reuse any selected sibling's native owner and protocol quota; match the
+// explicit Group member ceiling. Zero permits only empty Groups.
+type HTTPManagedSCIMRootSearchConfiguration HTTPManagedSCIMGroupsCreateConfiguration
+
+func (HTTPManagedSCIMRootSearchConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = io.WriteString(w, "reference.HTTPManagedSCIMRootSearchConfiguration(redacted)")
+}
+
+func (HTTPManagedSCIMRootSearchConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: managedSCIMRootSearchField}
+}
+
+func (c HTTPManagedSCIMRootSearchConfiguration) MarshalText() ([]byte, error) {
 	return c.MarshalJSON()
 }
 
@@ -157,6 +175,15 @@ func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedGroupSearch(ctx co
 	}
 	defer done()
 	return s.native.ExecuteManagedAdmittedGroupSearch(bounded, tenant, request, maximumMembers, admit)
+}
+
+func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedRootSearch(ctx context.Context, tenant identity.TenantID, request scim.Request, maximumMembers int, admit scim.ProtocolAdmission) (scim.Response, error) {
+	bounded, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return scim.Response{}, scim.NewError(503, "")
+	}
+	defer done()
+	return s.native.ExecuteManagedAdmittedRootSearch(bounded, tenant, request, maximumMembers, admit)
 }
 
 func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedGroupCreate(ctx context.Context, tenant identity.TenantID, request scim.Request, maximumMembers int, admit scim.ProtocolAdmission) (scim.Response, error) {

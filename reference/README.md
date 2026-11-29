@@ -1238,6 +1238,13 @@ structs empty to share the same owner and quota.
 
 ## Optional managed SCIM Groups
 
+Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
+`POST /scim/v2/.search` independently. Use the managed User/Group native and
+rate owner when sharing the feature, and set the same Group member ceiling
+as any selected Group routes. A current provisioning bearer must have both
+User and Group search authority. The endpoint returns one scoped,
+transaction-consistent mixed page; it never returns a partial page.
+
 Set `StoreConfiguration.HTTPManagedSCIMGroupsSearch` to select
 `POST /scim/v2/Groups/.search`. Send the issued managed connection bearer and
 an `application/scim+json` SearchRequest body. The existing native Group

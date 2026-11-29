@@ -133,6 +133,28 @@ func TestManagedSCIMGroupSearchUsesTheSelectedOwnerAndMemberCeiling(t *testing.T
 	}
 }
 
+func TestManagedSCIMRootSearchSharesTheSelectedOwnerAndMemberCeiling(t *testing.T) {
+	native := &ManagedSCIMConnectionConfiguration{}
+	option := &HTTPManagedSCIMRootSearchConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}
+	config := StoreConfiguration{HTTPManagedSCIMRootSearch: option}
+	owner, field, err := managedSCIMUsersOptions(config)
+	if err != nil || field != "reference_http_managed_scim_root_search" || owner == nil || owner.Native != native || owner.RateNamespace != "directory" || owner.RateKey != ([32]byte{1}) {
+		t.Fatal("standalone mixed Search did not select its native and rate owner", err)
+	}
+	config.HTTPManagedSCIMGroupsRead = &HTTPManagedSCIMGroupsReadConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 1, EnableGet: true, EnableList: true}
+	if _, _, err := managedSCIMUsersOptions(config); err == nil {
+		t.Fatal("mixed Search installed a competing owner and ceiling")
+	}
+	config.HTTPManagedSCIMRootSearch = &HTTPManagedSCIMRootSearchConfiguration{MaximumMembers: 1}
+	if owner, _, err := managedSCIMUsersOptions(config); err != nil || owner == nil || owner.Native != native {
+		t.Fatal("mixed Search did not share the existing exact owner and ceiling", err)
+	}
+	config.HTTPManagedSCIMRootSearch.MaximumMembers = 0
+	if _, _, err := managedSCIMUsersOptions(config); err == nil {
+		t.Fatal("mixed Search accepted a different Group ceiling")
+	}
+}
+
 func TestManagedSCIMGroupReplaceSharesTheSelectedOwnerAndMemberCeiling(t *testing.T) {
 	native := &ManagedSCIMConnectionConfiguration{}
 	standalone := &HTTPManagedSCIMGroupsReplaceConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}

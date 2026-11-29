@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add independently selected managed mixed User and Group Search through
+  the real PostgreSQL backend and the shared protocol rate owner.
+
 - Compose optional managed Group search with the existing PostgreSQL owner,
   shared protocol quota and explicit Group member ceiling.
 
