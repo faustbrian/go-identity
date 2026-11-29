@@ -137,7 +137,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 			key := op.Route.Method + " " + path
 			selected[key] = op.Record
 			switch op.Record.OperationID {
-			case "identity.scim.bulk", "identity.scim.service-provider-config", "identity.scim.user-list", "identity.scim.user-create", "identity.scim.group-list", "identity.scim.group-create":
+			case "identity.scim.bulk", "identity.scim.service-provider-config", "identity.scim.user-list", "identity.scim.user-create", "identity.scim.user-search", "identity.scim.group-list", "identity.scim.group-create":
 				scimRoutes[key] = true
 			}
 		}
@@ -311,9 +311,10 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	canceledOverflow := false
 	denyBodyOverflow := func() {
 		create := owned.Method == http.MethodPost && (owned.URL.Path == "/scim/v2/Users" || owned.URL.Path == "/scim/v2/Groups")
+		userSearch := owned.Method == http.MethodPost && owned.URL.Path == "/scim/v2/Users/.search"
 		prefix, _ := scimResourcePath(owned.URL.Path)
 		update := prefix != "" && (owned.Method == http.MethodPut || owned.Method == http.MethodPatch)
-		if selectedSCIM && ctx.Err() == nil && (create || update) {
+		if selectedSCIM && ctx.Err() == nil && (create || userSearch || update) {
 			routerSCIMBodyTooLarge(w)
 			return
 		}
