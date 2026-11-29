@@ -204,6 +204,8 @@ type StoreConfiguration struct {
 	MagicLink *MagicLinkConfiguration
 	// PasswordSignin selects native login/recovery using graph-owned counted
 	// risk and the selected session base, without enabling any HTTP route.
+	// The exact native SSO policy additionally requires cookie/TOTP recovery
+	// and forbids combinations with other unguarded session issuers.
 	PasswordSignin *PasswordSigninConfiguration
 	// PasswordSignup selects native registration and confirmation, not HTTP.
 	PasswordSignup *PasswordSignupConfiguration
@@ -393,6 +395,9 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,
 	proxyRetirement *oauthpg.ProxyRetirementAuthority, maintenance OAuthProxyMaintenanceSchema) (StoreSet, error) {
+	if err := validateRequiredSSOSelection(c); err != nil {
+		return StoreSet{}, err
+	}
 	if c.OAuthProxyPreview != nil && (c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.OTP == nil || c.OAuthWorkload != nil || c.ProviderDiscovery != nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_proxy_preview"}
 	}

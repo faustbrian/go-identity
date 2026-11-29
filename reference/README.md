@@ -696,6 +696,23 @@ provider, verified domain and existing member link remain native authorities.
 Linked-member sign-in is the default. Apply the selected Reference migration
 plan before initialization.
 
+For a Reference graph using native required SSO, select
+`ssopg.EnforcementSigninPolicy{}` (`github.com/faustbrian/go-sso/postgres`) in
+`PasswordSignin.Native.SigninPolicy`. Keep the common session and OTP sending
+owners and select cookie-based email/password sign-in with a TOTP completion
+owner. The native default method is TOTP. Do not select email or phone OTP
+sign-in, magic-link consumption, registration that signs the user in after
+verification, social sign-in, One Tap, OAuth proxy, passkeys, anonymous access,
+or username or phone password sign-in in this graph. Reference rejects these
+combinations even when their HTTP routes are disabled. Verification-only
+registration remains available.
+
+This selection neither changes policy nor mounts administration routes. The
+application must install the native enforcement and recovery histories before
+activating required mode, and must not run a second sign-in graph that omits
+the selected policy. Application-defined password policy callbacks do not
+select this Reference restriction.
+
 Set `EnterpriseOIDC.StandaloneStart` to render the committed authorization
 redirect with the standalone OIDC adapter. The browser flow and native callback,
 session, linking, JIT, and role policies do not change. Leave it unset for the

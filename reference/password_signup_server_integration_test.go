@@ -287,6 +287,7 @@ type signupGraphExtensions struct {
 	passwordMFALatePolicy         *referencePasswordMFALatePolicy
 	enforcementAdminAdmission     bool
 	enforcementActivation         bool
+	enforcementCrossover          bool
 	breakGlassIssue               bool
 	impersonation                 bool
 	impersonationDirect           bool
@@ -1645,6 +1646,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			t.Fatal("required SSO fixture has no actual password owner")
 		}
 		c.PasswordSignin.Native.SigninPolicy = ssopg.EnforcementSigninPolicy{}
+		c.OTP.Signin, c.HTTPEmailSignin = nil, nil
 	}
 	var stores reference.StoreSet
 	var err error
@@ -3388,6 +3390,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
 		if extensions.enforcementActivation {
 			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps}
+			if extensions.enforcementCrossover {
+				fixture.activation.crossover = &referenceEnforcementCrossoverFixture{client: client, base: network.URL, origin: origin}
+			}
 		}
 		if extensions.breakGlassIssue {
 			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
@@ -3406,6 +3411,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
 				fixture.addEnforcementMember(t, ctx, f, actor.auth, recipient.user)
+				if fixture.activation.crossover != nil {
+					fixture.activation.crossover.enroll(t, ctx, f, features, recipient)
+				}
 			}
 			if fixture.breakGlass != nil {
 				recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "break-glass-recipient")

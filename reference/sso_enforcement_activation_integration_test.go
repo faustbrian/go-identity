@@ -51,6 +51,7 @@ type referenceEnforcementActivationFixture struct {
 	provider     sso.ProviderID
 	domain       string
 	recipient    identity.UserID
+	crossover    *referenceEnforcementCrossoverFixture
 }
 
 // Observe the actual selected policy at the genuine primary boundary; no test
@@ -522,6 +523,9 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 	}
 	request := ssopg.EnforcementActivationRequest{Authentication: ssopg.EnforcementAdminRequest{TenantID: otpTenant,
 		OrganizationID: f.organization, Cookie: cookie, CSRF: csrf}, ExpectedVersion: 1, Domain: fixture.domain, Provider: fixture.provider}
+	if fixture.crossover != nil {
+		fixture.crossover.prepare(t, ctx, stores)
+	}
 	assertEffects := func(t *testing.T, command identity.CommandID, want int, required bool) {
 		t.Helper()
 		id, err := base64.RawURLEncoding.DecodeString(string(command))
@@ -605,14 +609,20 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 		t.Fatal("consumed disabled revision authorized a second activation", err)
 	}
 	assertEffects(t, request.CommandID, 0, true)
-	// The member, unlike the enrolled issuer, has no local MFA. This attempt
-	// reaches the primary SFA policy gate instead of failing an earlier bearer
-	// MFA selection guard and giving a misleading result.
-	witness := &referenceEnforcementSigninWitness{owner: fixture.recipient}
-	denied, err := f.enforcementNativeBearerSignin(t, ctx, stores, fixture.features, "enforcement-recipient@example.invalid", "enforcement-required-password-only", witness)
-	if err == nil || !witness.denied.Load() || denied.State == auth.SignInStateAuthenticated ||
-		denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
-		t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
+	if fixture.crossover != nil {
+		fixture.crossover.denyRequired(t, ctx, stores, fixture.features)
+	} else {
+		// The baseline member has no MFA, so this reaches the SSO policy
+		// rather than failing the earlier bearer MFA selection guard.
+		witness := &referenceEnforcementSigninWitness{owner: fixture.recipient}
+		denied, err := f.enforcementNativeBearerSignin(t, ctx, stores, fixture.features, "enforcement-recipient@example.invalid", "enforcement-required-password-only", witness)
+		if err == nil || !witness.denied.Load() || denied.State == auth.SignInStateAuthenticated ||
+			denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
+			t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
+		}
 	}
 	f.proveEmergencyEnforcementDisable(t, ctx, stores, issue, issuer, fixture.recipient, request.Authentication)
+	if fixture.crossover != nil {
+		fixture.crossover.completeDisabled(t, ctx, stores, fixture.features)
+	}
 }

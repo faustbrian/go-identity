@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject Reference configurations that combine the selected native required
+  SSO profile with alternate sign-in owners that do not enforce it.
+
 - Recheck the selected password policy inside password-first MFA completion,
   including the final commit. Existing pending challenges cannot complete
   using only a policy decision from their original password step.

@@ -81,6 +81,25 @@ func passwordMFAFixtureCode(secret []byte, at time.Time) string {
 // through public native/HTTP owners. No identity/factor/session row is seeded.
 func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, profile ...string) {
 	t.Helper()
+	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil && fixture.activation.crossover != nil {
+		// Leave the tenant's real completion quota available for the member's
+		// crossover. The standalone MFA and activation cases retain the faults.
+		credential, wire, csrf := proveReplacementPasswordLogin(t, ctx, f, features, client, base, origin, factor, secret)
+		token, err := session.ParseToken(wire)
+		if err != nil {
+			t.Fatal("enforcement owner cookie unavailable")
+		}
+		sessions, err := features.Sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+		if err != nil || !owner.Authenticated {
+			t.Fatal("enforcement owner session unavailable", err)
+		}
+		fixture.proveAdmission(t, ctx, f, owner.Session, token, csrf)
+		return
+	}
 	method, path, identifierKey, identifierValue := "password", "/v1/password/signin", "identifier", "registered@example.invalid"
 	if len(profile) == 1 && profile[0] == "username" {
 		method, path, identifierKey, identifierValue = "username", "/v1/username/signin", "username", "STRASSE"
