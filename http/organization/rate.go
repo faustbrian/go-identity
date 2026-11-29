@@ -69,8 +69,8 @@ type adminRateState struct {
 // tenant100/minute and trusted full-IP60/minute, atomic shared fail-closed
 // admission plus mandatory secret-free denial auditing. Admit selects only its
 // finite organization profile; AdmitDirectorySync selects directory-sync start
-// and cancel. The exact SCIM create and token-revoke methods select only their
-// named operations.
+// and cancel. The exact SCIM create, mapping-update and token-revoke methods
+// select only their named operations.
 // AdmitImpersonationApprove selects only impersonation approval,
 // AdmitImpersonationDeny selects only impersonation deny,
 // AdmitImpersonationRequest selects only impersonation request,
@@ -381,6 +381,18 @@ func (l *AdminRateLimiter) AdmitSCIMConnectionTokenRevoke(ctx context.Context, f
 		return AdminRateResult{}, identityhttp.ErrInvalidInput
 	}
 	return l.admitOperation(ctx, facts, "identity.scim.connection-token-revoke", user)
+}
+
+// AdmitSCIMConnectionUpdate charges the existing administrative quota for
+// exactly identity.scim.connection-update with trusted tenant facts and the
+// current session actor. Every attempt, including retries, charges the same
+// budgets. Only an audited limit supplies a retry hint. Admission grants no
+// mapping or organization authority.
+func (l *AdminRateLimiter) AdmitSCIMConnectionUpdate(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (AdminRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || !boundedID(string(user)) {
+		return AdminRateResult{}, identityhttp.ErrInvalidInput
+	}
+	return l.admitOperation(ctx, facts, "identity.scim.connection-update", user)
 }
 
 func (l *AdminRateLimiter) admitOperation(ctx context.Context, facts identityhttp.NetworkFacts, op organization.Operation, user identity.UserID) (AdminRateResult, error) {

@@ -374,6 +374,10 @@ same budgets for exactly `identity.scim.connection-token-revoke`. It audits
 that operation on denial, charges exact retries, and grants no authority to
 withdraw a credential.
 
+`AdmitSCIMConnectionUpdate(ctx, facts, authenticatedUser)` uses the same
+budget for exactly `identity.scim.connection-update`; it charges every
+original or retried attempt and grants no authority to change mappings.
+
 `organization/postgres.OperationService` implements `Service` directly. No
 application organization store, command journal, transaction adapter or identity
 engine is required. The transport authenticates once for current actor-rate

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge managed SCIM mapping updates to the existing atomic admin quota,
+  including keyed retries, and retain the exact operation in denial audit.
+
 - Charge exact managed SCIM token revocation to the existing atomic admin
   quota and retain its own operation in the denial audit.
 

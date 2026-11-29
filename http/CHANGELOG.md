@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the existing stored-session synchronizer for the opt-in SCIM mapping
+  update without admitting an explicit bearer or weakening its keyed policy.
+
 - Allow opt-in managed SCIM bearer revocation with an explicit administrator
   session bearer without changing the cookie, repeat, or rate policies.
 

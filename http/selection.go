@@ -443,6 +443,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.scim.connection-create" || r.OperationID == "identity.scim.connection-token-revoke") && r.CSRFOrigin.Mode == CSRFNone {
 			csrfMatches = true
 		}
+		// Mapping update fences the original stored synchronizer in native
+		// Work. It has no separate token age, Referer, or bearer alternative.
+		if r.OperationID == "identity.scim.connection-update" && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		// These selected organization mutations also admit strict bearer-only
 		// handlers (identity/http's bearer profile), which must ignore ambient
 		// cookies. Only their explicit None profile is admitted; cookie handlers
