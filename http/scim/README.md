@@ -1,5 +1,24 @@
 # SCIM HTTP
 
+## Update a managed connection's mappings
+
+Select `NewManagedMappingUpdateFeature` to mount only
+`POST /v1/scim/connection-update`. Supply the native
+`scimpostgres.NewManagedConnectionCookieUpdater` built from the existing
+managed service and retained browser synchronizer keys. Share the existing
+admin rate limiter. The route requires one ordinary administrator session
+cookie, exact HTTPS Origin, `X-CSRF-Token`, and an original `Idempotency-Key`.
+It does not accept an Authorization header as an alternate channel.
+
+Send `organizationID`, `providerID`, `connectionID`, `expectedVersion`,
+`deprovisionPolicy: "remove-membership"`, and the full selected `mappings`
+array (required `userName`, optional `displayName`). The native owner checks
+current fresh `org:scim-write` and fences the original session synchronizer
+in the mapping transaction. Success returns the original redacted
+`connection` at the next version, including an exact same-key retry.
+Retain the original key and intent after an uncertain response. The same
+provisioning bearer and existing directory records remain in place.
+
 ## Revoke one managed provisioning bearer
 
 Select `NewManagedTokenRevokeFeature` to mount only

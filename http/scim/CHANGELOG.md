@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into cookie-authenticated SCIM mapping updates with exact Origin,
+  the original stored synchronizer and keyed native replay.
+
 - Select exact managed bearer revocation with a fresh administrator session,
   original native command custody, and the shared admin quota. Offer the
   nonsecret token ID on the opt-in Create response, only with the new bearer.
