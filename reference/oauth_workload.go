@@ -22,8 +22,9 @@ import (
 
 // OAuthWorkloadConfiguration selects configured confidential Basic clients
 // only. Native OAuth retains protocol, credential, transaction, audit/outbox and
-// current-authority ownership. Session, managed clients, exchange, OIDC and
-// device selections are unsupported; they are never silently enabled.
+// current-authority ownership. Workload exchange is independently enabled by
+// the native policy and a dedicated client authority namespace. Human or API-key
+// exchange, session, managed clients, OIDC and device remain unselected.
 //
 // BootstrapTenantIDs is an explicit immutable directory declaration, not an
 // inference from admission scopes. Every workload tenant must be declared and
@@ -49,6 +50,9 @@ type OAuthWorkloadConfiguration struct {
 	RequestKeys                        kernel.RequestKeyConfig
 	PolicyID                           string
 	Counters                           riskpg.Config
+	// WorkloadExchangeClientNamespace must be exclusive to configured client
+	// registration IDs and distinct from the machine PolicyNamespace.
+	WorkloadExchangeClientNamespace string
 }
 
 // HTTPOAuthWorkloadConfiguration independently opts into canonical workload
@@ -60,22 +64,59 @@ type OAuthWorkloadConfiguration struct {
 type HTTPOAuthWorkloadConfiguration struct {
 	Token, Introspect, Revoke bool
 	Namespace                 string
+	// WorkloadExchange adds the selected RFC 8693 workload grant to Token.
+	// It requires the native policy and never implicitly selects the route.
+	WorkloadExchange bool
 }
 
 type oauthWorkloadState struct {
-	native      *oauth.Service
-	crypto      *envelope.Service
-	envelopeKey string
-	directory   *kernel.Repository
-	authority   *authority.AuthorityStore
-	scopes      []authority.AuthorityScope
-	global      string
-	tenants     []identity.TenantID
-	schema      string
-	issuer      string
-	maximum     time.Duration
-	http        *HTTPOAuthWorkloadConfiguration
-	rateMaximum time.Duration
+	native          *oauth.Service
+	crypto          *envelope.Service
+	envelopeKey     string
+	directory       *kernel.Repository
+	authority       *authority.AuthorityStore
+	scopes          []authority.AuthorityScope
+	global          string
+	tenants         []identity.TenantID
+	schema          string
+	issuer          string
+	maximum         time.Duration
+	http            *HTTPOAuthWorkloadConfiguration
+	rateMaximum     time.Duration
+	exchangeClients []workloadExchangeClient
+}
+
+type workloadExchangeClient struct {
+	scope   authority.AuthorityScope
+	version uint64
+}
+
+func selectedWorkloadExchangeClients(protocol oauth.Config, machineNamespace, clientNamespace string) ([]workloadExchangeClient, error) {
+	invalid := identity.InvalidInputError{Field: "reference_oauth_workload_exchange_clients"}
+	if protocol.WorkloadExchange == nil {
+		if clientNamespace != "" {
+			return nil, invalid
+		}
+		return nil, nil
+	}
+	if clientNamespace == machineNamespace || len(protocol.Clients) == 0 {
+		return nil, invalid
+	}
+	clients := make([]workloadExchangeClient, 0, len(protocol.Clients))
+	for _, client := range protocol.Clients {
+		if client.Workload == nil || client.Version == 0 {
+			return nil, invalid
+		}
+		scope := authority.AuthorityScope{
+			TenantID: authorization.TenantID(client.Workload.TenantID()), PolicyNamespace: clientNamespace,
+			SubjectID: authorization.SubjectID(client.ID),
+		}
+		if scope.Validate() != nil {
+			return nil, invalid
+		}
+		clients = append(clients, workloadExchangeClient{scope: scope, version: client.Version})
+	}
+	return clients, nil
 }
 
 func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDependencies) error {
@@ -97,8 +138,12 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		}
 	}
 	protocol, err := p.Protocol.Validated()
-	if err != nil || protocol.ManagedClients != nil || protocol.WorkloadExchange != nil || protocol.HumanCodeExchange != nil || len(protocol.OIDCScopes.Scopes()) != 0 || len(protocol.SectorRegistrations) != 0 || protocol.Discovery.AuthorizationEndpoint != "" || p.Counters.LockoutMutations != nil || p.Counters.UseIssuer != nil || p.Counters.UseCounters != nil || len(p.Counters.CaptchaCustody) != 0 {
+	if err != nil || protocol.ManagedClients != nil || protocol.HumanCodeExchange != nil || protocol.APIKeyExchange != nil || len(protocol.OIDCScopes.Scopes()) != 0 || len(protocol.SectorRegistrations) != 0 || protocol.Discovery.AuthorizationEndpoint != "" || p.Counters.LockoutMutations != nil || p.Counters.UseIssuer != nil || p.Counters.UseCounters != nil || len(p.Counters.CaptchaCustody) != 0 {
 		return invalid
+	}
+	exchangeClients, err := selectedWorkloadExchangeClients(protocol, p.PolicyNamespace, p.WorkloadExchangeClientNamespace)
+	if err != nil {
+		return err
 	}
 	if len(p.BootstrapTenantIDs) > 256 {
 		return invalid
@@ -128,9 +173,12 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		if s.httpRate == nil || c.HTTPRate == nil || !h.Token && !h.Introspect && !h.Revoke || h.Namespace == "" || h.Introspect && !protocol.OwningClientIntrospection {
 			return invalid
 		}
+		if h.WorkloadExchange && (!h.Token || len(exchangeClients) == 0) {
+			return invalid
+		}
 		httpConfig, rateMaximum = &h, c.HTTPRate.MaximumDuration
 	}
-	native, err := oauthpg.NewService(d.PostgreSQL, oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters}, keys)
+	native, err := oauthpg.NewService(d.PostgreSQL, oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace}, keys)
 	if err != nil {
 		return invalid
 	}
@@ -146,7 +194,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	if err != nil {
 		return invalid
 	}
-	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum}}
+	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients}}
 	return nil
 }
 
@@ -169,7 +217,7 @@ func (n *oauthWorkloadState) checkDirectory(ctx context.Context) error {
 	return nil
 }
 
-func (n *oauthWorkloadState) check(ctx context.Context) error {
+func (n *oauthWorkloadState) checkMachineAuthority(ctx context.Context) error {
 	if err := n.checkDirectory(ctx); err != nil {
 		return err
 	}
@@ -181,9 +229,27 @@ func (n *oauthWorkloadState) check(ctx context.Context) error {
 	return nil
 }
 
-func (n *oauthWorkloadState) initialize(ctx context.Context) error {
+func (n *oauthWorkloadState) check(ctx context.Context) error {
+	if err := n.checkMachineAuthority(ctx); err != nil {
+		return err
+	}
+	for _, client := range n.exchangeClients {
+		record, err := n.authority.Get(ctx, client.scope)
+		if err != nil || record.Version != client.version {
+			return oauthWorkloadFailure(ctx)
+		}
+	}
+	return nil
+}
+
+func (n *oauthWorkloadState) initialize(ctx context.Context, stores StoreSet) error {
 	if err := n.check(ctx); err != nil {
 		return err
+	}
+	if len(n.exchangeClients) != 0 {
+		if err := stores.requireOAuthWorkloadExchangeMigration(ctx, n.schema); err != nil {
+			return err
+		}
 	}
 	// The keyring and selected reference are immutable. A startup-only managed
 	// round trip proves usable custody without issuing a credential or persisting
@@ -217,6 +283,28 @@ func (n *oauthWorkloadState) initialize(ctx context.Context) error {
 // Requests are bounded by native MaximumDuration and StoreSet's lifetime;
 // concurrent bootstrap/Initialize and calls after Close are denied.
 func (s StoreSet) BootstrapOAuthWorkloads(ctx context.Context) error {
+	return s.bootstrapOAuthWorkloadAuthority(ctx, machineWorkloadAuthority)
+}
+
+// BootstrapOAuthWorkloadExchangeClients initializes only the opted-in client
+// scopes at epoch one, atomically, after the exchange migration and machine
+// bootstrap but before Initialize. It never inserts or resets machine epochs.
+// Existing client epochs return Conflict without changing any scope. Clients
+// configured at a later registration version must already have the exact
+// current epoch in the authorization owner; this operation cannot mint it.
+// A commit error is unavailable; Initialize can then check the actual epochs.
+func (s StoreSet) BootstrapOAuthWorkloadExchangeClients(ctx context.Context) error {
+	return s.bootstrapOAuthWorkloadAuthority(ctx, workloadExchangeClientAuthority)
+}
+
+type oauthWorkloadAuthorityClass uint8
+
+const (
+	machineWorkloadAuthority oauthWorkloadAuthorityClass = iota
+	workloadExchangeClientAuthority
+)
+
+func (s StoreSet) bootstrapOAuthWorkloadAuthority(ctx context.Context, class oauthWorkloadAuthorityClass) error {
 	w, done, err := s.state.enterFeature(ctx, false)
 	if err != nil {
 		return err
@@ -225,14 +313,29 @@ func (s StoreSet) BootstrapOAuthWorkloads(ctx context.Context) error {
 	state := s.state
 	state.mu.Lock()
 	n := state.features.oauthWorkload
-	if n == nil || state.features.ready || state.features.initializing {
+	if n == nil || state.features.ready || state.features.initializing || class == workloadExchangeClientAuthority && len(n.exchangeClients) == 0 {
 		state.mu.Unlock()
 		return identity.UnavailableError{}
 	}
 	state.features.initializing = true
 	state.mu.Unlock()
 	defer func() { state.mu.Lock(); state.features.initializing = false; state.mu.Unlock() }()
-	if err := n.checkDirectory(w); err != nil {
+	scopes := n.scopes
+	if class == workloadExchangeClientAuthority {
+		scopes = make([]authority.AuthorityScope, 0, len(n.exchangeClients))
+		for _, client := range n.exchangeClients {
+			if client.version != 1 {
+				return identity.InvalidInputError{Field: "reference_oauth_workload_exchange_client_version"}
+			}
+			scopes = append(scopes, client.scope)
+		}
+		if err := n.checkMachineAuthority(w); err != nil {
+			return err
+		}
+		if err := s.requireOAuthWorkloadExchangeMigration(w, n.schema); err != nil {
+			return err
+		}
+	} else if err := n.checkDirectory(w); err != nil {
 		return err
 	}
 	tx, err := state.pool.Raw().Begin(w)
@@ -244,7 +347,7 @@ func (s StoreSet) BootstrapOAuthWorkloads(ctx context.Context) error {
 		defer cancel()
 		_ = tx.Rollback(cleanup)
 	}()
-	for _, scope := range n.scopes {
+	for _, scope := range scopes {
 		if _, err := authority.InitializeAuthority(w, tx, scope, n.maximum); err != nil {
 			if errors.Is(err, authority.ErrAuthorityConflict) {
 				return identity.ConflictError{}

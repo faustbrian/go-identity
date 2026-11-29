@@ -16,7 +16,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261123113741-94b876278a93
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261023043948-50a36bd23473
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261023055944-d2f004fd7b32
-	github.com/faustbrian/go-identity/apikey v0.0.0-20261029123802-98f935b75f0e
+	github.com/faustbrian/go-identity/apikey v0.0.0-20261113140858-14b809c958f7
 	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261029125337-cdf551ebe813
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907
@@ -29,7 +29,7 @@ require (
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261015110443-ed660e780fdc
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261025150519-83149c8dcdf6
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261127041615-8560ec14797c
-	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261123075948-ca3ae06371c1
+	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261129181210-130b361dad8b
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261128141534-e668f2c036fb
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261019052145-b88e7097fe0f
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261025150519-83149c8dcdf6
@@ -65,7 +65,7 @@ require (
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261113101712-a0f7aabc4f38
 	github.com/faustbrian/go-identity/username v0.0.0-20261018153841-d825f044ef94
 	github.com/faustbrian/go-migrations/v3 v3.1.1-0.20261015110643-ca105f265cfc
-	github.com/faustbrian/go-oauth-server v0.0.0-20261109223900-44cb057fd13e
+	github.com/faustbrian/go-oauth-server v0.0.0-20261129180705-6d32210275c5
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261109235233-d58912788557
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820

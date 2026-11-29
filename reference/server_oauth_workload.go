@@ -42,7 +42,11 @@ func (s *Server) oauthWorkloadFeature(network identityhttp.NetworkConfig) (*iden
 		}
 	}
 	h := n.http
-	feature, err := oauthhttp.NewFeature(context.Background(), oauthhttp.FeatureConfig{Service: n.native, Token: h.Token, Introspect: h.Introspect, Revoke: h.Revoke, Network: network, Rate: oauthhttp.RateConfig{Shared: s.state.httpRate.backend, Namespace: h.Namespace, Now: time.Now, MaximumDuration: n.rateMaximum}, Now: time.Now, MaximumDuration: n.maximum})
+	build := oauthhttp.NewFeature
+	if h.WorkloadExchange {
+		build = oauthhttp.NewFeatureWithWorkloadExchange
+	}
+	feature, err := build(context.Background(), oauthhttp.FeatureConfig{Service: n.native, Token: h.Token, Introspect: h.Introspect, Revoke: h.Revoke, Network: network, Rate: oauthhttp.RateConfig{Shared: s.state.httpRate.backend, Namespace: h.Namespace, Now: time.Now, MaximumDuration: n.rateMaximum}, Now: time.Now, MaximumDuration: n.maximum})
 	if err != nil {
 		return nil, err
 	}

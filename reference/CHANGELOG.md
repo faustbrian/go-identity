@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in workload access token exchange through the Reference Basic
+  endpoint with the native forward migration and separate client authority
+  bootstrap. Existing machine authority and migration history are preserved.
+
 - Compose the opt-in browser refresh route with the native PostgreSQL
   rotation, migration history, existing primary session reader and
   shared safe-rate admission.

@@ -1336,7 +1336,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
 	if owner := s.features.oauthWorkload; owner != nil {
-		if err := owner.initialize(w); err != nil {
+		if err := owner.initialize(w, StoreSet{state: s}); err != nil {
 			return err
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	oauth "github.com/faustbrian/go-oauth-server"
 )
@@ -63,5 +64,26 @@ func TestReferenceOAuthZeroHandlesDenyAndRuntimeExportsStayOpaque(t *testing.T) 
 				t.Fatal("runtime export lost opaque formatting")
 			}
 		}
+	}
+}
+
+func TestWorkloadExchangeRequiresSeparateClientAuthority(t *testing.T) {
+	workload, err := oauth.NewWorkload("tenant", "machine", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol := oauth.Config{Clients: []oauth.Client{{ID: "client", Version: 2, Workload: workload}}}
+	if _, err := selectedWorkloadExchangeClients(protocol, "machines", "clients"); err == nil {
+		t.Fatal("client namespace selected without workload exchange")
+	}
+	protocol.WorkloadExchange = &oauth.WorkloadExchangePolicy{}
+	for _, namespace := range []string{"", "machines"} {
+		if _, err := selectedWorkloadExchangeClients(protocol, "machines", namespace); err == nil {
+			t.Fatal("workload exchange accepted absent or shared client authority")
+		}
+	}
+	clients, err := selectedWorkloadExchangeClients(protocol, "machines", "clients")
+	if err != nil || len(clients) != 1 || clients[0].scope.TenantID != "tenant" || clients[0].scope.SubjectID != "client" || clients[0].scope.PolicyNamespace != "clients" || clients[0].version != 2 {
+		t.Fatal("client authority did not retain its configured identity and version", err)
 	}
 }
