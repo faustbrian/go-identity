@@ -88,12 +88,13 @@ func (s SSOProviderDeletionAcknowledgementScope) matchesWork(b identity.CommandB
 
 func (s SSOProviderDeletionAcknowledgementScope) matchesCommand(c identity.Command, binding identity.CommandBinding) bool {
 	spec, ok := c.Feature()
-	if !ok || spec.Binding != binding || spec.Operation != SSOProviderDeletionAcknowledgementOperation() {
-		return false
-	}
+	return ok && spec.Binding == binding && spec.Operation == SSOProviderDeletionAcknowledgementOperation() && s.matchesFields(spec.Fields)
+}
+
+func (s SSOProviderDeletionAcknowledgementScope) matchesFields(fields []identity.FeatureField) bool {
 	for _, expected := range s.Fields() {
 		found := false
-		for _, field := range spec.Fields {
+		for _, field := range fields {
 			if field.Name == expected.Name && field.Value.Kind == expected.Value.Kind &&
 				field.Value.Text == expected.Value.Text && field.Value.Uint64 == expected.Value.Uint64 {
 				found = true
@@ -260,6 +261,62 @@ func (r *Repository) ObserveSSOProviderDeletionAcknowledgement(ctx context.Conte
 	return stored.verify(scope, keys)
 }
 
+// ObserveSSOProviderDeletionAcknowledgementInWork locks and verifies the session
+// receipt inside the provider owner's existing protected Apply. It uses that
+// exact invocation's tenant and command scope. It makes no provider-authority
+// decisions and cannot change the session checkpoint. A missing receipt is
+// ErrRecordAbsent, not an acknowledgement.
+func (r *Repository) ObserveSSOProviderDeletionAcknowledgementInWork(ctx context.Context, w kernel.Work,
+	owner kernel.FeatureExecutionContributor, command identity.Command, scope SSOProviderDeletionAcknowledgementScope,
+	keys map[uint32]identity.LifecycleAcknowledgementEvidenceKey,
+) (SSOProviderDeletionAcknowledgementReceipt, error) {
+	var zero SSOProviderDeletionAcknowledgementReceipt
+	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
+		return zero, err
+	}
+	b, feature, _, err := w.FeatureScope(owner)
+	spec, ok := command.Feature()
+	raw, invalid := scope.cascadeBytes()
+	if r == nil || r.pool == nil || ctx == nil || err != nil || invalid != nil || !ok || spec.Binding != b ||
+		feature.Operation.Owner != "sso" || feature.Contributor.Owner != "sso/postgres" || b.RecordID != string(scope.CascadeID) ||
+		!scope.matchesFields(spec.Fields) {
+		return zero, identity.ForbiddenError{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.maximumDuration)
+	defer cancel()
+	stored, err := r.readSSOProviderDeletionAcknowledgementInWork(ctx, w.Query, b.TenantID, scope, raw)
+	if err != nil {
+		return zero, err
+	}
+	return stored.verify(scope, keys)
+}
+
+func (r *Repository) readSSOProviderDeletionAcknowledgementInWork(ctx context.Context,
+	query func(context.Context, string, ...any) (*kernel.WorkRows, error), tenant identity.TenantID,
+	scope SSOProviderDeletionAcknowledgementScope, raw []byte,
+) (storedSSOProviderDeletionAcknowledgement, error) {
+	var stored storedSSOProviderDeletionAcknowledgement
+	rows, err := query(ctx, r.ssoProviderDeletionAcknowledgementSelect()+" FOR SHARE",
+		string(tenant), scope.OrganizationID, scope.ProviderID, raw, strconv.FormatUint(scope.Generation, 10))
+	if err != nil {
+		return stored, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return stored, err
+		}
+		return stored, ErrRecordAbsent
+	}
+	if err := stored.scan(rows); err != nil {
+		return storedSSOProviderDeletionAcknowledgement{}, err
+	}
+	if rows.Next() || rows.Err() != nil {
+		return storedSSOProviderDeletionAcknowledgement{}, identity.UnavailableError{}
+	}
+	return stored, nil
+}
+
 // RecoverSSOProviderDeletionAcknowledgement runs under the coordinator's
 // exact original claim and journal lock. An acknowledgement for another
 // command, even in the same generation, does not prove this command committed.
@@ -278,23 +335,14 @@ func (r *Repository) RecoverSSOProviderDeletionAcknowledgement(ctx context.Conte
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.maximumDuration)
 	defer cancel()
-	rows, err := w.Query(ctx, r.ssoProviderDeletionAcknowledgementSelect()+" FOR SHARE",
-		string(b.TenantID), scope.OrganizationID, scope.ProviderID, raw, strconv.FormatUint(scope.Generation, 10))
+	stored, err := r.readSSOProviderDeletionAcknowledgementInWork(ctx, w.Query, b.TenantID, scope, raw)
+	if errors.Is(err, ErrRecordAbsent) {
+		return kernel.RecoveryNotCommitted, nil
+	}
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return kernel.RecoveryUnknown, err
-		}
-		return kernel.RecoveryNotCommitted, nil
-	}
-	var stored storedSSOProviderDeletionAcknowledgement
-	if err := stored.scan(rows); err != nil {
-		return kernel.RecoveryUnknown, err
-	}
-	if rows.Next() || rows.Err() != nil || !bytes.Equal(stored.command, command) {
+	if !bytes.Equal(stored.command, command) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	if _, err := stored.verify(scope, keys); err != nil {

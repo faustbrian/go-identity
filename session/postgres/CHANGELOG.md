@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read and verify the exact durable session acknowledgement inside a protected
+  SSO command's existing transaction, without changing the session checkpoint.
+
 - Persist and recover a signed provider-deletion session acknowledgement with
   its final, generation-bound checkpoint in the original command transaction.
 

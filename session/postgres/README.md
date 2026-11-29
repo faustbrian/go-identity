@@ -1447,6 +1447,12 @@ Retain all evidence keys used by live receipts. Observing or recovering the
 session receipt does not apply it to the provider's cascade or close any
 other consumer.
 
+The provider reconciler can use
+`ObserveSSOProviderDeletionAcknowledgementInWork` during its exact protected
+command, locking the immutable receipt while verifying its signature and
+scope in the caller's transaction. The reconciler still owns provider
+authority and any mutation of its own consumer ledger.
+
 The explicitly configured `NewRepositoryWithIssueAdmission` contributor also
 supports the closed `session.NewRevokeOneCommand` variant. Install the additive
 `RevokeOneMigrationSource` at a permanent version after the family history,
