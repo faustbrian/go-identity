@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in `SSORecoverySessionUseMigrationSource` and borrowed-Work helpers
+  for the exact original recovery-only session's one-use emergency disable.
+  Preserve its immutable evidence and historical reader; retain the actual
+  coordinator command and primary use time separately, without expiry renewal.
+  Rollback leaves the original usable; concurrent or repeated use is denied.
+
 - Consume an exact scoped SSO recovery browser through the existing borrowed
   transaction's pre-auth reserve/finalize transitions. Require its actual cookie,
   original origin and service-command binding without renewing expiry or
