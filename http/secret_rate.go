@@ -18,7 +18,7 @@ import (
 )
 
 // KeyedSecretRateConfig selects shared fixed rate.secret buckets for canonical
-// keyed and original-command operations. Shared must be a concurrency-safe native atomic
+// keyed and explicitly selected keyless operations. Shared must be a concurrency-safe native atomic
 // owner (PostgreSQL requires its additive atomic schema); no per-item fallback
 // exists. Shared and prompt concurrency-safe Now remain borrowed and must
 // outlive calls. Namespace/Key are immutable deployment rate identity, not
@@ -172,6 +172,23 @@ func (l *KeyedSecretRateLimiter) AdmitOriginalCommand(ctx context.Context, facts
 
 func (l *KeyedSecretRateLimiter) admitSecret(ctx context.Context, facts NetworkFacts, user identity.UserID, challenge string, lifetime time.Duration, command string) (AuthRateResult, error) {
 	return l.admitSecretBuckets(ctx, facts, user, challenge, lifetime, command, true, true)
+}
+
+// AdmitSCIMConnectionRotate charges one exact keyless browser rotation
+// attempt. It uses the shared trusted IP and tenant/actor secret budgets before
+// the native owner prepares a rotation. Each attempt receives a fresh debit
+// identity; that identity is never a domain command or exposed retry key.
+// There is no challenge, fallback or grant of organization authority.
+func (l *KeyedSecretRateLimiter) AdmitSCIMConnectionRotate(ctx context.Context, facts NetworkFacts, user identity.UserID) (AuthRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !ascii(string(user), 128, false) {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	attempt, err := identity.NewCommandID()
+	if err != nil {
+		return AuthRateResult{}, ErrRateUnavailable
+	}
+	correlation := l.digest("scim-connection-rotate-attempt", l.config.Namespace, string(facts.TenantID()), string(user), string(attempt))
+	return l.admitSecret(ctx, facts, user, "", 0, correlation)
 }
 
 // AdmitInspectionIP charges the canonical secret IP10/10m bucket before any

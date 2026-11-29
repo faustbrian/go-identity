@@ -151,7 +151,14 @@ Cancellation can deny continuation after a debit and does not prove refund.
 Known denial uses the longest exhausted delay, ceiling seconds clamped1..3600.
 Close after draining handlers; borrowed storage is never closed. Non-keyed secret
 flows, real password endpoint composition and the remaining rate profiles are
-still pending. Construction selects no routes or advertised capabilities.
+still pending except for the explicitly documented keyless profiles below.
+Construction selects no routes or advertised capabilities.
+
+`AdmitSCIMConnectionRotate(ctx, facts, authenticatedUser)` charges the same
+atomic IP and tenant/actor secret budgets once per attempt, including retries.
+No client idempotency key, domain command or challenge exists at this boundary;
+admit before native preparation, after validating the actual cookie actor and
+stored synchronizer. This admission grants no authority to rotate a bearer.
 
 ## Password-verification admission
 

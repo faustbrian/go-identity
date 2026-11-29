@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the stored-session synchronizer for browser SCIM bearer rotation and
+  charge each keyless attempt to the existing shared secret budgets.
+
 - Admit the existing stored-session synchronizer for the opt-in SCIM mapping
   update without admitting an explicit bearer or weakening its keyed policy.
 
