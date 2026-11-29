@@ -89,6 +89,7 @@ type referenceEnforcementActivationFixture struct {
 	crossover           *referenceEnforcementCrossoverFixture
 	recoveryOwnerSignin bool
 	afterRequired       func()
+	deactivation        bool
 }
 
 // Observe the actual selected policy at the genuine primary boundary; no test
@@ -646,6 +647,10 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 			t.Fatal("selected recovery-owner sign-in fixture unavailable")
 		}
 		fixture.afterRequired()
+	}
+	if fixture.deactivation {
+		f.proveOrdinaryEnforcementDeactivation(t, ctx, stores, request.Authentication)
+		return
 	}
 	f.proveEmergencyEnforcementDisable(t, ctx, stores, issue, issuer, fixture.recipient, request.Authentication)
 	if fixture.crossover != nil {

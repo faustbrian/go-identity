@@ -289,6 +289,7 @@ type signupGraphExtensions struct {
 	enforcementActivation          bool
 	enforcementCrossover           bool
 	enforcementRecoveryOwnerSignin bool
+	enforcementDeactivation        bool
 	breakGlassIssue                bool
 	impersonation                  bool
 	impersonationDirect            bool
@@ -3394,7 +3395,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixtureConfiguration.Organization = enforcementOrganization
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
 		if extensions.enforcementActivation {
-			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps, recoveryOwnerSignin: extensions.enforcementRecoveryOwnerSignin}
+			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps, recoveryOwnerSignin: extensions.enforcementRecoveryOwnerSignin, deactivation: extensions.enforcementDeactivation}
 			if extensions.enforcementCrossover {
 				fixture.activation.crossover = &referenceEnforcementCrossoverFixture{client: client, base: network.URL, origin: origin}
 			}
