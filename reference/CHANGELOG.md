@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose optional browser SCIM bearer rotation with original session CSRF
+  custody, shared secret rate admission and a one-time successor response.
+
 - Compose the optional browser SCIM mapping update using the graph's
   native managed connection, session synchronizer and administrative quota.
 

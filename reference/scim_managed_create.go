@@ -37,12 +37,20 @@ type HTTPManagedSCIMCreateConfiguration struct {
 	EnableTokenRevoke bool
 	// MappingUpdate opts into the separate cookie/CSRF mapping mutation.
 	MappingUpdate *ManagedSCIMMappingUpdateConfiguration
+	// Rotation opts into the separate browser-session bearer rotation.
+	Rotation *ManagedSCIMRotationConfiguration
 }
 
 // ManagedSCIMMappingUpdateConfiguration supplies the exact trusted HTTPS
 // Origins for the browser mapping route. The graph's ordinary cookie and
 // retained session synchronizer keys are reused; no separate key owner exists.
 type ManagedSCIMMappingUpdateConfiguration struct {
+	TrustedOrigins []identityhttp.Origin
+}
+
+// ManagedSCIMRotationConfiguration selects the exact HTTPS Origins allowed
+// to rotate a bearer using the graph's original browser session.
+type ManagedSCIMRotationConfiguration struct {
 	TrustedOrigins []identityhttp.Origin
 }
 
@@ -76,20 +84,29 @@ func (ManagedSCIMCreateAdminConfiguration) MarshalJSON() ([]byte, error) {
 func (c ManagedSCIMCreateAdminConfiguration) MarshalText() ([]byte, error) { return c.MarshalJSON() }
 
 type managedSCIMCreateState struct {
-	native   *scimpg.ManagedConnectionService
-	rate     *organizationhttp.AdminRateLimiter
-	ownsRate bool
-	limits   scim.Limits
-	maximum  time.Duration
-	revoke   bool
-	update   *scimpg.ManagedConnectionCookieUpdater
-	cookie   session.CookiePolicy
-	origins  []identityhttp.Origin
+	native        *scimpg.ManagedConnectionService
+	rate          *organizationhttp.AdminRateLimiter
+	ownsRate      bool
+	limits        scim.Limits
+	maximum       time.Duration
+	revoke        bool
+	update        *scimpg.ManagedConnectionCookieUpdater
+	cookie        session.CookiePolicy
+	origins       []identityhttp.Origin
+	rotation      *scimpg.ManagedConnectionCookieRotator
+	rotateOrigins []identityhttp.Origin
+	rotateRate    *identityhttp.KeyedSecretRateLimiter
 }
 
 func (m *managedSCIMCreateState) close() {
-	if m != nil && m.ownsRate {
+	if m == nil {
+		return
+	}
+	if m.ownsRate {
 		_ = m.rate.Close()
+	}
+	if m.rotateRate != nil {
+		_ = m.rotateRate.Close()
 	}
 }
 
@@ -110,13 +127,22 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		return nil, invalid
 	}
 	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration, revoke: n.EnableTokenRevoke}
-	if n.MappingUpdate != nil {
-		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_mapping_update"}
-		if c.Session == nil || len(n.MappingUpdate.TrustedOrigins) == 0 || len(n.MappingUpdate.TrustedOrigins) > 128 {
-			return nil, invalid
+	if n.MappingUpdate != nil || n.Rotation != nil {
+		field := "reference_http_managed_scim_mapping_update"
+		if n.MappingUpdate == nil {
+			field = "reference_http_managed_scim_rotation"
+		}
+		if c.Session == nil {
+			return nil, identity.InvalidInputError{Field: field}
 		}
 		state.cookie = c.Session.Native.Cookie
 		if _, err := state.cookie.DeletionAttributes(); err != nil {
+			return nil, identity.InvalidInputError{Field: field}
+		}
+	}
+	if n.MappingUpdate != nil {
+		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_mapping_update"}
+		if len(n.MappingUpdate.TrustedOrigins) == 0 || len(n.MappingUpdate.TrustedOrigins) > 128 {
 			return nil, invalid
 		}
 		state.update, err = scimpg.NewManagedConnectionCookieUpdater(native, c.Session.CSRFKeys)
@@ -125,24 +151,45 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		}
 		state.origins = slices.Clone(n.MappingUpdate.TrustedOrigins)
 	}
+	if n.Rotation != nil {
+		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_rotation"}
+		if len(n.Rotation.TrustedOrigins) == 0 || len(n.Rotation.TrustedOrigins) > 128 {
+			return nil, invalid
+		}
+		state.rotation, err = scimpg.NewManagedConnectionCookieRotator(native, c.Session.CSRFKeys)
+		if err != nil {
+			return nil, invalid
+		}
+		state.rotateOrigins = slices.Clone(n.Rotation.TrustedOrigins)
+	}
 	if httpOrg != nil && httpOrg.admin != nil {
 		if n.AdminRate != nil {
 			return nil, invalid
 		}
 		state.rate = httpOrg.admin
-		return state, nil
+	} else {
+		if n.AdminRate == nil {
+			return nil, invalid
+		}
+		state.rate, err = organizationhttp.NewAdminRateLimiter(organizationhttp.AdminRateConfig{
+			Shared: s.httpRate.backend, Namespace: n.AdminRate.Namespace, Key: n.AdminRate.Key, Now: time.Now,
+			Denied: n.AdminRate.Denied, MaximumDuration: c.HTTPRate.MaximumDuration,
+		})
+		if err != nil {
+			return nil, invalid
+		}
+		state.ownsRate = true
 	}
-	if n.AdminRate == nil {
-		return nil, invalid
+	if state.rotation != nil {
+		state.rotateRate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
+			Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
+			Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
+		})
+		if err != nil {
+			state.close()
+			return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_rotation"}
+		}
 	}
-	state.rate, err = organizationhttp.NewAdminRateLimiter(organizationhttp.AdminRateConfig{
-		Shared: s.httpRate.backend, Namespace: n.AdminRate.Namespace, Key: n.AdminRate.Key, Now: time.Now,
-		Denied: n.AdminRate.Denied, MaximumDuration: c.HTTPRate.MaximumDuration,
-	})
-	if err != nil {
-		return nil, invalid
-	}
-	state.ownsRate = true
 	return state, nil
 }
 
@@ -174,5 +221,13 @@ func (s *Server) managedSCIMMappingUpdateFeature(network identityhttp.NetworkCon
 		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.origins,
 		Updater: selected.update, AdminRate: selected.rate,
 		Limits: selected.limits, MaximumDuration: selected.maximum,
+	})
+}
+
+func (s *Server) managedSCIMRotationFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
+	selected := s.state.features.httpManagedSCIMCreate
+	return scimhttp.NewManagedRotationFeature(scimhttp.ManagedRotationConfig{
+		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.rotateOrigins,
+		Rotator: selected.rotation, SecretRate: selected.rotateRate, MaximumDuration: selected.maximum,
 	})
 }

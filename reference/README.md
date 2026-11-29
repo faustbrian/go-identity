@@ -599,6 +599,16 @@ The native transaction changes only that mapping profile and returns the
 redacted successor. It does not rotate the bearer or rewrite existing
 directory records. Omit `MappingUpdate` to expose no route or OpenAPI entry.
 
+Set `HTTPManagedSCIMCreate.Rotation` with trusted HTTPS Origins to select
+`POST /v1/scim/connection-rotate`. Send the original administrator session
+cookie, matching Origin, `X-CSRF-Token` and only `connectionID` plus
+`expectedVersion` in JSON. The path uses the graph's existing native
+connection owner and shared secret quota, not the administrative quota.
+No Authorization header or client idempotency key is accepted. The confirmed
+original response alone returns the replacement bearer and its nonsecret
+`tokenID`, alongside the redacted successor and the old bearer's revoked
+disposition. An exact retry does not reveal the replacement again.
+
 ## Optional session cache
 
 Set `Session.Cache` to `SessionCacheConfiguration{Codec: ..., Valkey: ...}` to

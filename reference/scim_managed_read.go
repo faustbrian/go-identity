@@ -136,6 +136,13 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 			}
 			appendManaged(update)
 		}
+		if f.httpManagedSCIMCreate.rotation != nil {
+			rotation, err := s.managedSCIMRotationFeature(network)
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_rotation"}
+			}
+			appendManaged(rotation)
+		}
 	}
 	if f.httpManagedSCIMUsers != nil {
 		users, err := s.managedSCIMUsersOperations(network)
