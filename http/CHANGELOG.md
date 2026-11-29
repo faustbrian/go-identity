@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the exact stored-session synchronizer for opt-in managed SCIM deletion
+  without changing its administrator permission, quota, or keyless repeat policy.
+
 - Route only selected SCIM Schema and ResourceType catalog GETs, forwarding
   exact item targets without decoding aliases or widening CORS.
 

@@ -445,7 +445,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		}
 		// These browser SCIM mutations fence the original stored synchronizer
 		// in native Work. Neither admits separate age, Referer or bearer modes.
-		if (r.OperationID == "identity.scim.connection-update" || r.OperationID == "identity.scim.connection-rotate") &&
+		if (r.OperationID == "identity.scim.connection-update" || r.OperationID == "identity.scim.connection-rotate" || r.OperationID == "identity.scim.connection-delete") &&
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}

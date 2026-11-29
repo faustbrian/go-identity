@@ -43,7 +43,6 @@ func TestSCIMConnectionRotateSelectsOnlyExactStoredSynchronizer(t *testing.T) {
 		{"independent age", operation, identityhttp.CSRFPolicy{Mode: stored.Mode, TokenHeader: stored.TokenHeader, TokenMaximumAge: time.Minute, RefererFallback: stored.RefererFallback}, false},
 		{"referer fallback", operation, identityhttp.CSRFPolicy{Mode: stored.Mode, TokenHeader: stored.TokenHeader, RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS}, false},
 		{"create not widened", "identity.scim.connection-create", stored, false},
-		{"delete not widened", "identity.scim.connection-delete", stored, false},
 		{"reconcile not widened", "identity.scim.connection-reconcile", stored, false},
 		{"token revoke not widened", "identity.scim.connection-token-revoke", stored, false},
 	} {
