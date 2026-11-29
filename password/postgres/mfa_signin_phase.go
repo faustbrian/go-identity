@@ -165,6 +165,9 @@ func (p *signinMFAChallengePhase) ApplyFeature(ctx context.Context, w kernel.Wor
 	if err := p.checkTime(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err := p.service.RequireSigninPolicy(ctx, w, p, c, p.recipient.User.ID); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	f, _ := c.PasswordSigninFeature()
 	b := f.Binding
 	s := p.service
@@ -277,7 +280,17 @@ func (p *signinMFAChallengePhase) CheckFeatureCommit(ctx context.Context, w kern
 		return err
 	}
 	scope, _ := p.continuation.Bindings()
-	return mfapg.RequirePasswordSigninFactorMethods(ctx, w, p, c, p.recipient.User.ID, scope.FactorVersion, scope.AllowedMethods)
+	if err := mfapg.RequirePasswordSigninFactorMethods(ctx, w, p, c, p.recipient.User.ID, scope.FactorVersion, scope.AllowedMethods); err != nil {
+		return err
+	}
+	if p.service.c.SigninPolicy == nil {
+		return nil
+	}
+	if err := p.service.RequireSigninPolicy(ctx, w, p, c, p.recipient.User.ID); err != nil {
+		return err
+	}
+	// Policy IO must not extend the original browser or primary deadline.
+	return p.checkTime(ctx, w)
 }
 func (p *signinMFAChallengePhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	if p == nil || p.service == nil || ctx == nil {

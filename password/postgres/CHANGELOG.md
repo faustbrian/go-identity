@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add optional `SigninConfig.SigninPolicy` admission before native password
+  effects and after audit/outbox persistence at final commit. The trusted,
+  synchronous adapter receives only borrowed primary SELECT/time operations
+  and the actual selected tenant/user. Its detached intent distinguishes SFA,
+  challenge, bound TOTP and other MFA without treating a candidate as proof.
+  `SigninService.RequireSigninPolicy`
+  reuses that same selection for exact password-primary MFA completion;
+  foreign scopes and supplied typed-nil policies deny. Omission preserves
+  existing email, username, phone and bearer behavior. No policy storage or
+  enforcement implementation is selected implicitly.
+
 - Authenticate the original password and session for typed account unlink
   without admitting it as an email or generic feature operation. Install the
   optional forward unlink proof history before enabling protected consumption.

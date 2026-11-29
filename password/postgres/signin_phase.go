@@ -40,6 +40,7 @@ type signinPhase struct {
 	replacement      primitive.EncodedHash
 	hashPolicy       primitive.Policy
 	factorVersion    uint64
+	signinPolicy     PasswordSigninPolicy
 }
 
 var _ kernel.FeatureExecutionContributor = (*signinPhase)(nil)
@@ -128,6 +129,9 @@ func (p *signinPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identit
 		return identity.FeatureReceipt{}, password.ErrPasswordWork
 	}
 	if err := p.checkTime(ctx, w); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := RequirePasswordSigninPolicy(ctx, w, p, c, p.signinPolicy, p.recipient.User.ID); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	// Directory and kernel predecessor locks precede material. Rehash reserves
@@ -230,9 +234,19 @@ func (p *signinPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, com
 		return err
 	}
 	if p.factorVersion != 0 {
-		return mfapg.RequirePasswordSigninFactors(ctx, w, p, command, p.recipient.User.ID, p.factorVersion, false)
+		if err := mfapg.RequirePasswordSigninFactors(ctx, w, p, command, p.recipient.User.ID, p.factorVersion, false); err != nil {
+			return err
+		}
 	}
-	return nil
+	if p.signinPolicy == nil {
+		return nil
+	}
+	if err := RequirePasswordSigninPolicy(ctx, w, p, command, p.signinPolicy, p.recipient.User.ID); err != nil {
+		return err
+	}
+	// The transaction and the original browser proof have independent
+	// deadlines. A successful primary policy read may cross the latter.
+	return p.checkTime(ctx, w)
 }
 
 func (p *signinPhase) checkTime(ctx context.Context, w kernel.Work) error {

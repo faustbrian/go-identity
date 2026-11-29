@@ -51,6 +51,10 @@ import (
 // Hash upgrades are atomic with original signin. Other-factor continuation
 // remains in development and must be denied by the selected single-factor policy.
 type SigninConfig struct {
+	// SigninPolicy optionally fences additional selected-user admission in
+	// protected Apply and final commit. Omission preserves existing behavior;
+	// supplied typed-nil adapters are invalid. It is borrowed, not owned.
+	SigninPolicy PasswordSigninPolicy
 	// Transport defaults to cookie plus synchronizer. BearerSignin explicitly
 	// selects email/password SFA with known-empty native MFA authority, no
 	// cookie policy and no CSRFKey. Username, Phone and MFA continuations are
@@ -106,6 +110,9 @@ var _ password.SigninService = (*SigninService)(nil)
 // authorization, password, pre-auth, session/CSRF, audit and lifecycle histories
 // before use. Zero, absent keys and inconsistent profiles return ErrPasswordWork.
 func NewSigninService(pool *database.Pool, c SigninConfig) (*SigninService, error) {
+	if typedNilPasswordSigninPolicy(c.SigninPolicy) {
+		return nil, password.ErrPasswordWork
+	}
 	if c.Transport != password.CookieSignin && c.Transport != password.BearerSignin || c.Transport == password.BearerSignin && (c.Username != nil || c.Phone != nil || c.CSRFKey != (session.CSRFKey{}) || c.Issuance.Cookie != (session.CookiePolicy{})) {
 		return nil, password.ErrPasswordWork
 	}
@@ -464,7 +471,7 @@ func (s *SigninService) Signin(ctx context.Context, r password.SigninRequest) (o
 	if err != nil {
 		return out, password.ErrPasswordWork
 	}
-	phase := &signinPhase{operation: op, expected: command, effect: s.effect, recipient: recipient, material: observation.last, request: r, flow: flow, flowKey: key, record: signed, verificationKeys: s.c.VerificationKeys, admission: admission, maximumHashBytes: int(s.c.Repository.HashPolicy.Limits().EncodedHashBytes), upgrade: upgrade, replacement: replacement, hashPolicy: s.c.Repository.HashPolicy, factorVersion: factorVersion}
+	phase := &signinPhase{operation: op, expected: command, effect: s.effect, recipient: recipient, material: observation.last, request: r, flow: flow, flowKey: key, record: signed, verificationKeys: s.c.VerificationKeys, admission: admission, maximumHashBytes: int(s.c.Repository.HashPolicy.Limits().EncodedHashBytes), upgrade: upgrade, replacement: replacement, hashPolicy: s.c.Repository.HashPolicy, factorVersion: factorVersion, signinPolicy: s.c.SigninPolicy}
 	phase.username = usernameRecord
 	coordinator, registry, err := s.coordinator(phase)
 	if err != nil {
