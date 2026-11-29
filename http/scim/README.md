@@ -1,5 +1,20 @@
 # SCIM HTTP
 
+## Rotate one managed provisioning bearer
+
+Select `NewManagedRotationFeature` for `POST /v1/scim/connection-rotate`.
+Use the existing native cookie rotator, ordinary session cookie, exact trusted
+HTTPS Origin, `X-CSRF-Token` and shared secret quota. Supply only
+`connectionID` and `expectedVersion` in JSON. There is no Authorization header,
+client idempotency key or alternate request channel.
+
+The first confirmed commit returns the redacted successor connection,
+`previousBearerDisposition: "revoked"`, and a new `bearer` paired with its
+nonsecret `tokenID`. The old bearer stops working without an overlap period.
+Save the new pair with the connection version. An exact retry or committed
+recovery returns only the redacted connection and disposition; it never
+recreates a lost bearer. Existing directory records are not changed.
+
 ## Update a managed connection's mappings
 
 Select `NewManagedMappingUpdateFeature` to mount only

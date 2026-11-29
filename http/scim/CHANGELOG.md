@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into browser SCIM bearer rotation with the stored session synchronizer,
+  shared secret quota, exact native command and one-time successor disclosure.
+
 - Opt into cookie-authenticated SCIM mapping updates with exact Origin,
   the original stored synchronizer and keyed native replay.
 

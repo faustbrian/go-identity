@@ -112,69 +112,23 @@ type managedMappingUpdateInput struct {
 }
 
 func newManagedMappingUpdateHandler(c ManagedMappingUpdateConfig, cookie string, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	network, err := identityhttp.NewNetworkResolver(c.Network)
-	if err != nil {
-		return nil, err
-	}
-	limits := c.Network.Limits
-	limits.MaximumBodyBytes = min(limits.MaximumBodyBytes, managedMappingUpdateMaximumBytes)
-	limits.MaximumDecodedBytes = min(limits.MaximumDecodedBytes, managedMappingUpdateMaximumBytes)
-	decoder, err := identityhttp.NewRequestDecoder(limits)
-	if err != nil {
-		return nil, err
-	}
-	origin, err := identityhttp.NewOriginGuard(identityhttp.OriginGuardConfig{
-		Network: network, TrustedOrigins: c.TrustedOrigins, RefererFallback: identityhttp.RefererFallbackDeny,
-	})
-	if err != nil {
-		return nil, err
-	}
-	csrf, err := identityhttp.NewCSRFDecoder(identityhttp.CSRFDecoderConfig{Origins: origin, FormField: "csrf_token"})
+	ingress, err := newManagedBrowserIngress(c.Network, c.TrustedOrigins, cookie, managedMappingUpdateMaximumBytes)
 	if err != nil {
 		return nil, err
 	}
 	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[managedMappingUpdateInput]{
-		MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: managedMappingUpdateReject,
+		MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: managedBrowserMutationReject,
 		Decode: func(r *http.Request) (in managedMappingUpdateInput, err error) {
-			if r.URL.Path != managedMappingUpdatePath || r.URL.EscapedPath() != r.URL.Path {
-				return in, managedReadFailure{status: http.StatusNotFound, code: "not_found"}
-			}
-			if r.Method != http.MethodPost {
-				return in, managedReadFailure{status: http.StatusMethodNotAllowed, code: "method_not_allowed"}
-			}
-			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
-				return in, identityhttp.ErrInvalidInput
-			}
-			in.facts, err = network.Resolve(r)
+			browser, err := ingress.read(r, managedMappingUpdatePath, identityhttp.HeaderRequired)
 			if err != nil {
 				return in, err
 			}
-			if in.facts.Scheme() != "https" || in.facts.Realm() != identityhttp.RealmTenant {
-				return in, identity.ForbiddenError{}
-			}
-			if _, err := origin.CheckBound(r, identityhttp.Origin(in.facts.Origin())); err != nil {
-				return in, identity.ForbiddenError{}
-			}
-			if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
-				return in, identityhttp.ErrInvalidInput
-			}
-			in.request.IdempotencyKey, _, err = decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil {
-				return in, identityhttp.ErrInvalidInput
-			}
-			in.request.Authentication.Bearer, _, err = decoder.CookieBearer(r, cookie, identityhttp.HeaderRequired)
-			if err != nil {
-				return in, managedReadFailure{status: http.StatusUnauthorized, code: "unauthenticated"}
-			}
-			in.request.Authentication.TenantID = in.facts.TenantID()
-			if err := decodeManagedMappingUpdate(r, decoder, c.Limits, &in.request); err != nil {
+			in.facts, in.request.Authentication, in.request.IdempotencyKey = browser.facts, browser.authentication, browser.key
+			if err := decodeManagedMappingUpdate(r, ingress.decoder, c.Limits, &in.request); err != nil {
 				return in, err
 			}
-			in.csrf, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
-			if err != nil {
-				return in, identity.ForbiddenError{}
-			}
-			return in, nil
+			in.csrf, err = ingress.synchronizer(r)
+			return in, err
 		},
 		Authenticate: func(r *http.Request, in managedMappingUpdateInput) (managedMappingUpdateInput, error) {
 			var err error
@@ -218,17 +172,6 @@ func newManagedMappingUpdateHandler(c ManagedMappingUpdateConfig, cookie string,
 			managedReadWrite(w, http.StatusOK, response)
 		},
 	})
-}
-
-func managedMappingUpdateReject(w http.ResponseWriter, r *http.Request, err error) {
-	var failure managedReadFailure
-	if errors.As(err, &failure) && failure.status == http.StatusUnauthorized {
-		// Unlike other managed routes this profile must not advertise Bearer
-		// authentication for a missing or malformed browser cookie.
-		managedReadWrite(w, http.StatusUnauthorized, []byte(`{"error":"unauthenticated"}`))
-		return
-	}
-	managedMutationReject(w, r, err)
 }
 
 func decodeManagedMappingUpdate(r *http.Request, decoder *identityhttp.RequestDecoder, limits scim.Limits, out *scimpostgres.ConnectionUpdateRequest) error {
