@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow opt-in managed SCIM bearer revocation with an explicit administrator
+  session bearer without changing the cookie, repeat, or rate policies.
+
 - Select cookie session refresh with its original session-bound synchronizer,
   exact Origin and no credential-channel or Referer fallback.
 

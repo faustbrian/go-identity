@@ -369,6 +369,11 @@ the user from the actual current authenticated session; this method does not
 authenticate, authorize creation or accept a caller-selected operation ID.
 It selects no SCIM route, CSRF profile, credential issuance or persistence.
 
+`AdmitSCIMConnectionTokenRevoke(ctx, facts, authenticatedUser)` uses those
+same budgets for exactly `identity.scim.connection-token-revoke`. It audits
+that operation on denial, charges exact retries, and grants no authority to
+withdraw a credential.
+
 `organization/postgres.OperationService` implements `Service` directly. No
 application organization store, command journal, transaction adapter or identity
 engine is required. The transport authenticates once for current actor-rate

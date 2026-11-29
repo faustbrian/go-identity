@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge exact managed SCIM token revocation to the existing atomic admin
+  quota and retain its own operation in the denial audit.
+
 - Add exact direct impersonation-start admission on the existing atomic
   administrative quota. Preserve shared actor, tenant and trusted full-IP
   budgets, fresh attempt charges, exact denial auditing and bounded retry hints

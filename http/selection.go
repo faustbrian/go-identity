@@ -437,11 +437,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
-		// Managed SCIM Create can select the native explicit bearer session.
-		// Its HTTP owner must reject ambient cookie authority; this exact
-		// alternative does not change the catalogued cookie synchronizer,
-		// keyed request custody, or administrative rate policy.
-		if r.OperationID == "identity.scim.connection-create" && r.CSRFOrigin.Mode == CSRFNone {
+		// Managed SCIM Create and exact bearer revocation may select explicit
+		// administrator session bearers. Their handlers reject ambient cookie
+		// authority; neither operation changes canonical custody or rate policy.
+		if (r.OperationID == "identity.scim.connection-create" || r.OperationID == "identity.scim.connection-token-revoke") && r.CSRFOrigin.Mode == CSRFNone {
 			csrfMatches = true
 		}
 		// These selected organization mutations also admit strict bearer-only
