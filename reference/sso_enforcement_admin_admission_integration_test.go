@@ -52,6 +52,7 @@ type referenceEnforcementAdminFixture struct {
 	epoch            uint64
 	proven           bool
 	breakGlass       *referenceBreakGlassFixture
+	activation       *referenceEnforcementActivationFixture
 }
 
 func (f *referenceEnforcementAdminFixture) createOrganization(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, cookies []*http.Cookie, csrf string) {
@@ -64,19 +65,8 @@ func (f *referenceEnforcementAdminFixture) createOrganization(t *testing.T, ctx 
 	// The active graph deliberately selects MFA, which the existing reference
 	// organization profile does not admit. Install only native organization
 	// schema and use its independently selected genuine single-factor owner.
-	for _, source := range []migrations.Source{
-		organizationpg.MigrationSource{Version: 1},
-		organizationpg.CredentialAuthorityMigrationSource{Version: 2},
-	} {
-		steps, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal("load native organization predecessor schema", err)
-		}
-		for _, step := range steps {
-			if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-				t.Fatal("install native organization predecessor schema", err)
-			}
-		}
+	if f.activation == nil {
+		installReferenceEnforcementOrganization(t, ctx, stores)
 	}
 	port := referenceRoleBindingSource(t, stores, f.configuration)
 	id, err := identity.NewSubjectID()
@@ -134,6 +124,24 @@ func (f *referenceEnforcementAdminFixture) createOrganization(t *testing.T, ctx 
 			t.Fatal("live single-factor owner returned enforcement admission", err)
 		}
 	})
+}
+
+func installReferenceEnforcementOrganization(t *testing.T, ctx context.Context, stores liveStores) {
+	t.Helper()
+	for _, source := range []migrations.Source{
+		organizationpg.MigrationSource{Version: 1},
+		organizationpg.CredentialAuthorityMigrationSource{Version: 2},
+	} {
+		steps, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal("load native organization predecessor schema", err)
+		}
+		for _, step := range steps {
+			if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("install native organization predecessor schema", err)
+			}
+		}
+	}
 }
 
 // The fixture owns one immutable ACL snapshot and its actual activation
@@ -213,6 +221,11 @@ func (f *referenceEnforcementAdminFixture) proveAdmission(t *testing.T, ctx cont
 	}
 	if f.breakGlass != nil {
 		f.proveBreakGlassIssue(t, ctx, stores, cookie, csrf)
+		f.proven = true
+		return
+	}
+	if f.activation != nil {
+		f.proveEnforcementActivation(t, ctx, stores, authenticated, cookie, csrf)
 		f.proven = true
 		return
 	}

@@ -286,6 +286,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 type signupGraphExtensions struct {
 	passwordMFALatePolicy         *referencePasswordMFALatePolicy
 	enforcementAdminAdmission     bool
+	enforcementActivation         bool
 	breakGlassIssue               bool
 	impersonation                 bool
 	impersonationDirect           bool
@@ -1639,6 +1640,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedGroupsDelete {
 		configureReferenceSCIMManagedGroupsDelete(&c)
 	}
+	if extensions.enforcementActivation {
+		if c.PasswordSignin == nil {
+			t.Fatal("required SSO fixture has no actual password owner")
+		}
+		c.PasswordSignin.Native.SigninPolicy = ssopg.EnforcementSigninPolicy{}
+	}
 	var stores reference.StoreSet
 	var err error
 	if proxyPreview != nil && proxyPreview.maintenance {
@@ -1813,6 +1820,11 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if extensions.enforcementActivation {
+		// Organization storage references the identity schema installed above.
+		// A selected policy needs membership before the first login.
+		installReferenceEnforcementOrganization(t, ctx, f)
 	}
 	if proxyPreview != nil && proxyPreview.maintenance {
 		stores = proxyPreview.activateMaintenancePreview(t, ctx, c, deps)
@@ -3374,6 +3386,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixtureConfiguration := c
 		fixtureConfiguration.Organization = enforcementOrganization
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
+		if extensions.enforcementActivation {
+			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps}
+		}
 		if extensions.breakGlassIssue {
 			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
 		}
@@ -3381,6 +3396,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		ctx = context.WithValue(ctx, referenceEnforcementAdminContextKey{}, fixture)
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			fixture.createOrganization(t, ctx, f, features, cookies, csrf)
+			if fixture.activation != nil {
+				fixture.prepareEnforcementProvider(t, ctx, f, features)
+				recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "enforcement-recipient")
+				fixture.activation.recipient = recipient.user
+				sessions, err := features.Sessions()
+				if err != nil {
+					t.Fatal(err)
+				}
+				actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+				fixture.addEnforcementMember(t, ctx, f, actor.auth, recipient.user)
+			}
 			if fixture.breakGlass != nil {
 				recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "break-glass-recipient")
 				fixture.breakGlass.recipient = recipient.user
