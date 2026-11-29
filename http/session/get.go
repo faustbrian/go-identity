@@ -121,7 +121,12 @@ type readDeliveryKey struct{}
 type readDelivery struct {
 	valid                        func() bool
 	committed, refused, rendered bool
+	sessionVersion               string
+	refusal                      []byte
+	status                       int
 }
+
+const sessionVersionHeader = "X-Session-Version"
 
 func (d *readDelivery) current() (valid bool) {
 	// A failing trusted clock must deny delivery, not panic again while the
@@ -241,6 +246,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+				state.delivery.sessionVersion = strconv.FormatUint(spec.Version, 10)
 				eligible := state.result.RefreshEligibleAt.UTC()
 				principal := state.principal
 				out = GetResponse{Authenticated: true, Principal: &principal, Session: &Session{ID: spec.SessionID, IssuedAt: spec.IssuedAt.UTC(), LastActivityAt: spec.LastActivityAt.UTC(), ExpiresAt: lifetime.ExpiresAt.UTC(), AbsoluteExpiresAt: lifetime.AbsoluteExpiresAt.UTC()}, NeedsRefresh: state.result.NeedsRefresh, RefreshEligibleAt: &eligible}
@@ -440,13 +446,16 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 		// Header maps permit noncanonical keys. Remove every spelling before
 		// establishing the single reviewed policy at the actual commit edge.
 		for name := range w.Header() {
-			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") {
+			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, sessionVersionHeader) {
 				delete(w.Header(), name)
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if delivery != nil && delivery.committed && !delivery.refused && delivery.sessionVersion != "" {
+			w.Header().Set(sessionVersionHeader, delivery.sessionVersion)
+		}
 		for _, cookie := range allowedCookies() {
 			if cookie != "" {
 				w.Header().Add("Set-Cookie", cookie)
@@ -463,6 +472,10 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 				w.Header().Del("Content-Length")
 			}
 			delivery.committed = true
+			delivery.status = status
+			if status != http.StatusOK {
+				delivery.sessionVersion = ""
+			}
 		}
 		protect()
 		return status
@@ -483,7 +496,11 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 				if delivery != nil && delivery.refused {
 					if !delivery.rendered {
 						delivery.rendered = true
-						if _, err := next([]byte("{\"error\":\"unavailable\"}\n")); err != nil {
+						fallback := delivery.refusal
+						if len(fallback) == 0 {
+							fallback = []byte("{\"error\":\"unavailable\"}\n")
+						}
+						if _, err := next(fallback); err != nil {
 							return 0, err
 						}
 					}

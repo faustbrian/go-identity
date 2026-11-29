@@ -1,5 +1,20 @@
 # Session HTTP integration
 
+## Opt-in cookie refresh
+
+`NewRefreshOperation` adds only `POST /v1/session/refresh`. Use the
+authenticated `GET /v1/session/get` response's `X-Session-Version` as the
+JSON `expectedVersion`. Send the original host-only session cookie, exact
+HTTPS Origin and the current `X-CSRF-Token`. Do not send Authorization, a
+query string or Idempotency-Key.
+
+Configure the primary reader and its native rotation executor, the retained
+synchronizer keys and the current issuance key. Do not use a positive read
+cache that can continue accepting the old credential. Only a new confirmed
+commit returns the replacement session and synchronizer cookies. Deferred,
+stale and ambiguous requests return neither; an available original command
+ID is only a locator for the native current-authorized recovery API.
+
 An optional Go 1.27 module. Importing `identity/http` does not import this module
 or the session implementation. This checkpoint owns session-read and self-signout
 handlers, not the full session transport, feature/router/OpenAPI composition or

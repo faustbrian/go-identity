@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit cookie-only session refresh with a current-version
+  precondition, exact origin and synchronizer validation, and
+  commit-gated replacement cookies. Authenticated session reads include
+  the safe decimal version header.
+
 - Independently opt into administrator revoke-all with only the original
   HTTPS session cookie, exact mapped Origin and stored synchronizer. Charge
   the shared administrative quota after authorization and return the exact

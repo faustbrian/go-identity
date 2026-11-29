@@ -59,6 +59,12 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 		statuses = append(statuses, "403", "409")
 	}
 	responses := map[string]any{"200": response(success)}
+	if !logout {
+		responses["200"].(map[string]any)["headers"] = map[string]any{sessionVersionHeader: map[string]any{
+			"description": "Exact decimal current version, present only for the authenticated primary session projection. Use as the expectedVersion for an explicitly selected refresh.",
+			"schema":      map[string]any{"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+		}}
+	}
 	for _, status := range statuses {
 		responses[status] = response(errorSchema)
 	}
