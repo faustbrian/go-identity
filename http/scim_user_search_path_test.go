@@ -11,10 +11,18 @@ import (
 )
 
 func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedUserSearch(t *testing.T) {
-	const path = "/scim/v2/Users/.search"
+	assertRouterSCIMSearchEnvelope(t, "/scim/v2/Users/.search", "identity.scim.user-search")
+}
+
+func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedGroupSearch(t *testing.T) {
+	assertRouterSCIMSearchEnvelope(t, "/scim/v2/Groups/.search", "identity.scim.group-search")
+}
+
+func assertRouterSCIMSearchEnvelope(t *testing.T, path, operation string) {
+	t.Helper()
 	policy := routerPolicy()
 	maximum := int(policy.Network.Limits.MaximumBodyBytes)
-	search := scimUserOperation(t, "identity.scim.user-search", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	search := scimUserOperation(t, operation, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/scim+json")
 		if r.Header.Get("Content-Encoding") != "" {
 			w.WriteHeader(http.StatusUnsupportedMediaType)
@@ -45,7 +53,7 @@ func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedUserSearch(t *testing.T) {
 		{"selected stream overflow", "POST", path, selected, "", -1, maximum + 1, 413},
 		{"unselected", "POST", path, unselected, "gzip", 1, 1, 400},
 		{"wrong method", "PUT", path, selected, "gzip", 1, 1, 400},
-		{"alias", "POST", "/scim/v2/Users/%2esearch", selected, "gzip", 1, 1, 400},
+		{"alias", "POST", strings.TrimSuffix(path, ".search") + "%2esearch", selected, "gzip", 1, 1, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := corsRequest(tc.method, tc.path, "")
@@ -60,15 +68,23 @@ func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedUserSearch(t *testing.T) {
 				t.Fatalf("status %d, want %d", w.Code, tc.want)
 			}
 			if tc.want != 400 && w.Header().Get("Content-Type") != "application/scim+json" {
-				t.Fatal("User Search did not retain the SCIM error envelope")
+				t.Fatal("Selected Search did not retain the SCIM error envelope")
 			}
 		})
 	}
 }
 
 func TestRouterUserSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
-	const path = "/scim/v2/Users/.search"
-	search := scimUserOperation(t, "identity.scim.user-search", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	assertRouterSCIMSearchTrailers(t, "/scim/v2/Users/.search", "identity.scim.user-search")
+}
+
+func TestRouterGroupSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
+	assertRouterSCIMSearchTrailers(t, "/scim/v2/Groups/.search", "identity.scim.group-search")
+}
+
+func assertRouterSCIMSearchTrailers(t *testing.T, path, operation string) {
+	t.Helper()
+	search := scimUserOperation(t, operation, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return

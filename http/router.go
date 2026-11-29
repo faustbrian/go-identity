@@ -137,7 +137,9 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 			key := op.Route.Method + " " + path
 			selected[key] = op.Record
 			switch op.Record.OperationID {
-			case "identity.scim.bulk", "identity.scim.service-provider-config", "identity.scim.user-list", "identity.scim.user-create", "identity.scim.user-search", "identity.scim.group-list", "identity.scim.group-create":
+			case "identity.scim.bulk", "identity.scim.service-provider-config",
+				"identity.scim.user-list", "identity.scim.user-create", "identity.scim.user-search",
+				"identity.scim.group-list", "identity.scim.group-create", "identity.scim.group-search":
 				scimRoutes[key] = true
 			}
 		}
@@ -294,7 +296,8 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routerDeny(w, r, http.StatusNotFound, "not_found")
 		return
 	}
-	userSearch := selectedSCIM && owned.Method == http.MethodPost && owned.URL.Path == "/scim/v2/Users/.search"
+	searchPath := owned.URL.Path == "/scim/v2/Users/.search" || owned.URL.Path == "/scim/v2/Groups/.search"
+	scimSearch := selectedSCIM && owned.Method == http.MethodPost && searchPath
 	var body *routerBody
 	if owned.Body != nil && owned.Body != http.NoBody {
 		maximum := int64(h.network.decoder.limits.MaximumBodyBytes)
@@ -302,7 +305,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			maximum = scimBulkStreamBytes
 		}
 		body = &routerBody{ReadCloser: http.MaxBytesReader(w, owned.Body, maximum), ctx: ctx}
-		if userSearch {
+		if scimSearch {
 			// net/http may populate trailers only when the original body reaches
 			// EOF. Request.Clone does not preserve that late assignment.
 			body.trailers = &r.Trailer
@@ -319,7 +322,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		create := owned.Method == http.MethodPost && (owned.URL.Path == "/scim/v2/Users" || owned.URL.Path == "/scim/v2/Groups")
 		prefix, _ := scimResourcePath(owned.URL.Path)
 		update := prefix != "" && (owned.Method == http.MethodPut || owned.Method == http.MethodPatch)
-		if selectedSCIM && ctx.Err() == nil && (create || userSearch || update) {
+		if selectedSCIM && ctx.Err() == nil && (create || scimSearch || update) {
 			routerSCIMBodyTooLarge(w)
 			return
 		}
