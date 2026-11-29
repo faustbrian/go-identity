@@ -32,6 +32,16 @@ owns raw header/read/write/shutdown limits. Handlers and borrowed dependencies
 must remain alive until serving is drained; this feature starts no goroutines
 and does not close their stores.
 
+## Workload access exchange
+
+Select `NewFeatureWithWorkloadExchange` with `Token` enabled and a native
+service configured for workload exchange. It adds RFC 8693 to the same Basic
+token route, with opaque workload access as the only source and one exact
+resource or audience. The native issuer owns scope, lineage and expiry. Only
+exchange responses include `issued_token_type`. The default constructor does
+not accept or advertise the grant. This constructor does not select human,
+API-key, private exchange or device flows.
+
 ## Device authorization
 
 Use `NewFeaturesWithDevice` to select the native device service and normal

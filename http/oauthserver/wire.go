@@ -2,11 +2,17 @@ package oauthserverhttp
 
 import (
 	"encoding/json"
+	"maps"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	oauth "github.com/faustbrian/go-oauth-server"
 )
 
 func operationWire(action string, first bool) *identityhttp.WireOperation {
+	return operationWireSelected(action, first, credentialsGrantProfile)
+}
+
+func operationWireSelected(action string, first bool, profile tokenGrantProfile) *identityhttp.WireOperation {
 	text := func(maximum int) any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": maximum}
 	}
@@ -15,13 +21,31 @@ func operationWire(action string, first bool) *identityhttp.WireOperation {
 	}
 	request := object([]string{"token"}, map[string]any{"token": text(2048), "token_type_hint": text(128)})
 	result := any(nil)
+	selectedExchange := action == "token" && profile == workloadExchangeGrantProfile
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})
-		result = object([]string{"access_token", "token_type", "expires_in", "scope"}, map[string]any{
+		resultFields := map[string]any{
 			"access_token": map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "readOnly": true},
 			"token_type":   map[string]any{"const": "Bearer"}, "expires_in": map[string]any{"type": "integer", "minimum": 0, "maximum": 300}, "scope": text(8192),
-		})
+		}
+		resultFieldsRequired := []string{"access_token", "token_type", "expires_in", "scope"}
+		result = object(resultFieldsRequired, resultFields)
+		if selectedExchange {
+			variants := []any{request}
+			for _, target := range []string{"resource", "audience"} {
+				variants = append(variants, object([]string{"grant_type", "subject_token", "subject_token_type", target}, map[string]any{
+					"grant_type":         map[string]any{"const": string(oauth.TokenExchangeGrant)},
+					"subject_token":      map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true},
+					"subject_token_type": map[string]any{"const": oauth.AccessTokenType}, "requested_token_type": map[string]any{"const": oauth.AccessTokenType},
+					"scope": text(8192), target: text(2048),
+				}))
+			}
+			request = map[string]any{"oneOf": variants}
+			exchangeResultFields := maps.Clone(resultFields)
+			exchangeResultFields["issued_token_type"] = map[string]any{"const": oauth.AccessTokenType}
+			result = map[string]any{"oneOf": []any{result, object(append(resultFieldsRequired, "issued_token_type"), exchangeResultFields)}}
+		}
 	case "introspect":
 		inactive := object([]string{"active"}, map[string]any{"active": map[string]any{"const": false}})
 		active := object([]string{"active"}, map[string]any{"active": map[string]any{"const": true}, "client_id": text(128), "sub": text(128), "aud": text(2048), "iss": text(2048), "scope": text(8192), "exp": map[string]any{"type": "integer"}})
@@ -46,9 +70,16 @@ func operationWire(action string, first bool) *identityhttp.WireOperation {
 	responses["401"].(map[string]any)["headers"] = map[string]any{"WWW-Authenticate": map[string]any{"schema": map[string]any{"const": `Basic realm="oauth2"`}}}
 	responses["405"].(map[string]any)["headers"] = map[string]any{"Allow": map[string]any{"schema": map[string]any{"const": "POST"}}}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	excludedExchange := "private/standard exchange"
+	exchangeDescription := ""
+	if selectedExchange {
+		excludedExchange = "private, human or API-key exchange"
+		exchangeDescription = " The selected standard workload exchange accepts opaque access custody from the same Basic client and exactly one resource or audience. The native owner narrows scope and expiry."
+	}
+	description := "Explicit confidential-workload profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. No cookies, Idempotency-Key, body/query client credentials, " + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + exchangeDescription
 	wire, _ := json.Marshal(map[string]any{
 		"operationId": "identity.oauth-server." + action,
-		"description": "Explicit confidential-workload profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. No cookies, Idempotency-Key, body/query client credentials, private/standard exchange, code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials.",
+		"description": description,
 		"security":    []any{map[string]any{"OAuthWorkloadBasic": []string{}}},
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": request}}},
 		"responses":   responses,

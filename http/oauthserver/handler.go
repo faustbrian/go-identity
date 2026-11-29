@@ -96,7 +96,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_, _ = w.Write(body)
 }
 
-func newHandlerWithDevice(c FeatureConfig, action, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *protocolRate, deviceService *device.Service) (http.Handler, error) {
+func newProtocolHandler(c FeatureConfig, action, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *protocolRate, deviceService *device.Service, profile tokenGrantProfile) (http.Handler, error) {
 	rejectInput := reject
 	if deviceService != nil {
 		if action != "token" || !deviceService.Enabled() || deviceService.Metadata().TokenEndpoint != issuer+"/oauth2/token" {
@@ -179,7 +179,8 @@ func newHandlerWithDevice(c FeatureConfig, action, issuer string, network *ident
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.token, err = oauth.ParseTokenFormWithClientAuthentication(raw, headers)
-				if err == nil && in.token.GrantType != oauth.ClientCredentialsGrant {
+				workloadExchange := profile == workloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
+				if err == nil && in.token.GrantType != oauth.ClientCredentialsGrant && !workloadExchange {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -232,13 +233,18 @@ func newHandlerWithDevice(c FeatureConfig, action, issuer string, network *ident
 					writeDevicePoll(w, r, c.Now(), out, err)
 					return
 				}
-				out, err := c.Service.Token(r.Context(), in.token)
+				issue := c.Service.Token
+				var issuedType string
+				if in.token.GrantType == oauth.TokenExchangeGrant {
+					issue, issuedType = c.Service.ExchangeWorkloadAccess, oauth.AccessTokenType
+				}
+				out, err := issue(r.Context(), in.token)
 				if err != nil {
 					reject(w, r, err)
 					return
 				}
 				now := c.Now()
-				if r.Context().Err() != nil || now.IsZero() || out.Outcome != identity.CommitOutcomeCommitted || out.Replayed || !now.Before(out.ExpiresAt) || out.RefreshToken != (oauth.Token{}) || out.IDToken != (oauth.IDToken{}) || out.IssuedTokenType != "" {
+				if r.Context().Err() != nil || now.IsZero() || out.Outcome != identity.CommitOutcomeCommitted || out.Replayed || !now.Before(out.ExpiresAt) || out.RefreshToken != (oauth.Token{}) || out.IDToken != (oauth.IDToken{}) || out.IssuedTokenType != issuedType {
 					reject(w, r, oauth.ErrUnavailable)
 					return
 				}
@@ -248,11 +254,12 @@ func newHandlerWithDevice(c FeatureConfig, action, issuer string, network *ident
 					return
 				}
 				writeJSON(w, 200, struct {
-					AccessToken string `json:"access_token"`
-					TokenType   string `json:"token_type"`
-					ExpiresIn   int64  `json:"expires_in"`
-					Scope       string `json:"scope"`
-				}{wire, "Bearer", int64(out.ExpiresAt.Sub(now) / time.Second), strings.Join(out.Scopes, " ")})
+					AccessToken     string `json:"access_token"`
+					TokenType       string `json:"token_type"`
+					ExpiresIn       int64  `json:"expires_in"`
+					Scope           string `json:"scope"`
+					IssuedTokenType string `json:"issued_token_type,omitempty"`
+				}{wire, "Bearer", int64(out.ExpiresAt.Sub(now) / time.Second), strings.Join(out.Scopes, " "), issuedType})
 			case "introspect":
 				out, err := c.Service.Introspect(r.Context(), in.inspect)
 				if err != nil || r.Context().Err() != nil {

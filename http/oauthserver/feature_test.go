@@ -50,7 +50,11 @@ func (s *wireStore) Token(ctx context.Context, c oauth.TokenCommand) (oauth.Toke
 		return oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, Replayed: true}, nil
 	}
 	token, err := oauth.NewToken()
-	return oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, AccessToken: token, ExpiresAt: s.clock.Now().Add(30 * time.Second), Resource: c.Client.Resource, Scopes: c.Request.Scopes}, err
+	result := oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, AccessToken: token, ExpiresAt: s.clock.Now().Add(30 * time.Second), Resource: c.Client.Resource, Scopes: c.Request.Scopes}
+	if c.Request.GrantType == oauth.TokenExchangeGrant {
+		result.IssuedTokenType = oauth.AccessTokenType
+	}
+	return result, err
 }
 
 func (s *wireStore) Revoke(context.Context, oauth.RevocationCommand) (oauth.RevokeResult, error) {

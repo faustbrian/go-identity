@@ -58,7 +58,7 @@ func TestSharedTokenRouteSelectsOnlyExactDeviceGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandlerWithDevice(c, "token", "https://issuer.example", network, decoder, rate, service)
+	h, err := newProtocolHandler(c, "token", "https://issuer.example", network, decoder, rate, service, credentialsGrantProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDevicePollingCannotSpendTheWorkloadTokenIPBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newHandlerWithDevice(c, "token", "https://issuer.example", network, decoder, rate, service)
+	h, err := newProtocolHandler(c, "token", "https://issuer.example", network, decoder, rate, service, credentialsGrantProfile)
 	if err != nil {
 		t.Fatal(err)
 	}

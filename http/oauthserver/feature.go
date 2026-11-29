@@ -25,9 +25,9 @@ import (
 // Native RFC8414 configuration supplies trusted issuer/endpoint availability
 // without storage IO; this feature does not register a discovery endpoint.
 //
-// Each route is independently opt-in. Token selects only client_credentials
-// with confidential Basic authentication, never code, refresh, exchange, OIDC
-// or device variants. Introspect requires native owning-client introspection.
+// Each route is independently opt-in. Token selects client_credentials with
+// confidential Basic authentication. Exchange and device variants require
+// their separate constructors. Introspect requires native owning-client introspection.
 // Constructors allocate no durable state, start no goroutines and own none of
 // the borrowed service/store resources. Consumers must use a real configured
 // native service, not supply missing authentication or transaction callbacks.
@@ -50,7 +50,23 @@ func (FeatureConfig) Format(s fmt.State, _ rune) {
 // incompatible selected dependencies return no partial feature. It performs no
 // client authentication, admission, network or database IO.
 func NewFeature(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
-	features, err := newFeatures(ctx, c, nil)
+	return newWorkloadFeature(ctx, c, credentialsGrantProfile)
+}
+
+// NewFeatureWithWorkloadExchange selects the restricted RFC 8693 workload
+// access-token grant on the existing Basic token route. Token and explicit
+// native workload exchange must both be enabled. Human, API-key, device and
+// private exchange are not selected even on a mixed native issuer. The
+// default constructor remains client-credentials only.
+func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	if !c.Token || !c.Service.WorkloadExchangeEnabled() {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newWorkloadFeature(ctx, c, workloadExchangeGrantProfile)
+}
+
+func newWorkloadFeature(ctx context.Context, c FeatureConfig, profile tokenGrantProfile) (identityhttp.Feature, error) {
+	features, err := newFeatures(ctx, c, nil, profile)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -78,10 +94,17 @@ func NewFeaturesWithDevice(ctx context.Context, c FeatureConfig, selected Device
 	if !selected.Service.Enabled() {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	return newFeatures(ctx, c, &selected)
+	return newFeatures(ctx, c, &selected, credentialsGrantProfile)
 }
 
-func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureConfig) ([]identityhttp.Feature, error) {
+type tokenGrantProfile uint8
+
+const (
+	credentialsGrantProfile tokenGrantProfile = iota
+	workloadExchangeGrantProfile
+)
+
+func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureConfig, profile tokenGrantProfile) ([]identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || selected == nil && !c.Token && !c.Introspect && !c.Revoke || c.Now == nil ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -110,6 +133,7 @@ func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureCo
 	tokenSelected := c.Token || selected != nil
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
 		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || c.Token && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
+		profile == workloadExchangeGrantProfile && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid
 	}
@@ -137,7 +161,7 @@ func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureCo
 		if route.action == "token" && selected != nil {
 			selectedToken = selected.Service
 		}
-		h, err := newHandlerWithDevice(c, route.action, m.Issuer, network, decoder, rate, selectedToken)
+		h, err := newProtocolHandler(c, route.action, m.Issuer, network, decoder, rate, selectedToken, profile)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +172,7 @@ func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureCo
 		if selectedToken != nil {
 			op.Wire = tokenWireWithDevice(c.Token, len(ops) == 0)
 		} else {
-			op.Wire = operationWire(route.action, len(ops) == 0)
+			op.Wire = operationWireSelected(route.action, len(ops) == 0, profile)
 		}
 		ops = append(ops, op)
 	}

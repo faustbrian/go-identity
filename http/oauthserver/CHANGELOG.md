@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into workload-only RFC 8693 on the existing Basic token path. Only
+  the selected access-token grant uses the standard issued-token-type field.
+
 - Opt into device authorization, session-bound consent, and the device grant
   on the single shared token route. Keep device and workload IP budgets
   separate and document only the selected grant and cookie contracts.
