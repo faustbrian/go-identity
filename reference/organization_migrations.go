@@ -24,6 +24,17 @@ func organizationCredentialAuthorityMigrationCatalog(ctx context.Context, catalo
 		guards: []migrationGuard{{version: 1, schema: "organization", columns: []string{"organizations.credential_version"}, functions: []string{"enforce_credential_epoch_transition"}}}}), nil
 }
 
+func organizationBaseMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	history := migrationHistory{namespace: "identity_organization", owners: map[migrations.Version]ModuleID{}}
+	if err := appendEnterpriseMigration(ctx, &history, "organization/postgres", organizationpg.MigrationSource{Version: 1}, migrationGuard{version: 1, schema: "organization", tables: []string{"organizations", "memberships", "command_effects", "tenant_locks"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	if err := appendEnterpriseMigration(ctx, &history, "organization/postgres", organizationpg.OperationLookupTransactionalMigrationSource{Version: 2}, migrationGuard{version: 2, schema: "organization", tables: []string{"organization_repeat_removal"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	return history, nil
+}
+
 // New selections append independent native histories; installed baseline, risk
 // and session prefixes are unchanged. Invitation suffixes follow membership's
 // repeat-removal index so enabling invitations later cannot insert old steps.
@@ -54,7 +65,10 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return nil, err
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_organization_kernel", history: steps[len(steps)-1:], owners: map[migrations.Version]ModuleID{2300: "identity/postgres"}, guards: []migrationGuard{{version: 2300, schema: "identity", columns: []string{"identity_command_id_claims.request_key_expiry_fingerprint"}, functions: []string{"request_key_expiry_immutable"}, constraints: []string{"identity_command_id_claims.identity_request_key_expiry_shape"}}}})
-	history := migrationHistory{namespace: "identity_organization", owners: make(map[migrations.Version]ModuleID)}
+	history, err := organizationBaseMigrationHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
 	appendNative := func(source migrations.Source, guard migrationGuard) error {
 		steps, err := source.Load(ctx)
 		if err != nil {
@@ -66,12 +80,6 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		history.history = append(history.history, steps...)
 		history.guards = append(history.guards, guard)
 		return nil
-	}
-	if err := appendNative(organizationpg.MigrationSource{Version: 1}, migrationGuard{version: 1, schema: "organization", tables: []string{"organizations", "memberships", "command_effects", "tenant_locks"}}); err != nil {
-		return nil, err
-	}
-	if err := appendNative(organizationpg.OperationLookupTransactionalMigrationSource{Version: 2}, migrationGuard{version: 2, schema: "organization", tables: []string{"organization_repeat_removal"}}); err != nil {
-		return nil, err
 	}
 	if s.state.features.organization.invitations != nil || s.state.features.organization.lifecycle != nil {
 		// Lifecycle's native migration changes invitation cancellation constraints.

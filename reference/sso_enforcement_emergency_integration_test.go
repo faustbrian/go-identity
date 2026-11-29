@@ -51,15 +51,6 @@ func (f *referenceEnforcementAdminFixture) proveEmergencyEnforcementDisable(t *t
 		t.Fatal("emergency acceptance requires real distinct recipient and exact original owner authentication")
 	}
 	repository := f.configuration.Session.Native.Execution.Repository
-	steps, err := (sessionpg.SSORecoverySessionUseMigrationSource{Schema: repository.Schema, Version: 1500}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range steps {
-		if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-			t.Fatal("install only the native recovery-session use marker", err)
-		}
-	}
 	ordinarySnapshot := func(t *testing.T) string {
 		t.Helper()
 		var snapshot string

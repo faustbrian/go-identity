@@ -51,7 +51,10 @@ func TestReferenceRequiredSSORequiresUsableTOTPProfile(t *testing.T) {
 		"missing TOTP owner":            func(c *StoreConfiguration) { c.PasswordSignin.TOTP = nil },
 		"missing TOTP selection":        func(c *StoreConfiguration) { c.PasswordSignin.MFA.AllowedMethods = []string{"otp"} },
 		"missing primary session owner": func(c *StoreConfiguration) { c.Session = nil },
-		"bearer primary":                func(c *StoreConfiguration) { c.PasswordSignin.Native.Transport = password.BearerSignin },
+		"different session schemas": func(c *StoreConfiguration) {
+			c.Session.Native.Execution.Repository.Schema = "different_session_store"
+		},
+		"bearer primary": func(c *StoreConfiguration) { c.PasswordSignin.Native.Transport = password.BearerSignin },
 		"typed nil SSO policy": func(c *StoreConfiguration) {
 			c.PasswordSignin.Native.SigninPolicy = (*ssopg.EnforcementSigninPolicy)(nil)
 		},

@@ -1076,6 +1076,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	if passwordSigninOwner != nil {
 		migrationConfig.passwordSigninSchema = c.PasswordSignin.Native.Session.Schema
+		_, migrationConfig.requiredSSO = referenceNativeRequiredSSOPolicy(c.PasswordSignin)
 	}
 	// All workers borrow one sender instance. The strictest retained policy
 	// ceiling bounds the whole graph, not each independently constructed worker.

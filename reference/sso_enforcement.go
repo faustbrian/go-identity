@@ -15,17 +15,13 @@ func validateRequiredSSOSelection(c StoreConfiguration) error {
 	if p == nil {
 		return nil
 	}
-	invalidProfile := identity.InvalidInputError{Field: "reference_required_sso_profile"}
-	switch policy := p.Native.SigninPolicy.(type) {
-	case ssopg.EnforcementSigninPolicy:
-	case *ssopg.EnforcementSigninPolicy:
-		if policy == nil {
-			return invalidProfile
-		}
-	default:
+	policy, selected := referenceNativeRequiredSSOPolicy(p)
+	if !selected {
 		return nil
 	}
-	if c.Session == nil || c.OTP == nil || c.ProviderDiscovery != nil || c.OAuthWorkload != nil ||
+	invalidProfile := identity.InvalidInputError{Field: "reference_required_sso_profile"}
+	if policy == nil || c.Session == nil || c.OTP == nil || c.ProviderDiscovery != nil || c.OAuthWorkload != nil ||
+		p.Native.Session.Schema != c.Session.Native.Execution.Repository.Schema ||
 		p.Native.Transport != password.CookieSignin || p.MFA == nil || p.TOTP == nil {
 		return invalidProfile
 	}
@@ -48,4 +44,15 @@ func validateRequiredSSOSelection(c StoreConfiguration) error {
 		return identity.InvalidInputError{Field: "reference_required_sso_signin"}
 	}
 	return nil
+}
+
+func referenceNativeRequiredSSOPolicy(c *PasswordSigninConfiguration) (*ssopg.EnforcementSigninPolicy, bool) {
+	switch policy := c.Native.SigninPolicy.(type) {
+	case ssopg.EnforcementSigninPolicy:
+		return &policy, true
+	case *ssopg.EnforcementSigninPolicy:
+		return policy, true
+	default:
+		return nil, false
+	}
 }

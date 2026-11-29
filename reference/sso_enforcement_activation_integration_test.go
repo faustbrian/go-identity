@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -28,7 +29,6 @@ import (
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
-	migrations "github.com/faustbrian/go-migrations/v3"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -37,6 +37,34 @@ import (
 	ssopg "github.com/faustbrian/go-sso/postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
+
+func assertRequiredSSOMigrationStatus(t *testing.T, ctx context.Context, stores reference.StoreSet, want reference.MigrationCompatibility) {
+	t.Helper()
+	modules := []reference.ModuleID{"identity/session/postgres", "organization/postgres", "sso/postgres"}
+	checked, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: modules})
+	if err != nil || len(checked.Statuses) != len(modules) {
+		t.Fatal("required SSO operator Check did not observe its selected owners", err)
+	}
+	for i, status := range checked.Statuses {
+		if status.Module != string(modules[i]) || status.Compatibility != want {
+			t.Fatalf("required SSO operator Check: %s compatibility=%d, want %d", status.Module, status.Compatibility, want)
+		}
+	}
+}
+
+func assertRequiredSSOMigrationPlan(t *testing.T, plan reference.MigrationPlan) {
+	t.Helper()
+	want := []string{"1_sso_provider_enforcement_policies", "2_sso_required_enforcement_recovery", "1_identity_session_sso_recovery", "2_identity_session_sso_recovery_use"}
+	var selected []string
+	for _, step := range plan.Steps {
+		if slices.Contains(want, step.ID) {
+			selected = append(selected, step.ID)
+		}
+	}
+	if !slices.Equal(selected, want) {
+		t.Fatal("required SSO operator Plan omitted, duplicated or misordered an owned history", selected)
+	}
+}
 
 func TestReferenceNativeEnforcementActivationFromRealPasswordTOTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
@@ -239,23 +267,6 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 	fixture := f.activation
 	fixture.features = features
 	fixture.domain = "required-sso.example.invalid"
-	for _, source := range []migrations.Source{
-		organizationpg.DomainClaimMigrationSource{Version: 1}, organizationpg.DomainEvidenceMigrationSource{Version: 2},
-		ssopg.ProviderMigrationSource{Version: 3}, ssopg.ProviderUpdateMigrationSource{Version: 4},
-		ssopg.ProviderCredentialsMigrationSource{Version: 5}, ssopg.ProviderEnableMigrationSource{Version: 6},
-		ssopg.ProviderEnforcementMigrationSource{Version: 7}, ssopg.RequiredEnforcementMigrationSource{Version: 8},
-		sessionpg.SSORecoverySessionMigrationSource{Schema: f.configuration.Session.Native.Execution.Repository.Schema, Version: 9},
-	} {
-		steps, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, step := range steps {
-			if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-				t.Fatal("install selected native provider/domain history", err)
-			}
-		}
-	}
 	bearer := f.enforcementProviderBearer(t, ctx, stores, features)
 	policy := referenceEnforcementProvisionPolicy{owner: f.owner, org: f.organization}
 	proof := f.enforcementDomainProof(t, ctx, stores, bearer, policy)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plan and apply the opt-in required SSO and recovery histories through the
+  Reference migration owner, reusing the existing organization and provider
+  prefixes. Startup does not run migrations or activate policy.
+
 - Reject Reference configurations that combine the selected native required
   SSO profile with alternate sign-in owners that do not enforce it.
 

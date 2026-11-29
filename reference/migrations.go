@@ -102,6 +102,7 @@ type featureMigrationConfig struct {
 	signinSchema                                            string
 	resetSchema                                             string
 	passwordSigninSchema                                    string
+	requiredSSO                                             bool
 	magicSessionSchema                                      string
 	magicMFAChallenge                                       bool
 	magicTOTP                                               bool

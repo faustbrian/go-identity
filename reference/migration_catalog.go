@@ -145,7 +145,14 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return s.oauthDeviceMigrationCatalog(ctx, catalog)
+	catalog, err = s.oauthDeviceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	if f := s.state.features; f != nil && f.migrations.requiredSSO {
+		return requiredSSOMigrationCatalog(ctx, catalog, f.migrations.passwordSigninSchema)
+	}
+	return catalog, nil
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

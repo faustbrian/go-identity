@@ -1741,13 +1741,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.OAuthDevice != nil {
 		modules = append(modules, "oauth-server/postgres")
 	}
-	if c.Organization != nil {
+	if c.Organization != nil || extensions.enforcementActivation {
 		modules = append(modules, "organization/postgres")
 	}
 	if c.Impersonation != nil {
 		modules = append(modules, "identity/impersonation/postgres")
 	}
-	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil || extensions.directorySync {
+	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil || extensions.directorySync || extensions.enforcementActivation {
 		modules = append(modules, "sso/postgres")
 	}
 	if directoryGroupSource != nil || directoryUserSource != nil || c.SCIMBulk != nil || c.HTTPManagedSCIMCreate != nil || c.HTTPManagedSCIMUsersList != nil || c.HTTPManagedSCIMUsersGet != nil || c.HTTPManagedSCIMUsersCreate != nil || c.HTTPManagedSCIMUsersDelete != nil || c.HTTPManagedSCIMUsersPatch != nil || c.HTTPManagedSCIMUsersReplace != nil || c.HTTPManagedSCIMGroupsRead != nil || c.HTTPManagedSCIMGroupsCreate != nil || c.HTTPManagedSCIMGroupsReplace != nil || c.HTTPManagedSCIMGroupsPatch != nil || c.HTTPManagedSCIMGroupsDelete != nil {
@@ -1787,9 +1787,15 @@ END $$`); err != nil {
 	if extensions.oauthDeviceBaseInstalled {
 		installReferenceDeviceBase(t, ctx, f.pool)
 	}
+	if extensions.enforcementActivation {
+		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationRequired)
+	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
 	if extensions.oauthDeviceBaseInstalled {
 		assertReferenceDeviceSuffixPlan(t, migrationRequest.Plan)
+	}
+	if extensions.enforcementActivation {
+		assertRequiredSSOMigrationPlan(t, migrationRequest.Plan)
 	}
 	if extensions.socialOIDCUnlink == "migration-resume" {
 		failUnlinkMigrationValidation(t, ctx, deps)
@@ -1824,9 +1830,7 @@ END $$`); err != nil {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
 	if extensions.enforcementActivation {
-		// Organization storage references the identity schema installed above.
-		// A selected policy needs membership before the first login.
-		installReferenceEnforcementOrganization(t, ctx, f)
+		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationCompatible)
 	}
 	if proxyPreview != nil && proxyPreview.maintenance {
 		stores = proxyPreview.activateMaintenancePreview(t, ctx, c, deps)

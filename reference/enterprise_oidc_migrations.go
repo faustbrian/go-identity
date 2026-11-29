@@ -37,11 +37,8 @@ func (s StoreSet) enterpriseOIDCMigrationCatalog(ctx context.Context, catalog []
 		}
 		catalog = append(catalog, capability)
 	}
-	domains := migrationHistory{namespace: "identity_organization_domains", owners: map[migrations.Version]ModuleID{}}
-	if err := appendEnterpriseMigration(ctx, &domains, "organization/postgres", organizationpg.DomainClaimMigrationSource{Version: 1}, migrationGuard{version: 1, schema: "organization", tables: []string{"domain_claims"}}); err != nil {
-		return nil, err
-	}
-	if err := appendEnterpriseMigration(ctx, &domains, "organization/postgres", organizationpg.DomainEvidenceMigrationSource{Version: 2}, migrationGuard{version: 2, schema: "organization", tables: []string{"domain_evidence"}}); err != nil {
+	domains, err := organizationDomainsMigrationHistory(ctx)
+	if err != nil {
 		return nil, err
 	}
 	catalog = append(catalog, domains)
@@ -93,6 +90,17 @@ func (s StoreSet) enterpriseOIDCMigrationCatalog(ctx context.Context, catalog []
 	default:
 		return catalog, nil
 	}
+}
+
+func organizationDomainsMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	domains := migrationHistory{namespace: "identity_organization_domains", owners: map[migrations.Version]ModuleID{}}
+	if err := appendEnterpriseMigration(ctx, &domains, "organization/postgres", organizationpg.DomainClaimMigrationSource{Version: 1}, migrationGuard{version: 1, schema: "organization", tables: []string{"domain_claims"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	if err := appendEnterpriseMigration(ctx, &domains, "organization/postgres", organizationpg.DomainEvidenceMigrationSource{Version: 2}, migrationGuard{version: 2, schema: "organization", tables: []string{"domain_evidence"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	return domains, nil
 }
 
 // Keep provider registration and enablement at their installed identities.

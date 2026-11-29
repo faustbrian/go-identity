@@ -707,11 +707,19 @@ or username or phone password sign-in in this graph. Reference rejects these
 combinations even when their HTTP routes are disabled. Verification-only
 registration remains available.
 
-This selection neither changes policy nor mounts administration routes. The
-application must install the native enforcement and recovery histories before
-activating required mode, and must not run a second sign-in graph that omits
-the selected policy. Application-defined password policy callbacks do not
-select this Reference restriction.
+Use the same PostgreSQL session schema for the password and common session
+owners. Before serving this profile or activating required mode, use the
+configured graph's `ReferenceMigrationCheck`, `ReferenceMigrationPlan`, and
+`ReferenceMigrationApply`. Select the normal graph owners, including
+`organization/postgres`, `sso/postgres`, and `identity/session/postgres`.
+The plan reuses the existing organization, domain and provider histories and
+adds the enforcement and restricted recovery histories. Do not hand-install
+their SQL into a database managed by Reference.
+
+Selection neither changes policy nor mounts administration routes. Do not run
+a second sign-in graph that omits the selected policy. Application-defined
+password policy callbacks do not select this Reference restriction or its
+migrations.
 
 Set `EnterpriseOIDC.StandaloneStart` to render the committed authorization
 redirect with the standalone OIDC adapter. The browser flow and native callback,
