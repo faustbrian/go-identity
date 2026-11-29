@@ -108,14 +108,35 @@ func (r CommandRecord) Validate() error {
 	return nil
 }
 
-func (c *Coordinator) readCommand(ctx context.Context, id identity.CommandID) (commandObservation, error) {
-	key, _ := base64.RawURLEncoding.DecodeString(string(id))
-	var observed commandObservation
-	err := c.pool.Raw().QueryRow(ctx, `SELECT coalesce(c.tenant_id::text,''),coalesce(c.purpose,''),c.safe_fields,c.retired,
+const retainedCommandObservationSQL = `SELECT coalesce(c.tenant_id::text,''),coalesce(c.purpose,''),c.safe_fields,c.retired,
 j.state,j.lease_until,clock_timestamp(),j.result_version,j.terminal_class,j.result,j.command_plan,c.fingerprint,coalesce(c.fingerprint_key_version,0)
 FROM identity.identity_command_id_claims c LEFT JOIN identity.commands j
 ON j.command_id=c.command_id AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose
-WHERE c.command_id=$1`, key).Scan(&observed.tenant, &observed.purpose, &observed.scope, &observed.retired, &observed.state, &observed.until, &observed.now, &observed.resultVersion, &observed.class, &observed.result, &observed.plan, &observed.fingerprint, &observed.fingerprintKeyVersion)
+WHERE c.command_id=$1`
+
+func (o *commandObservation) scan(scan func(...any) error) error {
+	// Work accepts a nullable 64-bit destination, not **int32. PostgreSQL's
+	// result_version is int4; check before narrowing the shared observation.
+	var version *int64
+	if err := scan(&o.tenant, &o.purpose, &o.scope, &o.retired, &o.state, &o.until, &o.now,
+		&version, &o.class, &o.result, &o.plan, &o.fingerprint, &o.fingerprintKeyVersion); err != nil {
+		return err
+	}
+	o.resultVersion = nil
+	if version != nil {
+		narrow := int32(*version)
+		if int64(narrow) != *version {
+			return identity.UnavailableError{}
+		}
+		o.resultVersion = &narrow
+	}
+	return nil
+}
+
+func (c *Coordinator) readCommand(ctx context.Context, id identity.CommandID) (commandObservation, error) {
+	key, _ := base64.RawURLEncoding.DecodeString(string(id))
+	var observed commandObservation
+	err := observed.scan(c.pool.Raw().QueryRow(ctx, retainedCommandObservationSQL, key).Scan)
 	if err == nil {
 		err = readObservedCounterPreparation(ctx, c.pool.Raw(), key, &observed)
 	}

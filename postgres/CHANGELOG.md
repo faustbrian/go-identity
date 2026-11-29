@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let native SAML subject retirement prove the exact historical local logout
+  inside its authorized administrator Work. Keep the administrator and the
+  original user distinct, and return no receipt or recovery authority.
+
 - Bind the exact SSO provider deletion request event to the original admitted
   cascade and generation in the native transaction. Reject the event when the
   owning command did not stage its pending cascade. No cleanup is acknowledged.
