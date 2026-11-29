@@ -4,6 +4,8 @@
 
 ### Added
 
+- Stable opaque lifecycle projection identity for binding durable cache
+  invalidation retries to the exact configured TLS cache.
 - Side-effect-free `Config.Validate` for rejecting malformed selected cache
   configuration during composition. It shares the constructor's validation;
   `New` still performs its original strict TLS/server probe at initialization.

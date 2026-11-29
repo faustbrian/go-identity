@@ -81,6 +81,12 @@ revocation budget (20-second evidence plus the existing bounded read/clock budge
 
 Call `Invalidate`/`InvalidateFamily` after the corresponding primary lifecycle
 commit. Their success establishes only cache invalidation, not durable revocation.
+
+`LifecycleProjectionDigest` lets a reconciler retain the identity of the
+selected projection across process restart. The opaque digest binds the exact
+dial address, namespace, deployment epoch and namespace key. It does not
+establish cache health, primary authority or a completed invalidation. Retry
+an unknown exact-session reply only against the same projection.
 `ErrUnavailable` on a write means unknown cache effect, not rollback; repeating
 invalidation may discard more evidence but cannot restore authority. Errors and
 formatting redact diagnostics, credentials and stable lookup/scope commitments.
