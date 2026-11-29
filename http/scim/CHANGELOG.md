@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in managed Schema and ResourceType discovery with exact HTTPS item
+  selectors, shared protocol admission, and bounded catalog responses.
+
 - Expose opt-in managed mixed User and Group Search with one protocol
   admission, one native snapshot and an explicit Group member ceiling.
 

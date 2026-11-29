@@ -1,5 +1,16 @@
 # SCIM HTTP
 
+## Managed catalog discovery
+
+Choose `NewManagedDiscoveryFeature` for Schema and ResourceType list and item
+GETs under `/scim/v2`. Use the same native owner, protocol quota and Group
+member ceiling as the advertised User and Group collection routes. Send one
+issued provisioning bearer with no query, body, cookies or preconditions.
+Use literal Schema URNs and ResourceType IDs in the item paths. The native
+owner authorizes both resource types before admission and checks current
+authority again before returning a document or a lookup miss. This feature
+does not enable the advertised collections, ServiceProviderConfig or Bulk.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind
