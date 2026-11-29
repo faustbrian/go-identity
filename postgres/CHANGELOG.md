@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind a managed SCIM connection deletion request to its original pending
+  cascade and exact version in feature Work. Reject unbound or premature
+  deletion events without changing unrelated lifecycle events.
+
 - Bind the SSO provider settlement event to the original cascade and
   generation under its separate native Work contract. Preserve the original
   deletion admission event and reject settlement without the binding.

@@ -3473,6 +3473,12 @@ correlates the terminal event with that Work; the binding does not verify
 consumer acknowledgements or settle the provider. Those remain the SSO
 contributor's protected transaction and commit checks.
 
+Native managed SCIM deletion uses `Work.StageSCIMConnectionDeletionCascade`
+during the original connection-delete Apply. The event binds the command's
+exact predecessor and a generation-one cascade ID. The native owner must
+atomically deny local authority and store its pending admission in this Work.
+The event proves neither consumer cleanup nor terminal deletion.
+
 The open `LifecycleContributor` will persist these records through the same
 Work, not a separately committable transaction. Persistence, cascade consumer
 snapshots/checkpoints, encrypted delivery/provider effect profiles and complete

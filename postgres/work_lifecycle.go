@@ -64,9 +64,15 @@ type StagedLifecycle struct {
 }
 
 type workLifecycle struct {
-	plan             LifecyclePlan
-	record           *StagedLifecycle
-	providerDeletion *providerDeletionCascadeBinding
+	plan    LifecyclePlan
+	record  *StagedLifecycle
+	cascade *lifecycleCascadeBinding
+}
+
+type lifecycleCascadeBinding struct {
+	id         identity.CascadeID
+	generation uint64
+	plan       LifecyclePlan
 }
 
 func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan) error {
@@ -141,7 +147,7 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 			return w.fail(w.state.ctx, invalidLifecycle())
 		}
 	}
-	cascadeID, cascadeGeneration, err := providerDeletionLifecycleCascade(w)
+	cascadeID, cascadeGeneration, err := lifecycleCascadeForEvent(w)
 	if err != nil {
 		return w.fail(w.state.ctx, err)
 	}
@@ -150,6 +156,53 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, cascadeGeneration
 	}
 	return nil
+}
+
+// Only operation-specific Apply guards may bind a cascade. The native owner
+// still persists its generation in the same Work as the protected mutation.
+func (w Work) bindLifecycleCascade(ctx context.Context, id identity.CascadeID, generation uint64) (string, error) {
+	lifecycle := w.state.lifecycle
+	if lifecycle.cascade != nil || lifecycle.record != nil {
+		return "", w.fail(ctx, invalidLifecycle())
+	}
+	lifecycle.cascade = &lifecycleCascadeBinding{id: id, generation: generation, plan: lifecycle.plan}
+	return lifecycleEventID(w.state.binding.CommandID, lifecycle.plan.EventIndex), nil
+}
+
+func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
+	lifecycle := w.state.lifecycle
+	var purpose string
+	if w.state.feature != nil {
+		purpose = w.state.feature.Operation.OperationID
+	}
+	switch purpose {
+	case providerDeletionPurpose:
+		if !validProviderDeletionLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
+	case providerDeletionSettlementPurpose:
+		if !validProviderDeletionSettlementLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
+	case scimConnectionDeletionPurpose:
+		if !validSCIMConnectionDeletionLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
+	default:
+		switch lifecycle.plan.EventType {
+		case providerDeletionRequestedEvent, providerDeletedEvent, scimConnectionDeletionRequestedEvent, scimConnectionDeletedEvent:
+			return "", 0, invalidLifecycle()
+		}
+		if lifecycle.cascade != nil {
+			return "", 0, invalidLifecycle()
+		}
+		return "", 0, nil
+	}
+	bound := lifecycle.cascade
+	if bound == nil || bound.plan != lifecycle.plan || bound.generation != 1 {
+		return "", 0, invalidLifecycle()
+	}
+	return bound.id, bound.generation, nil
 }
 
 func lifecycleEventID(commandID identity.CommandID, index uint16) string {
