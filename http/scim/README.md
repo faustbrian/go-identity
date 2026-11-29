@@ -1,5 +1,16 @@
 # SCIM HTTP
 
+## Managed bearer mixed search
+
+Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind
+the real native mixed Search executor, the shared SCIM protocol quota and
+the same explicit Group member bound as co-selected Group routes. Send an
+RFC 7644 SearchRequest with one current managed bearer and no query, cookies,
+conditional headers, trailers or idempotency key. The native owner applies
+both resource policies before admission, evaluates the combined query in
+one scoped snapshot and returns one bounded User/Group ListResponse.
+Individual User/Group endpoints are selected independently.
+
 ## Rotate one managed provisioning bearer
 
 Select `NewManagedRotationFeature` for `POST /v1/scim/connection-rotate`.

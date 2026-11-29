@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose opt-in managed mixed User and Group Search with one protocol
+  admission, one native snapshot and an explicit Group member ceiling.
+
 - Add opt-in managed Group search over HTTPS using a scoped native snapshot,
   an explicit Group member ceiling and the shared protocol quota.
 

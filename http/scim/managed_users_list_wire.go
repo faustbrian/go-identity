@@ -40,12 +40,15 @@ func managedUsersListWire(limits scim.Limits) *identityhttp.WireOperation {
 }
 
 func managedUsersListResponseSchema(limits scim.Limits) fields {
-	resource := fields{"type": "object", "required": []string{"schemas", "id", "meta"}, "properties": fields{
+	return managedSearchListResponseSchema(limits, managedUsersProjectionSchema(limits))
+}
+
+func managedUsersProjectionSchema(limits scim.Limits) fields {
+	return fields{"type": "object", "required": []string{"schemas", "id", "meta"}, "properties": fields{
 		"schemas": fields{"type": "array", "minItems": 1, "maxItems": limits.ResourceAttributes, "items": fields{"type": "string", "maxLength": limits.StringBytes}},
 		"id":      fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes},
 		"meta":    fields{"type": "object", "required": []string{"version"}, "properties": fields{"version": fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes}}},
 	}, "additionalProperties": true, "description": "Native schema-governed User projection, including selected declared extensions. Write-only and returned-never attributes are absent."}
-	return managedSearchListResponseSchema(limits, resource)
 }
 
 func managedSearchListResponseSchema(limits scim.Limits, resource fields) fields {
