@@ -74,8 +74,12 @@ func breakGlassIssueSelected(f *FeatureRegistration) bool {
 func validSSOBreakGlassIssueBase(b identity.CommandBinding, p CommandPlan) bool {
 	return validSSOBreakGlassIssueBinding(b) && breakGlassIssueSelected(p.Feature) &&
 		p.SSOBreakGlassPolicyVersion != ^uint64(0) &&
-		p.Feature.Contributor == SSOBreakGlassIssueDescriptor() && p.SubjectType == "organization" && p.Lifecycle == nil &&
-		len(p.Audits) == 1 && p.Audits[0].EventType == ssoBreakGlassIssueAudit && p.Audits[0].RetentionClass == "protected" &&
+		p.Feature.Contributor == SSOBreakGlassIssueDescriptor() && validSSOBreakGlassAuditBase(p, ssoBreakGlassIssueAudit)
+}
+
+func validSSOBreakGlassAuditBase(p CommandPlan, action string) bool {
+	return p.SubjectType == "organization" && p.Lifecycle == nil &&
+		len(p.Audits) == 1 && p.Audits[0].EventType == action && p.Audits[0].RetentionClass == "protected" &&
 		p.Audits[0].EventIndex == 0 && p.Audits[0].Required && p.SCIMBulkDenial == 0 && p.SCIMUserUpdate == nil &&
 		p.APIKeyVerification == nil && p.OrganizationInvitationOrigin == nil && p.MFACompletion == nil && p.MFAContinuation == nil &&
 		p.MagicLinkRegistration == nil && p.PasskeyRegistration == nil && !p.SignupAcceptance && !p.MagicLinkRequestAcceptance &&

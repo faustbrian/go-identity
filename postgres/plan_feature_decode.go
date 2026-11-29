@@ -15,6 +15,9 @@ func decodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, en
 }
 
 func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte, proofBase bool) (CommandPlan, error) {
+	if !proofBase && binding.OperationID == ssoBreakGlassConsumeID {
+		return decodeSSOBreakGlassConsumePlan(binding, fingerprint, encoded)
+	}
 	// No-effect Bulk User denials use the flat eight-field plan. Its canonical
 	// round trip still rejects an ordinary User update without its envelope.
 	if !proofBase && (len(encoded) == 0 || encoded[0] != 0xa8) && (binding.OperationID == "identity.scim.user-replace" || binding.OperationID == "identity.scim.user-patch") && binding.SchemaID == binding.OperationID+".native-v1" {
@@ -95,6 +98,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return fail()
 	}
 	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
+	breakGlassConsume := fields == 8 && proofBase && validSSOBreakGlassConsumeBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -184,6 +188,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if breakGlassConsume {
+		r.consume(cborText(ssoBreakGlassConsumeBaseProfile))
 	} else if breakGlassIssue {
 		if fields == 8 {
 			r.consume(cborText(ssoBreakGlassIssueVersionedProfile))
@@ -202,7 +208,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue {
+	} else if !breakGlassIssue && !breakGlassConsume {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -224,7 +230,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue {
+	if denialOnly || breakGlassIssue || breakGlassConsume {
 		contributors = 3
 	}
 	if otpProfile {
@@ -248,7 +254,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 			return fail()
 		}
 	}
-	if breakGlassIssue && fields == 8 {
+	if (breakGlassIssue || breakGlassConsume) && fields == 8 {
 		r.key("policy_version")
 		p.SSOBreakGlassPolicyVersion = r.number(math.MaxUint64 - 1)
 	}

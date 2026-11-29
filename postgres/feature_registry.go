@@ -84,6 +84,11 @@ func (s *contributorRegistryState) registerFeatures(index int) error {
 		if operation.Validate() != nil || !featureContributorOwns(entry.descriptor, operation) {
 			return invalidRegistry()
 		}
+		if operation == SSOBreakGlassConsumeOperation() {
+			if _, ok := entry.contributor.(SSOBreakGlassConsumptionContributor); !ok {
+				return invalidRegistry()
+			}
+		}
 		key := featureKey(operation)
 		if _, exists := s.featureByKey[key]; exists {
 			return invalidRegistry()
@@ -106,7 +111,7 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 		return op == SSOBreakGlassIssueOperation() && d == SSOBreakGlassIssueDescriptor()
 	}
 	if op.OperationID == ssoBreakGlassConsumeID {
-		return false
+		return op == SSOBreakGlassConsumeOperation() && d == SSOBreakGlassConsumeDescriptor()
 	}
 	if op.OperationID == oauthProxyForwardPurpose {
 		return op == OAuthProxyForwardOperation() && d == OAuthProxyForwardDescriptor()

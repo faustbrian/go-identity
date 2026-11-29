@@ -22,10 +22,14 @@ import (
 // admission profile; it is not sufficient for a future successful mutation
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
-	// SSOBreakGlassPolicyVersion is the original unchanged enforcement
-	// revision of the audit-only issuance operation. PrepareCommandPlan
-	// derives it from the bound command. Other operations must leave it zero.
+	// SSOBreakGlassPolicyVersion is the unchanged enforcement revision of an
+	// audit-only recovery operation. PrepareCommandPlan derives it from the
+	// bound command. Other operations must leave it zero.
 	SSOBreakGlassPolicyVersion uint64
+	// SSOBreakGlassConsumption freezes only an exact consume command's
+	// original effect identities for authorized recovery. It carries no proof
+	// bytes, session credential or independent permission.
+	SSOBreakGlassConsumption *SSOBreakGlassConsumeIntent
 	// SCIMBulkDenial freezes a supported no-effect SCIM Bulk denial. It has
 	// no lifecycle or successful result.
 	SCIMBulkDenial FeatureFailureCode
@@ -150,7 +154,7 @@ func KernelPlanDigest(binding identity.CommandBinding, fingerprint [32]byte, pla
 // The journal freezes the exact digest input, not a second serialization that
 // can disagree with admission or omit a participant field.
 func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
-	if plan.SSOBreakGlassPolicyVersion != 0 || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
+	if plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
 		return nil, invalidPlan()
 	}
 	if plan.AccountLinkState != nil {
@@ -245,6 +249,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
 	ssoBreakGlassPolicyVersion uint64
+	ssoBreakGlassConsumption   *SSOBreakGlassConsumeIntent
 	scimBulkDenial             FeatureFailureCode
 	scimUserUpdate             *SCIMUserUpdatePlan
 	accountLink                *registeredContributor

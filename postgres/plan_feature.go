@@ -37,7 +37,13 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
 	denialOnly := p.SCIMBulkDenial != 0
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
-	if breakGlassIssue && (proofBase || !validSSOBreakGlassIssueBase(binding, p)) || !breakGlassIssue && p.SSOBreakGlassPolicyVersion != 0 {
+	breakGlassConsume := binding.OperationID == ssoBreakGlassConsumeID
+	if breakGlassConsume && !proofBase {
+		return encodeSSOBreakGlassConsumePlan(binding, fingerprint, p)
+	}
+	if breakGlassIssue && (proofBase || !validSSOBreakGlassIssueBase(binding, p)) ||
+		breakGlassConsume && !validSSOBreakGlassConsumeBase(binding, p) ||
+		!breakGlassIssue && !breakGlassConsume && p.SSOBreakGlassPolicyVersion != 0 || p.SSOBreakGlassConsumption != nil {
 		return nil, invalidPlan()
 	}
 	if p.Feature != nil && p.Feature.Operation.OperationID == scimBulkInvalidChildID && !scimBulkInvalidChildDenialCode(p.SCIMBulkDenial) {
@@ -134,7 +140,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -212,6 +218,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if breakGlassConsume {
+		fields["profile"] = cborText(ssoBreakGlassConsumeBaseProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["policy_version"] = cborUint(p.SSOBreakGlassPolicyVersion)
+		return cborMap(fields), nil
+	}
 	if breakGlassIssue {
 		fields["profile"] = cborText(ssoBreakGlassIssueProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
@@ -280,6 +292,13 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 			return fail()
 		}
 		p.SSOBreakGlassPolicyVersion = intent.PolicyVersion
+	} else if breakGlassConsumeSelected(p.Feature) {
+		intent, ok := decodeSSOBreakGlassConsume(command)
+		if !ok || p.SSOBreakGlassPolicyVersion != 0 && p.SSOBreakGlassPolicyVersion != intent.PolicyVersion ||
+			p.SSOBreakGlassConsumption != nil && *p.SSOBreakGlassConsumption != intent {
+			return fail()
+		}
+		p.SSOBreakGlassPolicyVersion, p.SSOBreakGlassConsumption = intent.PolicyVersion, &intent
 	} else if p.SSOBreakGlassPolicyVersion != 0 {
 		return fail()
 	}
@@ -309,6 +328,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot := CommandPlan{Contributors: append([]ContributorDescriptor(nil), p.Contributors...), Audits: append([]AuditPlan(nil), p.Audits...), Capability: p.Capability, SubjectType: p.SubjectType, CaptchaReplayReservation: p.CaptchaReplayReservation, SignupAcceptance: p.SignupAcceptance}
 	snapshot.APIKeyVerification = cloneAPIKeyVerificationPlan(p.APIKeyVerification)
 	snapshot.SSOBreakGlassPolicyVersion = p.SSOBreakGlassPolicyVersion
+	snapshot.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption)
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance

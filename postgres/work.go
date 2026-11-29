@@ -55,6 +55,7 @@ type workState struct {
 	invitationFinalized       bool
 	samlLogoutRelayConsumed   bool
 	samlLogoutRelayFinalized  bool
+	ssoBreakGlassRecovery     *ssoBreakGlassRecoveryProgress
 	anonymousUpgradeConsumed  bool
 	anonymousUpgradeFinalized bool
 	invitationMembership      *OrganizationInvitationMembership

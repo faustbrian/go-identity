@@ -82,6 +82,13 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if breakGlassIssueSelected(plan.Feature) && !validSSOBreakGlassIssueCommand(command, plan) {
 		return invalidPlan()
 	}
+	if breakGlassConsumeSelected(plan.Feature) {
+		owner, ok := phase.(SSOBreakGlassConsumptionContributor)
+		if !ok || !validSSOBreakGlassConsumeCommand(command, plan) {
+			return invalidPlan()
+		}
+		return owner.ValidateSSOBreakGlassConsumption(command, *plan.Capability)
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOOIDCExplicitLinkStartOperation() {
 		_, admission := phase.(FeatureAdmissionPreparationContributor)
 		_, final := phase.(FeatureCommitContributor)
@@ -259,7 +266,7 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 // validated plan, rather than by operation alone.
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 	return oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
-		op == SSOSAMLLogoutRelaySettlementOperation() || op == registrationEmailVerificationOperation() ||
+		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation()
 }
@@ -508,6 +515,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := feature.contributor.(SSOSAMLLogoutRelaySettlementContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
+		} else if breakGlassConsumeSelected(p.Feature) {
+			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
+				return nil, invalidPlan()
+			}
 		} else if oauthCallbackDenialSelected(p.Feature.Operation) {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
 				return nil, invalidPlan()
@@ -749,7 +760,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		copy := *p.Capability
 		proof = &copy
 	}
-	return &admittedKernelPlan{ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance}, nil
+	return &admittedKernelPlan{ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance}, nil
 }
 
 // ApplyFeature invokes only the frozen exact native adapter once through Work.
@@ -912,6 +923,10 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			if e := c.applySSOSAMLLogoutRelaySettlement(ctx, w); e != nil {
 				return result, e
 			}
+		} else if breakGlassConsumeSelected(p.feature) {
+			if e := c.applySSOBreakGlassConsumption(ctx, w); e != nil {
+				return result, e
+			}
 		} else if oauthCallbackDenialSelected(p.feature.Operation) {
 			if e := c.runCapabilityExecution(ctx, w, false); e != nil {
 				return result, e
@@ -967,6 +982,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, w.fail(ctx, invalidPlan())
 		}
 		before, after = intent.PolicyVersion, intent.PolicyVersion
+	} else if breakGlassConsumeSelected(p.feature) {
+		if w.state.ssoBreakGlassRecovery == nil || w.state.ssoBreakGlassRecovery.effect == nil {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = p.ssoBreakGlassPolicyVersion, p.ssoBreakGlassPolicyVersion
 	} else {
 		if p.lifecycle == nil {
 			return result, w.fail(ctx, invalidPlan())
@@ -1203,7 +1223,11 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
-		} else if !breakGlassIssueSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
+		} else if breakGlassConsumeSelected(p.feature) && class == "committed" {
+			// Successful use proves the bound policy revision without changing it.
+			// A denial does not establish that the expected revision is current.
+			before, after = p.ssoBreakGlassPolicyVersion, p.ssoBreakGlassPolicyVersion
+		} else if !breakGlassAuditOnlySelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
 		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)

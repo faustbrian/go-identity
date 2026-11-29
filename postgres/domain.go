@@ -163,6 +163,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result := CommandPlan{Contributors: descriptors, Audits: append([]AuditPlan(nil), p.audits...), Digest: p.digest, CaptchaReplayReservation: p.captchaReplay, SignupAcceptance: p.signupAcceptance}
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
+	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial
 	result.MagicLinkRequestAcceptance = p.magicLinkRequestAcceptance
@@ -363,8 +364,10 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		var before, after uint64
 		if lifecycle != nil {
 			before, after = lifecycle.BeforeVersion, lifecycle.AfterVersion
-		} else if !breakGlassIssueSelected(plan.feature) || w.state.lifecycle != nil {
+		} else if !breakGlassAuditOnlySelected(plan.feature) || w.state.lifecycle != nil {
 			return invalidPlan()
+		} else if breakGlassConsumeSelected(plan.feature) {
+			before, after = plan.ssoBreakGlassPolicyVersion, plan.ssoBreakGlassPolicyVersion
 		}
 		outcome, reason := audit.OutcomeSucceeded, "completed"
 		if plan.feature != nil && oauthCallbackDenialSelected(plan.feature.Operation) {
@@ -500,6 +503,9 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.finalizeProviderSigninConsumption(w); err != nil {
 		return err
 	}
+	if err := c.finalizeSSOBreakGlassConsumption(w); err != nil {
+		return err
+	}
 	if err := c.finalizeOrganizationInvitationConsumption(w); err != nil {
 		return err
 	}
@@ -598,7 +604,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		before := "0"
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
-		} else if !breakGlassIssueSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+		} else if !breakGlassAuditOnlySelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

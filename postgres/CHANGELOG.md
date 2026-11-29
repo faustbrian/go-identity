@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Admit exact SSO break-glass redemption in the existing one-use capability
+  transaction. Require the original browser flow and a staged, time-bounded
+  recovery session from its native owner before finalizing the protected
+  use audit and receipt. Do not change organization policy or issue an
+  ordinary session.
+
 - Recover the exact unchanged enforcement revision from a committed
   break-glass issuance receipt, without inventing a lifecycle transition.
 
