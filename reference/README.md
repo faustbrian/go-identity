@@ -1244,6 +1244,13 @@ both managed User and Group collection reads first so every advertised
 endpoint is available. Discovery reuses their native connection, quota,
 and Group member ceiling. It enables neither Bulk nor ServiceProviderConfig.
 
+Set `StoreConfiguration.HTTPManagedSCIMServiceProviderConfig` to opt in to
+`GET /scim/v2/ServiceProviderConfig` using the existing managed bearer and
+protocol quota. Select at least one managed resource route first. The response
+and OpenAPI describe the mounted routes and the effective native page limit.
+This profile does not support Bulk or password changes. Do not combine it
+with `SCIMBulk`, which already owns this endpoint for its Bulk profile.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

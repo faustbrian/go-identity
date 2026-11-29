@@ -125,6 +125,10 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMDiscovery opts into the Schema and ResourceType catalog.
 	// Both managed User and Group collection reads must already be selected.
 	HTTPManagedSCIMDiscovery bool
+	// HTTPManagedSCIMServiceProviderConfig reports the capabilities of the
+	// selected managed resource routes. It requires their shared native owner
+	// and is mutually exclusive with SCIMBulk, which owns the same HTTPS route.
+	HTTPManagedSCIMServiceProviderConfig bool
 	// HTTPManagedSCIMGroupsSearch opts only into managed Group SearchRequest.
 	// Nil leaves it disabled independently of Group Get/List.
 	HTTPManagedSCIMGroupsSearch *HTTPManagedSCIMGroupsSearchConfiguration

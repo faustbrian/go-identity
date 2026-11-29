@@ -193,6 +193,7 @@ type managedSCIMUsersState struct {
 	searchGroups    bool
 	searchRoot      bool
 	discovery       bool
+	providerConfig  bool
 	createGroup     bool
 	replaceGroup    bool
 	patchGroup      bool
@@ -200,9 +201,15 @@ type managedSCIMUsersState struct {
 	maxGroupMembers int
 }
 
-const managedSCIMDiscoveryField = "reference_http_managed_scim_discovery"
+const (
+	managedSCIMDiscoveryField      = "reference_http_managed_scim_discovery"
+	managedSCIMProviderConfigField = "reference_http_managed_scim_service_provider_config"
+)
 
 func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListConfiguration, string, error) {
+	if c.HTTPManagedSCIMServiceProviderConfig && c.SCIMBulk != nil {
+		return nil, managedSCIMProviderConfigField, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
+	}
 	if c.HTTPManagedSCIMDiscovery && (c.HTTPManagedSCIMUsersList == nil || c.HTTPManagedSCIMGroupsRead == nil || !c.HTTPManagedSCIMGroupsRead.EnableList) {
 		return nil, managedSCIMDiscoveryField, identity.InvalidInputError{Field: managedSCIMDiscoveryField}
 	}
@@ -277,6 +284,9 @@ func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListCon
 		}
 		groupCeiling, groupSelected = groups.MaximumMembers, true
 	}
+	if c.HTTPManagedSCIMServiceProviderConfig && owner == nil {
+		return nil, managedSCIMProviderConfigField, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
+	}
 	return owner, field, nil
 }
 
@@ -335,14 +345,15 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 		return nil, identity.InvalidInputError{Field: field}
 	}
 	selected := managedSCIMUsersState{
-		get:         c.HTTPManagedSCIMUsersGet != nil,
-		list:        c.HTTPManagedSCIMUsersList != nil,
-		createUser:  c.HTTPManagedSCIMUsersCreate != nil,
-		deleteUser:  c.HTTPManagedSCIMUsersDelete != nil,
-		patchUser:   c.HTTPManagedSCIMUsersPatch != nil,
-		replaceUser: c.HTTPManagedSCIMUsersReplace != nil,
-		search:      c.HTTPManagedSCIMUsersSearch != nil,
-		discovery:   c.HTTPManagedSCIMDiscovery,
+		get:            c.HTTPManagedSCIMUsersGet != nil,
+		list:           c.HTTPManagedSCIMUsersList != nil,
+		createUser:     c.HTTPManagedSCIMUsersCreate != nil,
+		deleteUser:     c.HTTPManagedSCIMUsersDelete != nil,
+		patchUser:      c.HTTPManagedSCIMUsersPatch != nil,
+		replaceUser:    c.HTTPManagedSCIMUsersReplace != nil,
+		search:         c.HTTPManagedSCIMUsersSearch != nil,
+		discovery:      c.HTTPManagedSCIMDiscovery,
+		providerConfig: c.HTTPManagedSCIMServiceProviderConfig,
 	}
 	if groups := c.HTTPManagedSCIMGroupsRead; groups != nil {
 		selected.getGroup, selected.listGroups = groups.EnableGet, groups.EnableList
@@ -589,6 +600,27 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: managedSCIMGroupsDeleteField}
+		}
+		operations = append(operations, feature.Operations()...)
+	}
+	if selected.providerConfig {
+		// Derive disclosure from the exact selected descriptors, not a second
+		// list of feature flags that could drift from the mounted routes.
+		selectedOperations := make([]scim.Operation, 0, len(operations))
+		for _, op := range operations {
+			selectedOperations = append(selectedOperations, scim.Operation(op.Record.OperationID))
+		}
+		profile, err := scim.NewServiceProviderCapabilities(selectedOperations...)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
+		}
+		feature, err := scimhttp.NewManagedServiceProviderConfigFeature(scimhttp.ManagedServiceProviderConfig{
+			Network: network, Executor: referenceManagedGroupsExecutor{state: s.state, native: selected.native},
+			Rate: selected.rate, Limits: selected.limits, MaximumDuration: selected.maximum, MaximumMembers: selected.maxGroupMembers,
+			Capabilities: profile,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
 		}
 		operations = append(operations, feature.Operations()...)
 	}

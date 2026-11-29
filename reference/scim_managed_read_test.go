@@ -7,6 +7,25 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
+func TestManagedSCIMServiceProviderConfigRequiresManagedOwnerWithoutBulk(t *testing.T) {
+	for _, config := range []StoreConfiguration{
+		{HTTPManagedSCIMServiceProviderConfig: true},
+		{HTTPManagedSCIMServiceProviderConfig: true, HTTPManagedSCIMUsersList: &HTTPManagedSCIMUsersListConfiguration{}, SCIMBulk: &SCIMBulkConfiguration{}},
+	} {
+		owner, field, err := managedSCIMUsersOptions(config)
+		if owner != nil || field != managedSCIMProviderConfigField || err == nil {
+			t.Fatal("managed capabilities selected without one independent resource owner")
+		}
+	}
+	owner, _, err := managedSCIMUsersOptions(StoreConfiguration{
+		HTTPManagedSCIMServiceProviderConfig: true,
+		HTTPManagedSCIMUsersList:             &HTTPManagedSCIMUsersListConfiguration{},
+	})
+	if err != nil || owner == nil {
+		t.Fatal("selected managed resource owner was not retained", err)
+	}
+}
+
 func TestManagedSCIMSelectionKeepsExistingProjectionHistory(t *testing.T) {
 	stores := StoreSet{state: &storeState{features: &featureState{}}}
 	base, err := ensureSCIMProjectionHistory(t.Context(), nil)

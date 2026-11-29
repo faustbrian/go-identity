@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose opt-in managed SCIM ServiceProviderConfig without Bulk. Derive the
+  advertised capabilities from the mounted routes and their native limits.
+
 - Add opt-in managed Schema and ResourceType discovery when both advertised
   User and Group collection reads are selected.
 

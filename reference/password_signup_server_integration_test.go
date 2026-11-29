@@ -455,6 +455,8 @@ type signupGraphExtensions struct {
 	disable, disableAll, disablePending, disableHTTP, mfaEnrollment, mfaListing, mfaListHTTP, mfaListStandalone, mfaListDenials, mfaListRecheck, activeStepUp, activeStepUpHTTP, factorManagement, factorReplacement, factorReplacementDelayed, factorReplacementRollback, factorReplacementConfirmationFault, factorReplacementConfirmationRace, factorReplacementPredecessorUse, factorReplacementRecovery, factorManagementHTTP, factorManagementRace, factorManagementDenials, factorManagementClear, factorRemoval, factorRemovalReset, factorRemovalLocks, regeneration, regenerationHTTP, regenerationRace, regenerationDenials, passwordMFA, passwordRecovery, recoveryRace, completionCommitFault bool
 	replacementContinuationDenial                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          string
 	replacementSourceMethod                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                string
+
+	scimManagedServiceProviderConfig bool
 }
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
@@ -1680,6 +1682,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceSCIMManagedRootSearch(&c)
 	}
 	c.HTTPManagedSCIMDiscovery = extensions.scimManagedDiscovery
+	c.HTTPManagedSCIMServiceProviderConfig = extensions.scimManagedServiceProviderConfig
 	if extensions.enforcementActivation {
 		if c.PasswordSignin == nil {
 			t.Fatal("required SSO fixture has no actual password owner")
@@ -2345,12 +2348,12 @@ END $$`); err != nil {
 		t.Fatal("internal directory apply advertised as HTTP")
 	}
 	for _, operation := range []string{"identity.scim.bulk", "identity.scim.service-provider-config"} {
-		selected := c.SCIMBulk != nil
+		selected := c.SCIMBulk != nil || operation == "identity.scim.service-provider-config" && c.HTTPManagedSCIMServiceProviderConfig
 		if selected {
 			wantOperations++
 		}
 		if seen[operation] != selected {
-			t.Fatal("SCIM Bulk HTTP selection mismatch", operation)
+			t.Fatal("SCIM capability/Bulk HTTP selection mismatch", operation)
 		}
 	}
 	for _, operation := range []struct {
@@ -2874,6 +2877,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedRootSearch {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedRootSearchTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+			} else if extensions.scimManagedServiceProviderConfig {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedServiceProviderConfigTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedDiscovery {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedDiscoveryTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
