@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in recovery-only session storage with caller-allocated
+  `SSORecoverySessionMigrationSource`. Install it before selecting the borrowed
+  transaction insert/read helpers. Preserve original scope, digest-only
+  credentials and all four times; duplicate custody cannot replace or renew a
+  record. Ordinary sessions, authentication and protected execution are unchanged.
+
 - Persist explicitly selected SSO recovery pre-auth flows through the same
   coordinator. Preserve their original capability and organization binding,
   keep legacy login access separate, and never replay the cookie.
