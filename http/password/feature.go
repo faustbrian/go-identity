@@ -61,7 +61,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // they cannot replace input or grant transaction authority. Returned selection
 // is frozen; changing configuration pointers later cannot change its profile.
 func NewFeatureWithMiddleware(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	return newFeature(c, middleware, nil)
+	return newFeature(c, middleware, featureLocalization{})
 }
 
 // NewFeatureWithSigninLocalization contributes the ordinary password feature
@@ -75,10 +75,28 @@ func NewFeatureWithSigninLocalization(c FeatureConfig, config SigninLocalization
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newFeature(c, nil, localization)
+	return newFeature(c, nil, featureLocalization{signin: localization})
 }
 
-func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor, localization *signinLocalization) (identityhttp.Feature, error) {
+// NewFeatureWithSignupLocalization adds translated public error text only to
+// selected required-verification email signup. Sibling operations are unchanged.
+func NewFeatureWithSignupLocalization(c FeatureConfig, config SignupLocalizationConfig) (identityhttp.Feature, error) {
+	if c.Signup == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	localization, err := newSignupLocalization(config)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return newFeature(c, nil, featureLocalization{signup: localization})
+}
+
+type featureLocalization struct {
+	signin *signinLocalization
+	signup *signupLocalization
+}
+
+func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor, localization featureLocalization) (identityhttp.Feature, error) {
 	verificationProfiles := 0
 	if c.BearerVerification != nil {
 		verificationProfiles++
@@ -120,14 +138,14 @@ func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor,
 		ops = append(ops, op)
 	}
 	if c.Signup != nil {
-		op, err := signupOperation(*c.Signup, middleware)
+		op, err := signupOperationProfileLocalized(*c.Signup, middleware, false, localization.signup)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
 		ops = append(ops, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfileLocalized(*c.Signin, middleware, emailSigninProfile, localization)
+		op, err := signinOperationProfileLocalized(*c.Signin, middleware, emailSigninProfile, localization.signin)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

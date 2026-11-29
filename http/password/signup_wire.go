@@ -13,45 +13,58 @@ func NewSignupFeature(c SignupConfig) (identityhttp.Feature, error) {
 	return NewFeatureWithMiddleware(FeatureConfig{Signup: &c}, nil)
 }
 
+// NewSignupFeatureWithLocalization selects only required-verification email
+// signup, with an optional translated message in public JSON errors. It does
+// not change response status, machine codes or successful acknowledgements.
+func NewSignupFeatureWithLocalization(c SignupConfig, localization SignupLocalizationConfig) (identityhttp.Feature, error) {
+	return NewFeatureWithSignupLocalization(FeatureConfig{Signup: &c}, localization)
+}
+
 // NewSignupFeatureWithMiddleware binds frozen typed owner phases. Router
 // rebinding cannot replace original retry-key, flow or password custody.
 func NewSignupFeatureWithMiddleware(c SignupConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
 	return NewFeatureWithMiddleware(FeatureConfig{Signup: &c}, m)
 }
-func signupOperation(c SignupConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.OperationDescriptor, error) {
-	return signupOperationProfile(c, m, false)
-}
 func signupOperationProfile(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool) (identityhttp.OperationDescriptor, error) {
+	return signupOperationProfileLocalized(c, m, usernameProfile, nil)
+}
+
+func signupOperationProfileLocalized(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool, localization *signupLocalization) (identityhttp.OperationDescriptor, error) {
 	owner, action := identityhttp.ModuleID("identity/password"), "identity.password.signup"
 	if usernameProfile {
 		owner, action = "identity/username", "identity.username.signup"
 	}
-	h, err := newSignupHandler(c, m, usernameProfile)
+	h, err := newSignupHandlerLocalized(c, m, usernameProfile, localization)
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: owner, OperationID: action, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: owner, OperationID: action, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: signupMaximumResponseBytes})
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	op.Wire = signupWireProfile(c, usernameProfile)
+	op.Wire = signupWireProfileLocalized(c, usernameProfile, localization != nil)
 	return op, nil
 }
 func signupWire(c SignupConfig) *identityhttp.WireOperation {
 	return signupWireProfile(c, false)
 }
 func signupWireProfile(c SignupConfig, usernameProfile bool) *identityhttp.WireOperation {
+	return signupWireProfileLocalized(c, usernameProfile, false)
+}
+
+func signupWireProfileLocalized(c SignupConfig, usernameProfile, localized bool) *identityhttp.WireOperation {
 	text := func(max any) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, p map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": p}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	recovery := object([]string{"commandID", "tenantID", "flowID", "actorID", "actorKind"}, map[string]any{"commandID": id, "tenantID": text(256), "flowID": id, "actorID": text(256), "actorKind": map[string]any{"const": "service-account"}})
-	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "rate_limiter_unavailable", "denied", "unavailable", "conflict", "in_progress"}}
+	codes := map[string]any{"type": "string", "enum": signupPublicErrorCodes}
 	success := object([]string{"verificationRequired", "commitOutcome", "commandID", "recovery", "replayed"}, map[string]any{"verificationRequired": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "recovery": recovery, "replayed": map[string]any{"type": "boolean"}})
 	attempt := object([]string{"verificationRequired", "commitOutcome", "replayed", "error"}, map[string]any{"verificationRequired": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "recovery": recovery, "replayed": map[string]any{"type": "boolean"}, "error": codes})
 	attempt["dependentRequired"] = map[string]any{"commandID": []string{"recovery"}, "recovery": []string{"commandID"}}
-	failure := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), attempt}}
+	simpleFailure := object([]string{"error"}, map[string]any{"error": codes})
+	failure := map[string]any{"oneOf": []any{simpleFailure, attempt}}
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store/nosniff original metadata only; no account, address, key, password or credentials. Recovery is not permission or retry.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
@@ -101,6 +114,25 @@ func signupWireProfile(c SignupConfig, usernameProfile bool) *identityhttp.WireO
 		definition["operationId"] = "identity.username.signup"
 		definition["description"] = "Explicit required-email plus username registration. The original username-signup flow, exact HTTPS tenant/Origin, signed browser device, remember choice and byte-exact Idempotency-Key remain bound. Native enrollment validates the raw name once and atomically reserves normalized username/email with the password and verification delivery; collisions return neutral verification acknowledgement without a partial account. Replay preserves original metadata, never account identity, session credentials or renewed proof. No username-only or enrolled-MFA signup fallback."
 		definition["security"] = []any{map[string]any{"UsernameSignupOriginalFlow": []string{}, "UsernameSignupBrowserDevice": []string{}}}
+	}
+	if localized {
+		for _, shape := range []map[string]any{simpleFailure, attempt} {
+			shape["properties"].(map[string]any)["message"] = text(8192)
+		}
+		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(signupMaximumLanguageBytes),
+			"description": "Advisory preference for public signup error text. Malformed, oversized or repeated fields use the configured default.",
+		})
+		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message.", "schema": text(128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON errors.", "schema": map[string]any{"type": "string"}}
+		}
 	}
 	data, _ := json.Marshal(definition)
 	wire := &identityhttp.WireOperation{Definition: data}

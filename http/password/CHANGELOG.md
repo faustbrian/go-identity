@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into localized public email password-signup errors without changing
+  status, machine codes, retries, recovery, or neutral acknowledgements.
+
 - Opt into localized public email password-signin errors with explicitly
   supplied catalogs and bounded `Accept-Language` negotiation. Preserve machine
   codes, statuses, retries, recovery and successful credential delivery.

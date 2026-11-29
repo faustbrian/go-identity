@@ -111,6 +111,10 @@ func NewSignupHandlerWithMiddleware(c SignupConfig, m []identityhttp.MiddlewareD
 }
 
 func newSignupHandler(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool) (http.Handler, error) {
+	return newSignupHandlerLocalized(c, m, usernameProfile, nil)
+}
+
+func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool, localization *signupLocalization) (http.Handler, error) {
 	action, route := "identity.password.signup", "/v1/password/signup"
 	if usernameProfile {
 		action, route = "identity.username.signup", "/v1/username/signup"
@@ -171,7 +175,7 @@ func newSignupHandler(c SignupConfig, m []identityhttp.MiddlewareDescriptor, use
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
 		a.out.Error = f.code
-		writeSignupResponse(w, f.status, a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[SignupState]{MaximumDuration: c.MaximumDuration, Middleware: m, Reject: reject,
 		Decode: func(r *http.Request) (SignupState, error) {

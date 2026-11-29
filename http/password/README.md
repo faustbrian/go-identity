@@ -5,6 +5,17 @@ Go 1.27. Base `identity/http` does not import this optional module.
 
 ## Adoption and API
 
+### Localized browser email password-signup errors
+
+Select `NewSignupFeatureWithLocalization(signupConfig, localization)` for
+signup alone or `NewFeatureWithSignupLocalization(featureConfig, localization)`
+with sibling password operations. The default catalog must provide parameter-free
+messages for the public codes under `identity.password.signup.<code>`.
+`Accept-Language` selects the optional JSON `message`; callers still branch on
+`error` and the same status, original command/recovery and retry metadata.
+Success remains a neutral verification acknowledgement without credentials.
+Username signup, sibling routes and shared-router failures are unchanged.
+
 ### Localized browser email password-signin errors
 
 Use `NewSigninFeatureWithLocalization(signinConfig, localization)` for email
