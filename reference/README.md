@@ -1843,6 +1843,17 @@ using the reported `Content-Language`. Keep branching on the existing machine
 sibling routes, or the ordinary `NewServer` profile. It does not select stored
 preferences or localize delivery templates.
 
+## Localized email password-signup errors
+
+Compose the existing `HTTPPasswordSignup` graph, then use
+`NewServerWithPasswordSignupLocalization(config, dependencies, features, localization)`
+with `passwordhttp.SignupLocalizationConfig`. The HTTP password module defines
+the required [signup message IDs](../http/password/README.md#localized-browser-email-password-signup-errors).
+The constructor rejects localization without a selected email signup route.
+Opted-in JSON errors can include a translated `message` and `Content-Language`.
+The original error code, retry and recovery semantics, neutral signup
+acknowledgements, and all unselected routes remain unchanged.
+
 ## Original-browser registration verification and signin
 
 Set `PasswordSignup.VerificationSignin` to a native

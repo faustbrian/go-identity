@@ -120,10 +120,15 @@ type Server struct {
 // and identityhttp.ErrInvalidInput failures; other causes are redacted to
 // identity.UnavailableError. The original error/configuration is not retained.
 func NewServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet) (*Server, error) {
-	return newServer(c, d, f, nil)
+	return newServer(c, d, f, passwordLocalizationSelection{})
 }
 
-func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, signinLocalization *passwordhttp.SigninLocalizationConfig) (*Server, error) {
+type passwordLocalizationSelection struct {
+	signin *passwordhttp.SigninLocalizationConfig
+	signup *passwordhttp.SignupLocalizationConfig
+}
+
+func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordLocalizationSelection) (*Server, error) {
 	invalid := identity.InvalidInputError{Field: "reference_server"}
 	s := f.state
 	if s == nil || d.PostgreSQL == nil || d.PostgreSQL != s.pool || !matchingProfile(c.Profile, s.durable) || c.Bootstrap.Enabled || c.Migration.ApplyOnStartup || c.Migration.LockTimeout < time.Millisecond || c.Migration.LockTimeout > 5*time.Minute || c.Migration.CommandRetention < time.Hour || c.Migration.CommandRetention > 87600*time.Hour || c.Workers.MaxConcurrency < 1 || c.Workers.MaxConcurrency > 1024 || c.Workers.LeaseDuration < time.Second || c.Workers.LeaseDuration > time.Hour || c.Workers.DrainTimeout < time.Second || c.Workers.DrainTimeout > time.Hour || nilServerDependency(c.Tenant.Resolver) || len(c.ProviderConfiguration) > 64 {
@@ -394,10 +399,11 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, signinL
 			contributions = append(contributions, *selected)
 		}
 	}
-	selected, err = server.passwordFeature(c.HTTP.Network, f, signinLocalization)
+	selected, err = server.passwordFeature(c.HTTP.Network, f, localization)
 	if err != nil {
 		var invalidLocalization identity.InvalidInputError
-		if signinLocalization != nil && errors.As(err, &invalidLocalization) && invalidLocalization.Field == passwordSigninLocalizationField {
+		if errors.As(err, &invalidLocalization) && ((localization.signin != nil && invalidLocalization.Field == passwordSigninLocalizationField) ||
+			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField)) {
 			return nil, invalidLocalization
 		}
 		return nil, invalid

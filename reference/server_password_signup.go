@@ -44,6 +44,16 @@ type passwordSignupHTTPState struct {
 	version uint64
 }
 
+const passwordSignupLocalizationField = "reference_password_signup_localization"
+
+// NewServerWithPasswordSignupLocalization adds translated display text to
+// errors from already-selected required-verification email signup. It has
+// NewServer's ownership and validation rules. No route, native authority or
+// new locale storage is selected, and successful responses remain unchanged.
+func NewServerWithPasswordSignupLocalization(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordhttp.SignupLocalizationConfig) (*Server, error) {
+	return newServer(c, d, f, passwordLocalizationSelection{signup: &localization})
+}
+
 func composePasswordSignupHTTP(c StoreConfiguration, original *preAuthHTTPState) (*passwordSignupHTTPState, error) {
 	if c.HTTPPasswordSignup == nil {
 		return nil, nil

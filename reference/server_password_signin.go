@@ -56,7 +56,7 @@ const passwordSigninLocalizationField = "reference_password_signin_localization"
 // The HTTP owner validates and snapshots the catalogs; other routes and
 // successful responses do not use this selection.
 func NewServerWithPasswordSigninLocalization(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordhttp.SigninLocalizationConfig) (*Server, error) {
-	return newServer(c, d, f, &localization)
+	return newServer(c, d, f, passwordLocalizationSelection{signin: &localization})
 }
 
 func composePasswordSigninHTTP(c StoreConfiguration, original *preAuthHTTPState) (*passwordSigninHTTPState, error) {
@@ -103,7 +103,7 @@ func (s *Server) passwordSigninHTTPConfig(network identityhttp.NetworkConfig, f 
 }
 
 // Each canonical owner contributes once, even when reset and signin coexist.
-func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSet, localization *passwordhttp.SigninLocalizationConfig) (*identityhttp.Feature, error) {
+func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSet, localization passwordLocalizationSelection) (*identityhttp.Feature, error) {
 	config, err := s.passwordResetHTTPConfig(network, f)
 	if err != nil {
 		return nil, err
@@ -112,12 +112,15 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err != nil {
 		return nil, err
 	}
-	if localization != nil && config.Signin == nil {
+	if localization.signin != nil && config.Signin == nil {
 		return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
 	}
 	config.Signup, err = s.passwordSignupHTTPConfig(network, f)
 	if err != nil {
 		return nil, err
+	}
+	if localization.signup != nil && config.Signup == nil {
+		return nil, identity.InvalidInputError{Field: passwordSignupLocalizationField}
 	}
 	if err := s.passwordProtectionHTTPConfig(network, f, &config); err != nil {
 		return nil, err
@@ -126,15 +129,21 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 		return nil, nil
 	}
 	var feature identityhttp.Feature
-	if localization == nil {
+	switch {
+	case localization.signin != nil:
+		feature, err = passwordhttp.NewFeatureWithSigninLocalization(config, *localization.signin)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
+		}
+	case localization.signup != nil:
+		feature, err = passwordhttp.NewFeatureWithSignupLocalization(config, *localization.signup)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: passwordSignupLocalizationField}
+		}
+	default:
 		feature, err = passwordhttp.NewFeature(config)
 		if err != nil {
 			return nil, err
-		}
-	} else {
-		feature, err = passwordhttp.NewFeatureWithSigninLocalization(config, *localization)
-		if err != nil {
-			return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
 		}
 	}
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})

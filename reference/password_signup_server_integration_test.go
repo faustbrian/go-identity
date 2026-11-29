@@ -302,6 +302,7 @@ type signupGraphExtensions struct {
 	impersonationKeyedApproval     bool
 	impersonationTyped             bool
 	passwordSigninLocalization     bool
+	passwordSignupLocalization     bool
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyProviderAuthority    bool
@@ -1918,6 +1919,9 @@ END $$`); err != nil {
 	if extensions.passwordSigninLocalization {
 		f.passwordSigninLocalization = true
 		server, err = reference.NewServerWithPasswordSigninLocalization(config, deps, features, *referencePasswordSigninLocalization(t))
+	} else if extensions.passwordSignupLocalization {
+		f.passwordSignupLocalization = true
+		server, err = reference.NewServerWithPasswordSignupLocalization(config, deps, features, *referencePasswordSignupLocalization(t))
 	} else {
 		server, err = reference.NewServer(config, deps, features)
 	}
@@ -3545,7 +3549,7 @@ func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores,
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
-		if f.passwordSigninLocalization && path == "/v1/password/signin" {
+		if (f.passwordSigninLocalization && path == "/v1/password/signin") || (f.passwordSignupLocalization && path == "/v1/password/signup") {
 			r.Header.Set("Accept-Language", "fi")
 		}
 		if key != "" {
@@ -3605,6 +3609,9 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	if r.StatusCode != 200 || json.Unmarshal(p, &signup) != nil || !signup.VerificationRequired || signup.CommitOutcome != "committed" || len(r.Cookies()) != 0 {
 		t.Fatal("native public signup", r.StatusCode, signup.Error, signup.CommitOutcome)
 	}
+	if f.passwordSignupLocalization {
+		assertReferenceUnlocalizedPasswordSignupSuccess(t, r, p)
+	}
 	var users, passwords, factors, deliveries, grants int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity_password.credentials),(SELECT count(*) FROM identity_mfa.factor_authorities WHERE active_factors=0 AND version=1),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM capability_identity_one_use)`).Scan(&users, &passwords, &factors, &deliveries, &grants); err != nil || users != 1 || passwords != 1 || factors != 1 || deliveries != 1 || grants != 1 {
 		t.Fatal("signup did not atomically create actual owners", err)
@@ -3618,10 +3625,16 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	if r.StatusCode != 200 || json.Unmarshal(p, &replay) != nil || !replay.Replayed || replay.CommandID != signup.CommandID || screens.Load() != screened || len(r.Cookies()) != 0 {
 		t.Fatal("keyed signup replay regenerated effects", r.StatusCode)
 	}
+	if f.passwordSignupLocalization {
+		assertReferenceUnlocalizedPasswordSignupSuccess(t, r, p)
+	}
 	changed := map[string]any{"flowID": string(flow.FlowID), "email": "changed@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
-	r, _ = invoke("/v1/password/signup", changed, "registration-original-key", cookies)
+	r, p = invoke("/v1/password/signup", changed, "registration-original-key", cookies)
 	if r.StatusCode == 200 {
 		t.Fatal("changed keyed signup replaced original input")
+	}
+	if f.passwordSignupLocalization {
+		assertReferenceLocalizedPasswordSignupConflict(t, r, p)
 	}
 	login, loginCookies := issue("password")
 	loginBody := map[string]any{"flowID": string(login.FlowID), "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}

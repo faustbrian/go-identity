@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in localized public email signup errors over the existing
+  PostgreSQL signup owner. Keep verification acknowledgements and sibling
+  signup/signin routes unchanged.
+
 - Stop advertising filtering or sorting to the configured SCIM Bulk-only
   client. Discovery retains the actual limits and versioned Bulk child
   capabilities and matches OpenAPI.

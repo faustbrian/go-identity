@@ -41,6 +41,7 @@ import (
 type liveStores struct {
 	passwordMFALatePolicy              *referencePasswordMFALatePolicy
 	passwordSigninLocalization         bool
+	passwordSignupLocalization         bool
 	passwordSigninPersistent           bool
 	mfaOTPDisable                      bool
 	mfaOTPDisableAll                   bool
