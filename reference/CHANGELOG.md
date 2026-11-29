@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the optional managed SCIM User SearchRequest route with the existing
+  native managed connection and shared protocol quota.
+
 - Compose optional browser SCIM bearer rotation with original session CSRF
   custody, shared secret rate admission and a one-time successor response.
 

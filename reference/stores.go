@@ -115,6 +115,10 @@ type StoreConfiguration struct {
 	// An existing User route supplies the same native owner and quota. Nil
 	// leaves User replacement disabled.
 	HTTPManagedSCIMUsersReplace *HTTPManagedSCIMUsersReplaceConfiguration
+	// HTTPManagedSCIMUsersSearch opts into the managed-bearer SearchRequest
+	// route only. Leave its configuration empty when another User route owns
+	// the same native service and protocol quota.
+	HTTPManagedSCIMUsersSearch *HTTPManagedSCIMUsersSearchConfiguration
 	// HTTPManagedSCIMGroupsRead independently selects managed-bearer Group
 	// Get and List. Nil leaves both disabled without affecting User routes.
 	HTTPManagedSCIMGroupsRead *HTTPManagedSCIMGroupsReadConfiguration

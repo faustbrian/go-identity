@@ -1175,6 +1175,13 @@ retain installed migration history.
 
 ## Optional managed SCIM Users
 
+Select `StoreConfiguration.HTTPManagedSCIMUsersSearch` independently for
+`POST /scim/v2/Users/.search`. Send a managed connection bearer and an
+`application/scim+json` SearchRequest body. Native scope, filter, sort,
+pagination and projection produce the same ListResponse as User List. Search
+accepts no query, cookies, conditional headers, trailers or caller key,
+and does not enable root or Group search.
+
 Select `StoreConfiguration.HTTPManagedSCIMUsersList` for `GET /scim/v2/Users`.
 Select `StoreConfiguration.HTTPManagedSCIMUsersGet` independently for
 `GET /scim/v2/Users/{resource_id}`. User Get returns the native ETag and
@@ -1226,7 +1233,7 @@ protocol quota; otherwise configure a stable rate namespace and key across
 instances. Native authorization and quota admission must succeed before any
 Users are returned, created, updated, or withdrawn. When more than one User route is
 selected, set native and rate options only on the first selected of List, Get,
-Create, Delete, Patch and Replace, in that order. Leave the other selected option
+Create, Delete, Patch, Replace and Search, in that order. Leave the other selected option
 structs empty to share the same owner and quota.
 
 ## Optional managed SCIM Groups
