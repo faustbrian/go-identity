@@ -187,6 +187,29 @@ discloses only redaction-approved queued job metadata. Its PostgreSQL execution
 mapping and actual export workflow remain unfinished; it is not yet a usable
 end-to-end export feature.
 
+## Lifecycle acknowledgement integrity
+
+`SealLifecycleAcknowledgementV1` seals one closed acknowledgement with a
+dedicated versioned evidence key. `MarshalBinary` returns canonical bytes;
+`ParseLifecycleAcknowledgementV1` verifies them with the matching retained
+key. Verification does not establish source applicability, database time, a
+committed consumer effect, or permission to close a generation.
+
+The V1 wire is a fixed deterministic CBOR tuple: wire version, cascade ID,
+generation, consumer ID, consumer contract version, event profile, event ID,
+event schema major and minor, checkpoint and mutation versions, status,
+limitation code, signed Unix microseconds, evidence key version, and digest.
+HMAC-SHA-256 authenticates the same tuple without its final digest, under the
+`identity-lifecycle-ack-v1` domain followed by a zero byte. Key version is
+authenticated; the key material is never part of the wire.
+
+`canonical-envelope-v1` identifies a canonical opaque event ID.
+`kernel-lifecycle-sha256-v1` instead preserves the original retained 64-hex
+kernel event ID. These profiles are distinct and signed; the latter is not a
+canonical envelope migration. Only an authorized native consumer may capture
+the exact checkpoint, primary time, and retained event reference and persist
+its acknowledgement with the underlying mutation.
+
 ## Security-profile construction
 
 `NewIdentitySecurityEventV1(clock.Clock)` constructs the shared typed profile

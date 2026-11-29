@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the closed canonical lifecycle acknowledgement V1 codec and dedicated
+  HMAC evidence key, including distinct canonical and retained kernel event IDs.
+
 - Retain distinct browser and form inputs for an exact pending, user-targeted
   unsolicited SAML confirmation. Generic feature, SP pre-auth and session
   accessors cannot substitute for the paired custody. This contract does not
