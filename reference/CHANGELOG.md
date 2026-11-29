@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the opt-in browser refresh route with the native PostgreSQL
+  rotation, migration history, existing primary session reader and
+  shared safe-rate admission.
+
 - Plan and apply the opt-in required SSO and recovery histories through the
   Reference migration owner, reusing the existing organization and provider
   prefixes. Startup does not run migrations or activate policy.

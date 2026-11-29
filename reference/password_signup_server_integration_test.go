@@ -329,6 +329,7 @@ type signupGraphExtensions struct {
 	directoryUserApply          bool
 	directoryMixedApply         bool
 	sessionCache                *referenceSessionCacheProof
+	sessionRefresh              bool
 	oauthDevice                 bool
 	oauthDeviceBaseInstalled    bool
 	enterpriseOIDC              bool
@@ -452,6 +453,9 @@ type signupGraphExtensions struct {
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	budget := 60 * time.Second
+	if extensions.sessionRefresh {
+		budget = 120 * time.Second
+	}
 	if extensions.socialOIDCFailure == socialAttachedRPExpiry {
 		budget = 90 * time.Second
 	}
@@ -489,7 +493,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPOnly = extensions.usernameTOTPOnly
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
-	f.passwordSigninPersistent = extensions.socialOIDCPersistent
+	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh
 	f.disable, f.disableAll = extensions.disable, extensions.disableAll
 	f.disablePending = extensions.disablePending
 	f.disableHTTP = extensions.disableHTTP
@@ -599,6 +603,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	selectedReset := c.PasswordReset
 	selectedResetHTTP := c.HTTPPasswordReset
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
+	if extensions.sessionRefresh {
+		selectedAuthorization = referenceSessionRefreshPolicy{}
+	}
 	var adminSessionListPolicy *referenceAdminSessionListPolicy
 	if extensions.adminSessionListHTTP {
 		adminSessionListPolicy = &referenceAdminSessionListPolicy{}
@@ -884,6 +891,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Error("unexpected shared rate degradation")
 		return nil
 	}}
+	if extensions.sessionRefresh {
+		configureReferenceSessionRefresh(t, &c)
+	}
 	if extensions.oauthDevice {
 		configureReferenceDevice(t, &c, origin)
 	}
@@ -1903,6 +1913,12 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if seen["identity.session.refresh"] != extensions.sessionRefresh {
+		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
+	}
+	if extensions.sessionRefresh {
+		wantOperations++
+	}
 	if seen["identity.admin.session-list"] != (c.HTTPAdminSessionList != nil) {
 		t.Fatal("administrator session list OpenAPI selection differs from configured HTTP")
 	}
@@ -3315,6 +3331,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if proof := extensions.sessionCache; proof != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, deps, stores, features, client, network.URL, origin, user, cookies, csrf, fresh)
+		}
+	}
+	if extensions.sessionRefresh {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, cookies, csrf)
 		}
 	}
 	if extensions.oauthDevice {

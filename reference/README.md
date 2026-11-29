@@ -1,5 +1,23 @@
 # Identity reference composition
 
+## Opt-in browser session refresh
+
+With the native cookie password-login profile selected, set
+`HTTPSession.Refresh` to the retained lookup key, current retained CSRF key
+and readable CSRF cookie policy. Use the existing Reference migration
+planner/apply flow before serving; it adds the owned rotation history
+and checks it at readiness. This existing migration takes a session-table
+write lock while backfilling token ownership. Budget a maintenance window
+for populated stores.
+
+Read `X-Session-Version` on an authenticated GET, then POST the exact
+`expectedVersion` to `/v1/session/refresh` with the current cookie,
+trusted HTTPS Origin and synchronizer header. A fresh confirmed rotation
+replaces both cookies without changing the original absolute expiry or
+remember choice. This profile requires primary reads and refuses a
+separately selected positive session cache. It does not auto-retry,
+issue a bearer, or turn an old login into fresh authentication.
+
 ## Production OAuth preview callback
 
 Use `NewOAuthProxyProduction` with a dedicated production PostgreSQL pool,

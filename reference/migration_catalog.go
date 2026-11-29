@@ -177,7 +177,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			owner = "identity/risk/postgres"
 		case v >= 1100 && v <= 1103 || v == 1400:
 			owner = "identity/otp/postgres"
-		case v >= 1200 && v <= 1210 || v >= 1410 && v <= 1417:
+		case v >= 1200 && v <= 1210 || v >= 1410 && v <= 1417 || v == sessionRefreshMigrationVersion:
 			owner = "identity/session/postgres"
 		case v >= 1250 && v <= 1260:
 			owner = "identity/delivery/postgres"
@@ -279,6 +279,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 	}
 	if c.singleSessionRevocation {
 		catalog[0].guards = append(catalog[0].guards, migrationGuard{version: 1417, schema: c.signinSchema, tables: []string{"session_revocations"}})
+	}
+	if c.sessionRotation {
+		catalog[0].guards = append(catalog[0].guards, migrationGuard{version: sessionRefreshMigrationVersion, schema: c.signinSchema,
+			tables:    []string{"retired_tokens", "session_rotations", "token_claims"},
+			functions: []string{"claim_session_digest", "guard_token_claim", "require_retired_digest"}})
 	}
 	catalog, err = infrastructureMigrationCatalog(ctx, catalog)
 	if err != nil {

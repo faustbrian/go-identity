@@ -48,6 +48,7 @@ type sessionState struct {
 	revoke         *sessionpg.RevokeOneExecutor
 	config         sessionpg.SignOutServiceConfig
 	readerAudience string
+	refresh        *sessionRefreshState
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -222,6 +223,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		if err != nil {
 			return nil, invalid
 		}
+	}
+	state.refresh, err = composeSessionRefresh(c, d, reader)
+	if err != nil {
+		return nil, err
 	}
 	// Runtime services own frozen configuration. Retain only the cookie and
 	// duration needed by transport, never another caller-owned key/policy graph.

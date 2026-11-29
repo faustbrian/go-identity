@@ -610,6 +610,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	migrationConfig.singleSessionRevocation = sessionOwner != nil
+	migrationConfig.sessionRotation = sessionOwner != nil && sessionOwner.refresh != nil
 	socialOAuthOwner, err := composeSocialOAuth(c, d, sessionOwner, evaluator)
 	if err != nil {
 		return err

@@ -26,6 +26,19 @@ type HTTPSessionConfiguration struct {
 	RateNamespace        string
 	EmergencyMaximumKeys int
 	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
+	// Refresh explicitly enables the primary-backed browser refresh profile.
+	// Omit it to leave the operation and native rotation history unselected.
+	Refresh *HTTPSessionRefreshConfiguration
+}
+
+// HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
+// and synchronizer keys and the browser-readable successor CSRF cookie. The
+// existing password login, primary session reader and rate.safe owner remain
+// authoritative. No cache authority or bearer fallback is selected.
+type HTTPSessionRefreshConfiguration struct {
+	LookupKey  session.DigestKey
+	CSRFKey    session.CSRFKey
+	CSRFCookie session.CSRFCookiePolicy
 }
 
 type sessionHTTPState struct {
@@ -42,6 +55,10 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, invalid
 	}
 	h := *c.HTTPSession
+	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
+		return nil, invalid
+	}
+	h.Refresh = nil // The native owner holds the validated immutable selection.
 	switch h.Transport {
 	case session.CredentialCookie:
 		if owner.cookie == nil || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 128 {
@@ -152,6 +169,12 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	} else {
 		c.BearerSignOut = owner.bearer
 	}
+	if selected := owner.refresh; selected != nil {
+		if c.CSRFCookie != nil && *c.CSRFCookie != selected.csrfCookie {
+			return nil, identity.InvalidInputError{Field: "reference_http_session_refresh"}
+		}
+		c.CSRFCookie = &selected.csrfCookie
+	}
 	native, err := sessionhttp.NewFeature(c)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_session_native_feature"}
@@ -159,6 +182,19 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{native}})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_session_descriptors"}
+	}
+	if selected := owner.refresh; selected != nil {
+		get := c.GetConfig
+		get.Anonymous = nil
+		refresh, err := sessionhttp.NewRefreshOperation(sessionhttp.RefreshConfig{
+			GetConfig: get, Executor: selected.executor, Rotation: selected.rotation,
+			CSRFKey: selected.csrfKey, CSRFKeys: selected.csrfKeys, CSRFCookie: selected.csrfCookie,
+			TrustedOrigins: h.config.TrustedOrigins,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_session_refresh"}
+		}
+		ops = append(ops, refresh)
 	}
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)

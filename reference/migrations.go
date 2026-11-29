@@ -115,6 +115,7 @@ type featureMigrationConfig struct {
 	magicSignup                                             bool
 	preauthIssue                                            bool
 	singleSessionRevocation                                 bool
+	sessionRotation                                         bool
 	tenants                                                 []identity.TenantID
 	cancellation, receiptTracking, receipts, reconciliation bool
 }
@@ -252,6 +253,13 @@ func (c featureMigrationConfig) load(ctx context.Context, base migrations.Source
 		// Base and family histories retain their existing allocation/checksums.
 		// Only the separately selected single-session receipt is appended.
 		history = append(history, owned[len(owned)-1])
+	}
+	if c.sessionRotation {
+		owned, err := (sessionpostgres.RotationMigrationSource{Schema: c.signinSchema, Version: sessionRefreshMigrationVersion}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, owned...)
 	}
 	return history, nil
 }
