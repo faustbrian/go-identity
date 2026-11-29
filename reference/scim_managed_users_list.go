@@ -190,6 +190,7 @@ type managedSCIMUsersState struct {
 	search          bool
 	getGroup        bool
 	listGroups      bool
+	searchGroups    bool
 	createGroup     bool
 	replaceGroup    bool
 	patchGroup      bool
@@ -250,6 +251,7 @@ func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListCon
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsReplace), managedSCIMGroupsReplaceField},
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsPatch), managedSCIMGroupsPatchField},
 		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsDelete), managedSCIMGroupsDeleteField},
+		{(*HTTPManagedSCIMGroupsCreateConfiguration)(c.HTTPManagedSCIMGroupsSearch), managedSCIMGroupsSearchField},
 	} {
 		groups := option.groups
 		if groups == nil {
@@ -348,6 +350,9 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 	}
 	if groups := c.HTTPManagedSCIMGroupsDelete; groups != nil {
 		selected.deleteGroup, selected.maxGroupMembers = true, groups.MaximumMembers
+	}
+	if groups := c.HTTPManagedSCIMGroupsSearch; groups != nil {
+		selected.searchGroups, selected.maxGroupMembers = true, groups.MaximumMembers
 	}
 	if bulk != nil {
 		selected.rate = bulk.rate
@@ -502,6 +507,16 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: managedSCIMGroupsReadField}
+		}
+		operations = append(operations, feature.Operations()...)
+	}
+	if selected.searchGroups {
+		feature, err := scimhttp.NewManagedGroupsSearchFeature(scimhttp.ManagedGroupsSearchConfig{
+			Network: network, Executor: referenceManagedGroupsExecutor{state: s.state, native: selected.native},
+			Rate: selected.rate, Limits: selected.limits, MaximumDuration: selected.maximum, MaximumMembers: selected.maxGroupMembers,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMGroupsSearchField}
 		}
 		operations = append(operations, feature.Operations()...)
 	}

@@ -122,6 +122,9 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMGroupsRead independently selects managed-bearer Group
 	// Get and List. Nil leaves both disabled without affecting User routes.
 	HTTPManagedSCIMGroupsRead *HTTPManagedSCIMGroupsReadConfiguration
+	// HTTPManagedSCIMGroupsSearch opts only into managed Group SearchRequest.
+	// Nil leaves it disabled independently of Group Get/List.
+	HTTPManagedSCIMGroupsSearch *HTTPManagedSCIMGroupsSearchConfiguration
 	// HTTPManagedSCIMGroupsCreate independently selects managed-bearer Group
 	// Create. Nil leaves POST disabled without affecting Group or User reads.
 	HTTPManagedSCIMGroupsCreate *HTTPManagedSCIMGroupsCreateConfiguration

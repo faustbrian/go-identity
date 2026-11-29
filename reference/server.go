@@ -448,7 +448,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, signinL
 				operations[i].Handler = server.guardProviderDiscoveryLifetime(operations[i].Handler)
 			case "identity.scim.bulk", "identity.scim.service-provider-config",
 				"identity.scim.user-list", "identity.scim.user-get", "identity.scim.user-create", "identity.scim.user-delete", "identity.scim.user-patch", "identity.scim.user-search",
-				"identity.scim.group-get", "identity.scim.group-list", "identity.scim.group-create", "identity.scim.group-replace", "identity.scim.group-patch", "identity.scim.group-delete":
+				"identity.scim.group-get", "identity.scim.group-list", "identity.scim.group-search", "identity.scim.group-create", "identity.scim.group-replace", "identity.scim.group-patch", "identity.scim.group-delete":
 				operations[i].Handler = server.guardTenantResponse(network, operations[i].Handler, writeSCIMBulkGuardError)
 			default:
 				operations[i].Handler = server.guardTenant(network, operations[i].Handler)

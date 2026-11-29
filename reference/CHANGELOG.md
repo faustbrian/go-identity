@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose optional managed Group search with the existing PostgreSQL owner,
+  shared protocol quota and explicit Group member ceiling.
+
 - Compose the optional managed SCIM User SearchRequest route with the existing
   native managed connection and shared protocol quota.
 

@@ -1238,6 +1238,14 @@ structs empty to share the same owner and quota.
 
 ## Optional managed SCIM Groups
 
+Set `StoreConfiguration.HTTPManagedSCIMGroupsSearch` to select
+`POST /scim/v2/Groups/.search`. Send the issued managed connection bearer and
+an `application/scim+json` SearchRequest body. The existing native Group
+owner returns the filtered, sorted and projected Group ListResponse. Reuse
+the selected managed owner and protocol quota; co-selected Group routes
+must use the same explicit member ceiling. Search is independent of Group
+Get/List, User Search and mixed root Search.
+
 Select `StoreConfiguration.HTTPManagedSCIMGroupsRead` with `EnableGet`,
 `EnableList`, or both. Set `MaximumMembers` explicitly; zero permits only
 empty Groups. Send an issued managed bearer. Get returns the original native

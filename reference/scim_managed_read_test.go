@@ -110,6 +110,29 @@ func TestManagedSCIMGroupReadSharesTheSelectedNativeAndRateOwner(t *testing.T) {
 	}
 }
 
+func TestManagedSCIMGroupSearchUsesTheSelectedOwnerAndMemberCeiling(t *testing.T) {
+	native := &ManagedSCIMConnectionConfiguration{}
+	search := &HTTPManagedSCIMGroupsSearchConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}
+	config := StoreConfiguration{HTTPManagedSCIMGroupsSearch: search}
+	owner, field, err := managedSCIMUsersOptions(config)
+	if err != nil || owner == nil || owner.Native != native || owner.RateNamespace != search.RateNamespace || owner.RateKey != search.RateKey || field != managedSCIMGroupsSearchField {
+		t.Fatal("standalone Group Search did not select its exact owner and quota", err)
+	}
+	config.HTTPManagedSCIMGroupsRead = &HTTPManagedSCIMGroupsReadConfiguration{EnableList: true, Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}
+	if _, _, err := managedSCIMUsersOptions(config); err == nil {
+		t.Fatal("co-selected Group Search accepted a competing owner")
+	}
+	config.HTTPManagedSCIMGroupsSearch = &HTTPManagedSCIMGroupsSearchConfiguration{MaximumMembers: 0}
+	if _, _, err := managedSCIMUsersOptions(config); err == nil {
+		t.Fatal("co-selected Group Search accepted a different member ceiling")
+	}
+	config.HTTPManagedSCIMGroupsSearch.MaximumMembers = 2
+	owner, field, err = managedSCIMUsersOptions(config)
+	if err != nil || owner == nil || owner.Native != native || owner.RateKey != search.RateKey || field != managedSCIMGroupsReadField {
+		t.Fatal("co-selected Group Search did not share Group List's exact owner", err)
+	}
+}
+
 func TestManagedSCIMGroupReplaceSharesTheSelectedOwnerAndMemberCeiling(t *testing.T) {
 	native := &ManagedSCIMConnectionConfiguration{}
 	standalone := &HTTPManagedSCIMGroupsReplaceConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}
