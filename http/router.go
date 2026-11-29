@@ -294,6 +294,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routerDeny(w, r, http.StatusNotFound, "not_found")
 		return
 	}
+	userSearch := selectedSCIM && owned.Method == http.MethodPost && owned.URL.Path == "/scim/v2/Users/.search"
 	var body *routerBody
 	if owned.Body != nil && owned.Body != http.NoBody {
 		maximum := int64(h.network.decoder.limits.MaximumBodyBytes)
@@ -301,6 +302,11 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			maximum = scimBulkStreamBytes
 		}
 		body = &routerBody{ReadCloser: http.MaxBytesReader(w, owned.Body, maximum), ctx: ctx}
+		if userSearch {
+			// net/http may populate trailers only when the original body reaches
+			// EOF. Request.Clone does not preserve that late assignment.
+			body.trailers = &r.Trailer
+		}
 		owned.Body = body
 	}
 	owned.GetBody = nil
@@ -311,7 +317,6 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	canceledOverflow := false
 	denyBodyOverflow := func() {
 		create := owned.Method == http.MethodPost && (owned.URL.Path == "/scim/v2/Users" || owned.URL.Path == "/scim/v2/Groups")
-		userSearch := owned.Method == http.MethodPost && owned.URL.Path == "/scim/v2/Users/.search"
 		prefix, _ := scimResourcePath(owned.URL.Path)
 		update := prefix != "" && (owned.Method == http.MethodPut || owned.Method == http.MethodPatch)
 		if selectedSCIM && ctx.Err() == nil && (create || userSearch || update) {
@@ -447,18 +452,27 @@ func routerCanceledHeaders(header http.Header) {
 // later successful response for the rejected envelope. The server owns Close.
 type routerBody struct {
 	io.ReadCloser
-	ctx      context.Context
-	exceeded bool
+	ctx             context.Context
+	exceeded        bool
+	trailers        *http.Header
+	trailerRejected bool
 }
 
 func (b *routerBody) Read(p []byte) (int, error) {
 	if err := b.ctx.Err(); err != nil {
 		return 0, err
 	}
+	if b.trailerRejected {
+		return 0, DecodeError{}
+	}
 	n, err := b.ReadCloser.Read(p)
 	var limit *http.MaxBytesError
 	if errors.As(err, &limit) {
 		b.exceeded = true
+	}
+	if err == io.EOF && b.trailers != nil && len(*b.trailers) != 0 {
+		b.trailerRejected = true
+		return n, DecodeError{}
 	}
 	return n, err
 }

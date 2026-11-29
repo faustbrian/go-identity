@@ -65,3 +65,49 @@ func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedUserSearch(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterUserSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
+	const path = "/scim/v2/Users/.search"
+	search := scimUserOperation(t, "identity.scim.user-search", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	handler, _, err := identityhttp.NewRouter(routerPolicy(), []identityhttp.OperationDescriptor{search}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		late bool
+		want int
+	}{{"trailer at EOF", true, http.StatusBadRequest}, {"trailer-free stream", false, http.StatusOK}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := corsRequest(http.MethodPost, path, "")
+			r.ContentLength = -1
+			r.TransferEncoding = []string{"chunked"}
+			r.Body = io.NopCloser(searchEOFTrailerReader{Reader: strings.NewReader("{}"), request: r, late: tc.late})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
+type searchEOFTrailerReader struct {
+	*strings.Reader
+	request *http.Request
+	late    bool
+}
+
+func (r searchEOFTrailerReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF && r.late {
+		r.request.Trailer = http.Header{"X-Trailer": []string{"test"}}
+	}
+	return n, err
+}

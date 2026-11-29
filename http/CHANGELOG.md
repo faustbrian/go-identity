@@ -4,6 +4,7 @@
 
 - Preserve SCIM media and bounded payload errors for the separately selected
   `POST /scim/v2/Users/.search` without widening other request envelopes.
+  Reject trailers reported only when its request body reaches EOF.
 
 - Admit the stored-session synchronizer for browser SCIM bearer rotation and
   charge each keyless attempt to the existing shared secret budgets.
