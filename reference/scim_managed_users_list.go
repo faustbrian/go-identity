@@ -192,6 +192,7 @@ type managedSCIMUsersState struct {
 	listGroups      bool
 	searchGroups    bool
 	searchRoot      bool
+	discovery       bool
 	createGroup     bool
 	replaceGroup    bool
 	patchGroup      bool
@@ -199,7 +200,12 @@ type managedSCIMUsersState struct {
 	maxGroupMembers int
 }
 
+const managedSCIMDiscoveryField = "reference_http_managed_scim_discovery"
+
 func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListConfiguration, string, error) {
+	if c.HTTPManagedSCIMDiscovery && (c.HTTPManagedSCIMUsersList == nil || c.HTTPManagedSCIMGroupsRead == nil || !c.HTTPManagedSCIMGroupsRead.EnableList) {
+		return nil, managedSCIMDiscoveryField, identity.InvalidInputError{Field: managedSCIMDiscoveryField}
+	}
 	// The first enabled route owns the common profile. Additional enabled
 	// routes must adopt that owner, never supply a competing native/rate graph.
 	var owner *HTTPManagedSCIMUsersListConfiguration
@@ -336,6 +342,7 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 		patchUser:   c.HTTPManagedSCIMUsersPatch != nil,
 		replaceUser: c.HTTPManagedSCIMUsersReplace != nil,
 		search:      c.HTTPManagedSCIMUsersSearch != nil,
+		discovery:   c.HTTPManagedSCIMDiscovery,
 	}
 	if groups := c.HTTPManagedSCIMGroupsRead; groups != nil {
 		selected.getGroup, selected.listGroups = groups.EnableGet, groups.EnableList
@@ -532,6 +539,16 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: managedSCIMRootSearchField}
+		}
+		operations = append(operations, feature.Operations()...)
+	}
+	if selected.discovery {
+		feature, err := scimhttp.NewManagedDiscoveryFeature(scimhttp.ManagedDiscoveryConfig{
+			Network: network, Executor: referenceManagedGroupsExecutor{state: s.state, native: selected.native},
+			Rate: selected.rate, Limits: selected.limits, MaximumDuration: selected.maximum, MaximumMembers: selected.maxGroupMembers,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMDiscoveryField}
 		}
 		operations = append(operations, feature.Operations()...)
 	}

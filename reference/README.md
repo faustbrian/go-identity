@@ -1238,6 +1238,12 @@ structs empty to share the same owner and quota.
 
 ## Optional managed SCIM Groups
 
+Set `StoreConfiguration.HTTPManagedSCIMDiscovery` to select `/scim/v2/Schemas`
+and `/scim/v2/ResourceTypes`, including their canonical item GETs. Select
+both managed User and Group collection reads first so every advertised
+endpoint is available. Discovery reuses their native connection, quota,
+and Group member ceiling. It enables neither Bulk nor ServiceProviderConfig.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

@@ -186,6 +186,15 @@ func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedRootSearch(ctx con
 	return s.native.ExecuteManagedAdmittedRootSearch(bounded, tenant, request, maximumMembers, admit)
 }
 
+func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedDiscovery(ctx context.Context, tenant identity.TenantID, request scim.Request, maximumMembers int, admit scim.ProtocolAdmission) (scim.Response, error) {
+	bounded, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return scim.Response{}, scim.NewError(503, "")
+	}
+	defer done()
+	return s.native.ExecuteManagedAdmittedDiscovery(bounded, tenant, request, maximumMembers, admit)
+}
+
 func (s referenceManagedGroupsExecutor) ExecuteManagedAdmittedGroupCreate(ctx context.Context, tenant identity.TenantID, request scim.Request, maximumMembers int, admit scim.ProtocolAdmission) (scim.Response, error) {
 	bounded, done, err := s.state.enterFeature(ctx, true)
 	if err != nil {

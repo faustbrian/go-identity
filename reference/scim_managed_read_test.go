@@ -110,6 +110,26 @@ func TestManagedSCIMGroupReadSharesTheSelectedNativeAndRateOwner(t *testing.T) {
 	}
 }
 
+func TestManagedSCIMDiscoveryRequiresBothAdvertisedCollections(t *testing.T) {
+	users := &HTTPManagedSCIMUsersListConfiguration{Native: &ManagedSCIMConnectionConfiguration{}, RateNamespace: "directory"}
+	groups := &HTTPManagedSCIMGroupsReadConfiguration{EnableGet: true, EnableList: true, MaximumMembers: 7}
+	for _, config := range []StoreConfiguration{
+		{HTTPManagedSCIMDiscovery: true},
+		{HTTPManagedSCIMDiscovery: true, HTTPManagedSCIMUsersList: users},
+		{HTTPManagedSCIMDiscovery: true, HTTPManagedSCIMGroupsRead: groups},
+		{HTTPManagedSCIMDiscovery: true, HTTPManagedSCIMUsersList: users, HTTPManagedSCIMGroupsRead: &HTTPManagedSCIMGroupsReadConfiguration{EnableGet: true}},
+	} {
+		if _, _, err := managedSCIMUsersOptions(config); err == nil {
+			t.Fatal("catalog advertised a collection that was not selected")
+		}
+	}
+	config := StoreConfiguration{HTTPManagedSCIMDiscovery: true, HTTPManagedSCIMUsersList: users, HTTPManagedSCIMGroupsRead: groups}
+	owner, _, err := managedSCIMUsersOptions(config)
+	if err != nil || owner == nil || owner.Native != users.Native || owner.RateNamespace != users.RateNamespace {
+		t.Fatal("catalog did not reuse the selected collection owner and quota", err)
+	}
+}
+
 func TestManagedSCIMGroupSearchUsesTheSelectedOwnerAndMemberCeiling(t *testing.T) {
 	native := &ManagedSCIMConnectionConfiguration{}
 	search := &HTTPManagedSCIMGroupsSearchConfiguration{Native: native, RateNamespace: "directory", RateKey: [32]byte{1}, MaximumMembers: 2}

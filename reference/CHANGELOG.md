@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in managed Schema and ResourceType discovery when both advertised
+  User and Group collection reads are selected.
+
 - Add independently selected managed mixed User and Group Search through
   the real PostgreSQL backend and the shared protocol rate owner.
 

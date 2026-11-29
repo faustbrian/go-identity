@@ -324,6 +324,7 @@ type signupGraphExtensions struct {
 	scimManagedGroupsRead       bool
 	scimManagedGroupsSearch     bool
 	scimManagedRootSearch       bool
+	scimManagedDiscovery        bool
 	scimManagedGroupsCreate     bool
 	scimManagedGroupsReplace    bool
 	scimManagedGroupsPatch      bool
@@ -1678,6 +1679,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedRootSearch {
 		configureReferenceSCIMManagedRootSearch(&c)
 	}
+	c.HTTPManagedSCIMDiscovery = extensions.scimManagedDiscovery
 	if extensions.enforcementActivation {
 		if c.PasswordSignin == nil {
 			t.Fatal("required SSO fixture has no actual password owner")
@@ -2386,6 +2388,10 @@ END $$`); err != nil {
 		{"identity.scim.group-list", c.HTTPManagedSCIMGroupsRead != nil && c.HTTPManagedSCIMGroupsRead.EnableList},
 		{"identity.scim.group-search", c.HTTPManagedSCIMGroupsSearch != nil},
 		{"identity.scim.search", c.HTTPManagedSCIMRootSearch != nil},
+		{"identity.scim.schemas-list", c.HTTPManagedSCIMDiscovery},
+		{"identity.scim.schema-get", c.HTTPManagedSCIMDiscovery},
+		{"identity.scim.resource-types-list", c.HTTPManagedSCIMDiscovery},
+		{"identity.scim.resource-type-get", c.HTTPManagedSCIMDiscovery},
 		{"identity.scim.group-create", c.HTTPManagedSCIMGroupsCreate != nil},
 		{"identity.scim.group-replace", c.HTTPManagedSCIMGroupsReplace != nil},
 		{"identity.scim.group-patch", c.HTTPManagedSCIMGroupsPatch != nil},
@@ -2868,6 +2874,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedRootSearch {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedRootSearchTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+			} else if extensions.scimManagedDiscovery {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedDiscoveryTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedGroupsSearch {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupsSearchTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
