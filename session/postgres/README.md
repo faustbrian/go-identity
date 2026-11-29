@@ -1417,6 +1417,20 @@ or conflicting evidence never proves success or authorizes a new mutation.
 
 ## Single-session native revocation
 
+The native SSO provider-deletion consumer can revoke one exact enterprise
+session after the provider has already denied local use. Install both versions
+of `SSOProviderDeletionSessionRevocationMigrationSource` after the configured
+single-session journal and any legacy purpose replacements. Pass the exact
+installed validated purpose constraint; its name and complete prior predicate
+are preserved. Roll back the caller code without rolling back the schema.
+
+The SSO owner locks the exact provider tombstone, deletion generation,
+pending consumer contract, and original provider-account link in the same
+coordinator transaction. The session PostgreSQL owner checks the original
+issuance and compares the exact session snapshot before writing its ordinary
+revocation record. It does not reauthenticate the target, remove its record,
+revoke its family, or acknowledge deletion completion.
+
 The explicitly configured `NewRepositoryWithIssueAdmission` contributor also
 supports the closed `session.NewRevokeOneCommand` variant. Install the additive
 `RevokeOneMigrationSource` at a permanent version after the family history,

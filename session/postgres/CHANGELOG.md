@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the native SSO provider-deletion consumer revoke one session using its
+  original issuance. Reuse the single-session journal, retain the original
+  session and family records, and add an opt-in forward-only purpose migration.
+
 - Add opt-in `SSORecoverySessionUseMigrationSource` and borrowed-Work helpers
   for the exact original recovery-only session's one-use emergency disable.
   Preserve its immutable evidence and historical reader; retain the actual

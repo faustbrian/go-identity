@@ -159,6 +159,10 @@ func (r *Repository) recoverSingleSessionRevocation(ctx context.Context, w kerne
 	if err != nil || feature.Operation != op || transition.BeforeVersion == 0 || transition.BeforeVersion == ^uint64(0) || transition.AfterVersion != transition.BeforeVersion+1 {
 		return kernel.RecoveryUnknown, session.ErrInvalidSessionCommand
 	}
+	return r.readSingleSessionRevocationReceipt(ctx, w, b, transition, nil)
+}
+
+func (r *Repository) readSingleSessionRevocationReceipt(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding, transition kernel.LifecyclePlan, expectedRecord []byte) (kernel.RecoveryStatus, error) {
 	id, digest := revocationEvidence(b, transition)
 	rows, err := w.Query(ctx, `SELECT purpose,user_id,session_id,before_version::text,after_version::text,binding_digest,record_digest FROM `+r.schema+`.session_revocations WHERE tenant_id=$1 AND command_id=$2`, string(b.TenantID), id)
 	if err != nil {
@@ -179,7 +183,8 @@ func (r *Repository) recoverSingleSessionRevocation(ctx context.Context, w kerne
 	if rows.Next() || rows.Err() != nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if purpose != b.OperationID || user != string(b.UserID) || target != b.RecordID || before != strconv.FormatUint(transition.BeforeVersion, 10) || after != strconv.FormatUint(transition.AfterVersion, 10) || subtle.ConstantTimeCompare(stored, digest[:]) != 1 || len(record) != sha256.Size {
+	if purpose != b.OperationID || user != string(b.UserID) || target != b.RecordID || before != strconv.FormatUint(transition.BeforeVersion, 10) || after != strconv.FormatUint(transition.AfterVersion, 10) || subtle.ConstantTimeCompare(stored, digest[:]) != 1 || len(record) != sha256.Size ||
+		expectedRecord != nil && subtle.ConstantTimeCompare(record, expectedRecord) != 1 {
 		return kernel.RecoveryUnknown, nil
 	}
 	return kernel.RecoveryCommitted, nil
