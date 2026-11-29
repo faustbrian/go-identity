@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
@@ -78,13 +79,26 @@ func NewManagedCreateFeature(c ManagedCreateConfig) (identityhttp.Feature, error
 // admission/native-create stages to synchronous trusted hooks. Hooks cannot
 // replace frozen tenant, bearer, original key or validated mapping intent.
 func NewManagedCreateFeatureWithMiddleware(c ManagedCreateConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	return newManagedCreateFeature(c, m, false)
+}
+
+// NewManagedCreateFeatureWithTokenID selects the same Create operation and
+// optional middleware, additionally returning the nonsecret token ID with
+// the original confirmed bearer for exact revocation. Metadata-only retries
+// return neither value. The caller saves that ID with the connection version.
+// This constructor does not mount a revocation route or grant its authority.
+func NewManagedCreateFeatureWithTokenID(c ManagedCreateConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	return newManagedCreateFeature(c, m, true)
+}
+
+func newManagedCreateFeature(c ManagedCreateConfig, m []identityhttp.MiddlewareDescriptor, includeTokenID bool) (identityhttp.Feature, error) {
 	if !c.Sessions.Configured() || !c.AdminRate.Configured() || missingManagedOwner(c.Creator) || c.Now == nil || len(c.Network.TenantHosts) == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	if _, err := scim.ParseMappingPath("userName", nil, c.Limits); err != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	handler, err := newManagedCreateHandler(c, m)
+	handler, err := newManagedCreateHandler(c, m, includeTokenID)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -92,7 +106,7 @@ func NewManagedCreateFeatureWithMiddleware(c ManagedCreateConfig, m []identityht
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = managedCreateWire()
+	op.Wire = managedCreateWire(includeTokenID)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -112,7 +126,7 @@ type managedCreateInput struct {
 	actor    identity.UserID
 }
 
-func managedCreateReject(w http.ResponseWriter, r *http.Request, err error) {
+func managedMutationReject(w http.ResponseWriter, r *http.Request, err error) {
 	var failure managedReadFailure
 	if errors.As(err, &failure) && failure.status == 405 {
 		w.Header().Set("Allow", http.MethodPost)
@@ -127,7 +141,7 @@ func managedCreateReject(w http.ResponseWriter, r *http.Request, err error) {
 	managedReadReject(w, r, err)
 }
 
-func newManagedCreateHandler(c ManagedCreateConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+func newManagedCreateHandler(c ManagedCreateConfig, middleware []identityhttp.MiddlewareDescriptor, includeTokenID bool) (http.Handler, error) {
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -137,7 +151,7 @@ func newManagedCreateHandler(c ManagedCreateConfig, middleware []identityhttp.Mi
 		return nil, err
 	}
 	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[managedCreateInput]{
-		MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: managedCreateReject,
+		MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: managedMutationReject,
 		Decode: func(r *http.Request) (in managedCreateInput, err error) {
 			if r.URL.Path != "/v1/scim/connection-create" || r.URL.EscapedPath() != r.URL.Path {
 				return in, managedReadFailure{status: 404, code: "not_found"}
@@ -190,30 +204,9 @@ func newManagedCreateHandler(c ManagedCreateConfig, middleware []identityhttp.Mi
 			return in, nil
 		},
 		Authenticate: func(r *http.Request, in managedCreateInput) (managedCreateInput, error) {
-			token, err := session.ParseToken(in.request.Authentication.Bearer.Token())
-			if err != nil {
-				return in, identity.ForbiddenError{}
-			}
-			credential, err := session.NewCredential(session.CredentialBearer, token)
-			if err != nil {
-				return in, identity.ForbiddenError{}
-			}
-			in.observed, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: in.facts.TenantID(), Credential: credential})
-			if err != nil {
-				return in, identityhttp.ErrUnavailable
-			}
-			if !in.observed.Authenticated || in.observed.ValidateAt(c.Now()) != nil {
-				return in, identity.ForbiddenError{}
-			}
-			binding, err := in.observed.Session.Bindings()
-			if err != nil || binding.TenantID != in.facts.TenantID() || binding.Authentication.Kind != session.AuthenticationVerified {
-				return in, identity.ForbiddenError{}
-			}
-			if _, err := identity.ParseSubjectID(string(binding.UserID)); err != nil {
-				return in, identity.ForbiddenError{}
-			}
-			in.actor = binding.UserID
-			return in, nil
+			var err error
+			in.observed, in.actor, err = authenticateManagedAdministrator(r.Context(), c.Sessions, in.facts, in.request.Authentication.Bearer, c.Now)
+			return in, err
 		},
 		Admit: func(r *http.Request, in managedCreateInput) error {
 			out, err := c.AdminRate.AdmitSCIMConnectionCreate(r.Context(), in.facts, in.actor)
@@ -227,38 +220,75 @@ func newManagedCreateHandler(c ManagedCreateConfig, middleware []identityhttp.Mi
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, in managedCreateInput) {
 			if in.observed.ValidateAt(c.Now()) != nil {
-				managedCreateReject(w, r, identityhttp.ErrUnavailable)
+				managedMutationReject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
 			result, err := c.Creator.ConnectionCreate(r.Context(), in.request)
 			if err != nil {
-				managedCreateReject(w, r, err)
+				managedMutationReject(w, r, err)
 				return
 			}
 			view, err := managedCreateView(in, result.Connection)
 			if err != nil {
-				managedCreateReject(w, r, err)
+				managedMutationReject(w, r, err)
 				return
 			}
 			secret := result.Bearer.Token()
 			if secret != "" && (!managedCreateBearer(secret) || secret == in.request.Authentication.Bearer.Token()) {
-				managedCreateReject(w, r, identityhttp.ErrUnavailable)
+				managedMutationReject(w, r, identityhttp.ErrUnavailable)
 				return
+			}
+			var tokenID scim.TokenID
+			if includeTokenID && secret != "" {
+				tokenID = result.TokenID()
+				if _, err := scim.ParseTokenID(string(tokenID)); err != nil {
+					managedMutationReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
 			}
 			// The native owner supplies only invocation-local successful custody.
 			// HTTP never stores this response or reconstructs a bearer on retry.
 			encoded, err := json.Marshal(struct {
 				Connection ManagedConnectionView `json:"connection"`
 				Bearer     string                `json:"bearer,omitempty"`
-			}{view, secret})
+				TokenID    scim.TokenID          `json:"tokenID,omitempty"`
+			}{view, secret, tokenID})
 			defer clear(encoded)
 			if err != nil || len(encoded) > managedCreateMaximumBytes || r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
-				managedCreateReject(w, r, identityhttp.ErrUnavailable)
+				managedMutationReject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
 			managedReadWrite(w, 200, encoded)
 		},
 	})
+}
+
+// The rate owner needs a current actor from the real verified administrator
+// session, but the SCIM native operation independently owns authorization.
+func authenticateManagedAdministrator(ctx context.Context, sessions *session.SessionService, facts identityhttp.NetworkFacts, bearer authentication.BearerCredential, now func() time.Time) (session.GetResult, identity.UserID, error) {
+	token, err := session.ParseToken(bearer.Token())
+	if err != nil {
+		return session.GetResult{}, "", identity.ForbiddenError{}
+	}
+	credential, err := session.NewCredential(session.CredentialBearer, token)
+	if err != nil {
+		return session.GetResult{}, "", identity.ForbiddenError{}
+	}
+	observed, err := sessions.Get(ctx, session.GetRequest{TenantID: facts.TenantID(), Credential: credential})
+	if err != nil {
+		return session.GetResult{}, "", identityhttp.ErrUnavailable
+	}
+	if !observed.Authenticated || observed.ValidateAt(now()) != nil {
+		return session.GetResult{}, "", identity.ForbiddenError{}
+	}
+	binding, err := observed.Session.Bindings()
+	if err != nil || binding.TenantID != facts.TenantID() || binding.Authentication.Kind != session.AuthenticationVerified {
+		return session.GetResult{}, "", identity.ForbiddenError{}
+	}
+	if _, err := identity.ParseSubjectID(string(binding.UserID)); err != nil {
+		return session.GetResult{}, "", identity.ForbiddenError{}
+	}
+	return observed, binding.UserID, nil
 }
 
 // Native configured provider IDs are visible ASCII without path/query/fragment

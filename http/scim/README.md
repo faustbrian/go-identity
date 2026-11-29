@@ -1,5 +1,26 @@
 # SCIM HTTP
 
+## Revoke one managed provisioning bearer
+
+Select `NewManagedTokenRevokeFeature` to mount only
+`POST /v1/scim/connection-token-revoke`. Use the existing native managed
+connection service and shared admin quota. Send one explicit fresh
+administrator session bearer with native `org:scim-credentials` authority
+and a JSON body containing `connectionID`, `expectedVersion` and `tokenID`.
+Cookies and provisioning bearers do not authorize this route. Query fields
+and client idempotency keys are rejected.
+
+Select `NewManagedCreateFeatureWithTokenID` to obtain the nonsecret token ID
+alongside the first confirmed issued bearer. Save it with the connection ID
+and version. A Create replay discloses neither bearer nor token ID. The
+default Create constructors keep their existing wire response.
+
+Exact withdrawal returns only `{"propagation":"revoked"}`. If the original
+outcome is uncertain, repeat the same identifiers with current authority.
+Native custody recovers the original committed result without withdrawing
+any successor or sibling. This route does not delete the connection, change
+directory resources, or issue another bearer.
+
 ## Managed bearer conditional Group DELETE
 
 Select `NewManagedGroupsDeleteFeature` for

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select exact managed bearer revocation with a fresh administrator session,
+  original native command custody, and the shared admin quota. Offer the
+  nonsecret token ID on the opt-in Create response, only with the new bearer.
+
 - Add opt-in conditional Group DELETE with the original If-Match and an
   optional alias to native headerless replay. Keep User DELETE unchanged.
 

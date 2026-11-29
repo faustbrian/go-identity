@@ -168,7 +168,7 @@ func TestManagedCreateTLSUsesNativeKeyCustodyAndDoesNotInventRepeatReveal(t *tes
 		Connection scimhttp.ManagedConnectionView `json:"connection"`
 		Bearer     string                         `json:"bearer"`
 	}
-	if json.Unmarshal(first, &result) != nil || result.Bearer != managedIssuedBearer || result.Connection.ConnectionID != managedConnection || result.Connection.Version != 1 {
+	if json.Unmarshal(first, &result) != nil || result.Bearer != managedIssuedBearer || result.Connection.ConnectionID != managedConnection || result.Connection.Version != 1 || strings.Contains(string(first), `"tokenID"`) {
 		t.Fatal("new native result lost original safe record or invocation-local bearer")
 	}
 	f.owner.result.Bearer = authentication.BearerCredential{}
@@ -384,7 +384,7 @@ func TestManagedCreateWithholdsBearerAfterObservedSessionExpiry(t *testing.T) {
 func TestManagedCreateFeatureSelectsOnlyItsCanonicalBearerOperation(t *testing.T) {
 	f := newManagedCreateFixture(t)
 	h, document := f.router(t)
-	for _, path := range []string{managedGetPath, managedListPath, bulkPath, "/v1/scim/connection-delete"} {
+	for _, path := range []string{managedGetPath, managedListPath, bulkPath, "/v1/scim/connection-delete", managedTokenRevokePath} {
 		r := f.base.request(path)
 		if w := managedServe(h, r); w.Code != 404 {
 			t.Fatalf("create selected an unrelated route: %d", w.Code)

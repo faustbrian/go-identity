@@ -2,8 +2,12 @@ package scimhttp
 
 import identityhttp "github.com/faustbrian/go-identity/http"
 
-func managedCreateWire() *identityhttp.WireOperation {
-	id := fields{"type": "string", "minLength": 22, "maxLength": 22, "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": fields{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
+func managedConnectionIDWire() fields {
+	return fields{"type": "string", "minLength": 22, "maxLength": 22, "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": fields{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
+}
+
+func managedCreateWire(includeTokenID bool) *identityhttp.WireOperation {
+	id := managedConnectionIDWire()
 	provider := fields{"type": "string", "minLength": 1, "maxLength": 128, "pattern": `^[!-~]+$`, "not": fields{"pattern": `[/\\?#]`}}
 	mapping := wireObject([]string{"source", "target", "writable"}, fields{
 		"source": fields{"type": "string", "minLength": 1, "maxLength": 1024}, "target": fields{"type": "string", "minLength": 1, "maxLength": 128}, "writable": fields{"type": "boolean"},
@@ -12,7 +16,15 @@ func managedCreateWire() *identityhttp.WireOperation {
 	record := wireObject([]string{"tenantID", "organizationID", "providerID", "connectionID", "mappings", "deprovisionPolicy", "version"}, fields{
 		"tenantID": id, "organizationID": id, "providerID": provider, "connectionID": id, "mappings": mappings, "deprovisionPolicy": fields{"const": "remove-membership"}, "version": fields{"const": 1},
 	})
-	success := wireObject([]string{"connection"}, fields{"connection": record, "bearer": fields{"type": "string", "minLength": 32, "maxLength": 4096, "readOnly": true, "description": "Sensitive invocation-local newly confirmed bearer only. Absent on every retained retry; never reconstructed or logged."}})
+	properties := fields{"connection": record, "bearer": fields{"type": "string", "minLength": 32, "maxLength": 4096, "readOnly": true, "description": "Sensitive invocation-local newly confirmed bearer only. Absent on every retained retry; never reconstructed or logged."}}
+	success := wireObject([]string{"connection"}, properties)
+	if includeTokenID {
+		tokenID := managedConnectionIDWire()
+		tokenID["readOnly"] = true
+		tokenID["description"] = "Nonsecret exact token identity, present only alongside the original bearer. Retain with the connection version."
+		properties["tokenID"] = tokenID
+		success["dependentRequired"] = fields{"bearer": []string{"tokenID"}, "tokenID": []string{"bearer"}}
+	}
 	errorSchema := wireObject([]string{"error"}, fields{"error": fields{"type": "string", "enum": []string{"invalid_request", "unauthenticated", "forbidden", "conflict", "rate_limited", "unavailable", "not_found", "method_not_allowed"}}})
 	responses := fields{}
 	for _, status := range []string{"200", "400", "401", "403", "404", "405", "409", "429", "503"} {
