@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select truthful Bulk-only capability discovery with the existing Bulk
+  routes, native quota and effective limits. Validate the response against
+  its exact OpenAPI schema.
+
 - Select opt-in managed ServiceProviderConfig over HTTPS without Bulk. Share
   the native quota and validate the exact effective capabilities against the
   same closed document schema used by OpenAPI.

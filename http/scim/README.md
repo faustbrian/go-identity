@@ -492,6 +492,13 @@ the read/Bulk factories under one explicit `identityhttp.NewFeature` as above.
 
 ## Bulk protocol
 
+Use `scimhttp.NewBulkOnlyFeature` with a `BulkOnlyFeatureConfig` when the
+configured bearer has only Bulk and discovery, as in the Reference profile.
+Both routes use the same native executor. Discovery and OpenAPI retain Bulk
+child PATCH/ETags and the exact effective limits without claiming collection
+filtering or sorting. Use `NewBulkFeature` to preserve the existing generic
+Bulk composition contract.
+
 `scimhttp.NewBulkFeature` selects exactly `POST /scim/v2/Bulk` and
 `GET /scim/v2/ServiceProviderConfig`. Nothing is installed by importing the
 module. Use the same configured network policy for the feature and the

@@ -17,7 +17,7 @@ const (
 	errorURN        = "urn:ietf:params:scim:api:messages:2.0:Error"
 )
 
-func scimOperationWire(operation string, policy scim.BulkPolicy) *identityhttp.WireOperation {
+func scimOperationWire(operation string, policy scim.BulkPolicy, effectiveDiscovery fields) *identityhttp.WireOperation {
 	responses := fields{}
 	for status, description := range map[int]string{
 		400: "Invalid request.", 401: "A SCIM bearer credential is required.",
@@ -56,7 +56,10 @@ func scimOperationWire(operation string, policy scim.BulkPolicy) *identityhttp.W
 		}))}}
 	} else {
 		op["summary"] = "Read SCIM capabilities for the selected Bulk executor"
-		responses["200"] = wireResponse("Authorized effective ServiceProviderConfig.", discoverySchema(policy))
+		if effectiveDiscovery == nil {
+			effectiveDiscovery = discoverySchema(policy)
+		}
+		responses["200"] = wireResponse("Authorized effective ServiceProviderConfig.", effectiveDiscovery)
 		responses["415"] = wireResponse("A discovery request cannot carry content encoding.", fields{"$ref": "#/components/schemas/SCIMError"})
 	}
 	wire.Definition = wireJSON(op)

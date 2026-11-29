@@ -16,6 +16,7 @@ import (
 
 	authentication "github.com/faustbrian/go-authentication/v2"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	jsonschema "github.com/faustbrian/go-json-schema/v2"
 	scim "github.com/faustbrian/go-scim"
 )
 
@@ -55,14 +56,44 @@ func (BulkFeatureConfig) Format(w fmt.State, _ rune) {
 // MarshalJSON prevents implicit export of the feature configuration.
 func (BulkFeatureConfig) MarshalJSON() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
 
+// BulkOnlyExecutor performs versioned Bulk and owns the corresponding
+// capability document. BulkDiscoveryPageMax and BulkPolicies report the same
+// immutable limits used by ReadBulkOnlyServiceProviderConfig. The borrowed
+// admission and request have the same scope and lifetime as for BulkExecutor.
+type BulkOnlyExecutor interface {
+	BulkExecutor
+	BulkDiscoveryPageMax() int
+	ReadBulkOnlyServiceProviderConfig(context.Context, authentication.BearerCredential, scim.ProtocolAdmission) (scim.Response, error)
+}
+
+// BulkOnlyFeatureConfig selects Bulk and discovery for a credential without
+// collection routes. Network, Rate and MaximumDuration have the same meaning
+// as in BulkFeatureConfig; the same executor owns both operations.
+type BulkOnlyFeatureConfig struct {
+	Network         identityhttp.NetworkConfig
+	Executor        BulkOnlyExecutor
+	Rate            ProtocolRateConfig
+	MaximumDuration time.Duration
+}
+
+// Format redacts borrowed dependencies and rate-key custody.
+func (BulkOnlyFeatureConfig) Format(w fmt.State, _ rune) {
+	_, _ = io.WriteString(w, "scimhttp.BulkOnlyFeatureConfig(redacted)")
+}
+
+// MarshalJSON prevents implicit export of the feature configuration.
+func (BulkOnlyFeatureConfig) MarshalJSON() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+
 type bulkHTTP struct {
-	network      *identityhttp.NetworkResolver
-	decoder      *identityhttp.RequestDecoder
-	executor     BulkExecutor
-	rate         *protocolRate
-	request      scim.BulkPolicy
-	response     scim.BulkResponsePolicy
-	maximumDelay time.Duration
+	network           *identityhttp.NetworkResolver
+	decoder           *identityhttp.RequestDecoder
+	executor          BulkExecutor
+	rate              *protocolRate
+	request           scim.BulkPolicy
+	response          scim.BulkResponsePolicy
+	maximumDelay      time.Duration
+	readDiscovery     func(context.Context, authentication.BearerCredential, scim.ProtocolAdmission) (scim.Response, error)
+	discoveryDocument *jsonschema.Schema
 }
 
 // NewBulkFeature explicitly selects POST /scim/v2/Bulk and GET
@@ -71,7 +102,24 @@ type bulkHTTP struct {
 // Install the two operations with the same Network policy and server
 // deadlines. Trusted middleware that needs a separate authentication phase
 // cannot be bound to these native-owned handlers.
-func NewBulkFeature(c BulkFeatureConfig) (feature identityhttp.Feature, err error) {
+func NewBulkFeature(c BulkFeatureConfig) (identityhttp.Feature, error) {
+	return newBulkFeature(c, nil)
+}
+
+// NewBulkOnlyFeature mounts the same canonical Bulk and discovery routes as
+// NewBulkFeature. Its authenticated discovery reports actual Bulk/PATCH/ETag
+// support and effective limits, without advertising filtering or sorting.
+// The exact OpenAPI schema also validates the native response before release.
+func NewBulkOnlyFeature(c BulkOnlyFeatureConfig) (identityhttp.Feature, error) {
+	if missingManagedOwner(c.Executor) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newBulkFeature(BulkFeatureConfig{
+		Network: c.Network, Executor: c.Executor, Rate: c.Rate, MaximumDuration: c.MaximumDuration,
+	}, c.Executor)
+}
+
+func newBulkFeature(c BulkFeatureConfig, only BulkOnlyExecutor) (feature identityhttp.Feature, err error) {
 	defer func() {
 		if recover() != nil {
 			feature, err = identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -98,7 +146,23 @@ func NewBulkFeature(c BulkFeatureConfig) (feature identityhttp.Feature, err erro
 		return identityhttp.Feature{}, err
 	}
 	h := bulkHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
-		request: request, response: response, maximumDelay: c.MaximumDuration}
+		request: request, response: response, maximumDelay: c.MaximumDuration,
+		readDiscovery: c.Executor.ReadBulkServiceProviderConfig}
+	var discoverySchema fields
+	if only != nil {
+		pageMax := only.BulkDiscoveryPageMax()
+		if pageMax < 1 || pageMax > scim.DefaultLimits().PageMax {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		discoverySchema = effectiveServiceProviderConfigSchema(serviceProviderConfigProfile{
+			bulk: request, pageMax: pageMax, patch: true, etag: true,
+		})
+		h.discoveryDocument, err = compileProviderConfigSchema(discoverySchema)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		h.readDiscovery = only.ReadBulkOnlyServiceProviderConfig
+	}
 	ops := make([]identityhttp.OperationDescriptor, 0, 2)
 	for _, id := range []string{bulkOperation, discoveryOperation} {
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
@@ -108,7 +172,7 @@ func NewBulkFeature(c BulkFeatureConfig) (feature identityhttp.Feature, err erro
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = scimOperationWire(id, request)
+		op.Wire = scimOperationWire(id, request, discoverySchema)
 		ops = append(ops, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: ops})
@@ -194,8 +258,11 @@ func (h *bulkHTTP) execute(r *http.Request, operation string) (result []byte, de
 			return nil, scim.NewError(415, "")
 		}
 		var response scim.Response
-		response, err = h.executor.ReadBulkServiceProviderConfig(r.Context(), credential, admit)
+		response, err = h.readDiscovery(r.Context(), credential, admit)
 		if err == nil && (response.Status != 200 || response.ContentType != scimMedia) {
+			return nil, scim.NewError(503, "")
+		}
+		if err == nil && h.discoveryDocument != nil && (response.ETag != "" || response.Location != "") {
 			return nil, scim.NewError(503, "")
 		}
 		result, maximum = response.Body, 4<<20
@@ -209,6 +276,12 @@ func (h *bulkHTTP) execute(r *http.Request, operation string) (result []byte, de
 	}
 	if calls != 1 || !allowed || len(result) == 0 || len(result) > maximum {
 		return nil, scim.NewError(503, "")
+	}
+	if operation == discoveryOperation && h.discoveryDocument != nil {
+		document, err := h.discoveryDocument.Validate(r.Context(), result)
+		if err != nil || !document.Valid {
+			return nil, scim.NewError(503, "")
+		}
 	}
 	return result, nil
 }

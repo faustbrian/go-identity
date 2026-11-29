@@ -70,15 +70,11 @@ func NewManagedServiceProviderConfigFeature(c ManagedServiceProviderConfig) (ide
 		return executor.ExecuteManagedAdmittedServiceProviderConfig(ctx, tenant, request, maximumMembers, profile, admit)
 	}
 	document := managedServiceProviderConfigSchema(profile, c.Limits.PageMax)
-	compiler, err := jsonschema.NewCompiler()
-	if err != nil {
-		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
-	}
 	// Use the same closed schema for the native response and for OpenAPI so
 	// a mismatched effective profile cannot be advertised or disclosed.
-	schema, err := compiler.Compile(context.Background(), wireJSON(document))
+	schema, err := compileProviderConfigSchema(document)
 	if err != nil {
-		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		return identityhttp.Feature{}, err
 	}
 	h.validateDocument = func(ctx context.Context, body []byte) bool {
 		result, err := schema.Validate(ctx, body)
@@ -97,6 +93,30 @@ func NewManagedServiceProviderConfigFeature(c ManagedServiceProviderConfig) (ide
 }
 
 func managedServiceProviderConfigSchema(profile scim.ServiceProviderCapabilities, pageMax int) fields {
+	return effectiveServiceProviderConfigSchema(serviceProviderConfigProfile{
+		pageMax: pageMax, patch: profile.SupportsPatch(), filterAndSort: profile.SupportsFilterAndSort(), etag: profile.SupportsETag(),
+	})
+}
+
+type serviceProviderConfigProfile struct {
+	bulk                       scim.BulkPolicy
+	pageMax                    int
+	patch, filterAndSort, etag bool
+}
+
+func compileProviderConfigSchema(document fields) (*jsonschema.Schema, error) {
+	compiler, err := jsonschema.NewCompiler()
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	schema, err := compiler.Compile(context.Background(), wireJSON(document))
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return schema, nil
+}
+
+func effectiveServiceProviderConfigSchema(profile serviceProviderConfigProfile) fields {
 	flag := func(value bool) fields {
 		return wireObject([]string{"supported"}, fields{"supported": fields{"const": value}})
 	}
@@ -105,17 +125,17 @@ func managedServiceProviderConfigSchema(profile scim.ServiceProviderCapabilities
 		"description": fields{"const": "Scoped bearer token"}, "specUri": fields{"const": "https://www.rfc-editor.org/rfc/rfc6750"},
 		"primary": fields{"const": true},
 	})
-	query := profile.SupportsFilterAndSort()
 	return wireObject([]string{"schemas", "patch", "bulk", "filter", "changePassword", "sort", "etag", "authenticationSchemes"}, fields{
 		"schemas": schemaURN(discoveryURN),
-		"patch":   flag(profile.SupportsPatch()),
+		"patch":   flag(profile.patch),
 		"bulk": wireObject([]string{"supported", "maxOperations", "maxPayloadSize"}, fields{
-			"supported": fields{"const": false}, "maxOperations": fields{"const": 0}, "maxPayloadSize": fields{"const": 0},
+			"supported":     fields{"const": profile.bulk != (scim.BulkPolicy{})},
+			"maxOperations": fields{"const": profile.bulk.MaxOperations}, "maxPayloadSize": fields{"const": profile.bulk.MaxPayloadBytes},
 		}),
 		"filter": wireObject([]string{"supported", "maxResults"}, fields{
-			"supported": fields{"const": query}, "maxResults": fields{"const": pageMax},
+			"supported": fields{"const": profile.filterAndSort}, "maxResults": fields{"const": profile.pageMax},
 		}),
-		"changePassword": flag(false), "sort": flag(query), "etag": flag(profile.SupportsETag()),
+		"changePassword": flag(false), "sort": flag(profile.filterAndSort), "etag": flag(profile.etag),
 		"authenticationSchemes": fields{"type": "array", "minItems": 1, "maxItems": 1, "items": scheme},
 	})
 }
