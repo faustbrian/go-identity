@@ -164,6 +164,23 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	if response.StatusCode != http.StatusForbidden || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("foreign browser completed password challenge", response.StatusCode)
 	}
+	if f.passwordMFALatePolicy != nil {
+		fresh, data := invoke("/v1/session/preauth-issue", flowInput, nil, "")
+		var freshFlow sessionhttp.PreAuthResponse
+		if fresh.StatusCode != http.StatusOK || json.Unmarshal(data, &freshFlow) != nil || !freshFlow.Issued {
+			t.Fatal("fresh policy challenge flow unavailable")
+		}
+		signinInput["flowID"] = freshFlow.FlowID
+		assertNewPasswordMFAChallengePolicyDenial(t, ctx, f, func() *http.Response {
+			response, _ := invoke(path, signinInput, fresh.Cookies(), "")
+			return response
+		})
+		assertPasswordMFALatePolicyRollback(t, ctx, f, command, factor, func() *http.Response {
+			response, _ := invoke("/v1/mfa/totp-verify", body, cookies, method)
+			return response
+		})
+		return
+	}
 	if f.usernameTOTPWithdrawal != "" {
 		// These are deliberate authoritative invalidations of a genuinely issued
 		// challenge, not seeded accounts, factors or replacement authentication.

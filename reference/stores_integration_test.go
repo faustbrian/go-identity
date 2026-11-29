@@ -39,6 +39,7 @@ import (
 )
 
 type liveStores struct {
+	passwordMFALatePolicy              *referencePasswordMFALatePolicy
 	passwordSigninLocalization         bool
 	passwordSigninPersistent           bool
 	mfaOTPDisable                      bool

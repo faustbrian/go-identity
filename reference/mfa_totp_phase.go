@@ -255,6 +255,9 @@ func (p *magicTOTPPhase) ApplyFeature(ctx context.Context, w kernel.Work, comman
 	if err = p.requirePrimary(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err = p.requirePasswordPrimaryPolicy(ctx, w, command); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	if err = policy.RequireAuthority(ctx, w, p.policyScope(), p.input.policy.Version, p.state.config.MaximumDuration); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -324,6 +327,9 @@ func (p *magicTOTPPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, 
 	if command != p.command || !p.applied {
 		return identity.ForbiddenError{}
 	}
+	if err := p.requirePasswordPrimaryPolicy(ctx, w, command); err != nil {
+		return err
+	}
 	if p.input.passkeyPrimary != nil {
 		if err := p.state.passkeyEffect.Check(ctx, w, p, command); err != nil {
 			return err
@@ -345,6 +351,13 @@ func (p *magicTOTPPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, 
 		return identity.ForbiddenError{}
 	}
 	return p.check(ctx, now)
+}
+
+func (p *magicTOTPPhase) requirePasswordPrimaryPolicy(ctx context.Context, w kernel.Work, command identity.Command) error {
+	if p.input.passwordPrimary == nil {
+		return nil
+	}
+	return p.state.password.RequireSigninPolicy(ctx, w, p, command, p.input.recipient.User.ID)
 }
 
 func (p *magicTOTPPhase) verificationParent(ctx context.Context, w kernel.Work, command identity.Command) error {

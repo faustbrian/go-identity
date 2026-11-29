@@ -400,6 +400,9 @@ func (p *passwordOTPCompletionPhase) ApplyFeature(ctx context.Context, w kernel.
 	if err := p.AdmitFeaturePreparation(ctx, w, command); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err := p.state.sender.config.Primary.RequireSigninPolicy(ctx, w, p, command, p.source.primary.Recipient.User.ID); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
@@ -423,6 +426,9 @@ func (p *passwordOTPCompletionPhase) ApplyFeature(ctx context.Context, w kernel.
 func (p *passwordOTPCompletionPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
 	if !p.applied || command != p.command {
 		return identity.ForbiddenError{}
+	}
+	if err := p.state.sender.config.Primary.RequireSigninPolicy(ctx, w, p, command, p.source.primary.Recipient.User.ID); err != nil {
+		return err
 	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {

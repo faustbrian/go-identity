@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recheck the selected password policy inside password-first MFA completion,
+  including the final commit. Existing pending challenges cannot complete
+  using only a policy decision from their original password step.
+
 - Add opt-in indexed actor or target search to the Go impersonation inventory.
 
 - Opt into audited, paged Go-only inventory of impersonation grants and

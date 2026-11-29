@@ -284,6 +284,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	passwordMFALatePolicy         *referencePasswordMFALatePolicy
 	enforcementAdminAdmission     bool
 	breakGlassIssue               bool
 	impersonation                 bool
@@ -1124,6 +1125,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
+	}
+	if extensions.passwordMFALatePolicy != nil {
+		c.PasswordSignin.Native.SigninPolicy = extensions.passwordMFALatePolicy
+		f.passwordMFALatePolicy = extensions.passwordMFALatePolicy
 	}
 	if extensions.adminSessionListHTTP {
 		configureReferenceAdminSessionListHTTP(t, &c)
