@@ -24,6 +24,8 @@ import (
 // shared by all instances. Native scope must name an existing organization
 // in a Reference tenant and use that graph's directory authority and keyring.
 // No route issues, rotates or grants a bearer, or installs resource CRUD.
+// Discovery describes this configured bearer's Bulk-only surface, not the
+// separately authorized managed resource routes.
 type SCIMBulkConfiguration struct {
 	Native              scimpg.Config
 	MaximumGroupMembers int
@@ -109,6 +111,10 @@ func (s referenceSCIMBulkExecutor) BulkPolicies() (scim.BulkPolicy, scim.BulkRes
 	return s.native.BulkPolicies()
 }
 
+func (s referenceSCIMBulkExecutor) BulkDiscoveryPageMax() int {
+	return s.native.BulkDiscoveryPageMax()
+}
+
 func (s referenceSCIMBulkExecutor) ExecuteBulkProtocol(ctx context.Context, r scim.BulkRequest, admit scim.ProtocolAdmission) ([]byte, error) {
 	bounded, done, err := s.state.enterFeature(ctx, true)
 	if err != nil {
@@ -127,6 +133,15 @@ func (s referenceSCIMBulkExecutor) ReadBulkServiceProviderConfig(ctx context.Con
 	return s.native.ReadBulkServiceProviderConfig(bounded, credential, admit)
 }
 
+func (s referenceSCIMBulkExecutor) ReadBulkOnlyServiceProviderConfig(ctx context.Context, credential authentication.BearerCredential, admit scim.ProtocolAdmission) (scim.Response, error) {
+	bounded, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return scim.Response{}, scim.NewError(503, "")
+	}
+	defer done()
+	return s.native.ReadBulkOnlyServiceProviderConfig(bounded, credential, admit)
+}
+
 func (s *Server) scimBulkFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
 	selected := s.state.features.scimBulk
 	if selected == nil {
@@ -135,7 +150,7 @@ func (s *Server) scimBulkFeature(network identityhttp.NetworkConfig) (*identityh
 	if !slices.ContainsFunc(network.TenantHosts, func(host identityhttp.TenantHost) bool { return host.TenantID == selected.tenant }) {
 		return nil, identity.InvalidInputError{Field: "reference_scim_bulk_host"}
 	}
-	feature, err := scimhttp.NewBulkFeature(scimhttp.BulkFeatureConfig{Network: network,
+	feature, err := scimhttp.NewBulkOnlyFeature(scimhttp.BulkOnlyFeatureConfig{Network: network,
 		Executor: referenceSCIMBulkExecutor{state: s.state, native: selected.executor},
 		Rate:     selected.rate, MaximumDuration: selected.maximum})
 	if err != nil {

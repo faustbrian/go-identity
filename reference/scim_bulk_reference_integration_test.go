@@ -160,19 +160,58 @@ func proveReferenceSCIMBulkHTTPS(t *testing.T, ctx context.Context, f liveStores
 	assertError(call(http.MethodGet, "/scim/v2/ServiceProviderConfig", "", bearer, "", "", 403, func(r *http.Request) { r.Host = "localhost" }), 403, "")
 
 	selectedRequest := c.SCIMBulk.Request
+	selectedPageMax := c.SCIMBulk.Native.Limits.PageMax
 	c.SCIMBulk.Request.MaxOperations++
 	c.SCIMBulk.Request.MaxPayloadBytes++
 	c.SCIMBulk.Native.BaseURL = "https://caller-mutation.example/scim/v2"
 	discovery := call(http.MethodGet, "/scim/v2/ServiceProviderConfig", "", bearer, "", "", 200)
 	var document struct {
 		Schemas []string `json:"schemas"`
-		Bulk    struct {
-			Supported      bool `json:"supported"`
-			MaxOperations  int  `json:"maxOperations"`
-			MaxPayloadSize int  `json:"maxPayloadSize"`
+		Patch   struct {
+			Supported *bool `json:"supported"`
+		} `json:"patch"`
+		Bulk struct {
+			Supported      *bool `json:"supported"`
+			MaxOperations  int   `json:"maxOperations"`
+			MaxPayloadSize int   `json:"maxPayloadSize"`
 		} `json:"bulk"`
+		Filter struct {
+			Supported  *bool `json:"supported"`
+			MaxResults int   `json:"maxResults"`
+		} `json:"filter"`
+		ChangePassword struct {
+			Supported *bool `json:"supported"`
+		} `json:"changePassword"`
+		Sort struct {
+			Supported *bool `json:"supported"`
+		} `json:"sort"`
+		ETag struct {
+			Supported *bool `json:"supported"`
+		} `json:"etag"`
 	}
-	if json.Unmarshal(discovery, &document) != nil || !slices.Equal(document.Schemas, []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"}) || !document.Bulk.Supported || document.Bulk.MaxOperations != selectedRequest.MaxOperations || document.Bulk.MaxPayloadSize != selectedRequest.MaxPayloadBytes {
+	if json.Unmarshal(discovery, &document) != nil || !slices.Equal(document.Schemas, []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"}) {
+		t.Fatal("authorized discovery did not return the ServiceProviderConfig schema")
+	}
+	for _, capability := range []struct {
+		name      string
+		supported *bool
+		want      bool
+	}{
+		{"filter", document.Filter.Supported, false},
+		{"sort", document.Sort.Supported, false},
+		{"patch", document.Patch.Supported, true},
+		{"etag", document.ETag.Supported, true},
+		{"bulk", document.Bulk.Supported, true},
+		{"changePassword", document.ChangePassword.Supported, false},
+	} {
+		if capability.supported == nil {
+			t.Fatalf("authorized Bulk-only discovery omitted %s.supported", capability.name)
+		}
+		if *capability.supported != capability.want {
+			t.Fatalf("authorized Bulk-only discovery %s.supported = %t, want %t", capability.name, *capability.supported, capability.want)
+		}
+	}
+	if document.Filter.MaxResults != selectedPageMax || document.Bulk.MaxOperations != selectedRequest.MaxOperations || document.Bulk.MaxPayloadSize != selectedRequest.MaxPayloadBytes {
 		t.Fatal("authorized discovery did not retain the executor's effective startup limits")
 	}
 	assertError(call(http.MethodPost, "/scim/v2/Bulk", referenceMixedSCIMBulk, bearer, "", "application/json", 415), 415, "")

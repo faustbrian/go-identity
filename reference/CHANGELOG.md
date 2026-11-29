@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stop advertising filtering or sorting to the configured SCIM Bulk-only
+  client. Discovery retains the actual limits and versioned Bulk child
+  capabilities and matches OpenAPI.
+
 - Compose opt-in managed SCIM ServiceProviderConfig without Bulk. Derive the
   advertised capabilities from the mounted routes and their native limits.
 

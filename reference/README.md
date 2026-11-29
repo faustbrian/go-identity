@@ -1143,6 +1143,9 @@ uncertain bootstrap; do not generate a new bearer or connection to retry it.
 Once initialized, send the existing bearer to
 `GET /scim/v2/ServiceProviderConfig` for the effective limits and
 `POST /scim/v2/Bulk` with `Content-Type: application/scim+json` for execution.
+Discovery reports PATCH and ETags for versioned Bulk children. It does not
+advertise collection filtering or sorting for this bearer, even when separate
+managed credentials have those routes.
 If used, retain the original `Idempotency-Key` with the exact request for
 replay. Disabled selection defaults to no Bulk or discovery route.
 To turn it off after installation, clear `SCIMBulk`, retain the database
