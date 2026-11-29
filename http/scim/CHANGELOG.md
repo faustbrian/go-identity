@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select browser SCIM connection deletion with the existing admin quota,
+  stored synchronizer and a typed, redacted cascade and recovery response.
+
 - Select truthful Bulk-only capability discovery with the existing Bulk
   routes, native quota and effective limits. Validate the response against
   its exact OpenAPI schema.

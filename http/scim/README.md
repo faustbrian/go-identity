@@ -1,5 +1,20 @@
 # SCIM HTTP
 
+## Delete one managed connection
+
+Select `NewManagedConnectionDeleteFeature` with the native cookie deleter and
+the shared admin quota. Send `POST /v1/scim/connection-delete` over HTTPS with
+the ordinary session cookie, its stored `X-CSRF-Token`, and the exact trusted
+`Origin`. The JSON body contains only `connectionID` and `expectedVersion`.
+Do not send a bearer, query or `Idempotency-Key`.
+
+A confirmed response returns `deletion.localAuthorityDenied` and the exact
+`deletion.cascade` ID, generation and cleanup disposition. Pending status
+means provisioning is already denied, not that cleanup or user removal
+has completed. After `outcome_unknown` or a lost response, repeat the same
+selector using the same session. The optional native `commandID` is only
+correlation metadata, not a credential or a replacement retry key.
+
 ## Managed catalog discovery
 
 Choose `NewManagedDiscoveryFeature` for Schema and ResourceType list and item
