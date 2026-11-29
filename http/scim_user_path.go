@@ -2,12 +2,15 @@ package identityhttp
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 )
 
 const (
-	scimUserPathPrefix  = "/scim/v2/Users/"
-	scimGroupPathPrefix = "/scim/v2/Groups/"
+	scimUserPathPrefix         = "/scim/v2/Users/"
+	scimGroupPathPrefix        = "/scim/v2/Groups/"
+	scimSchemaPathPrefix       = "/scim/v2/Schemas/"
+	scimResourceTypePathPrefix = "/scim/v2/ResourceTypes/"
 )
 
 func scimResourceOperationPrefix(op OperationDescriptor) string {
@@ -31,6 +34,18 @@ func scimResourceOperationPrefix(op OperationDescriptor) string {
 		case "identity.scim.group-delete":
 			if op.Route.Method == http.MethodDelete {
 				return scimGroupPathPrefix
+			}
+		}
+	}
+	if op.Route.Method == http.MethodGet {
+		switch op.Record.OperationID {
+		case "identity.scim.schema-get":
+			if op.Route.Path == scimSchemaPathPrefix+"{schema_uri}" {
+				return scimSchemaPathPrefix
+			}
+		case "identity.scim.resource-type-get":
+			if op.Route.Path == scimResourceTypePathPrefix+"{resource_type_id}" {
+				return scimResourceTypePathPrefix
 			}
 		}
 	}
@@ -66,7 +81,39 @@ func scimResourcePath(path string) (prefix, id string) {
 	if id = scimPathID(path, scimGroupPathPrefix); id != "" {
 		return scimGroupPathPrefix, id
 	}
+	if id = scimSchemaPathID(path); id != "" {
+		return scimSchemaPathPrefix, id
+	}
+	if id = scimPathID(path, scimResourceTypePathPrefix); id != "" {
+		return scimResourceTypePathPrefix, id
+	}
 	return "", ""
+}
+
+func scimPathParameter(prefix string) string {
+	switch prefix {
+	case scimSchemaPathPrefix:
+		return "schema_uri"
+	case scimResourceTypePathPrefix:
+		return "resource_type_id"
+	default:
+		return "resource_id"
+	}
+}
+
+func scimSchemaPathID(path string) string {
+	id, ok := strings.CutPrefix(path, scimSchemaPathPrefix)
+	if !ok || !ascii(id, 2048, false) {
+		return ""
+	}
+	suffix, urn := strings.CutPrefix(id, "urn:")
+	namespace, name, colon := strings.Cut(suffix, ":")
+	// The selected Schema route owns an unescaped URN segment, not URL
+	// aliases or a generic resource ID. Preserve the literal name for lookup.
+	if !urn || !colon || namespace == "" || name == "" || url.PathEscape(id) != id {
+		return ""
+	}
+	return id
 }
 
 func scimPathID(path, prefix string) string {

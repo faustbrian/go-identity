@@ -90,9 +90,9 @@ func NewCanonicalOperation(c CanonicalOperationConfig) (OperationDescriptor, err
 // NewSelectedHandler freezes exact dispatch for validated explicitly selected
 // feature contributions. Empty selects nothing and returns 404 for all paths.
 // Construction validates dependencies/collisions and invokes no handler or IO.
-// Routes are root-mounted and case-sensitive. Only canonical SCIM User Get,
-// Delete, Patch and Replace, and Group Get and Replace match a resource segment and
-// provide resource_id as a request PathValue. There is no general prefix match,
+// Routes are root-mounted and case-sensitive. Only selected canonical SCIM
+// User/Group item and Schema/ResourceType item routes match one segment and
+// provide their catalogued request PathValue. There is no general prefix match,
 // cleaning, escaped alias, redirect, implicit HEAD or automatic OPTIONS. Query/body,
 // authentication, authorization, CSRF, rate and domain outcomes remain owned by
 // the selected real feature handlers; no second read, authentication or debit
@@ -120,7 +120,7 @@ func selectedHandler(ops []OperationDescriptor) (http.Handler, error) {
 		allow   string
 	}
 	paths := make(map[string]selectedPath, len(ops))
-	resources := make(map[string]selectedPath, 2)
+	resources := make(map[string]selectedPath, 4)
 	for _, op := range ops {
 		if prefix := scimResourceOperationPrefix(op); prefix != "" {
 			p := resources[prefix]
@@ -175,11 +175,12 @@ func selectedHandler(ops []OperationDescriptor) (http.Handler, error) {
 			return
 		}
 		p, ok := paths[r.URL.Path]
-		resourceID := ""
+		resourceID, pathParameter := "", ""
 		if !ok && len(resources) != 0 {
 			prefix, id := scimResourcePath(r.URL.Path)
 			if p, ok = resources[prefix]; ok {
 				resourceID = id
+				pathParameter = scimPathParameter(prefix)
 			}
 		}
 		if !ok {
@@ -198,7 +199,7 @@ func selectedHandler(ops []OperationDescriptor) (http.Handler, error) {
 		}
 		if resourceID != "" {
 			r = r.Clone(r.Context())
-			r.SetPathValue("resource_id", resourceID)
+			r.SetPathValue(pathParameter, resourceID)
 		}
 		handler.ServeHTTP(w, r)
 	}), nil

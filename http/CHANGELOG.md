@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Route only selected SCIM Schema and ResourceType catalog GETs, forwarding
+  exact item targets without decoding aliases or widening CORS.
+
 - Preserve SCIM media and payload errors for opt-in mixed User and Group
   search, and reject trailers reported only at the end of its request body.
 

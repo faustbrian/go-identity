@@ -115,7 +115,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 	}
 	selected := make(map[string]OperationRecord, len(operations))
 	scimRoutes := make(map[string]bool, 4)
-	scimResourceMethods := make(map[string]map[string]bool, 2)
+	scimResourceMethods := make(map[string]map[string]bool, 4)
 	var exactSCIMResourcePaths map[string]struct{}
 	for _, op := range operations {
 		if prefix := scimResourceOperationPrefix(op); prefix != "" {
@@ -138,6 +138,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 			selected[key] = op.Record
 			switch op.Record.OperationID {
 			case "identity.scim.bulk", "identity.scim.service-provider-config", "identity.scim.search",
+				"identity.scim.schemas-list", "identity.scim.resource-types-list",
 				"identity.scim.user-list", "identity.scim.user-create", "identity.scim.user-search",
 				"identity.scim.group-list", "identity.scim.group-create", "identity.scim.group-search":
 				scimRoutes[key] = true
