@@ -467,6 +467,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.session.signout" || r.OperationID == "identity.password.change") && (r.CSRFOrigin.Mode == CSRFNone || r.CSRFOrigin.Mode == CSRFSessionState) {
 			csrfMatches = true
 		}
+		// Refresh rotates the original session and its stored synchronizer together.
+		// It has no bearer, Referer, or independently aged synchronizer profile.
+		if r.OperationID == "identity.session.refresh" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Only stop uses the distinct child grant. These native impersonation
 		// operations validate a stored synchronizer without header-age fallback.
 		if (r.OperationID == "identity.impersonation.start" || r.OperationID == "identity.impersonation.stop" ||

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select cookie session refresh with its original session-bound synchronizer,
+  exact Origin and no credential-channel or Referer fallback.
+
 - Admit the stored original-session synchronizer for opt-in keyed
   impersonation approval without weakening its canonical admin contract.
 
