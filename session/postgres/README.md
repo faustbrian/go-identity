@@ -1437,6 +1437,14 @@ returns only positive supported receipts in input order, and does not depend
 on whether the session row is still present. A missing receipt cannot
 classify a missing command or authorize deletion acknowledgement.
 
+Use `ObserveSSOProviderDeletionRevocations` to read the exact opaque session
+targets of up to 64 distinct original provider-deletion revocation commands
+for one tenant. It uses the retained single-session revocation journal and
+does not depend on a surviving session payload. Other revocation purposes,
+other tenants and missing receipts are not results; absence proves no cache
+or lifecycle action. The provider owner must establish its own cascade links
+and current authority before disclosing or acting on these targets.
+
 Install `SSOProviderDeletionAcknowledgementMigrationSource` after the kernel
 command journal and session base schema. The SSO owner holds the original
 provider scope and exhausted source checkpoints in native Work. The session

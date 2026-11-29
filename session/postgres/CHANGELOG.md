@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read exact retained provider-deletion revocation targets by tenant and
+  command, without loading expired or revoked session payloads.
+
 - Read and verify the exact durable session acknowledgement inside a protected
   SSO command's existing transaction, without changing the session checkpoint.
 
