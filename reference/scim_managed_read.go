@@ -129,6 +129,13 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 			}
 			appendManaged(revoke)
 		}
+		if f.httpManagedSCIMCreate.update != nil {
+			update, err := s.managedSCIMMappingUpdateFeature(network)
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_mapping_update"}
+			}
+			appendManaged(update)
+		}
 	}
 	if f.httpManagedSCIMUsers != nil {
 		users, err := s.managedSCIMUsersOperations(network)

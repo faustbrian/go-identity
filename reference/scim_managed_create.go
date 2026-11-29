@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -11,6 +12,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	scimhttp "github.com/faustbrian/go-identity/http/scim"
+	"github.com/faustbrian/go-identity/session"
 	scim "github.com/faustbrian/go-scim"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 )
@@ -33,6 +35,15 @@ type HTTPManagedSCIMCreateConfiguration struct {
 	// EnableTokenRevoke exposes the opt-in exact administrator revocation
 	// route and includes the nonsecret token ID on first bearer disclosure.
 	EnableTokenRevoke bool
+	// MappingUpdate opts into the separate cookie/CSRF mapping mutation.
+	MappingUpdate *ManagedSCIMMappingUpdateConfiguration
+}
+
+// ManagedSCIMMappingUpdateConfiguration supplies the exact trusted HTTPS
+// Origins for the browser mapping route. The graph's ordinary cookie and
+// retained session synchronizer keys are reused; no separate key owner exists.
+type ManagedSCIMMappingUpdateConfiguration struct {
+	TrustedOrigins []identityhttp.Origin
 }
 
 // ManagedSCIMCreateAdminConfiguration supplies the stable deployment quota
@@ -71,6 +82,9 @@ type managedSCIMCreateState struct {
 	limits   scim.Limits
 	maximum  time.Duration
 	revoke   bool
+	update   *scimpg.ManagedConnectionCookieUpdater
+	cookie   session.CookiePolicy
+	origins  []identityhttp.Origin
 }
 
 func (m *managedSCIMCreateState) close() {
@@ -96,6 +110,21 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		return nil, invalid
 	}
 	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration, revoke: n.EnableTokenRevoke}
+	if n.MappingUpdate != nil {
+		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_mapping_update"}
+		if c.Session == nil || len(n.MappingUpdate.TrustedOrigins) == 0 || len(n.MappingUpdate.TrustedOrigins) > 128 {
+			return nil, invalid
+		}
+		state.cookie = c.Session.Native.Cookie
+		if _, err := state.cookie.DeletionAttributes(); err != nil {
+			return nil, invalid
+		}
+		state.update, err = scimpg.NewManagedConnectionCookieUpdater(native, c.Session.CSRFKeys)
+		if err != nil {
+			return nil, invalid
+		}
+		state.origins = slices.Clone(n.MappingUpdate.TrustedOrigins)
+	}
 	if httpOrg != nil && httpOrg.admin != nil {
 		if n.AdminRate != nil {
 			return nil, invalid
@@ -136,5 +165,14 @@ func (s *Server) managedSCIMTokenRevokeFeature(network identityhttp.NetworkConfi
 	return scimhttp.NewManagedTokenRevokeFeature(scimhttp.ManagedTokenRevokeConfig{
 		Network: network, Sessions: f.session.reader, Revoker: selected.native,
 		AdminRate: selected.rate, Now: time.Now, MaximumDuration: selected.maximum,
+	})
+}
+
+func (s *Server) managedSCIMMappingUpdateFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
+	selected := s.state.features.httpManagedSCIMCreate
+	return scimhttp.NewManagedMappingUpdateFeature(scimhttp.ManagedMappingUpdateConfig{
+		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.origins,
+		Updater: selected.update, AdminRate: selected.rate,
+		Limits: selected.limits, MaximumDuration: selected.maximum,
 	})
 }

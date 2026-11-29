@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the optional browser SCIM mapping update using the graph's
+  native managed connection, session synchronizer and administrative quota.
+
 - Compose optional exact managed SCIM bearer revocation with the existing
   native PostgreSQL owner, current administrator authority and shared quota.
 

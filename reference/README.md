@@ -589,6 +589,16 @@ No replacement credential is issued. Existing directory records and sibling
 credentials remain in place. Without the opt-in, Create returns its previous
 wire shape and the revocation route is absent.
 
+To select `POST /v1/scim/connection-update`, also configure
+`HTTPManagedSCIMCreate.MappingUpdate` with the trusted HTTPS Origins. This
+route uses the graph's ordinary session cookie, the original `X-CSRF-Token`,
+fresh native `org:scim-write`, the shared administrative quota, and the
+original `Idempotency-Key`. Send the exact organization, provider, connection,
+expected version, complete mappings and `remove-membership` disposition.
+The native transaction changes only that mapping profile and returns the
+redacted successor. It does not rotate the bearer or rewrite existing
+directory records. Omit `MappingUpdate` to expose no route or OpenAPI entry.
+
 ## Optional session cache
 
 Set `Session.Cache` to `SessionCacheConfiguration{Codec: ..., Valkey: ...}` to

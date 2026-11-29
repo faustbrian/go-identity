@@ -312,6 +312,7 @@ type signupGraphExtensions struct {
 	scimManagedRead             bool
 	scimManagedCreate           bool
 	scimManagedTokenRevoke      bool
+	scimManagedMappingUpdate    bool
 	scimManagedUsersList        bool
 	scimManagedUsersGet         bool
 	scimManagedUsersCreate      bool
@@ -1621,6 +1622,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedTokenRevoke {
 		configureReferenceSCIMManagedTokenRevoke(t, &c, *scimBulkSource)
 	}
+	if extensions.scimManagedMappingUpdate {
+		configureReferenceSCIMManagedMappingUpdate(t, &c, *scimBulkSource, origin)
+	}
 	if extensions.scimManagedUsersList {
 		configureReferenceSCIMManagedUsersList(&c, extensions.scimManagedCreate)
 		proveReferenceSCIMUsersListRejectsCompetingOwners(t, c, deps)
@@ -2352,6 +2356,7 @@ END $$`); err != nil {
 		{"identity.scim.connection-list", c.HTTPManagedSCIMRead != nil && c.HTTPManagedSCIMRead.List},
 		{"identity.scim.connection-create", extensions.scimManagedCreate},
 		{"identity.scim.connection-token-revoke", extensions.scimManagedTokenRevoke},
+		{"identity.scim.connection-update", extensions.scimManagedMappingUpdate},
 		{"identity.scim.user-list", extensions.scimManagedUsersList},
 		{"identity.scim.user-get", extensions.scimManagedUsersGet},
 		{"identity.scim.user-create", extensions.scimManagedUsersCreate},
@@ -2818,7 +2823,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					installed.prove(t, ctx, selected)
 				}
 			}
-			if extensions.scimManagedTokenRevoke {
+			if extensions.scimManagedMappingUpdate {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedMappingUpdateHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimManagedTokenRevoke {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedGroupsDelete {

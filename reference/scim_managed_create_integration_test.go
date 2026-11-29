@@ -131,6 +131,9 @@ func proveReferenceSCIMManagedCreateHTTPS(t *testing.T, ctx context.Context, f l
 	const path = "/v1/scim/connection-create"
 	const key = "reference-managed-create-1"
 	call(http.MethodPost, path, key, encoded, false, 401)
+	if c.HTTPManagedSCIMCreate.MappingUpdate == nil {
+		call(http.MethodPost, "/v1/scim/connection-update", "", nil, true, http.StatusNotFound)
+	}
 	var first createResponse
 	if err := json.Unmarshal(call(http.MethodPost, path, key, encoded, true, 200), &first); err != nil || first.Bearer == "" || first.Connection.ConnectionID == "" || first.Connection.OrganizationID != source.config.Scope.OrganizationID || first.Connection.TenantID != otpTenant || first.Connection.Version != 1 {
 		t.Fatal("first committed Create must reveal the new bearer and exact native connection", err)
