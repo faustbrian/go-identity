@@ -141,13 +141,13 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 			return w.fail(w.state.ctx, invalidLifecycle())
 		}
 	}
-	cascadeID, err := providerDeletionLifecycleCascade(w)
+	cascadeID, cascadeGeneration, err := providerDeletionLifecycleCascade(w)
 	if err != nil {
 		return w.fail(w.state.ctx, err)
 	}
 	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
 	if cascadeID != "" {
-		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, 1
+		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, cascadeGeneration
 	}
 	return nil
 }

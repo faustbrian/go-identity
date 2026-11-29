@@ -3465,6 +3465,14 @@ payload, identifier value or bearer. The trusted adapter obtains occurrence
 time from `Work.DatabaseTime`; staging itself does not perform I/O. Closed or
 failed Work cannot produce notifications. Mismatches poison the Work.
 
+Native SSO admission uses `Work.StageProviderDeletionCascade` for the
+pending event. Its separate settlement contributor uses
+`Work.StageProviderDeletionSettlement` only in Apply, matching the original
+cascade and generation in its immutable feature command. The returned ID
+correlates the terminal event with that Work; the binding does not verify
+consumer acknowledgements or settle the provider. Those remain the SSO
+contributor's protected transaction and commit checks.
+
 The open `LifecycleContributor` will persist these records through the same
 Work, not a separately committable transaction. Persistence, cascade consumer
 snapshots/checkpoints, encrypted delivery/provider effect profiles and complete

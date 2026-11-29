@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind the SSO provider settlement event to the original cascade and
+  generation under its separate native Work contract. Preserve the original
+  deletion admission event and reject settlement without the binding.
+
 - Let native SAML subject retirement prove the exact historical local logout
   inside its authorized administrator Work. Keep the administrator and the
   original user distinct, and return no receipt or recovery authority.
