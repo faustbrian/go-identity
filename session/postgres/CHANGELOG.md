@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Permit the exact provider-bound SSO settlement command to verify its
+  retained session acknowledgement inside the original transaction.
+
 - Read exact retained provider-deletion revocation targets by tenant and
   command, without loading expired or revoked session payloads.
 

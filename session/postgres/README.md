@@ -1459,7 +1459,9 @@ The provider reconciler can use
 `ObserveSSOProviderDeletionAcknowledgementInWork` during its exact protected
 command, locking the immutable receipt while verifying its signature and
 scope in the caller's transaction. The reconciler still owns provider
-authority and any mutation of its own consumer ledger.
+authority and any mutation of its own consumer ledger. The exact
+provider-bound SSO settlement command may use this read for its original
+cascade and generation; it cannot write or recover the session checkpoint.
 
 The explicitly configured `NewRepositoryWithIssueAdmission` contributor also
 supports the closed `session.NewRevokeOneCommand` variant. Install the additive

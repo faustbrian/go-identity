@@ -108,6 +108,28 @@ func (s SSOProviderDeletionAcknowledgementScope) matchesFields(fields []identity
 	return true
 }
 
+func (s SSOProviderDeletionAcknowledgementScope) matchesObservationWork(b identity.CommandBinding, feature kernel.FeatureRegistration,
+	transition kernel.LifecyclePlan, spec identity.FeatureCommandSpec,
+) bool {
+	// The kernel's StageProviderDeletionSettlement binds the provider record,
+	// unlike the existing cascade-bound checkpoint and successor readers.
+	settlement := identity.FeatureOperation{
+		Owner: "sso", OperationID: "identity.sso.provider-deletion.settle",
+		SchemaID: "sso-provider-deletion-settlement-v1", SchemaVersion: 1,
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser,
+		VersionPolicy: identity.FeatureVersionSequential,
+	}
+	if feature.Operation.OperationID == settlement.OperationID {
+		descriptor := kernel.ContributorDescriptor{Owner: "sso/postgres", ContractID: "sso.provider-deletion-settlement", Version: 1}
+		return feature.Operation == settlement && feature.Contributor == descriptor && spec.Operation == settlement &&
+			spec.Binding == b && b.ValidateFor(settlement) == nil && b.RecordID == s.ProviderID && s.Generation == 1 &&
+			transition.EventType == "enterprise_provider.deleted.v1" && transition.BeforeVersion > 0 &&
+			settlement.ValidateRecordVersions(transition.BeforeVersion, transition.AfterVersion) == nil && s.matchesFields(spec.Fields)
+	}
+	return spec.Binding == b && feature.Operation.Owner == "sso" && feature.Contributor.Owner == "sso/postgres" &&
+		b.RecordID == string(s.CascadeID) && s.matchesFields(spec.Fields)
+}
+
 // ApplySSOProviderDeletionAcknowledgement stages the session owner's terminal
 // checkpoint and its canonical acknowledgement in one row in the caller's
 // existing Work. The pinned SSO participant first proves the locked tombstone,
@@ -274,12 +296,11 @@ func (r *Repository) ObserveSSOProviderDeletionAcknowledgementInWork(ctx context
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
 		return zero, err
 	}
-	b, feature, _, err := w.FeatureScope(owner)
+	b, feature, transition, err := w.FeatureScope(owner)
 	spec, ok := command.Feature()
 	raw, invalid := scope.cascadeBytes()
-	if r == nil || r.pool == nil || ctx == nil || err != nil || invalid != nil || !ok || spec.Binding != b ||
-		feature.Operation.Owner != "sso" || feature.Contributor.Owner != "sso/postgres" || b.RecordID != string(scope.CascadeID) ||
-		!scope.matchesFields(spec.Fields) {
+	if r == nil || r.pool == nil || ctx == nil || err != nil || invalid != nil || !ok ||
+		!scope.matchesObservationWork(b, feature, transition, spec) {
 		return zero, identity.ForbiddenError{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.maximumDuration)
