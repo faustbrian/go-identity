@@ -6,14 +6,14 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261123113741-94b876278a93
-	github.com/faustbrian/go-identity/http v0.0.0-20261129195424-8a54bf7c6f6f
+	github.com/faustbrian/go-identity/http v0.0.0-20261129201133-b93ab6feb380
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261129185351-157ffa400bf8
 	github.com/faustbrian/go-identity/session v0.0.0-20261027053124-3051d2cd42b5
 	github.com/faustbrian/go-json-schema/v2 v2.0.0
 	github.com/faustbrian/go-organization v0.0.0-20261122135635-30af6abd1547
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
-	github.com/faustbrian/go-scim v0.0.0-20261129193040-1645b563f66e
-	github.com/faustbrian/go-scim/postgres v0.0.0-20261129193312-d7cd72c9047e
+	github.com/faustbrian/go-scim v0.0.0-20261129200106-d4c8f205f356
+	github.com/faustbrian/go-scim/postgres v0.0.0-20261129200457-e0bbd4ca3539
 )
 
 require (

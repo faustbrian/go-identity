@@ -30,22 +30,12 @@ func managedGroupsReadWire(limits scim.Limits, maximumMembers int, operation sci
 	for _, name := range []string{"attributes", "excludedAttributes"} {
 		parameters = append(parameters, fields{"name": name, "in": "query", "required": false, "schema": fields{"type": "string", "maxLength": limits.BodyBytes}, "description": "Native schema-governed projection paths; each path consumes the effective SCIM path bound."})
 	}
-	resource := fields{"type": "object", "required": []string{"schemas", "id", "meta"}, "properties": fields{
-		"schemas": fields{"type": "array", "minItems": 1, "maxItems": limits.ResourceAttributes, "items": fields{"type": "string", "maxLength": limits.StringBytes}},
-		"id":      fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes},
-		"meta":    fields{"type": "object", "required": []string{"version"}, "properties": fields{"version": fields{"type": "string", "minLength": 3, "maxLength": 256}}},
-		"members": fields{"type": "array", "maxItems": maximumMembers, "items": fields{"type": "object"}},
-	}, "additionalProperties": true, "description": "Bounded native schema-governed Group projection, including declared selected extensions and immutable member references. Native resource depth, attribute, string and explicit Group member budgets apply; returned-never attributes are absent."}
+	resource := managedGroupsProjectionSchema(limits, maximumMembers)
 	success := wireResponse("Complete currently authorized native Group representation and its unchanged version.", resource)
 	if get {
 		success["headers"] = fields{"ETag": fields{"required": true, "schema": fields{"type": "string", "minLength": 3, "maxLength": 256}, "description": "Exact strong native Group version; no transport normalization."}}
 	} else {
-		list := wireObject([]string{"schemas", "totalResults", "Resources", "startIndex", "itemsPerPage"}, fields{
-			"schemas":      schemaURN("urn:ietf:params:scim:api:messages:2.0:ListResponse"),
-			"totalResults": fields{"type": "integer", "minimum": 0}, "startIndex": fields{"type": "integer", "minimum": 1},
-			"itemsPerPage": fields{"type": "integer", "minimum": 0, "maximum": limits.PageMax},
-			"Resources":    fields{"type": "array", "maxItems": limits.PageMax, "items": resource},
-		})
+		list := managedSearchListResponseSchema(limits, resource)
 		success = wireResponse("Complete currently authorized RFC Group ListResponse from one native snapshot; no transport ETag or Location.", list)
 	}
 	errorSchema := wireObject([]string{"schemas", "status", "detail"}, fields{
@@ -72,4 +62,13 @@ func managedGroupsReadWire(limits scim.Limits, maximumMembers int, operation sci
 		SecuritySchemes: []identityhttp.WireComponent{{Name: scheme, Definition: []byte(`{"type":"http","scheme":"bearer","description":"Exactly one issued scoped SCIM bearer. Native current connection, organization and operation authority remain mandatory; cookies never supply authority."}`)}},
 		Definition:      wireJSON(fields{"operationId": operationID, "parameters": parameters, "responses": responses, "security": []fields{{scheme: []string{}}}, "description": "Exact canonical HTTPS Group read only. Get uses router-derived resource_id and only projection scalars; List accepts bounded RFC filter/sort/page/projection scalars. Scalars decode once; duplicates, unknown names and malformed encodings deny before native work. Native current bearer/connection/organization/policy authority precedes one shared atomic rate.protocol charge (client120/minute, full IP240/minute, tenant600/minute), Group IO and final disclosure. Native schema and snapshot semantics and explicit configured Group member ceiling remain authoritative. No body, trailer, content encoding, Idempotency-Key, conditional/range read, cookie fallback, caller-selected tenant/client/connection, User operation, write, search or discovery selection. Earlier request and original authority deadlines win; no partial data or version is emitted."}),
 	}
+}
+
+func managedGroupsProjectionSchema(limits scim.Limits, maximumMembers int) fields {
+	return fields{"type": "object", "required": []string{"schemas", "id", "meta"}, "properties": fields{
+		"schemas": fields{"type": "array", "minItems": 1, "maxItems": limits.ResourceAttributes, "items": fields{"type": "string", "maxLength": limits.StringBytes}},
+		"id":      fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes},
+		"meta":    fields{"type": "object", "required": []string{"version"}, "properties": fields{"version": fields{"type": "string", "minLength": 3, "maxLength": 256}}},
+		"members": fields{"type": "array", "maxItems": maximumMembers, "items": fields{"type": "object"}},
+	}, "additionalProperties": true, "description": "Bounded native schema-governed Group projection, including declared selected extensions and immutable member references. Native resource depth, attribute, string and explicit Group member budgets apply; returned-never attributes are absent."}
 }

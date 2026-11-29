@@ -104,6 +104,15 @@ Other methods, Group reads, User routes and discovery are not selected.
 
 ## Managed bearer Group reads
 
+`NewManagedGroupsSearchFeature` independently selects `POST /scim/v2/Groups/.search`.
+Send one issued managed bearer and a bounded `application/scim+json`
+SearchRequest. The native owner applies Group filters, sorting, pagination,
+projection and the explicit `MaximumMembers` ceiling after one shared SCIM
+protocol admission. The result is a scoped Group ListResponse. Use the same
+member ceiling and quota as any selected Group Get/List route; zero permits
+only empty Groups. No query, cookies, conditional headers, trailers or
+Idempotency-Key are accepted. User and mixed search remain separate.
+
 `NewManagedGroupsReadFeature` independently selects
 `GET /scim/v2/Groups/{resource_id}` and `GET /scim/v2/Groups` through
 `EnableGet` and `EnableList`. Supply `ExecuteManagedAdmittedGroupRead`, the

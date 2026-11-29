@@ -45,6 +45,10 @@ func managedUsersListResponseSchema(limits scim.Limits) fields {
 		"id":      fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes},
 		"meta":    fields{"type": "object", "required": []string{"version"}, "properties": fields{"version": fields{"type": "string", "minLength": 1, "maxLength": limits.StringBytes}}},
 	}, "additionalProperties": true, "description": "Native schema-governed User projection, including selected declared extensions. Write-only and returned-never attributes are absent."}
+	return managedSearchListResponseSchema(limits, resource)
+}
+
+func managedSearchListResponseSchema(limits scim.Limits, resource fields) fields {
 	return wireObject([]string{"schemas", "totalResults", "Resources", "startIndex", "itemsPerPage"}, fields{
 		"schemas":      schemaURN(managedUsersListResponseURN),
 		"totalResults": fields{"type": "integer", "minimum": 0}, "startIndex": fields{"type": "integer", "minimum": 1},

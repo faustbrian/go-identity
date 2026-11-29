@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in managed Group search over HTTPS using a scoped native snapshot,
+  an explicit Group member ceiling and the shared protocol quota.
+
 - Select opt-in managed User Search over HTTPS with the native SearchRequest
   owner, original authorization and shared SCIM protocol quota.
 

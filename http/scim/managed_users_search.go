@@ -64,46 +64,76 @@ func (ManagedUsersSearchConfig) MarshalText() ([]byte, error) {
 // the outer request and server raw-I/O limits; no body read, persistence or
 // quota admission runs during construction.
 func NewManagedUsersSearchFeature(c ManagedUsersSearchConfig) (identityhttp.Feature, error) {
-	if missingManagedOwner(c.Executor) || len(c.Network.TenantHosts) == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	if missingManagedOwner(c.Executor) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	if _, err := scim.ParseMappingPath("userName", nil, c.Limits); err != nil {
+	return newManagedSearchFeature(managedSearchTransportConfig{
+		network: c.Network, rate: c.Rate, limits: c.Limits, duration: c.MaximumDuration,
+	}, managedSearchTarget{
+		path: managedUsersSearchPath, operationID: managedUsersSearchOperation, operation: scim.UserSearch,
+		mappingAttribute: "userName", wire: managedUsersSearchWire,
+	}, c.Executor.ExecuteManagedAdmittedUserSearch)
+}
+
+type managedSearchTransportConfig struct {
+	network  identityhttp.NetworkConfig
+	rate     ProtocolRateConfig
+	limits   scim.Limits
+	duration time.Duration
+}
+
+type managedSearchTarget struct {
+	path, operationID, mappingAttribute string
+	operation                           scim.Operation
+	wire                                func(scim.Limits, int) *identityhttp.WireOperation
+}
+
+type managedSearchExecute func(context.Context, identity.TenantID, scim.Request, scim.ProtocolAdmission) (scim.Response, error)
+
+func newManagedSearchFeature(c managedSearchTransportConfig, target managedSearchTarget, execute managedSearchExecute) (identityhttp.Feature, error) {
+	if len(c.network.TenantHosts) == 0 || c.duration < time.Millisecond || c.duration > 30*time.Second {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	network, decoder, err := identityhttp.NewSCIMRequestBoundary(c.Network)
+	if _, err := scim.ParseMappingPath(target.mappingAttribute, nil, c.limits); err != nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	network, decoder, err := identityhttp.NewSCIMRequestBoundary(c.network)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	rate, err := newProtocolRate(c.Rate)
+	rate, err := newProtocolRate(c.rate)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(c.Limits.BodyBytes, int(c.Network.Limits.MaximumBodyBytes), int(c.Network.Limits.MaximumDecodedBytes))
-	h := managedUsersSearchHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
-		bodyMaximum: maximumBody, responseMaximum: c.Limits.ResponseBytes, pageMaximum: c.Limits.PageMax, duration: c.MaximumDuration}
+	maximumBody := min(c.limits.BodyBytes, int(c.network.Limits.MaximumBodyBytes), int(c.network.Limits.MaximumDecodedBytes))
+	h := managedSearchHTTP{network: network, decoder: decoder, executeNative: execute, rate: rate,
+		path: target.path, operation: target.operation, bodyMaximum: maximumBody, responseMaximum: c.limits.ResponseBytes,
+		pageMaximum: c.limits.PageMax, duration: c.duration}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
-		Owner: "scim", OperationID: managedUsersSearchOperation, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes),
+		Owner: "scim", OperationID: target.operationID, Handler: http.HandlerFunc(h.serve),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = managedUsersSearchWire(c.Limits, maximumBody)
+	op.Wire = target.wire(c.limits, maximumBody)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
-type managedUsersSearchHTTP struct {
+type managedSearchHTTP struct {
 	network         *identityhttp.NetworkResolver
 	decoder         *identityhttp.RequestDecoder
-	executor        ManagedUsersSearchExecutor
+	executeNative   managedSearchExecute
 	rate            *protocolRate
+	path            string
+	operation       scim.Operation
 	bodyMaximum     int
 	responseMaximum int
 	pageMaximum     int
 	duration        time.Duration
 }
 
-func (h managedUsersSearchHTTP) serve(w http.ResponseWriter, r *http.Request) {
+func (h managedSearchHTTP) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.duration)
 	defer cancel()
 	result, denial := h.execute(ctx, r)
@@ -113,14 +143,14 @@ func (h managedUsersSearchHTTP) serve(w http.ResponseWriter, r *http.Request) {
 	writeProtocolResponse(w, result, denial)
 }
 
-func (h managedUsersSearchHTTP) execute(ctx context.Context, original *http.Request) (result []byte, denial *scim.Error) {
+func (h managedSearchHTTP) execute(ctx context.Context, original *http.Request) (result []byte, denial *scim.Error) {
 	defer func() {
 		if recover() != nil {
 			result, denial = nil, scim.NewError(503, "")
 		}
 	}()
 	r := original.WithContext(ctx)
-	if r.URL.Path != managedUsersSearchPath || r.URL.RawPath != "" || r.URL.EscapedPath() != r.URL.Path {
+	if r.URL.Path != h.path || r.URL.RawPath != "" || r.URL.EscapedPath() != r.URL.Path {
 		return nil, scim.NewError(404, "")
 	}
 	if r.Method != http.MethodPost {
@@ -164,7 +194,7 @@ func (h managedUsersSearchHTTP) execute(ctx context.Context, original *http.Requ
 	}
 	contentType, _ := protocolHeader(r, "Content-Type")
 	encoding, _ := protocolHeader(r, "Content-Encoding")
-	request := scim.Request{Operation: scim.UserSearch, Credential: credential, Body: body, ContentType: contentType, ContentEncoding: encoding}
+	request := scim.Request{Operation: h.operation, Credential: credential, Body: body, ContentType: contentType, ContentEncoding: encoding}
 	calls, admitted := 0, false
 	gate := func(ctx context.Context, client scim.ProtocolClient) *scim.Error {
 		calls++
@@ -178,7 +208,7 @@ func (h managedUsersSearchHTTP) execute(ctx context.Context, original *http.Requ
 		admitted = denial == nil
 		return denial
 	}
-	response, err := h.executor.ExecuteManagedAdmittedUserSearch(r.Context(), facts.TenantID(), request, gate)
+	response, err := h.executeNative(r.Context(), facts.TenantID(), request, gate)
 	if err != nil {
 		var protocol *scim.Error
 		if errors.As(err, &protocol) && protocol != nil {
@@ -192,13 +222,13 @@ func (h managedUsersSearchHTTP) execute(ctx context.Context, original *http.Requ
 	return response.Body, nil
 }
 
-func (h managedUsersSearchHTTP) validResponse(response scim.Response) bool {
+func (h managedSearchHTTP) validResponse(response scim.Response) bool {
 	if response.Status != http.StatusOK || response.ContentType != scimMedia || response.ETag != "" || response.Location != "" ||
 		len(response.Body) == 0 || len(response.Body) > h.responseMaximum {
 		return false
 	}
-	// Check the protocol envelope; the native snapshot owns every projected
-	// User field. Return its original bytes instead of decoding and remapping data.
+	// Check the protocol envelope; the native owner validates and projects each
+	// resource. Return its original bytes instead of remapping resource fields.
 	var page struct {
 		Schemas      []string
 		TotalResults *int
