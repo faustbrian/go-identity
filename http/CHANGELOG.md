@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve SCIM media and payload errors for opt-in mixed User and Group
+  search, and reject trailers reported only at the end of its request body.
+
 - Preserve SCIM media and payload denials for selected Group search, including
   rejection of trailers reported only at the end of its request body.
 

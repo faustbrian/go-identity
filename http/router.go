@@ -137,7 +137,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 			key := op.Route.Method + " " + path
 			selected[key] = op.Record
 			switch op.Record.OperationID {
-			case "identity.scim.bulk", "identity.scim.service-provider-config",
+			case "identity.scim.bulk", "identity.scim.service-provider-config", "identity.scim.search",
 				"identity.scim.user-list", "identity.scim.user-create", "identity.scim.user-search",
 				"identity.scim.group-list", "identity.scim.group-create", "identity.scim.group-search":
 				scimRoutes[key] = true
@@ -296,8 +296,13 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routerDeny(w, r, http.StatusNotFound, "not_found")
 		return
 	}
-	searchPath := owned.URL.Path == "/scim/v2/Users/.search" || owned.URL.Path == "/scim/v2/Groups/.search"
-	scimSearch := selectedSCIM && owned.Method == http.MethodPost && searchPath
+	scimSearch := false
+	if selectedSCIM && owned.Method == http.MethodPost {
+		switch owned.URL.Path {
+		case "/scim/v2/.search", "/scim/v2/Users/.search", "/scim/v2/Groups/.search":
+			scimSearch = true
+		}
+	}
 	var body *routerBody
 	if owned.Body != nil && owned.Body != http.NoBody {
 		maximum := int64(h.network.decoder.limits.MaximumBodyBytes)

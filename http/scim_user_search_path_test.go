@@ -18,6 +18,10 @@ func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedGroupSearch(t *testing.T) {
 	assertRouterSCIMSearchEnvelope(t, "/scim/v2/Groups/.search", "identity.scim.group-search")
 }
 
+func TestRouterAppliesSCIMBodyEnvelopeOnlyToSelectedRootSearch(t *testing.T) {
+	assertRouterSCIMSearchEnvelope(t, "/scim/v2/.search", "identity.scim.search")
+}
+
 func assertRouterSCIMSearchEnvelope(t *testing.T, path, operation string) {
 	t.Helper()
 	policy := routerPolicy()
@@ -80,6 +84,10 @@ func TestRouterUserSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
 
 func TestRouterGroupSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
 	assertRouterSCIMSearchTrailers(t, "/scim/v2/Groups/.search", "identity.scim.group-search")
+}
+
+func TestRouterRootSearchRejectsTrailersObservedAtBodyEOF(t *testing.T) {
+	assertRouterSCIMSearchTrailers(t, "/scim/v2/.search", "identity.scim.search")
 }
 
 func assertRouterSCIMSearchTrailers(t *testing.T, path, operation string) {
