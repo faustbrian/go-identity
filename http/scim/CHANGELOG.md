@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select opt-in managed ServiceProviderConfig over HTTPS without Bulk. Share
+  the native quota and validate the exact effective capabilities against the
+  same closed document schema used by OpenAPI.
+
 - Add opt-in managed Schema and ResourceType discovery with exact HTTPS item
   selectors, shared protocol admission, and bounded catalog responses.
 

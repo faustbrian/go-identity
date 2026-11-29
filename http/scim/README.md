@@ -11,6 +11,14 @@ owner authorizes both resource types before admission and checks current
 authority again before returning a document or a lookup miss. This feature
 does not enable the advertised collections, ServiceProviderConfig or Bulk.
 
+`NewManagedServiceProviderConfigFeature` independently selects the canonical
+GET `/scim/v2/ServiceProviderConfig` for managed bearers. Supply capabilities
+derived from the actual mounted operations and the same effective native
+limits and quota as those routes. The exact OpenAPI response also validates
+the native output before it is disclosed. This profile advertises neither
+Bulk nor password changes and cannot be selected with `NewBulkFeature`,
+which owns the same operation under its separate Bulk profile.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind

@@ -73,20 +73,14 @@ const (
 // "scim" and make both advertised collection endpoints available. The router
 // owns canonical literal item path binding; the outer server owns raw IO.
 func NewManagedDiscoveryFeature(c ManagedDiscoveryConfig) (identityhttp.Feature, error) {
-	if len(c.Network.TenantHosts) == 0 || missingManagedOwner(c.Executor) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.MaximumMembers < 0 || c.MaximumMembers > scim.DefaultGroupMembers {
+	if missingManagedOwner(c.Executor) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	if _, err := scim.ParseMappingPath("id", nil, c.Limits); err != nil {
-		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
-	}
-	network, decoder, err := identityhttp.NewSCIMRequestBoundary(c.Network)
+	boundary, err := newManagedDiscoveryHTTP(c.Network, c.Rate, c.Limits, c.MaximumDuration, c.MaximumMembers)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	rate, err := newProtocolRate(c.Rate)
-	if err != nil {
-		return identityhttp.Feature{}, err
-	}
+	boundary.executeNative = c.Executor.ExecuteManagedAdmittedDiscovery
 	var operations []identityhttp.OperationDescriptor
 	for _, route := range [...]discoveryRoute{
 		{scim.SchemasList, "identity.scim.schemas-list", "/scim/v2/Schemas", "", discoverySchemaURN, "SCIMManagedSchemasBearer"},
@@ -94,8 +88,8 @@ func NewManagedDiscoveryFeature(c ManagedDiscoveryConfig) (identityhttp.Feature,
 		{scim.ResourceTypesList, "identity.scim.resource-types-list", "/scim/v2/ResourceTypes", "", discoveryTypeURN, "SCIMManagedResourceTypesBearer"},
 		{scim.ResourceTypeGet, "identity.scim.resource-type-get", "/scim/v2/ResourceTypes", "resource_type_id", discoveryTypeURN, "SCIMManagedResourceTypeBearer"},
 	} {
-		h := managedDiscoveryHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
-			limits: c.Limits, duration: c.MaximumDuration, maximumMembers: c.MaximumMembers, route: route}
+		h := boundary
+		h.route = route
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 			Owner: "scim", OperationID: route.id, Handler: http.HandlerFunc(h.serve),
 			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes),
@@ -110,14 +104,33 @@ func NewManagedDiscoveryFeature(c ManagedDiscoveryConfig) (identityhttp.Feature,
 }
 
 type managedDiscoveryHTTP struct {
-	network        *identityhttp.NetworkResolver
-	decoder        *identityhttp.RequestDecoder
-	executor       ManagedDiscoveryExecutor
-	rate           *protocolRate
-	limits         scim.Limits
-	duration       time.Duration
-	maximumMembers int
-	route          discoveryRoute
+	network          *identityhttp.NetworkResolver
+	decoder          *identityhttp.RequestDecoder
+	executeNative    func(context.Context, identity.TenantID, scim.Request, int, scim.ProtocolAdmission) (scim.Response, error)
+	validateDocument func(context.Context, []byte) bool
+	rate             *protocolRate
+	limits           scim.Limits
+	duration         time.Duration
+	maximumMembers   int
+	route            discoveryRoute
+}
+
+func newManagedDiscoveryHTTP(c identityhttp.NetworkConfig, quota ProtocolRateConfig, limits scim.Limits, duration time.Duration, maximumMembers int) (managedDiscoveryHTTP, error) {
+	if len(c.TenantHosts) == 0 || duration < time.Millisecond || duration > 30*time.Second || maximumMembers < 0 || maximumMembers > scim.DefaultGroupMembers {
+		return managedDiscoveryHTTP{}, identityhttp.ErrInvalidInput
+	}
+	if _, err := scim.ParseMappingPath("id", nil, limits); err != nil {
+		return managedDiscoveryHTTP{}, identityhttp.ErrInvalidInput
+	}
+	network, decoder, err := identityhttp.NewSCIMRequestBoundary(c)
+	if err != nil {
+		return managedDiscoveryHTTP{}, err
+	}
+	rate, err := newProtocolRate(quota)
+	if err != nil {
+		return managedDiscoveryHTTP{}, err
+	}
+	return managedDiscoveryHTTP{network: network, decoder: decoder, rate: rate, limits: limits, duration: duration, maximumMembers: maximumMembers}, nil
 }
 
 func (h managedDiscoveryHTTP) serve(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +209,7 @@ func (h managedDiscoveryHTTP) execute(r *http.Request) (response scim.Response, 
 		admitted = denial == nil
 		return denial
 	}
-	response, err = h.executor.ExecuteManagedAdmittedDiscovery(r.Context(), facts.TenantID(), request, h.maximumMembers, gate)
+	response, err = h.executeNative(r.Context(), facts.TenantID(), request, h.maximumMembers, gate)
 	if calls > 1 || r.Context().Err() != nil {
 		return scim.Response{}, scim.NewError(503, "")
 	}
@@ -212,18 +225,26 @@ func (h managedDiscoveryHTTP) execute(r *http.Request) (response scim.Response, 
 		}
 		return scim.Response{}, protocol
 	}
-	if calls != 1 || !admitted || !h.route.validResponse(response, target, h.limits) {
+	if calls != 1 || !admitted || !validDiscoveryResponseEnvelope(response, h.limits.ResponseBytes) {
+		return scim.Response{}, scim.NewError(503, "")
+	}
+	if h.validateDocument != nil {
+		if !h.validateDocument(r.Context(), response.Body) {
+			return scim.Response{}, scim.NewError(503, "")
+		}
+	} else if !h.route.validDocument(response.Body, target, h.limits) {
 		return scim.Response{}, scim.NewError(503, "")
 	}
 	return response, nil
 }
 
-func (route discoveryRoute) validResponse(response scim.Response, target string, limits scim.Limits) bool {
-	if response.Status != 200 || response.ContentType != scimMedia || len(response.Body) == 0 || len(response.Body) > limits.ResponseBytes || response.ETag != "" || response.Location != "" {
-		return false
-	}
+func validDiscoveryResponseEnvelope(response scim.Response, maximum int) bool {
+	return response.Status == 200 && response.ContentType == scimMedia && len(response.Body) != 0 && len(response.Body) <= maximum && response.ETag == "" && response.Location == ""
+}
+
+func (route discoveryRoute) validDocument(body []byte, target string, limits scim.Limits) bool {
 	if route.parameter != "" {
-		return validDiscoveryItem(response.Body, route.schemaURN, target, limits.StringBytes)
+		return validDiscoveryItem(body, route.schemaURN, target, limits.StringBytes)
 	}
 	var list struct {
 		Schemas      []string          `json:"schemas"`
@@ -232,7 +253,7 @@ func (route discoveryRoute) validResponse(response scim.Response, target string,
 		StartIndex   *int              `json:"startIndex"`
 		ItemsPerPage *int              `json:"itemsPerPage"`
 	}
-	if json.Unmarshal(response.Body, &list) != nil || len(list.Schemas) != 1 || list.Schemas[0] != managedUsersListResponseURN || list.Resources == nil || len(list.Resources) > limits.ResourceAttributes || list.TotalResults == nil || list.StartIndex == nil || list.ItemsPerPage == nil {
+	if json.Unmarshal(body, &list) != nil || len(list.Schemas) != 1 || list.Schemas[0] != managedUsersListResponseURN || list.Resources == nil || len(list.Resources) > limits.ResourceAttributes || list.TotalResults == nil || list.StartIndex == nil || list.ItemsPerPage == nil {
 		return false
 	}
 	if *list.StartIndex != 1 || *list.TotalResults != len(list.Resources) || *list.ItemsPerPage != len(list.Resources) {

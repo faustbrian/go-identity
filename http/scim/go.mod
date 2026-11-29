@@ -12,7 +12,7 @@ require (
 	github.com/faustbrian/go-json-schema/v2 v2.0.0
 	github.com/faustbrian/go-organization v0.0.0-20261122135635-30af6abd1547
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
-	github.com/faustbrian/go-scim v0.0.0-20261129201618-58592b911fa9
+	github.com/faustbrian/go-scim v0.0.0-20261129213358-2a8145d4b305
 	github.com/faustbrian/go-scim/postgres v0.0.0-20261129203202-f041bb809873
 )
 

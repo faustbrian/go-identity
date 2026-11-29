@@ -29,11 +29,16 @@ func managedDiscoveryWire(route discoveryRoute, limits scim.Limits, maximumURL i
 			"Resources": fields{"type": "array", "maxItems": limits.ResourceAttributes, "items": document},
 		})
 	}
+	return managedDiscoveryWireDefinition(route, parameters, document, "Complete authorized native catalog value.",
+		"Exact canonical HTTPS catalog GET. No body, query, content headers, cookies, conditionals, trailers or Idempotency-Key. Both native resource policies precede one shared atomic protocol admission. Bounded native catalog output is forwarded unchanged; an admitted unknown item returns SCIM not found. No resources, writes, Bulk or ServiceProviderConfig are enabled by this selection.")
+}
+
+func managedDiscoveryWireDefinition(route discoveryRoute, parameters []fields, document fields, success, description string) *identityhttp.WireOperation {
 	protocolError := wireObject([]string{"schemas", "status", "detail"}, fields{
 		"schemas": schemaURN(errorURN), "status": fields{"type": "string", "pattern": "^[45][0-9]{2}$"},
 		"detail": fields{"type": "string"}, "scimType": fields{"type": "string"},
 	})
-	responses := fields{"200": wireResponse("Complete authorized native catalog value.", document)}
+	responses := fields{"200": wireResponse(success, document)}
 	for _, status := range []string{"400", "401", "403", "404", "405", "415", "429", "500", "501", "503"} {
 		responses[status] = wireResponse("Redacted SCIM Error; no partial catalog or credential.", protocolError)
 	}
@@ -49,7 +54,7 @@ func managedDiscoveryWire(route discoveryRoute, limits scim.Limits, maximumURL i
 		SecuritySchemes: []identityhttp.WireComponent{{Name: route.scheme, Definition: []byte(`{"type":"http","scheme":"bearer","description":"Exactly one issued managed SCIM bearer; the native owner checks current authority for both resource types."}`)}},
 		Definition: wireJSON(fields{
 			"operationId": route.id, "parameters": parameters, "responses": responses, "security": []fields{{route.scheme: []string{}}},
-			"description": "Exact canonical HTTPS catalog GET. No body, query, content headers, cookies, conditionals, trailers or Idempotency-Key. Both native resource policies precede one shared atomic protocol admission. Bounded native catalog output is forwarded unchanged; an admitted unknown item returns SCIM not found. No resources, writes, Bulk or ServiceProviderConfig are enabled by this selection.",
+			"description": description,
 		}),
 	}
 }
