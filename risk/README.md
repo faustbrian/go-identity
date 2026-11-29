@@ -974,6 +974,15 @@ configuration updates and credential rotation cannot provide disablement's
 reservation or consume it. The SSO owner must separately authorize and apply
 the provider transition and its transaction disposition.
 
+The exact `identity.sso.provider.delete` operation uses its own Privileged
+reservation, bound to the original attempt, tenant, actor, provider and network,
+with current required signals and the original exclusive expiry. Sibling
+provider operations and aliases cannot supply or consume that reservation.
+This is mandatory abuse admission, not deletion authority: the SSO owner still
+checks current organization write permission and provider version, and owns
+local denial, cascade generation and cleanup disposition. Scoped authorized
+repeats require no idempotency key and do not bypass native counters.
+
 Digest-only legacy API-key import (`identity.apikey.import`) uses the existing
 CredentialMutation reservation profile, with tenant, current user, original
 session and canonical network counters. Current required provider signals

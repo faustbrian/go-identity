@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select privileged command counters for the exact SSO provider delete action.
+  Bind the reservation to the original attempt and require current signals;
+  provider authorization and deletion still belong to SSO.
+
 - Add a selected Authentication profile for the production OAuth proxy
   callback. It counts the trusted tenant, client IP and authenticated original
   preview transaction without inventing a user identifier or device.

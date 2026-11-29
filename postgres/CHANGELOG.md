@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind the exact SSO provider deletion request event to the original admitted
+  cascade and generation in the native transaction. Reject the event when the
+  owning command did not stage its pending cascade. No cleanup is acknowledged.
+
 - Preserve the original browser deadline at nanosecond precision during SSO
   recovery. The primary database still supplies the issuance time.
 

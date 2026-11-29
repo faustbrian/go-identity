@@ -57,15 +57,16 @@ type StagedLifecycle struct {
 	BeforeVersion uint64
 	AfterVersion  uint64
 	OccurredAt    time.Time
-	// Cascade references the exact pending identity-owner admission, not any
+	// Cascade references the exact pending owner admission, not any
 	// consumer acknowledgement. Both fields are omitted for non-cascade events.
 	CascadeID         identity.CascadeID `json:",omitempty"`
 	CascadeGeneration uint64             `json:",omitempty"`
 }
 
 type workLifecycle struct {
-	plan   LifecyclePlan
-	record *StagedLifecycle
+	plan             LifecyclePlan
+	record           *StagedLifecycle
+	providerDeletion *providerDeletionCascadeBinding
 }
 
 func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan) error {
@@ -140,9 +141,20 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 			return w.fail(w.state.ctx, invalidLifecycle())
 		}
 	}
-	id := sha256.Sum256(cborMap(map[string][]byte{"profile": cborText("identity-effect-id-v1"), "command_id": cborText(string(b.CommandID)), "class": cborText("lifecycle"), "index": cborUint(uint64(index))}))
-	l.record = &StagedLifecycle{ID: hex.EncodeToString(id[:]), CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
+	cascadeID, err := providerDeletionLifecycleCascade(w)
+	if err != nil {
+		return w.fail(w.state.ctx, err)
+	}
+	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
+	if cascadeID != "" {
+		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, 1
+	}
 	return nil
+}
+
+func lifecycleEventID(commandID identity.CommandID, index uint16) string {
+	id := sha256.Sum256(cborMap(map[string][]byte{"profile": cborText("identity-effect-id-v1"), "command_id": cborText(string(commandID)), "class": cborText("lifecycle"), "index": cborUint(uint64(index))}))
+	return hex.EncodeToString(id[:])
 }
 
 // StagedLifecycle returns one owned record only after the declared event was
