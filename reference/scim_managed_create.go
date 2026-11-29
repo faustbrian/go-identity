@@ -39,6 +39,9 @@ type HTTPManagedSCIMCreateConfiguration struct {
 	MappingUpdate *ManagedSCIMMappingUpdateConfiguration
 	// Rotation opts into the separate browser-session bearer rotation.
 	Rotation *ManagedSCIMRotationConfiguration
+	// Deletion opts into a browser request that denies local provisioning and
+	// returns the pending cleanup cascade. Install its selected history first.
+	Deletion *ManagedSCIMConnectionDeleteConfiguration
 }
 
 // ManagedSCIMMappingUpdateConfiguration supplies the exact trusted HTTPS
@@ -51,6 +54,12 @@ type ManagedSCIMMappingUpdateConfiguration struct {
 // ManagedSCIMRotationConfiguration selects the exact HTTPS Origins allowed
 // to rotate a bearer using the graph's original browser session.
 type ManagedSCIMRotationConfiguration struct {
+	TrustedOrigins []identityhttp.Origin
+}
+
+// ManagedSCIMConnectionDeleteConfiguration selects the exact trusted HTTPS
+// origins for deletion using the existing browser session and synchronizer.
+type ManagedSCIMConnectionDeleteConfiguration struct {
 	TrustedOrigins []identityhttp.Origin
 }
 
@@ -96,6 +105,8 @@ type managedSCIMCreateState struct {
 	rotation      *scimpg.ManagedConnectionCookieRotator
 	rotateOrigins []identityhttp.Origin
 	rotateRate    *identityhttp.KeyedSecretRateLimiter
+	deletion      *scimpg.ManagedConnectionCookieDeleter
+	deleteOrigins []identityhttp.Origin
 }
 
 func (m *managedSCIMCreateState) close() {
@@ -127,9 +138,12 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		return nil, invalid
 	}
 	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration, revoke: n.EnableTokenRevoke}
-	if n.MappingUpdate != nil || n.Rotation != nil {
-		field := "reference_http_managed_scim_mapping_update"
-		if n.MappingUpdate == nil {
+	if n.MappingUpdate != nil || n.Rotation != nil || n.Deletion != nil {
+		field := "reference_http_managed_scim_connection_delete"
+		switch {
+		case n.MappingUpdate != nil:
+			field = "reference_http_managed_scim_mapping_update"
+		case n.Rotation != nil:
 			field = "reference_http_managed_scim_rotation"
 		}
 		if c.Session == nil {
@@ -161,6 +175,17 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 			return nil, invalid
 		}
 		state.rotateOrigins = slices.Clone(n.Rotation.TrustedOrigins)
+	}
+	if n.Deletion != nil {
+		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_connection_delete"}
+		if len(n.Deletion.TrustedOrigins) == 0 || len(n.Deletion.TrustedOrigins) > 128 {
+			return nil, invalid
+		}
+		state.deletion, err = scimpg.NewManagedConnectionCookieDeleter(native, c.Session.CSRFKeys)
+		if err != nil {
+			return nil, invalid
+		}
+		state.deleteOrigins = slices.Clone(n.Deletion.TrustedOrigins)
 	}
 	if httpOrg != nil && httpOrg.admin != nil {
 		if n.AdminRate != nil {
@@ -229,5 +254,13 @@ func (s *Server) managedSCIMRotationFeature(network identityhttp.NetworkConfig) 
 	return scimhttp.NewManagedRotationFeature(scimhttp.ManagedRotationConfig{
 		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.rotateOrigins,
 		Rotator: selected.rotation, SecretRate: selected.rotateRate, MaximumDuration: selected.maximum,
+	})
+}
+
+func (s *Server) managedSCIMConnectionDeleteFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
+	selected := s.state.features.httpManagedSCIMCreate
+	return scimhttp.NewManagedConnectionDeleteFeature(scimhttp.ManagedConnectionDeleteConfig{
+		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.deleteOrigins,
+		Deleter: selected.deletion, AdminRate: selected.rate, MaximumDuration: selected.maximum,
 	})
 }

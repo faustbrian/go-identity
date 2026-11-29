@@ -1,0 +1,350 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	scimhttp "github.com/faustbrian/go-identity/http/scim"
+	"github.com/faustbrian/go-identity/reference"
+	scim "github.com/faustbrian/go-scim"
+)
+
+func TestReferencePostgresSCIMManagedConnectionDeleteHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, scimManagedRead: true,
+		scimManagedCreate: true, scimManagedConnectionDelete: true,
+		scimManagedUsersList: true, scimManagedUsersGet: true, scimManagedUsersCreate: true,
+	})
+}
+
+type referenceManagedConnectionDeletePolicy struct {
+	base *referenceManagedReadPolicy
+}
+
+func (p *referenceManagedConnectionDeletePolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
+	if ctx.Err() != nil || d.Validate() != nil {
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	}
+	switch d.Request.Action {
+	case "identity.scim.connection-delete", "identity.scim.connection-delete.recover":
+		p.base.mu.RLock()
+		actor := p.base.actor
+		p.base.mu.RUnlock()
+		actorResource := d.Request.Resource.Type == "identity.user" && d.Request.Resource.ID == authorization.ResourceID(actor)
+		admissionResource := d.Request.Action == "identity.scim.connection-delete" &&
+			d.Request.Resource.Type == "identity.request-admission" && d.Request.Resource.ID == "identity.scim.connection-delete"
+		allowed := d.PolicyRevision == 9 && d.Request.Tenant == otpTenant &&
+			d.Request.Subject.Kind == authorization.SubjectUser && d.Request.Subject.ID == authorization.SubjectID(actor) &&
+			(actorResource || admissionResource)
+		outcome := authorization.Deny
+		if allowed {
+			outcome = authorization.Allow
+		}
+		return authorization.Decision{Outcome: outcome, Revision: d.PolicyRevision}, nil
+	default:
+		return p.base.Decide(ctx, d)
+	}
+}
+
+func configureReferenceSCIMManagedConnectionDelete(t *testing.T, c *reference.StoreConfiguration, source referenceDirectorySCIMSource, origin string) {
+	t.Helper()
+	if c.HTTPManagedSCIMCreate == nil || c.HTTPManagedSCIMRead == nil {
+		t.Fatal("connection deletion acceptance requires independent managed Create and read owners")
+	}
+	policy := &referenceManagedConnectionDeletePolicy{base: &referenceManagedReadPolicy{organization: source.config.Scope.OrganizationID}}
+	c.HTTPManagedSCIMCreate.Deletion = &reference.ManagedSCIMConnectionDeleteConfiguration{
+		TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
+	}
+	c.HTTPManagedSCIMCreate.Authorization = policy
+	c.HTTPManagedSCIMRead.Authorization = policy
+}
+
+func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, document []byte) {
+	t.Helper()
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	human := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+	policy := c.HTTPManagedSCIMCreate.Authorization.(*referenceManagedConnectionDeletePolicy)
+	policy.base.mu.Lock()
+	policy.base.actor = human.user
+	policy.base.mu.Unlock()
+	provisioning := c.HTTPManagedSCIMCreate.Provisioning
+	if _, err := authoritypg.InitializeAuthority(ctx, f.pool.Raw(), authoritypg.AuthorityScope{
+		TenantID: otpTenant, PolicyNamespace: provisioning.AuthorityNamespace, SubjectID: authorization.SubjectID(provisioning.ActorID),
+	}, time.Second); err != nil {
+		t.Fatal("initialize actual managed provisioning authority", err)
+	}
+	sessionCookie, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil || len(cookies) == 0 || cookies[0].Name != sessionCookie.Name || csrf == "" {
+		t.Fatal("connection deletion acceptance requires the original browser SESSION and synchronizer")
+	}
+	origin := string(c.HTTPManagedSCIMCreate.Deletion.TrustedOrigins[0])
+	secrets := []string{human.auth.Bearer.Token(), cookies[0].Value, csrf}
+	call := func(method, path, bearer string, body []byte, status int, changes ...func(*http.Request)) []byte {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bearer != "" {
+			request.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		provisioningRequest := strings.HasPrefix(path, "/scim/v2/")
+		if len(body) != 0 {
+			media := "application/json"
+			if provisioningRequest {
+				media = "application/scim+json"
+			}
+			request.Header.Set("Content-Type", media)
+		}
+		for _, change := range changes {
+			change(request)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal("managed connection deletion TLS request", err)
+		}
+		wire, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+		closeErr := response.Body.Close()
+		if response.StatusCode != status || readErr != nil || closeErr != nil || len(wire) > 1<<20 {
+			t.Fatalf("managed connection deletion TLS %s: status %d, want %d; cleanup %v/%v", path, response.StatusCode, status, readErr, closeErr)
+		}
+		if response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			response.Header.Get("Set-Cookie") != "" || (response.Header.Get("Location") != "") != (status == http.StatusCreated) ||
+			(response.Header.Get("Content-Type") == "application/scim+json") != provisioningRequest {
+			t.Fatal("connection deletion changed cache, browser-session, Location or media custody")
+		}
+		for _, secret := range secrets {
+			if bytes.Contains(wire, []byte(secret)) || bytes.Contains(document, []byte(secret)) {
+				t.Fatal("response or OpenAPI disclosed a retained credential")
+			}
+		}
+		return wire
+	}
+	marshal := func(value any) []byte {
+		t.Helper()
+		wire, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wire
+	}
+	type issuedConnection struct {
+		Connection scimhttp.ManagedConnectionView `json:"connection"`
+		Bearer     string                         `json:"bearer"`
+	}
+	type userDocument struct {
+		ID       string `json:"id"`
+		UserName string `json:"userName"`
+	}
+	var created [2]issuedConnection
+	var users [2]userDocument
+	mappings := []scimhttp.ManagedMappingView{{Source: "userName", Target: provisioning.UserNameField, Writable: true}}
+	provision := func(index int, name string) userDocument {
+		t.Helper()
+		input := marshal(map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": name})
+		var user userDocument
+		if json.Unmarshal(call(http.MethodPost, "/scim/v2/Users", created[index].Bearer, input, http.StatusCreated), &user) != nil || user.ID == "" || user.UserName != name {
+			t.Fatal("TLS-issued managed bearer did not create an actual HTTPS User")
+		}
+		return user
+	}
+	readUser := func(index int, want userDocument, status int) {
+		t.Helper()
+		wire := call(http.MethodGet, "/scim/v2/Users/"+url.PathEscape(want.ID), created[index].Bearer, nil, status)
+		if status == http.StatusOK {
+			var got userDocument
+			if json.Unmarshal(wire, &got) != nil || got != want {
+				t.Fatal("usable provisioning bearer lost its original persisted User")
+			}
+		}
+	}
+	for index, provider := range []string{"reference-delete-target", "reference-delete-sibling"} {
+		input := marshal(map[string]any{"organizationID": source.config.Scope.OrganizationID, "providerID": provider, "mappings": mappings})
+		wire := call(http.MethodPost, "/v1/scim/connection-create", human.auth.Bearer.Token(), input, http.StatusOK, func(r *http.Request) {
+			r.Header.Set("Idempotency-Key", "reference-managed-connection-delete-"+provider)
+		})
+		if json.Unmarshal(wire, &created[index]) != nil || created[index].Bearer == "" || created[index].Connection.ConnectionID == "" ||
+			created[index].Connection.TenantID != otpTenant || created[index].Connection.OrganizationID != source.config.Scope.OrganizationID ||
+			created[index].Connection.ProviderID != scim.ProviderID(provider) || created[index].Connection.Version != 1 ||
+			created[index].Connection.DeprovisionPolicy != "remove-membership" || !reflect.DeepEqual(created[index].Connection.Mappings, mappings) {
+			t.Fatal("TLS Create did not return the exact managed connection and its original bearer")
+		}
+		secrets = append(secrets, created[index].Bearer)
+		users[index] = provision(index, provider+"-fresh")
+		readUser(index, users[index], http.StatusOK)
+	}
+	if created[0].Connection.ConnectionID == created[1].Connection.ConnectionID || created[0].Bearer == created[1].Bearer {
+		t.Fatal("target and sibling share connection or credential identity")
+	}
+	readConnections := func(targetVersion uint64) {
+		t.Helper()
+		for index, issued := range created {
+			want := issued.Connection
+			if index == 0 {
+				want.Version = targetVersion
+			}
+			wire := call(http.MethodGet, "/v1/scim/connection-get?connectionID="+string(want.ConnectionID), human.auth.Bearer.Token(), nil, http.StatusOK)
+			var got scimhttp.ManagedConnectionView
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(wire, &got) != nil || !reflect.DeepEqual(got, want) || json.Unmarshal(wire, &fields) != nil || len(fields) != 7 {
+				t.Fatal("independent administrator Get lost exact redacted connection metadata")
+			}
+		}
+	}
+	preserved := func() string {
+		t.Helper()
+		var state string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT jsonb_build_object(
+ 'identity',(SELECT jsonb_agg(to_jsonb(u) ORDER BY user_id) FROM identity.users u WHERE tenant_id=$1),
+ 'attributes',(SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)::text) FROM identity.user_attributes a WHERE tenant_id=$1),
+ 'resources',(SELECT jsonb_agg(to_jsonb(u) ORDER BY connection_id,resource_id) FROM scim.users u WHERE tenant_id=$1),
+ 'organizations',(SELECT jsonb_agg(to_jsonb(o) ORDER BY organization_id) FROM organization.organizations o WHERE tenant_id=$1),
+ 'memberships',(SELECT jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m)::text) FROM organization.memberships m WHERE tenant_id=$1),
+ 'mappings',(SELECT jsonb_agg(to_jsonb(m) ORDER BY connection_id) FROM scim.managed_connections m WHERE tenant_id=$1),
+ 'credential',(SELECT jsonb_build_array(credential_id,encode(credential_digest,'hex'),encode(configuration_digest,'hex'),expires_at,authority_version,organization_credential_version) FROM scim.connections WHERE tenant_id=$1 AND connection_id=$2),
+ 'siblings',(SELECT jsonb_agg(to_jsonb(c) ORDER BY connection_id) FROM scim.connections c WHERE tenant_id=$1 AND connection_id<>$2))::text`,
+			string(otpTenant), string(created[0].Connection.ConnectionID)).Scan(&state); err != nil {
+			t.Fatal("observe original users, memberships, mappings and unrelated connections", err)
+		}
+		return state
+	}
+	connectionState := func() string {
+		t.Helper()
+		var state string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT jsonb_build_object(
+ 'connection',(SELECT to_jsonb(c) FROM scim.connections c WHERE tenant_id=$1 AND connection_id=$2),
+ 'cascades',(SELECT jsonb_agg(to_jsonb(d) ORDER BY cascade_id) FROM scim.connection_delete_cascades d WHERE tenant_id=$1))::text`,
+			string(otpTenant), string(created[0].Connection.ConnectionID)).Scan(&state); err != nil {
+			t.Fatal("observe actual connection and deletion admission state", err)
+		}
+		return state
+	}
+	const route = "/v1/scim/connection-delete"
+	input := marshal(map[string]any{"connectionID": created[0].Connection.ConnectionID, "expectedVersion": uint64(1)})
+	browser := func(r *http.Request) {
+		r.AddCookie(cookies[0])
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", csrf)
+	}
+	readConnections(1)
+	before, beforeConnection := preserved(), connectionState()
+	call(http.MethodPost, route, "", input, http.StatusUnauthorized, browser, func(r *http.Request) { r.Header.Del("Cookie") })
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser, func(r *http.Request) { r.Header.Del("X-CSRF-Token") })
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser, func(r *http.Request) { r.Header.Set("X-CSRF-Token", strings.Repeat("A", len(csrf))) })
+	if preserved() != before || connectionState() != beforeConnection {
+		t.Fatal("missing or incorrect synchronizer changed the original records or deletion state")
+	}
+	readUser(0, users[0], http.StatusOK)
+	warmedUser := provision(0, "reference-delete-target-after-denied-csrf")
+	readUser(0, warmedUser, http.StatusOK)
+	before = preserved()
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser, func(r *http.Request) { r.Header.Del("Origin") })
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser, func(r *http.Request) { r.Header.Set("Origin", "https://untrusted.example") })
+	call(http.MethodPost, route, human.auth.Bearer.Token(), input, http.StatusBadRequest, browser)
+	call(http.MethodPost, route, created[0].Bearer, input, http.StatusBadRequest, browser)
+	call(http.MethodPost, route, "", input, http.StatusBadRequest, browser, func(r *http.Request) { r.Header.Set("Idempotency-Key", "not-accepted") })
+	call(http.MethodPost, route+"?connectionID=not-authority", "", input, http.StatusBadRequest, browser)
+	call(http.MethodPost, route, "", input, http.StatusUnauthorized, browser, func(r *http.Request) { r.AddCookie(cookies[0]) })
+	unknown := marshal(map[string]any{"connectionID": created[0].Connection.ConnectionID, "expectedVersion": uint64(1), "organizationID": source.config.Scope.OrganizationID})
+	call(http.MethodPost, route, "", unknown, http.StatusBadRequest, browser)
+	wrongVersion := marshal(map[string]any{"connectionID": created[0].Connection.ConnectionID, "expectedVersion": uint64(2)})
+	call(http.MethodPost, route, "", wrongVersion, http.StatusConflict, browser)
+	policy.base.denyWrite.Store(true)
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser)
+	policy.base.denyWrite.Store(false)
+	readConnections(1)
+	readUser(0, warmedUser, http.StatusOK)
+	readUser(1, users[1], http.StatusOK)
+	if preserved() != before || connectionState() != beforeConnection {
+		t.Fatal("denied browser deletion changed records, credentials, connection version or cascade state")
+	}
+	deletedWire := call(http.MethodPost, route, "", input, http.StatusOK, browser)
+	var result struct {
+		Deletion struct {
+			LocalAuthorityDenied bool `json:"localAuthorityDenied"`
+			Cascade              struct {
+				CascadeID           string            `json:"cascadeID"`
+				Generation          uint64            `json:"generation"`
+				Status              string            `json:"status"`
+				ExternalLimitations []json.RawMessage `json:"externalLimitations"`
+			} `json:"cascade"`
+		} `json:"deletion"`
+	}
+	var fields, deletionFields, cascadeFields map[string]json.RawMessage
+	if json.Unmarshal(deletedWire, &result) != nil || !result.Deletion.LocalAuthorityDenied || result.Deletion.Cascade.Generation != 1 ||
+		result.Deletion.Cascade.Status != "deletion-pending" || result.Deletion.Cascade.ExternalLimitations == nil || len(result.Deletion.Cascade.ExternalLimitations) != 0 ||
+		json.Unmarshal(deletedWire, &fields) != nil || len(fields) != 1 || json.Unmarshal(fields["deletion"], &deletionFields) != nil || len(deletionFields) != 2 ||
+		json.Unmarshal(deletionFields["cascade"], &cascadeFields) != nil || len(cascadeFields) != 4 {
+		t.Fatal("browser deletion did not return only exact redacted pending local-denial metadata")
+	}
+	if _, err := identity.ParseCascadeID(result.Deletion.Cascade.CascadeID); err != nil {
+		t.Fatal("browser deletion did not return a native canonical cascade identity", err)
+	}
+	assertPending := func() {
+		t.Helper()
+		var version, state, cascade string
+		var generation, cascades, commands, audits, events int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT c.version::text,c.state,d.cascade_id,d.generation,
+ (SELECT count(*) FROM scim.connection_delete_cascades WHERE tenant_id=$1),
+ (SELECT count(*) FROM identity.commands WHERE purpose='identity.scim.connection-delete' AND state='committed'),
+ (SELECT count(*) FROM audit.identity_command_bindings a JOIN identity.commands c USING(command_id) WHERE c.purpose='identity.scim.connection-delete' AND c.state='committed'),
+ (SELECT count(*) FROM public.identity_outbox_bindings o JOIN identity.commands c USING(command_id) WHERE c.purpose='identity.scim.connection-delete' AND c.state='committed')
+ FROM scim.connections c JOIN scim.connection_delete_cascades d USING(tenant_id,organization_id,provider_id,connection_id)
+ WHERE c.tenant_id=$1 AND c.connection_id=$2 AND d.state='pending'`, string(otpTenant), string(created[0].Connection.ConnectionID)).
+			Scan(&version, &state, &cascade, &generation, &cascades, &commands, &audits, &events); err != nil || version != "2" || state != "deletion-pending" ||
+			cascade != result.Deletion.Cascade.CascadeID || generation != 1 || cascades != 1 || commands != 1 || audits != 1 || events != 1 {
+			t.Fatal("deletion or exact repeat lost the original committed pending cascade, command, audit or event", err)
+		}
+		if preserved() != before {
+			t.Fatal("pending deletion changed users, memberships, mappings, credential custody or sibling connections")
+		}
+	}
+	assertPending()
+	admitted := connectionState()
+	for range 2 {
+		readUser(0, users[0], http.StatusUnauthorized)
+		readUser(0, warmedUser, http.StatusUnauthorized)
+		call(http.MethodGet, "/scim/v2/Users", created[0].Bearer, nil, http.StatusUnauthorized)
+		blockedCreate := marshal(map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": "must-not-provision-after-deletion"})
+		call(http.MethodPost, "/scim/v2/Users", created[0].Bearer, blockedCreate, http.StatusUnauthorized)
+		readUser(1, users[1], http.StatusOK)
+		readConnections(2)
+		if replay := call(http.MethodPost, route, "", input, http.StatusOK, browser); !bytes.Equal(replay, deletedWire) {
+			t.Fatal("exact valid browser repeat did not recover the identical original cascade response")
+		}
+		assertPending()
+	}
+	policy.base.denyWrite.Store(true)
+	call(http.MethodPost, route, "", input, http.StatusForbidden, browser)
+	policy.base.denyWrite.Store(false)
+	call(http.MethodPost, route, "", wrongVersion, http.StatusConflict, browser)
+	assertPending()
+	if connectionState() != admitted {
+		t.Fatal("denied or changed repeat replaced the original pending admission")
+	}
+	var metadata struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+		} `json:"paths"`
+	}
+	if json.Unmarshal(document, &metadata) != nil || metadata.Paths[route]["post"].OperationID != "identity.scim.connection-delete" {
+		t.Fatal("opted-in browser connection deletion is missing from the composed OpenAPI contract")
+	}
+}

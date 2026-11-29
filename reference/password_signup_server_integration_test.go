@@ -314,6 +314,7 @@ type signupGraphExtensions struct {
 	scimManagedCreate           bool
 	scimManagedTokenRevoke      bool
 	scimManagedMappingUpdate    bool
+	scimManagedConnectionDelete bool
 	scimManagedRotation         bool
 	scimManagedUsersList        bool
 	scimManagedUsersGet         bool
@@ -1633,6 +1634,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedMappingUpdate {
 		configureReferenceSCIMManagedMappingUpdate(t, &c, *scimBulkSource, origin)
 	}
+	if extensions.scimManagedConnectionDelete {
+		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
+	}
 	if extensions.scimManagedRotation {
 		configureReferenceSCIMManagedRotation(t, &c, *scimBulkSource, origin)
 	}
@@ -2383,6 +2387,7 @@ END $$`); err != nil {
 		{"identity.scim.connection-create", extensions.scimManagedCreate},
 		{"identity.scim.connection-token-revoke", extensions.scimManagedTokenRevoke || extensions.scimManagedRotation},
 		{"identity.scim.connection-update", extensions.scimManagedMappingUpdate},
+		{"identity.scim.connection-delete", extensions.scimManagedConnectionDelete},
 		{"identity.scim.connection-rotate", extensions.scimManagedRotation},
 		{"identity.scim.user-list", extensions.scimManagedUsersList},
 		{"identity.scim.user-get", extensions.scimManagedUsersGet},
@@ -2857,7 +2862,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					installed.prove(t, ctx, selected)
 				}
 			}
-			if extensions.scimManagedRotation {
+			if extensions.scimManagedConnectionDelete {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimManagedRotation {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedRotationHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedMappingUpdate {

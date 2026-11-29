@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in managed SCIM connection deletion with the ordinary browser
+  session and selected native PostgreSQL history. Return the pending cascade
+  while immediately denying the original provisioning bearer.
+
 - Compose opt-in localized public email signup errors over the existing
   PostgreSQL signup owner. Keep verification acknowledgements and sibling
   signup/signin routes unchanged.

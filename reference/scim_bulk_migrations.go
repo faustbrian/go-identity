@@ -11,14 +11,15 @@ import (
 )
 
 const (
-	scimProjectionHistory = "identity_scim_directory_groups"
-	scimBulkHistory       = "identity_scim_bulk"
-	scimManagedHistory    = "identity_scim_managed_connections"
-	scimManagedVersion    = migrations.Version(11)
-	scimBulkAliasHistory  = "identity_scim_bulk_requests"
-	scimBulkAliasVersion  = migrations.Version(2454)
-	scimBulkAliasGuard    = "request_key_aliases.request_key_aliases_scim_bulk_method"
-	scimSAMLPredecessor   = "request_key_aliases.request_key_aliases_saml_start_method"
+	scimProjectionHistory         = "identity_scim_directory_groups"
+	scimBulkHistory               = "identity_scim_bulk"
+	scimManagedHistory            = "identity_scim_managed_connections"
+	scimManagedVersion            = migrations.Version(11)
+	scimConnectionDeletionHistory = "identity_scim_connection_deletion"
+	scimBulkAliasHistory          = "identity_scim_bulk_requests"
+	scimBulkAliasVersion          = migrations.Version(2454)
+	scimBulkAliasGuard            = "request_key_aliases.request_key_aliases_scim_bulk_method"
+	scimSAMLPredecessor           = "request_key_aliases.request_key_aliases_saml_start_method"
 )
 
 func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
@@ -67,12 +68,43 @@ func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog [
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{
+	catalog = append(catalog, migrationHistory{
 		namespace: scimManagedHistory,
 		history:   full[len(projection):],
 		owners:    map[migrations.Version]ModuleID{scimManagedVersion: "scim/postgres"},
 		guards:    []migrationGuard{{version: scimManagedVersion, schema: "scim", tables: []string{"managed_connections"}}},
-	}), nil
+	})
+	if f.httpManagedSCIMCreate == nil || f.httpManagedSCIMCreate.deletion == nil {
+		return catalog, nil
+	}
+	return appendManagedSCIMConnectionDeletionHistory(ctx, catalog)
+}
+
+func appendManagedSCIMConnectionDeletionHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	// The separate namespace leaves installed managed and projection histories
+	// unchanged. The four native steps must be applied before publishing the
+	// route; rollback of application code does not drop retained denial state.
+	history := migrationHistory{namespace: scimConnectionDeletionHistory, owners: map[migrations.Version]ModuleID{}}
+	base := scimpg.ManagedConnectionDeletionMigrationSource{Version: 1, StateVersion: 2, ValidationVersion: 3}
+	if err := appendEnterpriseMigration(ctx, &history, "scim/postgres", base, migrationGuard{
+		version: 1, schema: "scim", tables: []string{"connection_delete_cascades"},
+	}); err != nil {
+		return nil, err
+	}
+	history.guards = append(history.guards, migrationGuard{
+		version: 2, schema: "scim", constraints: []string{"connections.connections_deletion_state_check"},
+	})
+	// The hold step alters nullability without adding a catalog object. The
+	// native migration ledger and checksum retain its exact compatibility.
+	hold, err := (scimpg.ManagedConnectionDeletionHoldMigrationSource{Version: 4}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range hold {
+		history.owners[step.Version()] = "scim/postgres"
+	}
+	history.history = append(history.history, hold...)
+	return append(catalog, history), nil
 }
 
 // Bulk and directory synchronization consume the same installed native

@@ -567,8 +567,8 @@ histories with the existing migration plan and apply workflow before serving.
 
 If organization HTTP already has an administrative limiter, leave `AdminRate`
 nil to reuse it. Otherwise supply its deployment namespace, key and required
-denial auditor. `HTTPManagedSCIMCreate` does not select Get/List, SCIM Bulk,
-provisioning HTTP, or connection deletion.
+denial auditor. Create alone does not select Get/List, SCIM Bulk, provisioning
+HTTP, or connection deletion.
 
 Present a current verified administrator's bearer session and an
 `Idempotency-Key`, with the organization, provider and native core User
@@ -608,6 +608,22 @@ No Authorization header or client idempotency key is accepted. The confirmed
 original response alone returns the replacement bearer and its nonsecret
 `tokenID`, alongside the redacted successor and the old bearer's revoked
 disposition. An exact retry does not reveal the replacement again.
+
+Set `HTTPManagedSCIMCreate.Deletion` with trusted HTTPS Origins to select
+`POST /v1/scim/connection-delete`. Before serving that profile, plan, apply
+and check the selected SCIM PostgreSQL history using the normal migration
+workflow. Its independent deletion history installs admission storage,
+expands and validates the connection state, then permits an unassessed legal
+hold. Disabling the option removes the route and its OpenAPI entry; retain
+applied migrations and original pending records on rollback.
+
+Call with the ordinary administrator session cookie, matching Origin and its
+stored `X-CSRF-Token`. The body contains only `connectionID` and `expectedVersion`;
+do not send `Authorization` or `Idempotency-Key`. Confirmed admission denies
+the selected provisioning bearer and returns the original pending cascade.
+Retry the exact selector in the same session after an uncertain response.
+Existing users, memberships, mappings and other connections remain unchanged;
+the pending response does not establish completed cleanup.
 
 ## Optional session cache
 

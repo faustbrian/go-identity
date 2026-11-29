@@ -143,6 +143,13 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 			}
 			appendManaged(rotation)
 		}
+		if f.httpManagedSCIMCreate.deletion != nil {
+			deletion, err := s.managedSCIMConnectionDeleteFeature(network)
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_connection_delete"}
+			}
+			appendManaged(deletion)
+		}
 	}
 	if f.httpManagedSCIMUsers != nil {
 		users, err := s.managedSCIMUsersOperations(network)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
+	scimpg "github.com/faustbrian/go-scim/postgres"
 )
 
 func TestManagedSCIMServiceProviderConfigRequiresManagedOwnerWithoutBulk(t *testing.T) {
@@ -58,6 +59,44 @@ func TestManagedSCIMSelectionKeepsExistingProjectionHistory(t *testing.T) {
 	}
 	if bulk, err := stores.scimBulkMigrationCatalog(t.Context(), create); err != nil || len(bulk) != len(create) {
 		t.Fatal("create alone must not select Bulk migrations", err)
+	}
+}
+
+func TestManagedSCIMConnectionDeleteAppendsSelectedNativeHistory(t *testing.T) {
+	ctx := t.Context()
+	create := &managedSCIMCreateState{}
+	stores := StoreSet{state: &storeState{features: &featureState{httpManagedSCIMCreate: create}}}
+	baseline, err := stores.managedSCIMReadMigrationCatalog(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create.deletion = &scimpg.ManagedConnectionCookieDeleter{}
+	selected, err := stores.managedSCIMReadMigrationCatalog(ctx, nil)
+	if err != nil || len(selected) != len(baseline)+1 {
+		t.Fatal("connection deletion did not select one independent migration history", err)
+	}
+	for i, existing := range baseline {
+		got := selected[i]
+		if got.namespace != existing.namespace || !slices.EqualFunc(got.history, existing.history, func(a, b migrations.Migration) bool { return a.Checksum() == b.Checksum() }) {
+			t.Fatal("connection deletion changed an installed prerequisite history")
+		}
+	}
+	deletion := selected[len(selected)-1]
+	native, err := (scimpg.ManagedConnectionDeletionMigrationSource{Version: 1, StateVersion: 2, ValidationVersion: 3}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := (scimpg.ManagedConnectionDeletionHoldMigrationSource{Version: 4}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.EqualFunc(deletion.history, append(native, hold...), func(a, b migrations.Migration) bool { return a.Checksum() == b.Checksum() }) {
+		t.Fatal("connection deletion did not select exact native admission, state, validation and hold steps in order")
+	}
+	for _, step := range deletion.history {
+		if deletion.owners[step.Version()] != "scim/postgres" {
+			t.Fatal("connection deletion history changed the schema owner")
+		}
 	}
 }
 
