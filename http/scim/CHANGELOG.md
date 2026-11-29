@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select opt-in managed User Search over HTTPS with the native SearchRequest
+  owner, original authorization and shared SCIM protocol quota.
+
 - Opt into browser SCIM bearer rotation with the stored session synchronizer,
   shared secret quota, exact native command and one-time successor disclosure.
 

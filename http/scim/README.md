@@ -279,6 +279,21 @@ canonical `scim` feature ID as below; retain server raw-IO/write deadlines.
 
 ## Managed bearer User List
 
+`NewManagedUsersSearchFeature` independently selects `POST /scim/v2/Users/.search`.
+Use `ManagedUsersSearchConfig` with the native managed Search executor, the
+same network policy and limits as the router/native profiles, and the existing
+shared SCIM protocol quota. Send one issued SCIM bearer and a bounded
+`application/scim+json` SearchRequest, for example:
+
+```json
+{"schemas":["urn:ietf:params:scim:api:messages:2.0:SearchRequest"],"filter":"userName sw \"example-\"","attributes":["userName"],"startIndex":1,"count":10}
+```
+
+Native authorization and request planning precede quota admission and the
+scoped User snapshot. Results use the same ListResponse as GET. Search
+accepts no query, cookies, conditional headers, trailers or Idempotency-Key.
+Its selection does not expose GET, Group or root search.
+
 `NewManagedUsersListFeature` selects exactly `GET /scim/v2/Users` using an
 issued managed SCIM bearer, not an administrator session. Supply the public
 `scimpostgres.ManagedConnectionService` as `Executor`, its matching native
