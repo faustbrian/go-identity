@@ -284,27 +284,28 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
-	passwordMFALatePolicy         *referencePasswordMFALatePolicy
-	enforcementAdminAdmission     bool
-	enforcementActivation         bool
-	enforcementCrossover          bool
-	breakGlassIssue               bool
-	impersonation                 bool
-	impersonationDirect           bool
-	impersonationDenial           bool
-	impersonationQuorum           bool
-	impersonationQuorumStandalone bool
-	impersonationConfigurable     bool
-	impersonationRevocation       bool
-	impersonationKeyedRequest     bool
-	impersonationKeyedApproval    bool
-	impersonationTyped            bool
-	passwordSigninLocalization    bool
-	scimManagedUsersDeactivation  bool
-	oauthProxyPreview             bool
-	oauthProxyProviderAuthority   bool
-	oauthProxyRetirement          bool
-	oauthProxyMaintenance         bool
+	passwordMFALatePolicy          *referencePasswordMFALatePolicy
+	enforcementAdminAdmission      bool
+	enforcementActivation          bool
+	enforcementCrossover           bool
+	enforcementRecoveryOwnerSignin bool
+	breakGlassIssue                bool
+	impersonation                  bool
+	impersonationDirect            bool
+	impersonationDenial            bool
+	impersonationQuorum            bool
+	impersonationQuorumStandalone  bool
+	impersonationConfigurable      bool
+	impersonationRevocation        bool
+	impersonationKeyedRequest      bool
+	impersonationKeyedApproval     bool
+	impersonationTyped             bool
+	passwordSigninLocalization     bool
+	scimManagedUsersDeactivation   bool
+	oauthProxyPreview              bool
+	oauthProxyProviderAuthority    bool
+	oauthProxyRetirement           bool
+	oauthProxyMaintenance          bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -3393,7 +3394,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixtureConfiguration.Organization = enforcementOrganization
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
 		if extensions.enforcementActivation {
-			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps}
+			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps, recoveryOwnerSignin: extensions.enforcementRecoveryOwnerSignin}
 			if extensions.enforcementCrossover {
 				fixture.activation.crossover = &referenceEnforcementCrossoverFixture{client: client, base: network.URL, origin: origin}
 			}

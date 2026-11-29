@@ -73,13 +73,22 @@ func TestReferenceNativeEnforcementActivationFromRealPasswordTOTP(t *testing.T) 
 	}, true)
 }
 
+func TestReferenceRequiredRecoveryOwnerCanSignInWhileRequired(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true,
+		enforcementAdminAdmission: true, enforcementActivation: true, enforcementRecoveryOwnerSignin: true,
+	}, true)
+}
+
 type referenceEnforcementActivationFixture struct {
-	dependencies reference.ReferenceDependencies
-	features     reference.FeatureSet
-	provider     sso.ProviderID
-	domain       string
-	recipient    identity.UserID
-	crossover    *referenceEnforcementCrossoverFixture
+	dependencies        reference.ReferenceDependencies
+	features            reference.FeatureSet
+	provider            sso.ProviderID
+	domain              string
+	recipient           identity.UserID
+	crossover           *referenceEnforcementCrossoverFixture
+	recoveryOwnerSignin bool
+	afterRequired       func()
 }
 
 // Observe the actual selected policy at the genuine primary boundary; no test
@@ -631,6 +640,12 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 			denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
 			t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
 		}
+	}
+	if fixture.recoveryOwnerSignin {
+		if fixture.afterRequired == nil {
+			t.Fatal("selected recovery-owner sign-in fixture unavailable")
+		}
+		fixture.afterRequired()
 	}
 	f.proveEmergencyEnforcementDisable(t, ctx, stores, issue, issuer, fixture.recipient, request.Authentication)
 	if fixture.crossover != nil {

@@ -81,9 +81,9 @@ func passwordMFAFixtureCode(secret []byte, at time.Time) string {
 // through public native/HTTP owners. No identity/factor/session row is seeded.
 func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, profile ...string) {
 	t.Helper()
-	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil && fixture.activation.crossover != nil {
-		// Leave the tenant's real completion quota available for the member's
-		// crossover. The standalone MFA and activation cases retain the faults.
+	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil && (fixture.activation.crossover != nil || fixture.activation.recoveryOwnerSignin) {
+		// Leave the tenant's real completion quota available for the additional
+		// required-mode check. The standalone cases retain the faults.
 		credential, wire, csrf := proveReplacementPasswordLogin(t, ctx, f, features, client, base, origin, factor, secret)
 		token, err := session.ParseToken(wire)
 		if err != nil {
@@ -96,6 +96,14 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		owner, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 		if err != nil || !owner.Authenticated {
 			t.Fatal("enforcement owner session unavailable", err)
+		}
+		if fixture.activation.recoveryOwnerSignin {
+			ownerStores := f
+			ownerStores.config = fixture.configuration
+			fixture.activation.afterRequired = func() {
+				proveReferenceRequiredRecoveryOwnerSignin(t, ctx, ownerStores, features, client, base, origin, fixture.owner, factor, secret)
+			}
+			defer func() { fixture.activation.afterRequired = nil }()
 		}
 		fixture.proveAdmission(t, ctx, f, owner.Session, token, csrf)
 		return
