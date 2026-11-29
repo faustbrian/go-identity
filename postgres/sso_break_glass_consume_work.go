@@ -75,9 +75,16 @@ func (w Work) StageSSOBreakGlassRecoveryEffect(ctx context.Context, owner SSOBre
 }
 
 func validSSOBreakGlassEffectLifetime(e SSOBreakGlassRecoveryEffect, capabilityExpiresAt time.Time) bool {
-	return postgresExactTime(e.IssuedAt) && postgresExactTime(e.ExpiresAt) && postgresExactTime(e.PreAuthExpiresAt) &&
+	return postgresExactTime(e.IssuedAt) && validSSOBreakGlassDeadline(e.ExpiresAt) && validSSOBreakGlassDeadline(e.PreAuthExpiresAt) &&
 		e.ExpiresAt.After(e.IssuedAt) && e.ExpiresAt.Sub(e.IssuedAt) <= 5*time.Minute &&
 		!e.ExpiresAt.After(e.PreAuthExpiresAt) && !e.ExpiresAt.After(capabilityExpiresAt)
+}
+
+func validSSOBreakGlassDeadline(t time.Time) bool {
+	// The recovery-session store retains original browser deadlines as text.
+	// Only the database-sampled issuance instant has microsecond precision.
+	year := t.UTC().Year()
+	return !t.IsZero() && year >= 1 && year <= 9999
 }
 
 // SSOBreakGlassRecoveryIntent returns the original private effect identities

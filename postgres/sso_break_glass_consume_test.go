@@ -120,6 +120,20 @@ func TestSSOBreakGlassRecoveryEffectCannotExtendOriginalExpiry(t *testing.T) {
 	}
 }
 
+func TestSSOBreakGlassRecoveryEffectPreservesBrowserNanoseconds(t *testing.T) {
+	issued := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	browser := issued.Add(4*time.Minute + 831*time.Nanosecond)
+	grant := issued.Add(5 * time.Minute)
+	effect := SSOBreakGlassRecoveryEffect{IssuedAt: issued, ExpiresAt: browser, PreAuthExpiresAt: browser}
+	if !validSSOBreakGlassEffectLifetime(effect, grant) {
+		t.Fatal("original nanosecond browser deadline was rejected")
+	}
+	effect.ExpiresAt = effect.ExpiresAt.Add(time.Nanosecond)
+	if validSSOBreakGlassEffectLifetime(effect, grant) {
+		t.Fatal("recovery effect extended the original deadline by one nanosecond")
+	}
+}
+
 func TestSSOBreakGlassConsumeBindsOriginalGrantBrowserAndNewSession(t *testing.T) {
 	binding, intent := breakGlassConsumeFixture(t)
 	fields, err := SSOBreakGlassConsumeFields(intent)

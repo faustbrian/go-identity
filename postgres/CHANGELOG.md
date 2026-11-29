@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the original browser deadline at nanosecond precision during SSO
+  recovery. The primary database still supplies the issuance time.
+
 - Admit exact SSO break-glass redemption in the existing one-use capability
   transaction. Require the original browser flow and a staged, time-bounded
   recovery session from its native owner before finalizing the protected
