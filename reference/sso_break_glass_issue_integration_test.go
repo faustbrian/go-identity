@@ -198,6 +198,15 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 	alias := issued
 	var borrowed []byte
 	var verified capability.Grant
+	var originalProof capability.Proof
+	var parsedProof bool
+	defer func() {
+		if parsedProof {
+			if err := originalProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil }); err != nil {
+				t.Error("release signed fixture custody", err)
+			}
+		}
+	}()
 	calls := 0
 	err = issued.Reveal(ctx, func(ctx context.Context, proof []byte) error {
 		calls++
@@ -213,6 +222,19 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 			p.CorrelationID != string(request.CommandID) || p.MaxUses != 1 || p.Bearer ||
 			p.ExpiresAt != issued.ExpiresAt || p.ExpiresAt.Sub(p.IssuedAt) != 15*time.Minute ||
 			len(p.Caveats) != 1 || p.Caveats["sso.break-glass.policy-version"] != "7" {
+			return identity.ForbiddenError{}
+		}
+		originalProof, err = capability.ParseProof(string(proof), issuerConfig.Crypto.Limits)
+		if err != nil {
+			return err
+		}
+		parsedProof = true
+		origin, originID, plan, err := issuer.ReadSSOBreakGlassOrigin(ctx, stores.pool, originalProof, otpTenant, string(f.organization), 7)
+		if err != nil || originID != request.CommandID || origin.EnvelopeDigest() != grant.EnvelopeDigest() ||
+			plan.ProofFingerprint != grant.EnvelopeDigest() || plan.CapabilityID != p.ID || plan.ExpiresAt != issued.ExpiresAt {
+			return identity.UnavailableError{}
+		}
+		if _, _, _, err := issuer.ReadSSOBreakGlassOrigin(ctx, stores.pool, originalProof, otpTenant, string(f.organization), 8); err == nil {
 			return identity.ForbiddenError{}
 		}
 		verified = grant
@@ -250,6 +272,7 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 		recovered.Feature.BeforeVersion != 7 || recovered.Feature.AfterVersion != 7 {
 		t.Fatal("original break-glass receipt could not be recovered without disclosure", err)
 	}
+	f.proveBreakGlassRedemption(t, ctx, stores, issuer, originalProof, verified)
 	policy.mu.Lock()
 	defer policy.mu.Unlock()
 	if len(policy.observations) == 0 {
