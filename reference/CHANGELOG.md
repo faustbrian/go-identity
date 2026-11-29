@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose optional exact managed SCIM bearer revocation with the existing
+  native PostgreSQL owner, current administrator authority and shared quota.
+
 - Compose opt-in workload access token exchange through the Reference Basic
   endpoint with the native forward migration and separate client authority
   bootstrap. Existing machine authority and migration history are preserved.

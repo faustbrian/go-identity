@@ -122,6 +122,13 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 			return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_create"}
 		}
 		appendManaged(create)
+		if f.httpManagedSCIMCreate.revoke {
+			revoke, err := s.managedSCIMTokenRevokeFeature(network)
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_token_revoke"}
+			}
+			appendManaged(revoke)
+		}
 	}
 	if f.httpManagedSCIMUsers != nil {
 		users, err := s.managedSCIMUsersOperations(network)

@@ -577,6 +577,18 @@ call. Save the returned provisioning bearer from the first confirmed Create;
 the same authenticated request with the same key returns only its original
 connection metadata, and a different request using that key conflicts.
 
+Set `HTTPManagedSCIMCreate.EnableTokenRevoke` to additionally select
+`POST /v1/scim/connection-token-revoke`. Save the issuance-only `tokenID` and
+connection version with the original bearer. Send those identifiers and the
+connection ID in the JSON body as `tokenID`, `expectedVersion` and
+`connectionID`. Use a fresh verified administrator session bearer with native
+`org:scim-credentials` authority; send no `Idempotency-Key` or query fields.
+The same native owner withdraws that exact credential and returns only
+`{"propagation":"revoked"}` for confirmed success or an exact committed retry.
+No replacement credential is issued. Existing directory records and sibling
+credentials remain in place. Without the opt-in, Create returns its previous
+wire shape and the revocation route is absent.
+
 ## Optional session cache
 
 Set `Session.Cache` to `SessionCacheConfiguration{Codec: ..., Valkey: ...}` to

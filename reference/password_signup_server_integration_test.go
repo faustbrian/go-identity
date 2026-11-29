@@ -311,6 +311,7 @@ type signupGraphExtensions struct {
 	scimBulk                    bool
 	scimManagedRead             bool
 	scimManagedCreate           bool
+	scimManagedTokenRevoke      bool
 	scimManagedUsersList        bool
 	scimManagedUsersGet         bool
 	scimManagedUsersCreate      bool
@@ -1617,6 +1618,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedCreate || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete {
 		configureReferenceSCIMManagedCreate(t, &c, *scimBulkSource)
 	}
+	if extensions.scimManagedTokenRevoke {
+		configureReferenceSCIMManagedTokenRevoke(t, &c, *scimBulkSource)
+	}
 	if extensions.scimManagedUsersList {
 		configureReferenceSCIMManagedUsersList(&c, extensions.scimManagedCreate)
 		proveReferenceSCIMUsersListRejectsCompetingOwners(t, c, deps)
@@ -2347,6 +2351,7 @@ END $$`); err != nil {
 		{"identity.scim.connection-get", c.HTTPManagedSCIMRead != nil && c.HTTPManagedSCIMRead.Get},
 		{"identity.scim.connection-list", c.HTTPManagedSCIMRead != nil && c.HTTPManagedSCIMRead.List},
 		{"identity.scim.connection-create", extensions.scimManagedCreate},
+		{"identity.scim.connection-token-revoke", extensions.scimManagedTokenRevoke},
 		{"identity.scim.user-list", extensions.scimManagedUsersList},
 		{"identity.scim.user-get", extensions.scimManagedUsersGet},
 		{"identity.scim.user-create", extensions.scimManagedUsersCreate},
@@ -2813,7 +2818,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					installed.prove(t, ctx, selected)
 				}
 			}
-			if extensions.scimManagedGroupsDelete {
+			if extensions.scimManagedTokenRevoke {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimManagedGroupsDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupsDeleteTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedGroupsPatch {

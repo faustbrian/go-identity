@@ -30,6 +30,9 @@ type HTTPManagedSCIMCreateConfiguration struct {
 	CredentialKey      [32]byte
 	CredentialLifetime time.Duration
 	AdminRate          *ManagedSCIMCreateAdminConfiguration
+	// EnableTokenRevoke exposes the opt-in exact administrator revocation
+	// route and includes the nonsecret token ID on first bearer disclosure.
+	EnableTokenRevoke bool
 }
 
 // ManagedSCIMCreateAdminConfiguration supplies the stable deployment quota
@@ -67,6 +70,7 @@ type managedSCIMCreateState struct {
 	ownsRate bool
 	limits   scim.Limits
 	maximum  time.Duration
+	revoke   bool
 }
 
 func (m *managedSCIMCreateState) close() {
@@ -91,7 +95,7 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 	if err != nil {
 		return nil, invalid
 	}
-	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration}
+	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration, revoke: n.EnableTokenRevoke}
 	if httpOrg != nil && httpOrg.admin != nil {
 		if n.AdminRate != nil {
 			return nil, invalid
@@ -116,8 +120,21 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 func (s *Server) managedSCIMCreateFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
 	f := s.state.features
 	selected := f.httpManagedSCIMCreate
-	return scimhttp.NewManagedCreateFeature(scimhttp.ManagedCreateConfig{
+	config := scimhttp.ManagedCreateConfig{
 		Network: network, Sessions: f.session.reader, Creator: selected.native, AdminRate: selected.rate,
 		Limits: selected.limits, Now: time.Now, MaximumDuration: selected.maximum,
+	}
+	if selected.revoke {
+		return scimhttp.NewManagedCreateFeatureWithTokenID(config, nil)
+	}
+	return scimhttp.NewManagedCreateFeature(config)
+}
+
+func (s *Server) managedSCIMTokenRevokeFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
+	f := s.state.features
+	selected := f.httpManagedSCIMCreate
+	return scimhttp.NewManagedTokenRevokeFeature(scimhttp.ManagedTokenRevokeConfig{
+		Network: network, Sessions: f.session.reader, Revoker: selected.native,
+		AdminRate: selected.rate, Now: time.Now, MaximumDuration: selected.maximum,
 	})
 }
