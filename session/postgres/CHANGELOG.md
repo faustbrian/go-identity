@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Persist and recover a signed provider-deletion session acknowledgement with
+  its final, generation-bound checkpoint in the original command transaction.
+
 - Read a bounded batch of positive enterprise issuance receipts by exact tenant
   and command IDs. Preserve request order and expose no session credentials or
   inference about missing receipts.

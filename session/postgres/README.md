@@ -1437,6 +1437,16 @@ returns only positive supported receipts in input order, and does not depend
 on whether the session row is still present. A missing receipt cannot
 classify a missing command or authorize deletion acknowledgement.
 
+Install `SSOProviderDeletionAcknowledgementMigrationSource` after the kernel
+command journal and session base schema. The SSO owner holds the original
+provider scope and exhausted source checkpoints in native Work. The session
+owner writes one final checkpoint for that generation with the canonical
+receipt, using PostgreSQL time and its current evidence key. The receipt
+survives session cleanup and uses the existing exact command for recovery.
+Retain all evidence keys used by live receipts. Observing or recovering the
+session receipt does not apply it to the provider's cascade or close any
+other consumer.
+
 The explicitly configured `NewRepositoryWithIssueAdmission` contributor also
 supports the closed `session.NewRevokeOneCommand` variant. Install the additive
 `RevokeOneMigrationSource` at a permanent version after the family history,
