@@ -20,7 +20,7 @@ import (
 
 // AdminRateEvent is required denial auditing without request secrets, tenant,
 // actor, network address, submitted fields or underlying diagnostics. Operation
-// retains the exact selected organization, directory-sync, SCIM-create,
+// retains the exact selected organization, directory-sync, SCIM connection,
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status or
 // session-administration ID. Reason is exactly limited or unavailable. This
@@ -69,8 +69,8 @@ type adminRateState struct {
 // tenant100/minute and trusted full-IP60/minute, atomic shared fail-closed
 // admission plus mandatory secret-free denial auditing. Admit selects only its
 // finite organization profile; AdmitDirectorySync selects directory-sync start
-// and cancel. The exact SCIM create, mapping-update and token-revoke methods
-// select only their named operations.
+// and cancel. The exact SCIM create, mapping-update, token-revoke and delete
+// methods select only their named operations.
 // AdmitImpersonationApprove selects only impersonation approval,
 // AdmitImpersonationDeny selects only impersonation deny,
 // AdmitImpersonationRequest selects only impersonation request,
@@ -393,6 +393,18 @@ func (l *AdminRateLimiter) AdmitSCIMConnectionUpdate(ctx context.Context, facts 
 		return AdminRateResult{}, identityhttp.ErrInvalidInput
 	}
 	return l.admitOperation(ctx, facts, "identity.scim.connection-update", user)
+}
+
+// AdmitSCIMConnectionDelete charges the existing administrative quota for
+// exactly identity.scim.connection-delete with trusted tenant facts and the
+// current session actor. Every attempt, including retries, charges the same
+// budgets. Only an audited limit supplies a retry hint. Admission grants no
+// deletion or organization authority.
+func (l *AdminRateLimiter) AdmitSCIMConnectionDelete(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (AdminRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || !boundedID(string(user)) {
+		return AdminRateResult{}, identityhttp.ErrInvalidInput
+	}
+	return l.admitOperation(ctx, facts, "identity.scim.connection-delete", user)
 }
 
 func (l *AdminRateLimiter) admitOperation(ctx context.Context, facts identityhttp.NetworkFacts, op organization.Operation, user identity.UserID) (AdminRateResult, error) {

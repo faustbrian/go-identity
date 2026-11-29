@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge managed SCIM connection deletion to the existing atomic admin quota,
+  including keyed retries, and retain the exact operation in denial audit.
+
 - Charge managed SCIM mapping updates to the existing atomic admin quota,
   including keyed retries, and retain the exact operation in denial audit.
 
