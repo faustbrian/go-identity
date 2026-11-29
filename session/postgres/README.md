@@ -1431,6 +1431,12 @@ issuance and compares the exact session snapshot before writing its ordinary
 revocation record. It does not reauthenticate the target, remove its record,
 revoke its family, or acknowledge deletion completion.
 
+Discovery callers can verify up to 64 original command IDs in one call to
+`ObserveSSOProviderDeletionIssuances`. It uses the native issuance journal,
+returns only positive supported receipts in input order, and does not depend
+on whether the session row is still present. A missing receipt cannot
+classify a missing command or authorize deletion acknowledgement.
+
 The explicitly configured `NewRepositoryWithIssueAdmission` contributor also
 supports the closed `session.NewRevokeOneCommand` variant. Install the additive
 `RevokeOneMigrationSource` at a permanent version after the family history,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read a bounded batch of positive enterprise issuance receipts by exact tenant
+  and command IDs. Preserve request order and expose no session credentials or
+  inference about missing receipts.
+
 - Let the native SSO provider-deletion consumer revoke one session using its
   original issuance. Reuse the single-session journal, retain the original
   session and family records, and add an opt-in forward-only purpose migration.
