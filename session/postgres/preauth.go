@@ -29,8 +29,9 @@ type PreAuthWriter[R SessionRows] interface {
 // Values are structural correlation, not authentication or journal authority.
 // The owning native participant derives them from its live sealed Work; never
 // accept them from requests. Policy and tenant must match the original flow.
-// Actions match directly except the closed phone-recovery request-to-completion
-// relation; that relation preserves the original sessionless identifier binding.
+// Ordinary actions match directly except the closed phone-recovery relation.
+// SSO recovery has a separate selector binding its named recipient, scope and
+// original service authorization policy; ordinary selectors cannot admit it.
 type PreAuthUse struct {
 	Command     identity.CommandBinding
 	Fingerprint [32]byte
@@ -176,10 +177,12 @@ type preAuthTransitionSelection struct {
 	final       bool
 	passkeyTOTP bool
 	provider    session.PreAuthProviderBinding
+	ssoRecovery session.SSORecoveryPreAuthScope
 }
 
 func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, use PreAuthUse, selection preAuthTransitionSelection) error {
-	bounded, stop, s, canonical, err := preAuthSelectedContext(ctx, q, c, record, selection.provider)
+	recovery := selection.ssoRecovery != (session.SSORecoveryPreAuthScope{})
+	bounded, stop, s, canonical, err := preAuthProfileContext(ctx, q, c, record, selection.provider, recovery)
 	if err != nil {
 		return err
 	}
@@ -191,7 +194,7 @@ func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWrit
 	if selection.final {
 		custody = &use
 	}
-	if err = lockSelectedPreAuth(bounded, q, c, record, s, canonical, custody, true, selection.provider); err != nil {
+	if err = lockPreAuthProfile(bounded, q, c, record, s, canonical, custody, true, selection.provider, recovery); err != nil {
 		return err
 	}
 	command, _ := base64.RawURLEncoding.DecodeString(string(use.Command.CommandID))
@@ -206,6 +209,8 @@ func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWrit
 
 func (s preAuthTransitionSelection) allows(use PreAuthUse, record session.PreAuthTransactionSpec) bool {
 	switch {
+	case s.ssoRecovery != (session.SSORecoveryPreAuthScope{}):
+		return s.provider == (session.PreAuthProviderBinding{}) && !s.passkeyTOTP && validSSORecoveryPreAuthUse(use, record, s.ssoRecovery)
 	case s.provider != (session.PreAuthProviderBinding{}):
 		return validOneTapPreAuthUse(use, record)
 	case s.passkeyTOTP:

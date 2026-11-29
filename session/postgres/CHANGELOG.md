@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Consume an exact scoped SSO recovery browser through the existing borrowed
+  transaction's pre-auth reserve/finalize transitions. Require its actual cookie,
+  original origin and service-command binding without renewing expiry or
+  admitting ordinary sign-in; every failure must abort the owning transaction.
+
 - Add opt-in recovery-only session storage with caller-allocated
   `SSORecoverySessionMigrationSource`. Install it before selecting the borrowed
   transaction insert/read helpers. Preserve original scope, digest-only
