@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in storage and protected Work for one terminal managed SCIM User
+  PATCH preparation. Erasure leaves the original request identity, command and
+  result intact and cannot restore erased input on a retry.
+
 - Use authentication v3 proof and authority types for authenticated command
   and query custody. Existing v2 bearer input, stored proof bytes and
   transaction behavior are unchanged.

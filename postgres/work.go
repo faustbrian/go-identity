@@ -115,6 +115,7 @@ type workState struct {
 	privacyAdmission          *privacyAdmissionProgress
 	scimBulkSkip              *scimBulkSkipPhase
 	scimBulkReconciliation    *scimBulkReconciliationAudit
+	scimStandalonePreparation *scimStandalonePreparation
 }
 
 // newWork is private: only the sole coordinator may call it after verifying
