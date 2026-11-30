@@ -24,10 +24,16 @@ import (
 // Keep the request and Caller collections immutable during calls; do not log
 // explicit field projections or persist raw identifiers in command metadata.
 type ResetRequestRequest struct {
-	TenantID                identity.TenantID
-	CommandID               identity.CommandID
-	Identifier              identifier.Input
-	CallbackURL             string
+	TenantID    identity.TenantID
+	CommandID   identity.CommandID
+	Identifier  identifier.Input
+	CallbackURL string
+	// DeliveryLocales is an optional pre-negotiated email delivery locale
+	// chain, never raw language-header input or a durable user preference. It
+	// accepts at most eight unique entries of at most 35 ASCII bytes. Native
+	// policy must explicitly enable selection and admit exact membership in
+	// its immutable canonical locale allowlist. Empty keeps configured delivery.
+	DeliveryLocales         []string
 	IdempotencyKey          identity.IdempotencyKey
 	Caller                  authorization.DecisionContext
 	Origin, Network, Device string
@@ -46,6 +52,24 @@ func (r ResetRequestRequest) Validate() error {
 	}
 	if _, err := identifier.NewInput(string(r.Identifier)); err != nil {
 		return ErrPasswordWork
+	}
+	if len(r.DeliveryLocales) > 8 {
+		return ErrPasswordWork
+	}
+	for i, locale := range r.DeliveryLocales {
+		if len(locale) == 0 || len(locale) > 35 {
+			return ErrPasswordWork
+		}
+		for _, c := range []byte(locale) {
+			if c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+				return ErrPasswordWork
+			}
+		}
+		for _, previous := range r.DeliveryLocales[:i] {
+			if previous == locale {
+				return ErrPasswordWork
+			}
+		}
 	}
 	return nil
 }

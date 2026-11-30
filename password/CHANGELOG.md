@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow selected native email reset requests to carry bounded effective
+  delivery locales without supplying recipient or recovery authority.
+
 - Allow an opted-in email signup owner to accept the exact bounded provider
   CAPTCHA token. This input is borrowed, redacted and does not grant admission.
 
