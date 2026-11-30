@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into bounded request language selection for password signup email,
+  independently of public error localization.
+
 - Opt into localized public email password-signup errors without changing
   status, machine codes, retries, recovery, or neutral acknowledgements.
 

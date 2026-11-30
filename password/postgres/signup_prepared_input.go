@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"reflect"
+	"slices"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -32,6 +33,9 @@ type signupPreparedInput struct {
 	RequestInput []identity.FeatureField
 	OccurredAt   time.Time
 	Username     *identity.Identifier `json:",omitempty"`
+	// Retain only the original effective delivery chain. Omitting an empty
+	// selection preserves canonical bytes of authenticated legacy input.
+	DeliveryLocales []string `json:",omitempty"`
 }
 
 // Byte projections keep valid UTF-8 strings lossless while bounding JSON's
@@ -125,6 +129,9 @@ func validateSignupPreparedInput(k kernel.RequestKeyPreparationBinding, profile 
 		return kernel.PasswordRegistrationIntent{}, session.PreAuthTransaction{}, password.ErrPasswordWork
 	}
 	b := input.Binding
+	if validateSignupStoredDeliveryLocales(input.DeliveryLocales) != nil {
+		return bad()
+	}
 	if input.Schema != 1 || !signupOperation(k.Feature.Operation) || b.ValidateFor(k.Feature.Operation) != nil || (b.OperationID == "identity.username.signup") != (input.Username != nil) || k.Scope.RouteID != b.OperationID || b.CommandID != k.Admission.CommandID || b.TenantID != k.Scope.TenantID || b.ActorID != k.Scope.ActorID || b.ActorKind != k.Scope.ActorKind || b.PolicyVersion != k.PolicyVersion || b.CorrelationID != string(b.CommandID) || b.PolicyID != input.Flow.Policy || b.AnonymousFlowID != string(input.Flow.ID) || input.Flow.Tenant != b.TenantID || input.Flow.Action != b.OperationID || input.Flow.PolicyVersion != b.PolicyVersion || input.OccurredAt.IsZero() || input.OccurredAt.Before(input.Flow.IssuedAt) || !input.OccurredAt.Before(input.Flow.ExpiresAt) {
 		return bad()
 	}
@@ -180,6 +187,10 @@ func validateSignupPreparedInput(k kernel.RequestKeyPreparationBinding, profile 
 }
 
 func (r *Repository) retainSignupInput(ctx context.Context, crypto *envelope.Service, key string, k kernel.RequestKeyPreparationBinding, profile [32]byte, b identity.CommandBinding, selected kernel.PasswordRegistrationIntent, flow session.PreAuthTransaction, intent identity.RequestIntent, at time.Time) ([]byte, error) {
+	return r.retainSignupInputWithLocales(ctx, crypto, key, k, profile, b, selected, flow, intent, at, nil)
+}
+
+func (r *Repository) retainSignupInputWithLocales(ctx context.Context, crypto *envelope.Service, key string, k kernel.RequestKeyPreparationBinding, profile [32]byte, b identity.CommandBinding, selected kernel.PasswordRegistrationIntent, flow session.PreAuthTransaction, intent identity.RequestIntent, at time.Time, locales []string) ([]byte, error) {
 	if ctx == nil || crypto == nil {
 		return nil, password.ErrPasswordWork
 	}
@@ -202,6 +213,7 @@ func (r *Repository) retainSignupInput(ctx context.Context, crypto *envelope.Ser
 		return nil, password.ErrPasswordWork
 	}
 	input := signupPreparedInput{Schema: 1, Binding: b, Creation: storeSignupCreation(selected.Creation), Identifier: selected.Identifier, Credential: selected.Credential, Comparison: selected.ComparisonProfile, Flow: projection, RequestInput: fields, OccurredAt: at.UTC()}
+	input.DeliveryLocales = slices.Clone(locales)
 	if selected.Username != (identity.Identifier{}) {
 		name := selected.Username
 		input.Username = &name

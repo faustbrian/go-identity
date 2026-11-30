@@ -1,5 +1,14 @@
 # Password PostgreSQL adapter
 
+`SignupDeliveryConfig.RequestLocales` admits a trusted, bounded effective
+locale chain supplied in `password.SignupRequest.DeliveryLocales`. Configure
+the canonical allowlist in `SignupDeliveryConfig.Locales` and provide the
+matching templates. The original keyed input binds the exact chain, and an
+already prepared email is restored without rendering again. A nil or empty
+chain uses the configured static order. Disabled configurations reject a
+nonempty chain and retain their existing preparation identity. Keep the old
+configuration available for commands admitted before enabling the option.
+
 ## Passkey self-deletion prerequisites
 
 Select an exact `identity.passkey.delete` target/audience in the existing

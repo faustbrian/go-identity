@@ -98,7 +98,7 @@ func (r *Repository) prepareSignupKeyInput(ctx context.Context, k kernel.Request
 	if err != nil {
 		return nil, err
 	}
-	return r.retainSignupInput(ctx, config.crypto, config.envelopeKey, k, config.profile, b, selected, flow, intent, primary.UTC().Truncate(time.Microsecond))
+	return r.retainSignupInputWithLocales(ctx, config.crypto, config.envelopeKey, k, config.profile, b, selected, flow, intent, primary.UTC().Truncate(time.Microsecond), request.DeliveryLocales)
 }
 
 func passwordSignupOperation() identity.FeatureOperation {

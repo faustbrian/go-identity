@@ -20,7 +20,8 @@ import (
 
 // Frozen native startup composition. The confirmation endpoint is independent
 // of the post-confirmation callback bound inside the email grant. No request
-// selects the endpoint, template, provider, locale chain or recipient key.
+// selects the endpoint, template, provider or recipient key. Optional request
+// locale selection is validated and restored into this invocation's copy only.
 type signupDeliveryPreparation struct {
 	owner              *deliverypg.Contributor
 	renderer           *delivery.TemplateRenderer

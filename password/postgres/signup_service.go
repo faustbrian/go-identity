@@ -61,8 +61,14 @@ type SignupDeliveryConfig struct {
 	TemplateVersion      uint32
 	ProviderVersion      uint64
 	Locales              []string
-	ScopeKey             [32]byte
-	Timeout              time.Duration
+	// RequestLocales explicitly permits SignupRequest.DeliveryLocales for
+	// password signup. Locales then also declares the immutable canonical
+	// supported allowlist (eight entries, 35 bytes each). Empty request selection
+	// still uses the static Locales chain. Retain the old disabled service profile
+	// for its original prepared-input recovery; enabled custody is distinct.
+	RequestLocales bool
+	ScopeKey       [32]byte
+	Timeout        time.Duration
 }
 
 // SignupConfig is immutable startup composition, not request input. Fields
@@ -130,6 +136,9 @@ var _ password.SignupService = (*SignupService)(nil)
 // migrations or password work. Local keyring custody excludes remote decrypt
 // callbacks under the kernel's restoration locks. Zero/mixed profiles deny.
 func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provider) (*SignupService, error) {
+	if validateSignupDeliveryLocalePolicy(c.Delivery) != nil || c.Delivery.RequestLocales && c.Username != nil {
+		return nil, password.ErrPasswordWork
+	}
 	if c.Username != nil && c.Username.ReservedVersion() == 0 {
 		return nil, password.ErrPasswordWork
 	}
@@ -231,6 +240,10 @@ func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provide
 		profile = sha256.Sum256(frame)
 		clear(frame)
 	}
+	profile, err = signupDeliveryLocaleProfile(profile, c.Delivery)
+	if err != nil {
+		return nil, err
+	}
 	s := &SignupService{pool: pool, repository: repository, directory: directory, domain: domain, crypto: crypto, custody: custody, config: func() SignupConfig { return c }, profile: profile}
 	if _, _, err := s.coordinator(&signupPhase{service: s}); err != nil {
 		return nil, password.ErrPasswordWork
@@ -285,6 +298,11 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 	if (c.Username != nil) != (r.Username != "") || r.Caller.Request.Action != authorization.Action(s.operation().OperationID) {
 		return result, password.ErrPasswordWork
 	}
+	if validateSignupDeliveryLocales(r.DeliveryLocales, c.Delivery) != nil {
+		return result, password.ErrPasswordWork
+	}
+	// Borrow no mutable locale collection into original custody or generation.
+	r.DeliveryLocales = slices.Clone(r.DeliveryLocales)
 	ctx, stop := context.WithTimeout(ctx, c.Repository.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -317,10 +335,17 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		return result, err
 	}
 	defer clear(wire)
-	b, selected, flow, at, err := s.repository.restoreSignupInput(ctx, s.crypto, k, s.profile, wire, intent)
+	input, inputErr := s.repository.openSignupInput(ctx, s.crypto, k, s.profile, wire)
+	b, selected, flow, at, err := signupInputResult(k, s.profile, input, intent, inputErr)
 	if err != nil {
 		return result, err
 	}
+	// The retained selection is the original generation input, never a later
+	// rematch. Current request commitment and exact chain must both agree.
+	if !slices.Equal(input.DeliveryLocales, r.DeliveryLocales) || validateSignupDeliveryLocales(input.DeliveryLocales, c.Delivery) != nil {
+		return result, password.ErrPasswordWork
+	}
+	r.DeliveryLocales = slices.Clone(input.DeliveryLocales)
 	result.Recovery, err = password.NewSignupRecovery(signupQuery(b), r.PreAuthID)
 	if err != nil {
 		return result, password.ErrPasswordWork

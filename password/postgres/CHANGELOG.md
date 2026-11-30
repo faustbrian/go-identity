@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into trusted effective signup email locales, retaining the selection in
+  existing original request and generation custody.
+
 - Add optional `SigninConfig.SigninPolicy` admission before native password
   effects and after audit/outbox persistence at final commit. The trusted,
   synchronous adapter receives only borrowed primary SELECT/time operations

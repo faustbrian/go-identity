@@ -115,14 +115,24 @@ func signupWireProfileLocalized(c SignupConfig, usernameProfile, localized bool)
 		definition["description"] = "Explicit required-email plus username registration. The original username-signup flow, exact HTTPS tenant/Origin, signed browser device, remember choice and byte-exact Idempotency-Key remain bound. Native enrollment validates the raw name once and atomically reserves normalized username/email with the password and verification delivery; collisions return neutral verification acknowledgement without a partial account. Replay preserves original metadata, never account identity, session credentials or renewed proof. No username-only or enrolled-MFA signup fallback."
 		definition["security"] = []any{map[string]any{"UsernameSignupOriginalFlow": []string{}, "UsernameSignupBrowserDevice": []string{}}}
 	}
+	deliveryLocales := c.DeliveryLocales != nil && !usernameProfile
+	if localized || deliveryLocales {
+		description := "Advisory preference for public signup error text. Malformed, oversized or repeated fields use the configured default."
+		if deliveryLocales {
+			description = "Advisory verification email language preference. Malformed, oversized or repeated fields use the configured default; a preference excluding all supported languages is rejected. An equivalent effective selection is required for keyed retry."
+			if localized {
+				description += " Also used for optional public error text."
+			}
+		}
+		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(signupMaximumLanguageBytes),
+			"description": description,
+		})
+	}
 	if localized {
 		for _, shape := range []map[string]any{simpleFailure, attempt} {
 			shape["properties"].(map[string]any)["message"] = text(8192)
 		}
-		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
-			"name": "Accept-Language", "in": "header", "schema": text(signupMaximumLanguageBytes),
-			"description": "Advisory preference for public signup error text. Malformed, oversized or repeated fields use the configured default.",
-		})
 		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 			reply := responses[status].(map[string]any)
 			headers, _ := reply["headers"].(map[string]any)

@@ -64,6 +64,46 @@ func TestSignupPreparedInputFreezesOriginalSelectedCreation(t *testing.T) {
 	if err != nil || got != b || !reflect.DeepEqual(creationAgain, selected) || s != again || !at.Equal(now) {
 		t.Fatal("original selected creation changed on restoration", err)
 	}
+	t.Run("selected-delivery-locales", func(t *testing.T) {
+		request := r
+		request.DeliveryLocales = []string{"fi", "en"}
+		selectedIntent, err := (&Repository{}).signupRequestIntent(ctx, request, [32]byte{1}, profile, password.RegistrationPolicy{Enabled: true, MinimumBytes: 8, MaximumBytes: 128, RequireVerifiedEmail: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		native := &Repository{}
+		selectedWire, err := native.retainSignupInputWithLocales(ctx, crypto, "input", k, profile, b, selected, flow, selectedIntent, now, request.DeliveryLocales)
+		if err != nil {
+			t.Fatal("original locale selection retention failed", err)
+		}
+		request.DeliveryLocales[0] = "en"
+		input, err := native.openSignupInput(ctx, crypto, k, profile, selectedWire)
+		if err != nil || !reflect.DeepEqual(input.DeliveryLocales, []string{"fi", "en"}) {
+			t.Fatal("authenticated input lost or aliased original effective locale order", err)
+		}
+		restoredBinding, restoredCreation, _, _, err := native.restoreSignupInput(ctx, crypto, k, profile, selectedWire, selectedIntent)
+		if err != nil || restoredBinding != b || !reflect.DeepEqual(restoredCreation, selected) {
+			t.Fatal("locale selection broke original account restoration", err)
+		}
+		if _, _, _, _, err := native.restoreSignupInput(ctx, crypto, k, profile, selectedWire, intent); err == nil {
+			t.Fatal("selected original accepted legacy request intent")
+		}
+		if _, _, _, _, err := native.recoverSignupInput(ctx, crypto, k, profile, selectedWire); err != nil {
+			t.Fatal("password-free recovery could not authenticate selected original", err)
+		}
+		for _, locales := range [][]string{{"fi", "fi"}, {"FI"}, {"fi;q=1"}} {
+			if _, err := native.retainSignupInputWithLocales(ctx, crypto, "input", k, profile, b, selected, flow, selectedIntent, now, locales); err == nil {
+				t.Fatal("invalid retained locale chain acquired original custody")
+			}
+		}
+		otherProfile, err := signupDeliveryLocaleProfile(profile, SignupDeliveryConfig{RequestLocales: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := native.openSignupInput(ctx, crypto, k, otherProfile, wire); err == nil {
+			t.Fatal("enabled profile opened legacy custody")
+		}
+	})
 	t.Run("retained-legacy-identifier-json", func(t *testing.T) {
 		// This eight-field projection is the shipped identifier encoder, not
 		// today's root struct. Authenticated historical input must still pass

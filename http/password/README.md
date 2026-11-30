@@ -16,6 +16,16 @@ messages for the public codes under `identity.password.signup.<code>`.
 Success remains a neutral verification acknowledgement without credentials.
 Username signup, sibling routes and shared-router failures are unchanged.
 
+### Request-selected signup verification email
+
+Set `SignupConfig.DeliveryLocales` with the canonical supported locales and
+default of the opted-in native `SignupService`. This is independent of error
+translation. `Accept-Language` selects an eligible template order; a request
+that excludes every supported locale returns `400 invalid_request` before
+signup. Missing, malformed, oversized, or repeated headers use the default.
+Retry the same key with the same effective locale order. The acknowledgement
+remains neutral and does not report the delivery or account state.
+
 ### Localized browser email password-signin errors
 
 Use `NewSigninFeatureWithLocalization(signinConfig, localization)` for email

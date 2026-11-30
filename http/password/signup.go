@@ -52,6 +52,9 @@ type SignupConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// DeliveryLocales independently opts the email-only signup profile into
+	// request-selected verification email. Nil leaves the native input unchanged.
+	DeliveryLocales *SignupDeliveryLocaleConfig
 }
 
 // Format redacts borrowed runtime configuration.
@@ -126,6 +129,17 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 		u, err := url.Parse(c.CallbackURL)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Opaque != "" || u.User != nil || strings.Contains(c.CallbackURL, "#") || !visible(c.CallbackURL, 1, 2048) {
 			return nil, identityhttp.ErrInvalidInput
+		}
+	}
+	var deliveryLocale *signupDeliveryLocaleSelector
+	if c.DeliveryLocales != nil {
+		if usernameProfile {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		var err error
+		deliveryLocale, err = newSignupDeliveryLocaleSelector(*c.DeliveryLocales)
+		if err != nil {
+			return nil, err
 		}
 	}
 	fields := signupInputFields(c.FieldSchema)
@@ -283,11 +297,15 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.attempt.secret = secret
+			locales, err := deliveryLocale.selectLocales(r.Header)
+			if err != nil {
+				return s, err
+			}
 			correlation, err := identity.NewCommandID()
 			if err != nil {
 				return s, identityhttp.ErrUnavailable
 			}
-			s.request = password.SignupRequest{TenantID: facts.TenantID(), PreAuthID: id, Cookie: bearer, Email: input, Username: username, Password: secret, AllowedFields: updates, RememberPolicy: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller(facts.TenantID(), string(correlation)), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key}
+			s.request = password.SignupRequest{TenantID: facts.TenantID(), PreAuthID: id, Cookie: bearer, Email: input, Username: username, Password: secret, AllowedFields: updates, RememberPolicy: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller(facts.TenantID(), string(correlation)), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key, DeliveryLocales: locales}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
