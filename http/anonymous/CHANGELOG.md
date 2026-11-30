@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 original target-proof lookup for selected anonymous
+  upgrade. Stable v2 bearer custody, opt-in routes and wire input, original
+  authority deadlines, proof failure mapping and recovery remain unchanged.
+
 - Preserve native upgrade's exact original delivery deadline through final
   response commitment. All optional, implicit and informational writer paths
   retain the same owned-cookie, synchronizer and cache policy.

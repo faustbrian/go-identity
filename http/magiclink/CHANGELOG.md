@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt authentication v3 signin-state values without changing selected routes,
+  wire responses, original proof age, one-use policy or credential delivery.
+
 - Compose current session custody backed by supported envelope v2. Existing
   workflow/HTTP contracts and original credential lifetimes are unchanged.
 
