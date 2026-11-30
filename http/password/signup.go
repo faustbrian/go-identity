@@ -55,7 +55,13 @@ type SignupConfig struct {
 	// DeliveryLocales independently opts the email-only signup profile into
 	// request-selected verification email. Nil leaves the native input unchanged.
 	DeliveryLocales *SignupDeliveryLocaleConfig
+	// RequireCaptcha requires a write-only captchaToken on email signup. Select
+	// it only with a native signup owner configured for CAPTCHA; the HTTP layer
+	// never contacts the provider or grants CAPTCHA admission.
+	RequireCaptcha bool
 }
+
+const signupCaptchaMaxTokenBytes = 8192
 
 // Format redacts borrowed runtime configuration.
 func (SignupConfig) Format(s fmt.State, _ rune) {
@@ -120,6 +126,9 @@ func newSignupHandler(c SignupConfig, m []identityhttp.MiddlewareDescriptor, use
 func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool, localization *signupLocalization) (http.Handler, error) {
 	action, route := "identity.password.signup", "/v1/password/signup"
 	if usernameProfile {
+		if c.RequireCaptcha {
+			return nil, identityhttp.ErrInvalidInput
+		}
 		action, route = "identity.username.signup", "/v1/username/signup"
 	}
 	if nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.FieldSchema.Validate() != nil || len(c.CallbackURL) > 2048 {
@@ -245,6 +254,10 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 					if !usernameProfile {
 						return s, identityhttp.ErrInvalidInput
 					}
+				case "captchaToken":
+					if !c.RequireCaptcha {
+						return s, identityhttp.ErrInvalidInput
+					}
 				default:
 					return s, identityhttp.ErrInvalidInput
 				}
@@ -260,6 +273,14 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			if usernameProfile {
 				raw, ok := body["username"]
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, &username) != nil || len(username) == 0 || len(username) > 128 {
+					return s, identityhttp.ErrInvalidInput
+				}
+			}
+			var captcha string
+			if c.RequireCaptcha {
+				raw := body["captchaToken"]
+				defer clear(raw)
+				if len(raw) == 0 || json.Unmarshal(raw, &captcha) != nil || len(captcha) == 0 || len(captcha) > signupCaptchaMaxTokenBytes {
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
@@ -305,7 +326,10 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			if err != nil {
 				return s, identityhttp.ErrUnavailable
 			}
-			s.request = password.SignupRequest{TenantID: facts.TenantID(), PreAuthID: id, Cookie: bearer, Email: input, Username: username, Password: secret, AllowedFields: updates, RememberPolicy: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller(facts.TenantID(), string(correlation)), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key, DeliveryLocales: locales}
+			if c.RequireCaptcha {
+				s.attempt.captcha = []byte(captcha)
+			}
+			s.request = password.SignupRequest{TenantID: facts.TenantID(), PreAuthID: id, Cookie: bearer, Email: input, Username: username, Password: secret, AllowedFields: updates, RememberPolicy: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller(facts.TenantID(), string(correlation)), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key, DeliveryLocales: locales, CaptchaToken: s.attempt.captcha}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

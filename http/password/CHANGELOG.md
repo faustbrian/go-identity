@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into a required write-only `captchaToken` for email/password signup.
+  The handler borrows the exact bounded value for the selected native owner;
+  it performs no provider verification. Unselected and username routes stay
+  closed to this field.
+
 - Opt into bounded request language selection for password signup email,
   independently of public error localization.
 

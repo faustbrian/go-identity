@@ -115,6 +115,13 @@ func signupWireProfileLocalized(c SignupConfig, usernameProfile, localized bool)
 		definition["description"] = "Explicit required-email plus username registration. The original username-signup flow, exact HTTPS tenant/Origin, signed browser device, remember choice and byte-exact Idempotency-Key remain bound. Native enrollment validates the raw name once and atomically reserves normalized username/email with the password and verification delivery; collisions return neutral verification acknowledgement without a partial account. Replay preserves original metadata, never account identity, session credentials or renewed proof. No username-only or enrolled-MFA signup fallback."
 		definition["security"] = []any{map[string]any{"UsernameSignupOriginalFlow": []string{}, "UsernameSignupBrowserDevice": []string{}}}
 	}
+	if c.RequireCaptcha && !usernameProfile {
+		request["required"] = append(request["required"].([]string), "captchaToken")
+		request["properties"].(map[string]any)["captchaToken"] = map[string]any{
+			"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(signupCaptchaMaxTokenBytes)), "writeOnly": true,
+			"description": "Exact provider response for additionally selected CAPTCHA admission. At most 8192 UTF-8 bytes; never log or return it. The native owner controls the provider, expiry, one-use and original keyed replay.",
+		}
+	}
 	deliveryLocales := c.DeliveryLocales != nil && !usernameProfile
 	if localized || deliveryLocales {
 		description := "Advisory preference for public signup error text. Malformed, oversized or repeated fields use the configured default."

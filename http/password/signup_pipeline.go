@@ -16,6 +16,7 @@ import (
 
 type signupAttempt struct {
 	secret    primitive.Secret
+	captcha   []byte
 	out       SignupResponse
 	attempted bool
 }
@@ -92,7 +93,10 @@ func (p *signupPipeline) WithOperationMiddleware(m []identityhttp.MiddlewareDesc
 }
 func (p *signupPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a := &signupAttempt{out: SignupResponse{CommitOutcome: "none"}}
-	defer func() { a.secret.Destroy() }()
+	defer func() {
+		a.secret.Destroy()
+		clear(a.captcha)
+	}()
 	r = r.WithContext(context.WithValue(r.Context(), signupAttemptKey{}, a))
 	servePasswordPipeline(w, r, p.pipeline)
 }
