@@ -11,6 +11,15 @@ startup. Leave `Replay.Policy`, `Issuer.Replay`, `Issuer.Executor`, and
 signup admission and native one-use evidence store. Keep HIBP screening
 selected, with the same risk-policy version as admission.
 
+For Google reCAPTCHA v3, assign `recaptcha.Client.Observe` and select the
+`classic_siteverify` API, `v3` version and `standard` tier explicitly. Match
+the replay profile to `classic_siteverify/v3`, and declare hostname, action,
+challenge-time and score capabilities on the issuer. Set
+`Issuer.ScoreThreshold` to the application's chosen minimum. The adapter
+reports the score; the identity risk policy applies that threshold before
+signup can issue a verification message. This is the classic v3 profile,
+not reCAPTCHA Enterprise.
+
 Authorize the selected service actor for `identity.risk.captcha-issue`
 only for the exact tenant and current anonymous signup flow, including the
 original attempt and request bindings in the `identity.captcha.*` attributes.
