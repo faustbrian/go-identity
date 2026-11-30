@@ -61,6 +61,8 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 		{name: "request-selected-finnish-and-english", finnishAvailable: true, requestLocales: true},
 		{name: "turnstile-signup-and-delivery", captcha: "turnstile", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 		{name: "recaptcha-v3-signup-and-delivery", captcha: "recaptcha", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+		{name: "hcaptcha-publisher-pro-signup-and-delivery", captcha: "hcaptcha", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+		{name: "captchafox-free-signup-and-delivery", captcha: "captchafox", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -377,14 +379,19 @@ END $$`); err != nil {
 				name, token string
 				attempts    int
 			}
-			rejections := []captchaRejection{{"wrong-action", referenceWrongActionToken, 2}}
-			if profile.captcha == "recaptcha" {
+			var rejections []captchaRejection
+			switch profile.captcha {
+			case "turnstile":
+				rejections = []captchaRejection{{"wrong-action", referenceWrongActionToken, 2}}
+			case "recaptcha":
 				// Use the second denied retry to exercise reCAPTCHA's distinct
 				// score outcome without weakening the real route quota.
 				rejections = []captchaRejection{
 					{"wrong-action", referenceWrongActionToken, 1},
 					{"below-score", referenceLowScoreToken, 2},
 				}
+			case "hcaptcha", "captchafox":
+				rejections = []captchaRejection{{"wrong-hostname", referenceWrongHostnameToken, 2}}
 			}
 			for index, rejection := range rejections {
 				response, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "", nil, "")

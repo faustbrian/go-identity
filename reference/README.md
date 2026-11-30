@@ -20,6 +20,15 @@ reports the score; the identity risk policy applies that threshold before
 signup can issue a verification message. This is the classic v3 profile,
 not reCAPTCHA Enterprise.
 
+For hCaptcha Publisher/Pro or CaptchaFox Free, use the adapter's `Observe`
+method with the `siteverify` API and the pinned profile revision `2026-08-11`.
+Select `publisher_pro` / `siteverify/publisher_pro` for hCaptcha or
+`free` / `siteverify/free` for CaptchaFox (issuer tier / replay profile).
+Configure the site key and exact allowed hostnames. Declare hostname and
+challenge-time capabilities only; leave action, origin and score bindings
+unset. The original tenant, signup action and flow are still bound by the
+local admission path. Neither adapter can prove a provider-side action.
+
 Authorize the selected service actor for `identity.risk.captcha-issue`
 only for the exact tenant and current anonymous signup flow, including the
 original attempt and request bindings in the `identity.captcha.*` attributes.

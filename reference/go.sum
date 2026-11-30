@@ -161,8 +161,12 @@ github.com/faustbrian/go-identity/postgres v0.0.0-20261130040446-65226dc48683 h1
 github.com/faustbrian/go-identity/postgres v0.0.0-20261130040446-65226dc48683/go.mod h1:2se0pU/UH8LwiF7kP2TWfBCYFYuJq1TXPb47soXnwRM=
 github.com/faustbrian/go-identity/risk v0.0.0-20261130045019-8181dcce8e89 h1:Wb/x0qScg7K6cNDonpK9jQFdod1dnvkidC8WFvwAYm4=
 github.com/faustbrian/go-identity/risk v0.0.0-20261130045019-8181dcce8e89/go.mod h1:zgNZ4X6AUlAWF12+6VIXijPginf0xGML8wBYVkv+FvY=
-github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018040453-d05eba7d82ec h1:7LDG/4xDW9ZUyeX0JO5dGrmQD6Z3Z12E1EC30YughJU=
-github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018040453-d05eba7d82ec/go.mod h1:YRdT0qvovl4l8a0oX6DdFQLymJ1GC6p+L6bEm1TOHvk=
+github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848 h1:eDr9pHYeqSKVBYTJ30m1sPlXCEhbWV8arKSZEr/MbRw=
+github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848/go.mod h1:YRdT0qvovl4l8a0oX6DdFQLymJ1GC6p+L6bEm1TOHvk=
+github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09 h1:Gt5yvw2S+pqNAPNOq9hKNG73UaWhAcse89+AYqEQXdo=
+github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09/go.mod h1:5eQSHv+76ssP1ngp6VN8YOjjIS0AOl83GRg2w5JmuAk=
+github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261018045605-cb04798ac2bf h1:DBl8wzU8b3XUEUITVjAXfJTNMOl8DNjI4XQGWCFt5FI=
+github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261018045605-cb04798ac2bf/go.mod h1:fcL+4yuQgJ1h+QmmPTemclMdUwAsRlBOxhpaigRWOms=
 github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261018041037-21458eea2245 h1:gumv+Wd06ZKurYkJBSTuj6uFW/H5J03RjbRF/qm5R9Q=
 github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261018041037-21458eea2245/go.mod h1:It9VN9fP8hw1tM4pYaUx+8IdVSCrl+v/9Mwii1K59+c=
 github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261018035337-d10a829f89b5 h1:Bsqfiw49XPF1biShU3MbnIzeWMjvbJ5dnqZtIruMLaI=

@@ -21,6 +21,8 @@ import (
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/captcha"
+	"github.com/faustbrian/go-identity/risk/captcha/captchafox"
+	"github.com/faustbrian/go-identity/risk/captcha/hcaptcha"
 	"github.com/faustbrian/go-identity/risk/captcha/recaptcha"
 	"github.com/faustbrian/go-identity/risk/captcha/turnstile"
 )
@@ -28,6 +30,7 @@ import (
 const (
 	referenceSignupCaptchaToken    = "loopback-reference-captcha-response"
 	referenceWrongActionToken      = "loopback-reference-other-action"
+	referenceWrongHostnameToken    = "loopback-reference-other-host"
 	referenceLowScoreToken         = "loopback-reference-below-threshold"
 	referenceSignupCaptchaLifetime = 3 * time.Second
 )
@@ -108,16 +111,25 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 	switch name {
 	case "turnstile":
 		config.API, config.Version, config.Tier = "siteverify", "v0", "free"
+		config.APIProfile = "siteverify/v0"
 		path, endpoint = "/turnstile/v0/siteverify", "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 	case "recaptcha":
 		config.API, config.Version, config.Tier = "classic_siteverify", "v3", "standard"
+		config.APIProfile = "classic_siteverify/v3"
 		path, endpoint = "/recaptcha/api/siteverify", "https://www.google.com/recaptcha/api/siteverify"
 		minimum := 0.6
 		threshold = &minimum
+	case "hcaptcha":
+		config.API, config.Version, config.Tier = "siteverify", "2026-08-11", "publisher_pro"
+		config.APIProfile, config.ExpectedAction = "siteverify/publisher_pro", ""
+		path, endpoint = "/siteverify", "https://api.hcaptcha.com/siteverify"
+	case "captchafox":
+		config.API, config.Version, config.Tier = "siteverify", "2026-08-11", "free"
+		config.APIProfile, config.ExpectedAction = "siteverify/free", ""
+		path, endpoint = "/siteverify", "https://api.captchafox.com/siteverify"
 	default:
 		t.Fatalf("unexpected signup CAPTCHA fixture %q", name)
 	}
-	config.APIProfile = config.API + "/" + config.Version
 
 	var calls atomic.Int32
 	issuerEndpoint := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +137,7 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if r.Method != http.MethodPost || r.URL.Path != path || r.ParseForm() != nil ||
 			len(r.PostForm["secret"]) != 1 || r.PostForm.Get("secret") != credential ||
-			len(r.PostForm["response"]) != 1 || r.PostForm.Has("remoteip") {
+			len(r.PostForm["response"]) != 1 || r.PostForm.Has("remoteip") || r.PostForm.Has("remoteIp") {
 			t.Error("CAPTCHA adapter sent an unexpected common request shape")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -143,14 +155,29 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+		case "hcaptcha", "captchafox":
+			if len(r.PostForm) != 3 || len(r.PostForm["sitekey"]) != 1 || r.PostForm.Get("sitekey") != config.SiteKey {
+				t.Error("hostname-bound CAPTCHA must send the configured site key and no extra fields")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 		}
 		facts := map[string]any{"success": true, "challenge_ts": time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano),
-			"hostname": host, "action": action, "error-codes": []string{}}
+			"hostname": host}
+		if config.ExpectedAction != "" {
+			facts["action"] = config.ExpectedAction
+		}
+		// The Free CaptchaFox success envelope forbids even empty error codes.
+		if name != "captchafox" {
+			facts["error-codes"] = []string{}
+		}
 		token := r.PostForm.Get("response")
 		switch {
 		case token == referenceSignupCaptchaToken:
-		case token == referenceWrongActionToken:
+		case token == referenceWrongActionToken && config.ExpectedAction != "":
 			facts["action"] = "signin"
+		case token == referenceWrongHostnameToken && config.ExpectedAction == "":
+			facts["hostname"] = "other.example.invalid"
 		case token == referenceLowScoreToken && threshold != nil:
 		default:
 			t.Error("CAPTCHA fixture received an unexpected token")
@@ -164,6 +191,7 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 			}
 			facts["score"] = score
 		}
+		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(facts)
 	}))
 	t.Cleanup(issuerEndpoint.Close)
@@ -179,11 +207,20 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 	}
 	t.Cleanup(func() { _ = transport.Close() })
 	var provider referenceSignupCaptchaAdapter
-	if name == "recaptcha" {
+	switch name {
+	case "recaptcha":
 		provider, err = recaptcha.New(recaptcha.Config{
 			Endpoint: endpoint, UserAgent: "golib-reference-loopback", Secret: []byte(credential), ResponseBytes: 4096, Profile: config,
 		}, transport, clock.System{})
-	} else {
+	case "hcaptcha":
+		provider, err = hcaptcha.New(hcaptcha.Config{
+			Endpoint: endpoint, UserAgent: "golib-reference-loopback", Secret: []byte(credential), ResponseBytes: 4096, Profile: config,
+		}, transport, clock.System{})
+	case "captchafox":
+		provider, err = captchafox.New(captchafox.Config{
+			Endpoint: endpoint, UserAgent: "golib-reference-loopback", Secret: []byte(credential), ResponseBytes: 4096, Profile: config,
+		}, transport, clock.System{})
+	case "turnstile":
 		provider, err = turnstile.New(turnstile.Config{
 			Endpoint: endpoint, UserAgent: "golib-reference-loopback", Secret: []byte(credential), ResponseBytes: 4096, Profile: config,
 		}, transport, clock.System{})
@@ -211,13 +248,18 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 		ConfigurationID: config.ConfigurationVersion, Schema: "signup_captcha", EnvelopeKeys: map[string][]byte{"fixture": bytes.Repeat([]byte{0x48}, 32)}, CurrentEnvelopeKey: "fixture",
 		Replay: risk.CaptchaReplayPolicyConfig{Provider: name, Site: config.SiteKey, APIProfile: config.APIProfile, ConfigurationVersion: config.ConfigurationVersion, MaxTokenBytes: config.MaxTokenBytes, Keys: []risk.CaptchaReplayKey{replayKey}},
 		Issuer: risk.CaptchaEvidenceIssuerConfig{API: config.API, Version: config.Version, Tier: config.Tier,
-			Capabilities: risk.CaptchaCapabilities{Hostname: true, Action: true, ChallengeTime: true, Score: threshold != nil},
-			Hostnames:    config.Hostnames, ExpectedAction: action, ScoreThreshold: threshold, Lifetime: config.Lifetime,
+			Capabilities: risk.CaptchaCapabilities{Hostname: true, Action: config.ExpectedAction != "", ChallengeTime: true, Score: threshold != nil},
+			Hostnames:    config.Hostnames, ExpectedAction: config.ExpectedAction, ScoreThreshold: threshold, Lifetime: config.Lifetime,
 			ChallengeMaxAge: config.ChallengeMaxAge, Timeout: config.Timeout, Clock: time.Now, Keys: []risk.EvidenceKey{evidence}},
 	}
 	c.PasswordSignup.Captcha.Issuer.Verify = func(ctx context.Context, r risk.CaptchaVerificationRequest) (risk.CaptchaObservation, error) {
 		verifies.Add(1)
 		facts, err := provider.Observe(ctx, r)
+		if config.ExpectedAction == "" && bytes.Equal(r.Token, []byte(referenceSignupCaptchaToken)) &&
+			(err != nil || facts.Outcome != risk.CaptchaSolved || !facts.Hostname.Available || facts.Hostname.Value != host ||
+				facts.Action.Available || facts.ScoreAvailable || facts.Origin.Available) {
+			t.Error("hostname-bound CAPTCHA did not preserve exact facts or fabricated unsupported evidence")
+		}
 		if bytes.Equal(r.Token, []byte(referenceLowScoreToken)) &&
 			(err != nil || facts.Outcome != risk.CaptchaSolved || !facts.ScoreAvailable || facts.Score != rejectedScore) {
 			t.Error("reCAPTCHA did not preserve the below-threshold score as a solved provider fact")

@@ -57,7 +57,9 @@ require (
 	github.com/faustbrian/go-identity/phone v0.0.0-20261020215141-387cc56b91f6
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261130040446-65226dc48683
 	github.com/faustbrian/go-identity/risk v0.0.0-20261130045019-8181dcce8e89
-	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018040453-d05eba7d82ec
+	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
+	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09
+	github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261018045605-cb04798ac2bf
 	github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261018041037-21458eea2245
 	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261018035337-d10a829f89b5
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261026030542-4e0bab3755d5
