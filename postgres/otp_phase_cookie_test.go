@@ -6,7 +6,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	authentication "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	authentication "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -25,7 +26,7 @@ func TestOTPProtectedPhaseLendsOnlySubmittedCookie(t *testing.T) {
 					marker = 0x12
 				}
 				wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{marker}, 32))
-				command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, authentication.NewBearerCredential(wire))
+				command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(wire))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -43,7 +44,7 @@ func TestOTPProtectedPhaseLendsOnlySubmittedCookie(t *testing.T) {
 				if mode == "zero" {
 					s = nil
 				}
-				var cookie authentication.BearerCredential
+				var cookie bearerauth.BearerCredential
 				if phase == otpCheck {
 					cookie, err = (OTPApplyWork{state: s}).PreAuthCookie(selected)
 				} else {
@@ -102,7 +103,7 @@ func TestOTPProtectedCookieActualDispatchLifetime(t *testing.T) {
 	c, original, plan := otpAttemptFixture(t, owner)
 	spec, _ := original.Feature()
 	code, _ := authentication.NewOneTimeCode("123456")
-	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, authentication.NewBearerCredential(owner.want))
+	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(owner.want))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestOTPProtectedCookieActualDispatchLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, get := range []func(OTPReservationContributor) (authentication.BearerCredential, error){owner.apply.PreAuthCookie, owner.finalize.PreAuthCookie} {
+	for _, get := range []func(OTPReservationContributor) (bearerauth.BearerCredential, error){owner.apply.PreAuthCookie, owner.finalize.PreAuthCookie} {
 		cookie, e := get(owner)
 		if e == nil || cookie.Token() != "" {
 			t.Fatal("returned dispatch exposed original bearer")

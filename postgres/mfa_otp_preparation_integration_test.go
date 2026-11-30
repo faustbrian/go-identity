@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
@@ -41,7 +42,7 @@ func testMFAOTPPreparedDeclaration(t *testing.T, ctx context.Context, pool *data
 	b.TenantID = "mfa-otp-declaration"
 	base := identity.FeatureCommandSpec{Binding: b, Operation: p.Feature.Operation, Fields: []identity.FeatureField{{Name: "transport.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "127.0.0.1"}}}}
 	code, _ := auth.NewOneTimeCode("123456")
-	cookie := auth.NewBearerCredential(strings.Repeat("A", 43))
+	cookie := bearerauth.NewBearerCredential(strings.Repeat("A", 43))
 	original, err := identity.NewFeatureOneTimeCodePreAuthCommand(base, code, cookie)
 	if err != nil {
 		t.Fatal(err)

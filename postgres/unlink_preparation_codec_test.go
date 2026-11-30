@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -27,7 +28,7 @@ func recordUnlinkPreparation(t *testing.T, change func(*identity.AccountUnlinkPr
 	if change != nil {
 		change(&original)
 	}
-	bearer := authentication.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{token}, 32)))
+	bearer := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{token}, 32)))
 	command, err := identity.NewAccountUnlinkPreparationCommand(original, bearer)
 	if err != nil {
 		t.Fatal(err)

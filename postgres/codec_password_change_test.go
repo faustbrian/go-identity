@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -22,7 +23,7 @@ func passwordChangeCodecProof(s identity.FeatureCommandSpec) auth.Reauthenticati
 
 func passwordChangeCodecCommand(t *testing.T, s identity.FeatureCommandSpec, hash, bearer string, proof auth.ReauthenticationProof) identity.Command {
 	t.Helper()
-	c, err := identity.NewFeaturePasswordChangeCommand(s, hash, auth.NewBearerCredential(bearer), proof)
+	c, err := identity.NewFeaturePasswordChangeCommand(s, hash, bearerauth.NewBearerCredential(bearer), proof)
 	if err != nil {
 		t.Fatal("command fixture", err)
 	}

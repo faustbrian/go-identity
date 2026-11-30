@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -29,7 +30,7 @@ func TestMFATOTPAttemptPreparationRequiresOriginalOpaqueCompletion(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+		command, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	authorization "github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
@@ -38,7 +39,7 @@ func testQueryMFACommandRetainsDenial(t *testing.T, method string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+		command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		if err != nil {
 			t.Fatal(err)
 		}

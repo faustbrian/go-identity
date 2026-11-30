@@ -8,7 +8,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -16,7 +17,7 @@ func TestPreAuthCookieBindsPrivateCommandIntent(t *testing.T) {
 	spec := featureCodecSpec()
 	code, _ := auth.NewOneTimeCode("123456")
 	wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32))
-	c, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(wire))
+	c, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(wire))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestPreAuthCookieBindsPrivateCommandIntent(t *testing.T) {
 		t.Fatal("named secret framing not reused")
 	}
 	otherWire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x12}, 32))
-	other, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(otherWire))
+	other, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(otherWire))
 	changed, err := prepareClaim(other, key)
 	if err != nil || bytes.Equal(bound.canonical, changed.canonical) {
 		t.Fatal("different cookie shares command intent")
@@ -56,7 +57,7 @@ func TestPreAuthCookieBindsPrivateCommandIntent(t *testing.T) {
 	}
 	coordinator, plain, plan := featurePlanFixture(t)
 	declared, _ := plain.Feature()
-	secret, _ := identity.NewFeatureOneTimeCodePreAuthCommand(declared, code, auth.NewBearerCredential(wire))
+	secret, _ := identity.NewFeatureOneTimeCodePreAuthCommand(declared, code, bearerauth.NewBearerCredential(wire))
 	if _, err := coordinator.PrepareCommandPlan(declared.Binding, secret, plan); err == nil {
 		t.Fatal("cookie entered generic execution")
 	}

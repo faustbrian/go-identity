@@ -6,7 +6,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -21,12 +22,12 @@ func TestOTPProtectedPhaseLendsOnlyDisjointSessionToken(t *testing.T) {
 				spec, _ := original.Feature()
 				code, _ := auth.NewOneTimeCode("123456")
 				wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32))
-				command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, auth.NewBearerCredential(wire))
+				command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, bearerauth.NewBearerCredential(wire))
 				if err != nil {
 					t.Fatal(err)
 				}
 				if mode == "preauth" {
-					command, _ = identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(wire))
+					command, _ = identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(wire))
 				}
 				if mode == "absent" {
 					command = original
@@ -42,7 +43,7 @@ func TestOTPProtectedPhaseLendsOnlyDisjointSessionToken(t *testing.T) {
 				if mode == "zero" {
 					s = nil
 				}
-				var token auth.BearerCredential
+				var token bearerauth.BearerCredential
 				if phase == otpCheck {
 					token, err = (OTPApplyWork{state: s}).SessionToken(selected)
 				} else {

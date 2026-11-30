@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -99,7 +100,7 @@ func testMFACompletionPreparation(t *testing.T, method string) {
 		spec, _ := command.Feature()
 		code, _ := auth.NewRecoveryCode("synthetic-recovery-code")
 		var err error
-		command, err = identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+		command, err = identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		if err != nil {
 			t.Fatal(err)
 		}

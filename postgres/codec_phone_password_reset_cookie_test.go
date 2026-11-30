@@ -5,7 +5,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	primitive "github.com/faustbrian/go-password/v2"
 )
@@ -25,7 +26,7 @@ func TestPhoneResetCanonicalIntentIncludesOriginalBrowserCookie(t *testing.T) {
 		var previous []byte
 		for _, value := range []byte{1, 2} {
 			wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32))
-			bound, err := identity.BindPhonePasswordResetPreAuth(original, auth.NewBearerCredential(wire))
+			bound, err := identity.BindPhonePasswordResetPreAuth(original, bearerauth.NewBearerCredential(wire))
 			if err != nil {
 				t.Fatal(err)
 			}

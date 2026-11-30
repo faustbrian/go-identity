@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
 )
@@ -99,7 +100,7 @@ CREATE TABLE IF NOT EXISTS public.otp_denial_audits(command_id text PRIMARY KEY,
 			b.CommandID, _ = identity.NewCommandID()
 			b.TenantID = identity.TenantID("mfa-otp-" + mode)
 			code, _ := auth.NewOneTimeCode("123456")
-			command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: plan.Feature.Operation}, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+			command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: plan.Feature.Operation}, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 			if err != nil {
 				t.Fatal(err)
 			}

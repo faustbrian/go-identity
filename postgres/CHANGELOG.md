@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 proof and authority types for authenticated command
+  and query custody. Existing v2 bearer input, stored proof bytes and
+  transaction behavior are unchanged.
+
 - Recognize one exact committed original SSO Group child in authorized
   SCIM deletion cleanup Work without re-running the provisioning command.
 

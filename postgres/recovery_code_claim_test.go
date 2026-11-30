@@ -5,7 +5,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -15,7 +16,7 @@ func TestRecoveryClaimBindsOriginalCodeAndBrowser(t *testing.T) {
 	wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
 	makeCommand := func(value, cookie string) identity.Command {
 		code, _ := auth.NewRecoveryCode(value)
-		command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(cookie))
+		command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(cookie))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +37,7 @@ func TestRecoveryClaimBindsOriginalCodeAndBrowser(t *testing.T) {
 		}
 	}
 	code, _ := auth.NewOneTimeCode(original)
-	otp, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(wire))
+	otp, err := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(wire))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestRecoveryCustodyCannotEnterOrdinaryReservation(t *testing.T) {
 		t.Fatal("ordinary feature baseline unavailable", err)
 	}
 	code, _ := auth.NewRecoveryCode("synthetic-original-recovery-code")
-	command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+	command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}

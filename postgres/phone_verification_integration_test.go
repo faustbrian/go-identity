@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
 )
@@ -88,7 +89,7 @@ func testPhoneVerificationPostgres(t *testing.T, ctx context.Context, pool *data
 			if mode == "missing-session" {
 				command, err = identity.NewFeatureCommand(spec)
 			} else {
-				command, err = identity.NewFeatureSessionCommand(spec, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+				command, err = identity.NewFeatureSessionCommand(spec, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -108,7 +109,7 @@ func testPhoneVerificationPostgres(t *testing.T, ctx context.Context, pool *data
 			defer invalidateWork(w)
 			w.state.featureInvocation, w.state.featurePreparationCommand, w.state.featurePreparationPlan = &owner, &command, plan
 			if mode == "foreign-input-invocation" {
-				copy, err := identity.NewFeatureSessionCommand(spec, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+				copy, err := identity.NewFeatureSessionCommand(spec, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -198,7 +199,7 @@ func testPhoneVerificationPostgres(t *testing.T, ctx context.Context, pool *data
 				t.Fatal(err)
 			}
 			code, _ := auth.NewOneTimeCode("123456")
-			command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+			command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -24,7 +25,7 @@ func TestRecoveryAttemptUsesDistinctNativeAdmission(t *testing.T) {
 	op := p.Feature.Operation
 	spec := identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{{Name: "proof-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.Capability.CapabilityID}}}}
 	code, _ := auth.NewRecoveryCode("synthetic-recovery-code")
-	command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestRecoveryAttemptUsesDistinctNativeAdmission(t *testing.T) {
 		identity.FeatureField{Name: "counter.capability", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.Capability.CapabilityID}},
 		identity.FeatureField{Name: "counter.prepared-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: time.Now().UTC().Truncate(time.Microsecond)}},
 		identity.FeatureField{Name: "counter.key-versions", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: []byte{0, 0, 0, 1}}})
-	mapped, err := identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	mapped, err := identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,12 +81,12 @@ func TestRecoveryAttemptUsesDistinctNativeAdmission(t *testing.T) {
 		t.Fatal("recovery counter preparation replaced submitted identity", err)
 	}
 	otherCode, _ := auth.NewRecoveryCode("different-recovery-code")
-	changed, _ := identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, otherCode, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	changed, _ := identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, otherCode, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	owner.expected = changed
 	if _, err := c.PrepareMFARecoveryAttemptPlanWithOriginal(command, changed, withCounters); err == nil {
 		t.Fatal("changed recovery code admitted as original")
 	}
-	changed, _ = identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, code, auth.NewBearerCredential(strings.Repeat("B", 43)))
+	changed, _ = identity.NewFeatureRecoveryCodePreAuthCommand(preparedSpec, code, bearerauth.NewBearerCredential(strings.Repeat("B", 43)))
 	owner.expected = changed
 	if _, err := c.PrepareMFARecoveryAttemptPlanWithOriginal(command, changed, withCounters); err == nil {
 		t.Fatal("changed recovery browser admitted as original")
@@ -95,7 +96,7 @@ func TestRecoveryAttemptUsesDistinctNativeAdmission(t *testing.T) {
 		t.Fatal("original recovery pair admitted through TOTP")
 	}
 	otp, _ := auth.NewOneTimeCode("123456")
-	foreign, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, otp, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	foreign, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, otp, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	owner.expected = foreign
 	if _, err := c.PrepareMFARecoveryAttemptPlan(b, foreign, p); err == nil {
 		t.Fatal("recovery operation accepted OTP custody")

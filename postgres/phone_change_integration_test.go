@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
 )
@@ -86,7 +87,7 @@ func testPhoneChangePostgres(t *testing.T, ctx context.Context, pool *database.P
 			b.TenantID, b.UserID, b.ActorID, b.RecordID = query.TenantID, query.UserID, identity.ActorID(query.UserID), string(i.Change.ID)
 			b.OperationID, b.SchemaID, b.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 			code, _ := auth.NewOneTimeCode("123456")
-			command, err := identity.NewFeatureOneTimeCodeSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+			command, err := identity.NewFeatureOneTimeCodeSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +121,7 @@ func testPhoneChangePostgres(t *testing.T, ctx context.Context, pool *database.P
 			defer invalidateWork(w)
 			w.state.featureInvocation, w.state.featurePreparationCommand, w.state.featurePreparationPlan = owner, &command, plan
 			if mode == "foreign-input-invocation" {
-				other, err := identity.NewFeatureOneTimeCodeSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+				other, err := identity.NewFeatureOneTimeCodeSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 				if err != nil {
 					t.Fatal(err)
 				}

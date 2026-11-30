@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -29,7 +30,7 @@ func TestMFAOTPAttemptRequiresBothRegisteredOwners(t *testing.T) {
 	b, p := mfaCompletionPlanFixture(t, "otp-verify")
 	op := p.Feature.Operation
 	code, _ := auth.NewOneTimeCode("123456")
-	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{{Name: "transport.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "127.0.0.1"}}}}, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{{Name: "transport.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "127.0.0.1"}}}}, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestMFAOTPAttemptRequiresBothRegisteredOwners(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		v, e := identity.NewFeatureOneTimeCodePreAuthCommand(s, code, auth.NewBearerCredential(strings.Repeat("A", 43)))
+		v, e := identity.NewFeatureOneTimeCodePreAuthCommand(s, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		if e != nil {
 			t.Fatal(e)
 		}

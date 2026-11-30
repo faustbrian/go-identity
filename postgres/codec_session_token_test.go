@@ -8,7 +8,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -16,7 +17,7 @@ func TestSessionTokenBindsDisjointPrivateCommandIntent(t *testing.T) {
 	spec := featureCodecSpec()
 	code, _ := auth.NewOneTimeCode("123456")
 	wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32))
-	command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, auth.NewBearerCredential(wire))
+	command, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, bearerauth.NewBearerCredential(wire))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestSessionTokenBindsDisjointPrivateCommandIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy, _ := prepareClaim(codeCodecCommand(t, spec, "123456"), key)
-	preauth, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, auth.NewBearerCredential(wire))
+	preauth, _ := identity.NewFeatureOneTimeCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(wire))
 	otherContext, _ := prepareClaim(preauth, key)
 	if bytes.Equal(bound.canonical, legacy.canonical) || bytes.Equal(bound.canonical, otherContext.canonical) || !bytes.Equal(bound.safeFields, legacy.safeFields) || bytes.Contains(bound.canonical, []byte(wire)) || bytes.Contains(bound.safeFields, []byte(wire)) {
 		t.Fatal("session token missing, disclosed or mixed with pre-auth intent")
@@ -41,7 +42,7 @@ func TestSessionTokenBindsDisjointPrivateCommandIntent(t *testing.T) {
 		t.Fatal("session token digest framing changed")
 	}
 	otherWire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x12}, 32))
-	other, _ := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, auth.NewBearerCredential(otherWire))
+	other, _ := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, bearerauth.NewBearerCredential(otherWire))
 	changed, err := prepareClaim(other, key)
 	if err != nil || bytes.Equal(bound.canonical, changed.canonical) {
 		t.Fatal("token substitution shared intent")
@@ -56,7 +57,7 @@ func TestSessionTokenBindsDisjointPrivateCommandIntent(t *testing.T) {
 	}
 	coordinator, plain, plan := featurePlanFixture(t)
 	declared, _ := plain.Feature()
-	secret, _ := identity.NewFeatureOneTimeCodeSessionCommand(declared, code, auth.NewBearerCredential(wire))
+	secret, _ := identity.NewFeatureOneTimeCodeSessionCommand(declared, code, bearerauth.NewBearerCredential(wire))
 	if _, err := coordinator.PrepareCommandPlan(declared.Binding, secret, plan); err == nil {
 		t.Fatal("session-token OTP entered generic execution")
 	}
