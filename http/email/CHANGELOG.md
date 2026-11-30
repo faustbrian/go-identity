@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Adopt authentication v3 signed reauthentication sources and proof values for
+  selected email requests and removal. Stable v2 browser/session credentials,
+  route selection, wire metadata and native authority/freshness ownership stay
+  unchanged; invalid proof remains denied and source failures unavailable.
+
 - Independently permit pending TOTP delivery after registration confirmation.
   Fresh success exposes only challenge metadata and reveal-once X-MFA-Token;
   errors, cancellation, expiry and replay cannot deliver authenticated custody.

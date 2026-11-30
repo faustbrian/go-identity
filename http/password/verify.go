@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -97,7 +98,7 @@ type verificationKey struct{}
 // hooks. It grants no reusable authority; do not retain it after the request.
 type VerificationState struct {
 	facts      identityhttp.NetworkFacts
-	bearer     auth.BearerCredential
+	bearer     bearerauth.BearerCredential
 	credential session.Credential
 	target     password.VerificationTarget
 	read       session.GetResult
@@ -261,7 +262,7 @@ func newVerificationHandler(c BearerVerificationConfig, middleware []identityhtt
 				}
 			}
 			if devices != nil {
-				var device auth.BearerCredential
+				var device bearerauth.BearerCredential
 				var found bool
 				if cookie == nil {
 					device, found, err = decoder.AuxiliaryCookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/email"
@@ -26,12 +26,17 @@ import (
 type requestOwner struct {
 	calls, sources, reads int
 	proof                 auth.ReauthenticationProof
+	proofError            error
+	sourceError           error
 	last                  email.VerificationSendRequest
 	result                func() (email.VerificationSendResult, error)
 }
 
 func (s *requestOwner) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
 	s.reads++
+	if s.proofError != nil {
+		return auth.SignedReauthenticationRecord{}, s.proofError
+	}
 	if id != s.proof.Proof.ID {
 		return auth.SignedReauthenticationRecord{}, auth.ErrInvalidProof
 	}
@@ -40,6 +45,9 @@ func (s *requestOwner) Reauthentication(ctx context.Context, id auth.ProofID) (a
 func (s *requestOwner) VerificationSendRateSource(ctx context.Context, r email.VerificationSendRequest) (identity.UserID, string, error) {
 	s.sources++
 	s.last = r
+	if s.sourceError != nil {
+		return "", "", s.sourceError
+	}
 	if r.Validate() != nil {
 		return "", "", email.ErrInvalidVerification
 	}
@@ -52,6 +60,9 @@ func (s *requestOwner) VerificationSend(ctx context.Context, r email.Verificatio
 }
 func (s *requestOwner) ChangeRequestRateSource(ctx context.Context, r email.ChangeRequestRequest) (identity.UserID, string, error) {
 	s.sources++
+	if s.sourceError != nil {
+		return "", "", s.sourceError
+	}
 	if r.Validate() != nil {
 		return "", "", email.ErrInvalidVerification
 	}
@@ -277,6 +288,46 @@ func TestEmailRequestHTTPConservesOriginalOutcome(t *testing.T) {
 				}
 				if w.Code != want || owner.calls != 1 || owner.sources != 1 || out.CommitOutcome != observation || out.Queued != (kind == "queued") || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "example.test") || strings.Contains(w.Body.String(), "original-user") {
 					t.Fatal("request outcome/custody changed", w.Code, out.CommitOutcome)
+				}
+			})
+		}
+	}
+}
+
+func TestEmailRequestHTTPProofFailuresRemainClosed(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		for _, mode := range []string{"invalid-proof", "unavailable", "native-invalid-proof"} {
+			t.Run(string(rune('0'+btoi(change)))+mode, func(t *testing.T) {
+				cfg, owner, r := emailRequestFixture(t, change)
+				want, sources := http.StatusForbidden, 0
+				switch mode {
+				case "invalid-proof":
+					owner.proofError = auth.ErrInvalidProof
+				case "unavailable":
+					owner.proofError = errors.New("private Requested@example.test")
+					want = http.StatusServiceUnavailable
+				case "native-invalid-proof":
+					owner.sourceError = auth.ErrInvalidProof
+					sources = 1
+				}
+				var h http.Handler
+				var err error
+				if change {
+					h, err = emailhttp.NewChangeRequestHandler(cfg)
+				} else {
+					h, err = emailhttp.NewVerificationSendHandler(cfg)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				var out emailhttp.RequestResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+					t.Fatal(err)
+				}
+				if w.Code != want || out.CommitOutcome != "none" || out.Queued || out.CommandID != "" || owner.reads != 1 || owner.sources != sources || owner.calls != 0 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "example.test") {
+					t.Fatal("proof failure changed admission or disclosed custody", w.Code, out.CommitOutcome)
 				}
 			})
 		}

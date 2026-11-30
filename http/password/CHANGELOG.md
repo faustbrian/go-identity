@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, verification and signin-state contracts while
+  retaining v2 bearer credentials. Routes, opt-in composition, wire responses,
+  error mapping, original proof age and policy remain unchanged.
+
 - Opt into bounded `Accept-Language` selection for email password reset.
   This does not change the public enumeration-safe acknowledgement.
 

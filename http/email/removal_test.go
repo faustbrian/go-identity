@@ -3,6 +3,7 @@ package emailhttp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
@@ -32,6 +34,9 @@ func (s *removalOwner) AdministrativeRemovalConfigured() bool { return s.adminis
 
 func (s *removalOwner) AddressRemoveRateSource(ctx context.Context, r email.AddressRemoveRequest) (identity.UserID, error) {
 	s.rates++
+	if s.sourceError != nil {
+		return "", s.sourceError
+	}
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
@@ -183,6 +188,41 @@ func TestEmailRemovalHTTPPendingCascadeNoCredentials(t *testing.T) {
 	var out emailhttp.RemovalResponse
 	if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != 200 || !out.Removed || out.CommitOutcome != "committed" || out.CascadeID == "" || out.CascadeStatus != "pending" || out.CascadeGeneration != 1 || owner.removals != 1 || owner.rates != 1 || owner.last.Validate() != nil || len(w.Result().Cookies()) != 0 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-CSRF-Token") != "" {
 		t.Fatal("removal lost original response custody", w.Code)
+	}
+	if owner.last.Primary.Proof != owner.proof {
+		t.Fatal("transport replaced original proof bindings or freshness")
+	}
+}
+
+func TestEmailRemovalHTTPProofFailuresRemainClosed(t *testing.T) {
+	for _, mode := range []string{"invalid-proof", "unavailable", "native-invalid-proof"} {
+		t.Run(mode, func(t *testing.T) {
+			c, owner, r := removalFixture(t)
+			want, rates := http.StatusForbidden, 0
+			switch mode {
+			case "invalid-proof":
+				owner.proofError = auth.ErrInvalidProof
+			case "unavailable":
+				owner.proofError = errors.New("private Requested@example.test")
+				want = http.StatusServiceUnavailable
+			case "native-invalid-proof":
+				owner.sourceError = auth.ErrInvalidProof
+				rates = 1
+			}
+			h, err := emailhttp.NewAddressRemoveHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var out emailhttp.RemovalResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != want || out.CommitOutcome != "none" || out.Removed || out.CommandID != "" || out.CascadeID != "" || owner.reads != 1 || owner.rates != rates || owner.removals != 0 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "example.test") {
+				t.Fatal("proof failure reached removal or disclosed custody", w.Code, out.CommitOutcome)
+			}
+		})
 	}
 }
 
