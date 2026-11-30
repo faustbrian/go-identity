@@ -1,4 +1,4 @@
-package oauthserverhttp
+package transport
 
 import (
 	"encoding/json"
@@ -13,7 +13,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauth "github.com/faustbrian/go-oauth-server"
-	"github.com/faustbrian/go-oauth-server/device"
 )
 
 type protocolInput struct {
@@ -21,7 +20,7 @@ type protocolInput struct {
 	client     string
 	credential oauth.ClientAuthentication
 	token      oauth.TokenRequest
-	devicePoll *device.TokenExchange
+	devicePoll DevicePoll
 	inspect    oauth.IntrospectRequest
 	revoke     oauth.RevokeRequest
 }
@@ -30,59 +29,64 @@ func (*protocolInput) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "oauthserverhttp.input(redacted)")
 }
 
-type protocolFailure struct {
-	status int
-	code   string
-	retry  time.Duration
+// Failure is a redacted, bounded transport denial shared with device handlers.
+type Failure struct {
+	Status int
+	Code   string
+	Retry  time.Duration
 }
 
-func (f protocolFailure) Error() string { return "oauthserverhttp: " + f.code }
+func (f Failure) Error() string { return "oauthserverhttp: " + f.Code }
 
-func protocolError(err error) protocolFailure {
-	var f protocolFailure
+// ProtocolError maps native and HTTP failures to their redacted wire identity.
+func ProtocolError(err error) Failure {
+	var f Failure
 	if errors.As(err, &f) {
 		return f
 	}
 	switch {
 	case errors.Is(err, oauth.ErrInvalidClient):
-		return protocolFailure{status: 401, code: "invalid_client"}
+		return Failure{Status: 401, Code: "invalid_client"}
 	case errors.Is(err, oauth.ErrUnsupportedGrant):
-		return protocolFailure{status: 400, code: "unsupported_grant_type"}
+		return Failure{Status: 400, Code: "unsupported_grant_type"}
 	case errors.Is(err, oauth.ErrInvalidScope):
-		return protocolFailure{status: 400, code: "invalid_scope"}
+		return Failure{Status: 400, Code: "invalid_scope"}
 	case errors.Is(err, oauth.ErrInvalidGrant), errors.Is(err, oauth.ErrAccessDenied):
-		return protocolFailure{status: 400, code: "invalid_grant"}
+		return Failure{Status: 400, Code: "invalid_grant"}
 	case errors.Is(err, oauth.ErrInvalidRequest), errors.Is(err, identityhttp.ErrInvalidInput):
-		return protocolFailure{status: 400, code: "invalid_request"}
+		return Failure{Status: 400, Code: "invalid_request"}
 	default:
-		return protocolFailure{status: 503, code: "temporarily_unavailable"}
+		return Failure{Status: 503, Code: "temporarily_unavailable"}
 	}
 }
 
-func rateFailure(retry time.Duration, err error) error {
+// RateFailure maps the shared admission owner's denial without exposing keys.
+func RateFailure(retry time.Duration, err error) error {
 	if errors.Is(err, identityhttp.ErrRateLimited) {
-		return protocolFailure{status: 429, code: "temporarily_unavailable", retry: retry}
+		return Failure{Status: 429, Code: "temporarily_unavailable", Retry: retry}
 	}
-	return protocolFailure{status: 503, code: "temporarily_unavailable"}
+	return Failure{Status: 503, Code: "temporarily_unavailable"}
 }
 
-func reject(w http.ResponseWriter, _ *http.Request, err error) {
-	f := protocolError(err)
-	if f.status == 401 {
+// Reject serializes one no-store protocol failure and its required headers.
+func Reject(w http.ResponseWriter, _ *http.Request, err error) {
+	f := ProtocolError(err)
+	if f.Status == 401 {
 		w.Header().Set("WWW-Authenticate", `Basic realm="oauth2"`)
 	}
-	if f.status == 405 {
+	if f.Status == 405 {
 		w.Header().Set("Allow", "POST")
 	}
-	if f.retry > 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
+	if f.Retry > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.Retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 	}
-	writeJSON(w, f.status, struct {
+	WriteJSON(w, f.Status, struct {
 		Error string `json:"error"`
-	}{f.code})
+	}{f.Code})
 }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
+// WriteJSON bounds serialized output and applies the protocol no-store policy.
+func WriteJSON(w http.ResponseWriter, status int, value any) {
 	body, err := json.Marshal(value)
 	if err != nil || len(body) > 16384 {
 		status, body = 503, []byte(`{"error":"temporarily_unavailable"}`)
@@ -96,21 +100,22 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_, _ = w.Write(body)
 }
 
-func newProtocolHandler(c FeatureConfig, action, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *protocolRate, deviceService *device.Service, profile tokenGrantProfile) (http.Handler, error) {
-	rejectInput := reject
-	if deviceService != nil {
-		if action != "token" || !deviceService.Enabled() || deviceService.Metadata().TokenEndpoint != issuer+"/oauth2/token" {
+// NewProtocolHandler retains one strict decode/authentication/admission pipeline.
+func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *Rate, selected DeviceSelection, profile TokenGrantProfile) (http.Handler, error) {
+	rejectInput := Reject
+	if selected != nil {
+		if action != "token" || selected.Validate(issuer) != nil || profile != CredentialsGrantProfile {
 			return nil, identityhttp.ErrInvalidInput
 		}
-		rejectInput = rejectDevice
+		rejectInput = selected.Reject
 	}
 	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[*protocolInput]{MaximumDuration: c.MaximumDuration,
 		Decode: func(r *http.Request) (*protocolInput, error) {
 			if r == nil || r.URL == nil || r.URL.Path != "/oauth2/"+action || r.URL.RawPath != "" {
-				return nil, protocolFailure{status: 404, code: "invalid_request"}
+				return nil, Failure{Status: 404, Code: "invalid_request"}
 			}
 			if r.Method != "POST" {
-				return nil, protocolFailure{status: 405, code: "invalid_request"}
+				return nil, Failure{Status: 405, Code: "invalid_request"}
 			}
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil || r.URL.Fragment != "" || len(r.Trailer) != 0 {
 				return nil, oauth.ErrInvalidRequest
@@ -120,27 +125,27 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			}
 			facts, err := network.Resolve(r)
 			if err != nil || facts.Scheme() != "https" || facts.Origin() != issuer {
-				return nil, protocolFailure{status: 421, code: "invalid_request"}
+				return nil, Failure{Status: 421, Code: "invalid_request"}
 			}
-			if deviceService == nil {
-				if retry, err := rate.admitIP(r.Context(), facts, action); err != nil {
-					return nil, rateFailure(retry, err)
+			if selected == nil {
+				if retry, err := rate.AdmitIP(r.Context(), facts, action); err != nil {
+					return nil, RateFailure(retry, err)
 				}
 			}
 			fields, formErr := decoder.Form(r)
-			devicePoll := deviceService != nil && formErr == nil && fields.Get("grant_type") == device.GrantType
-			if deviceService != nil {
+			devicePoll := selected != nil && formErr == nil && selected.SelectsToken(fields)
+			if selected != nil {
 				// A shared path does not share rate budgets between grants.
 				// Decode the bounded form once to select the exact IP bucket;
 				// native device polling independently enforces its own interval.
 				var retry time.Duration
 				if devicePoll {
-					retry, err = rate.admit(r.Context(), rate.tokenIP, "device-poll-ip", facts.ClientIP().String())
+					retry, err = rate.AdmitDevicePoll(r.Context(), facts.ClientIP().String())
 				} else {
-					retry, err = rate.admitIP(r.Context(), facts, action)
+					retry, err = rate.AdmitIP(r.Context(), facts, action)
 				}
 				if err != nil {
-					return nil, rateFailure(retry, err)
+					return nil, RateFailure(retry, err)
 				}
 			}
 			if formErr != nil {
@@ -158,15 +163,11 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 			}
 			if devicePoll {
-				if authorizationHeaders > 1 || authorizationHeaders == 1 && len(headers) == 0 {
-					return nil, device.ErrInvalidRequest
-				}
-				exchange, err := device.ParseTokenExchange(fields.Encode(), headers)
+				poll, err := selected.DecodeToken(fields, headers, authorizationHeaders, facts)
 				if err != nil {
 					return nil, err
 				}
-				exchange.Network = facts.ClientIP().String()
-				return &protocolInput{facts: facts, devicePoll: &exchange}, nil
+				return &protocolInput{facts: facts, devicePoll: poll}, nil
 			}
 			if len(headers) != 1 {
 				return nil, oauth.ErrInvalidClient
@@ -179,7 +180,7 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.token, err = oauth.ParseTokenFormWithClientAuthentication(raw, headers)
-				workloadExchange := profile == workloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
+				workloadExchange := profile == WorkloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
 				if err == nil && in.token.GrantType != oauth.ClientCredentialsGrant && !workloadExchange {
 					return nil, oauth.ErrUnsupportedGrant
 				}
@@ -219,9 +220,9 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			if in.devicePoll != nil {
 				return r.Context().Err()
 			}
-			retry, err := rate.admitClient(r.Context(), in.facts, action, in.client)
+			retry, err := rate.AdmitClient(r.Context(), in.facts, action, in.client)
 			if err != nil {
-				return rateFailure(retry, err)
+				return RateFailure(retry, err)
 			}
 			return nil
 		},
@@ -229,8 +230,7 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			switch action {
 			case "token":
 				if in.devicePoll != nil {
-					out, err := deviceService.Poll(r.Context(), *in.devicePoll)
-					writeDevicePoll(w, r, c.Now(), out, err)
+					in.devicePoll(w, r)
 					return
 				}
 				issue := c.Service.Token
@@ -240,20 +240,20 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 				out, err := issue(r.Context(), in.token)
 				if err != nil {
-					reject(w, r, err)
+					Reject(w, r, err)
 					return
 				}
 				now := c.Now()
 				if r.Context().Err() != nil || now.IsZero() || out.Outcome != identity.CommitOutcomeCommitted || out.Replayed || !now.Before(out.ExpiresAt) || out.RefreshToken != (oauth.Token{}) || out.IDToken != (oauth.IDToken{}) || out.IssuedTokenType != issuedType {
-					reject(w, r, oauth.ErrUnavailable)
+					Reject(w, r, oauth.ErrUnavailable)
 					return
 				}
 				wire, err := out.AccessToken.Reveal()
 				if err != nil {
-					reject(w, r, oauth.ErrUnavailable)
+					Reject(w, r, oauth.ErrUnavailable)
 					return
 				}
-				writeJSON(w, 200, struct {
+				WriteJSON(w, 200, struct {
 					AccessToken     string `json:"access_token"`
 					TokenType       string `json:"token_type"`
 					ExpiresIn       int64  `json:"expires_in"`
@@ -266,17 +266,17 @@ func newProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					if err == nil {
 						err = oauth.ErrUnavailable
 					}
-					reject(w, r, err)
+					Reject(w, r, err)
 					return
 				}
-				writeJSON(w, 200, out)
+				WriteJSON(w, 200, out)
 			case "revoke":
 				out, err := c.Service.Revoke(r.Context(), in.revoke)
 				if err != nil || r.Context().Err() != nil || out.Outcome != identity.CommitOutcomeCommitted {
 					if err == nil {
 						err = oauth.ErrUnavailable
 					}
-					reject(w, r, err)
+					Reject(w, r, err)
 					return
 				}
 				w.Header().Set("Cache-Control", "no-store")

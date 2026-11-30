@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	"github.com/faustbrian/go-oauth-server/device"
 )
 
@@ -58,7 +59,7 @@ func TestSharedTokenRouteSelectsOnlyExactDeviceGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newProtocolHandler(c, "token", "https://issuer.example", network, decoder, rate, service, credentialsGrantProfile)
+	h, err := transport.NewProtocolHandler(transportConfig(c), "token", "https://issuer.example", network, decoder, rate, deviceSelection{config: c, selected: DeviceFeatureConfig{Service: service}}, transport.CredentialsGrantProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestDevicePollingCannotSpendTheWorkloadTokenIPBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := newProtocolHandler(c, "token", "https://issuer.example", network, decoder, rate, service, credentialsGrantProfile)
+	h, err := transport.NewProtocolHandler(transportConfig(c), "token", "https://issuer.example", network, decoder, rate, deviceSelection{config: c, selected: DeviceFeatureConfig{Service: service}}, transport.CredentialsGrantProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,5 +117,54 @@ func TestDevicePollingCannotSpendTheWorkloadTokenIPBudget(t *testing.T) {
 	h.ServeHTTP(w, wireRequest("token", "grant_type=client_credentials", basic))
 	if w.Code != http.StatusOK {
 		t.Fatal("device polling consumed workload capacity", w.Code)
+	}
+}
+
+func TestSelectedDeviceMalformedFormUsesOrdinaryIPBudget(t *testing.T) {
+	c, store, basic := featureFixture(t)
+	browser := consentConfig(t)
+	features, err := NewFeaturesWithDevice(t.Context(), c, DeviceFeatureConfig{Service: browser.Service, SessionCookie: browser.SessionCookie})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := baseTokenOperation(t, features[0]).Handler
+	for attempt := range 121 {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, wireRequest("token", "grant_type=%", basic))
+		status := http.StatusBadRequest
+		if attempt == 120 {
+			status = http.StatusTooManyRequests
+		}
+		if w.Code != status {
+			t.Fatal("selected-device malformed form did not debit the ordinary IP budget", w.Code)
+		}
+	}
+	poll := "grant_type=" + url.QueryEscape(device.GrantType) + "&device_code=" + strings.Repeat("A", 43) + "&client_id=unknown"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, wireRequest("token", poll, ""))
+	assertDeviceResponse(t, w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+	if store.calls != 0 {
+		t.Fatal("malformed forms or device polling reached workload token effects")
+	}
+}
+
+func TestDeviceOnlySelectionDoesNotEnableWorkloadIssuance(t *testing.T) {
+	c, store, basic := featureFixture(t)
+	c.Token, c.Introspect, c.Revoke = false, false, false
+	browser := consentConfig(t)
+	features, err := NewFeaturesWithDevice(t.Context(), c, DeviceFeatureConfig{Service: browser.Service, SessionCookie: browser.SessionCookie})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := baseTokenOperation(t, features[0]).Handler
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, wireRequest("token", "grant_type=client_credentials", basic))
+	assertDeviceResponse(t, w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
+	poll := "grant_type=" + url.QueryEscape(device.GrantType) + "&device_code=" + strings.Repeat("A", 43) + "&client_id=unknown"
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, wireRequest("token", poll, ""))
+	assertDeviceResponse(t, w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+	if store.calls != 0 {
+		t.Fatal("device-only selection enabled workload issuance")
 	}
 }

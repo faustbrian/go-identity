@@ -11,6 +11,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	"github.com/faustbrian/go-identity/session"
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
@@ -94,12 +95,12 @@ func newDeviceConsentHandler(c DeviceConsentConfig, operation string) (http.Hand
 	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[deviceConsentInput]{MaximumDuration: c.MaximumDuration,
 		Decode: func(r *http.Request) (deviceConsentInput, error) {
 			var in deviceConsentInput
-			invalid := protocolFailure{status: 400, code: "invalid_request"}
+			invalid := transport.Failure{Status: 400, Code: "invalid_request"}
 			if r == nil || r.URL == nil || r.URL.Path != "/v1/oauth-server/"+operation || r.URL.RawPath != "" {
-				return in, protocolFailure{status: 404, code: "invalid_request"}
+				return in, transport.Failure{Status: 404, Code: "invalid_request"}
 			}
 			if r.Method != method {
-				return in, protocolFailure{status: 405, code: "invalid_request"}
+				return in, transport.Failure{Status: 405, Code: "invalid_request"}
 			}
 			if r.URL.ForceQuery || r.URL.User != nil || r.URL.Fragment != "" || len(r.Trailer) != 0 || len(r.TransferEncoding) != 0 {
 				return in, invalid
@@ -109,7 +110,7 @@ func newDeviceConsentHandler(c DeviceConsentConfig, operation string) (http.Hand
 			}
 			facts, err := network.Resolve(r)
 			if err != nil || facts.Scheme() != "https" || facts.Origin() != string(c.Origin) {
-				return in, protocolFailure{status: 421, code: "invalid_request"}
+				return in, transport.Failure{Status: 421, Code: "invalid_request"}
 			}
 			bearer, _, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
 			if err != nil {
@@ -132,7 +133,7 @@ func newDeviceConsentHandler(c DeviceConsentConfig, operation string) (http.Hand
 				}
 				in.csrf, fields, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
 				if err != nil {
-					return in, protocolFailure{status: 403, code: "origin_or_csrf_denied"}
+					return in, transport.Failure{Status: 403, Code: "origin_or_csrf_denied"}
 				}
 				if fields == nil {
 					fields, err = deviceConsentJSON(decoder, r)
@@ -178,11 +179,11 @@ func newDeviceConsentHandler(c DeviceConsentConfig, operation string) (http.Hand
 				writeDeviceConsentCompletion(w, r, operation, out, err)
 			}
 		}, Reject: func(w http.ResponseWriter, r *http.Request, err error) {
-			if f := protocolError(err); f.status == 405 {
+			if f := transport.ProtocolError(err); f.Status == 405 {
 				w.Header().Set("Allow", method)
-				writeJSON(w, f.status, struct {
+				transport.WriteJSON(w, f.Status, struct {
 					Error string `json:"error"`
-				}{f.code})
+				}{f.Code})
 				return
 			}
 			rejectDevice(w, r, err)
@@ -210,7 +211,7 @@ func deviceConsentJSON(decoder *identityhttp.RequestDecoder, r *http.Request) (u
 
 func writeDevicePrompt(w http.ResponseWriter, r *http.Request, now time.Time, out oauth.DevicePrompt, err error) {
 	if r.Context().Err() != nil || now.IsZero() {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if err != nil {
@@ -220,10 +221,10 @@ func writeDevicePrompt(w http.ResponseWriter, r *http.Request, now time.Time, ou
 	code, codeErr := device.ParseUserCode(out.UserCode)
 	_, scopesErr := oauth.NewScopeCatalog(out.Scopes)
 	if codeErr != nil || string(code) != out.UserCode || !devicePromptText(out.ClientDisplay, 128) || !devicePromptText(out.Resource, 2048) || scopesErr != nil || !now.Before(out.ExpiresAt) {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
-	writeJSON(w, 200, struct {
+	transport.WriteJSON(w, 200, struct {
 		CanonicalUserCode string    `json:"canonical_user_code"`
 		ClientDisplayName string    `json:"client_display_name"`
 		Scopes            []string  `json:"scopes"`
@@ -244,7 +245,7 @@ type deviceConsentCompletionWire struct {
 
 func writeDeviceConsentCompletion(w http.ResponseWriter, r *http.Request, operation string, completion oauth.Completion, err error) {
 	if r.Context().Err() != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if err != nil {
@@ -252,14 +253,14 @@ func writeDeviceConsentCompletion(w http.ResponseWriter, r *http.Request, operat
 		return
 	}
 	if completion.Outcome != identity.CommitOutcomeCommitted || operation == "device-approve" && completion.Replayed {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	state := "approved"
 	if operation == "device-deny" {
 		state = "denied"
 	} else if operation != "device-approve" {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	command := completion.CommandID
@@ -268,10 +269,10 @@ func writeDeviceConsentCompletion(w http.ResponseWriter, r *http.Request, operat
 		// the original reviewer's command, even if native metadata contains it.
 		command = ""
 	} else if _, err := identity.ParseCommandID(string(command)); err != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
-	writeJSON(w, 200, struct {
+	transport.WriteJSON(w, 200, struct {
 		State      string                      `json:"state"`
 		Completion deviceConsentCompletionWire `json:"completion"`
 	}{state, deviceConsentCompletionWire{"committed", command, completion.Replayed}})

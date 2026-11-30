@@ -12,11 +12,12 @@ import (
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	"github.com/faustbrian/go-oauth-server/device"
 	ratelimit "github.com/faustbrian/go-rate-limit/v2"
 )
 
-func deviceAuthorizationFixture(t *testing.T) (http.Handler, *device.Service, *protocolRate, *rateBackend) {
+func deviceAuthorizationFixture(t *testing.T) (http.Handler, *device.Service, *transport.Rate, *rateBackend) {
 	t.Helper()
 	c := consentConfig(t)
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -136,10 +137,10 @@ func TestDeviceAuthorizationUsesIsolatedProtocolIPBudget(t *testing.T) {
 		}
 	}
 	facts := rateFacts(t, "198.51.100.7", "")
-	if _, err := rate.admitIP(t.Context(), facts, "token"); err != nil {
+	if _, err := rate.AdmitIP(t.Context(), facts, "token"); err != nil {
 		t.Fatal("device issuance consumed workload token budget", err)
 	}
-	if _, err := rate.admitIP(t.Context(), facts, "introspect"); err != nil {
+	if _, err := rate.AdmitIP(t.Context(), facts, "introspect"); err != nil {
 		t.Fatal("device issuance consumed introspection budget", err)
 	}
 }
@@ -175,7 +176,7 @@ func TestDeviceAuthorizationConstructionRejectsUnselectedOrInexactNativeOwners(t
 		issuer   string
 		network  *identityhttp.NetworkResolver
 		decoder  *identityhttp.RequestDecoder
-		rate     *protocolRate
+		rate     *transport.Rate
 	}{
 		{nil, c.Now, time.Second, string(c.Origin), network, decoder, rate},
 		{disabled, c.Now, time.Second, string(c.Origin), network, decoder, rate},

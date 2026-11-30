@@ -8,6 +8,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
 )
@@ -18,11 +19,11 @@ func rejectDevice(w http.ResponseWriter, r *http.Request, err error) {
 		device.ErrAccessDenied, device.ErrExpiredToken,
 	} {
 		if errors.Is(err, condition) {
-			reject(w, r, protocolFailure{status: 400, code: string(condition)})
+			transport.Reject(w, r, transport.Failure{Status: 400, Code: string(condition)})
 			return
 		}
 	}
-	reject(w, r, err)
+	transport.Reject(w, r, err)
 }
 
 func freshDeviceCompletion(completion oauth.Completion) bool {
@@ -31,7 +32,7 @@ func freshDeviceCompletion(completion oauth.Completion) bool {
 
 func writeDeviceAuthorization(w http.ResponseWriter, r *http.Request, now time.Time, out device.Authorization, err error) {
 	if r == nil || r.Context().Err() != nil || now.IsZero() {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if err != nil {
@@ -39,17 +40,17 @@ func writeDeviceAuthorization(w http.ResponseWriter, r *http.Request, now time.T
 		return
 	}
 	if !freshDeviceCompletion(out.Completion) || !now.Before(out.ExpiresAt) || out.DeviceCode == (oauth.Token{}) {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	// The selected device PollPolicy projects integral 5..60 second intervals;
 	// HTTP reports that native value without creating a polling policy of its own.
 	if out.Interval < 5*time.Second || out.Interval > 60*time.Second || out.Interval%time.Second != 0 {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if out.UserCode == "" || len(out.UserCode) > 128 || out.VerificationURI == "" || len(out.VerificationURI) > 2048 || out.VerificationURIComplete == "" || len(out.VerificationURIComplete) > 2048 {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	response := struct {
@@ -68,28 +69,28 @@ func writeDeviceAuthorization(w http.ResponseWriter, r *http.Request, now time.T
 	// canonical device bearer adds exactly 43 unescaped JSON bytes (Token).
 	body, encodeErr := json.Marshal(response)
 	if encodeErr != nil || len(body) > 16384-43 {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if r.Context().Err() != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	response.DeviceCode, err = out.DeviceCode.Reveal()
 	if err != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if r.Context().Err() != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
-	writeJSON(w, 200, response)
+	transport.WriteJSON(w, 200, response)
 }
 
 func writeDevicePoll(w http.ResponseWriter, r *http.Request, now time.Time, out device.PollResult, err error) {
 	if r == nil || r.Context().Err() != nil || now.IsZero() {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if err != nil {
@@ -98,15 +99,15 @@ func writeDevicePoll(w http.ResponseWriter, r *http.Request, now time.Time, out 
 	}
 	tokens := out.Tokens
 	if !freshDeviceCompletion(out.Completion) || tokens.Outcome != identity.CommitOutcomeCommitted || tokens.Replayed || tokens.CommandID != out.Completion.CommandID || !now.Before(tokens.ExpiresAt) {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if tokens.AccessToken == (oauth.Token{}) || tokens.IDToken != (oauth.IDToken{}) || tokens.IssuedTokenType != "" {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if _, err := oauth.NewScopeCatalog(tokens.Scopes); err != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	response := struct {
@@ -117,24 +118,24 @@ func writeDevicePoll(w http.ResponseWriter, r *http.Request, now time.Time, out 
 		RefreshToken string `json:"refresh_token,omitempty"`
 	}{TokenType: "Bearer", ExpiresIn: int64(tokens.ExpiresAt.Sub(now) / time.Second), Scope: strings.Join(tokens.Scopes, " ")}
 	if r.Context().Err() != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	response.AccessToken, err = tokens.AccessToken.Reveal()
 	if err != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
 	if tokens.RefreshToken != (oauth.Token{}) {
 		response.RefreshToken, err = tokens.RefreshToken.Reveal()
 		if err != nil {
-			reject(w, r, oauth.ErrUnavailable)
+			transport.Reject(w, r, oauth.ErrUnavailable)
 			return
 		}
 	}
 	if r.Context().Err() != nil {
-		reject(w, r, oauth.ErrUnavailable)
+		transport.Reject(w, r, oauth.ErrUnavailable)
 		return
 	}
-	writeJSON(w, 200, response)
+	transport.WriteJSON(w, 200, response)
 }

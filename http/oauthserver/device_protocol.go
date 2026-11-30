@@ -6,6 +6,7 @@ import (
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
 )
@@ -14,8 +15,8 @@ import (
 // service and existing HTTP owners. Registration, discovery and token-grant
 // selection remain composition responsibilities. It owns neither resources nor
 // a second client-authentication or device-issuance implementation.
-func newDeviceAuthorizationHandler(service *device.Service, now func() time.Time, duration time.Duration, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *protocolRate) (http.Handler, error) {
-	if !service.Enabled() || now == nil || duration < time.Millisecond || duration > 30*time.Second || network == nil || decoder == nil || rate == nil || rate.service == nil || rate.issuer != issuer {
+func newDeviceAuthorizationHandler(service *device.Service, now func() time.Time, duration time.Duration, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *transport.Rate) (http.Handler, error) {
+	if !service.Enabled() || now == nil || duration < time.Millisecond || duration > 30*time.Second || network == nil || decoder == nil || !rate.ValidIssuer(issuer) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if _, err := oauth.NewIssuer(issuer); err != nil {
@@ -29,10 +30,10 @@ func newDeviceAuthorizationHandler(service *device.Service, now func() time.Time
 		Decode: func(r *http.Request) (device.DeviceRequest, error) {
 			var zero device.DeviceRequest
 			if r == nil || r.URL == nil || r.URL.Path != "/oauth2/device_authorization" || r.URL.RawPath != "" {
-				return zero, protocolFailure{status: 404, code: "invalid_request"}
+				return zero, transport.Failure{Status: 404, Code: "invalid_request"}
 			}
 			if r.Method != http.MethodPost {
-				return zero, protocolFailure{status: 405, code: "invalid_request"}
+				return zero, transport.Failure{Status: 405, Code: "invalid_request"}
 			}
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil || r.URL.Fragment != "" || len(r.Trailer) != 0 {
 				return zero, device.ErrInvalidRequest
@@ -42,13 +43,13 @@ func newDeviceAuthorizationHandler(service *device.Service, now func() time.Time
 			}
 			facts, err := network.Resolve(r)
 			if err != nil || facts.Scheme() != "https" || facts.Origin() != issuer {
-				return zero, protocolFailure{status: 421, code: "invalid_request"}
+				return zero, transport.Failure{Status: 421, Code: "invalid_request"}
 			}
 			// The catalog's rate.protocol IP policy applies before parsing or
 			// client admission. Its distinct key kind prevents device issuance
 			// from consuming workload-token or introspection/revocation budgets.
-			if retry, err := rate.admit(r.Context(), rate.protocolIP, "device-authorization-ip", facts.ClientIP().String()); err != nil {
-				return zero, rateFailure(retry, err)
+			if retry, err := rate.AdmitDeviceAuthorization(r.Context(), facts.ClientIP().String()); err != nil {
+				return zero, transport.RateFailure(retry, err)
 			}
 			var authorization []string
 			for name, values := range r.Header {

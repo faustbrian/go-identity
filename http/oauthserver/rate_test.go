@@ -11,6 +11,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	ratelimit "github.com/faustbrian/go-rate-limit/v2"
 	"github.com/faustbrian/go-rate-limit/v2/memory"
 )
@@ -35,7 +36,7 @@ func (b *rateBackend) AdmitStrict(ctx context.Context, r ratelimit.Request) (rat
 	return b.Store.AdmitStrict(ctx, r)
 }
 
-func rateFixture(t *testing.T) (*protocolRate, *rateBackend) {
+func rateFixture(t *testing.T) (*transport.Rate, *rateBackend) {
 	t.Helper()
 	store, err := memory.New(memory.Options{MaxKeys: 4096, Shards: 1, RejectOnCapacity: true})
 	if err != nil {
@@ -43,7 +44,7 @@ func rateFixture(t *testing.T) (*protocolRate, *rateBackend) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	backend := &rateBackend{Store: store}
-	l, err := newProtocolRate(RateConfig{Shared: backend, Namespace: "oauth-test", Now: func() time.Time { return time.Unix(1800000000, 0) }, MaximumDuration: time.Second}, "https://issuer.example")
+	l, err := transport.NewRate(transport.RateConfig{Shared: backend, Namespace: "oauth-test", Now: func() time.Time { return time.Unix(1800000000, 0) }, MaximumDuration: time.Second}, "https://issuer.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestProtocolRateTokenIPAndAuthenticatedClientBudgets(t *testing.T) {
 	l, _ := rateFixture(t)
 	f := rateFacts(t, "198.51.100.1", "")
 	for i := range 121 {
-		retry, err := l.admitIP(context.Background(), f, "token")
+		retry, err := l.AdmitIP(context.Background(), f, "token")
 		if i < 120 && err != nil || i == 120 && (!errors.Is(err, identityhttp.ErrRateLimited) || retry < time.Second) {
 			t.Fatal("token IP budget", i, err)
 		}
@@ -84,12 +85,12 @@ func TestProtocolRateTokenIPAndAuthenticatedClientBudgets(t *testing.T) {
 	l, _ = rateFixture(t)
 	for i := range 61 {
 		f = rateFacts(t, fmt.Sprintf("198.51.100.%d", i+1), "")
-		retry, err := l.admitClient(context.Background(), f, "token", "authenticated-client")
+		retry, err := l.AdmitClient(context.Background(), f, "token", "authenticated-client")
 		if i < 60 && err != nil || i == 60 && (!errors.Is(err, identityhttp.ErrRateLimited) || retry < time.Second) {
 			t.Fatal("token client budget", i, err)
 		}
 	}
-	if _, err := l.admitClient(context.Background(), f, "token", "other-authenticated-client"); err != nil {
+	if _, err := l.AdmitClient(context.Background(), f, "token", "other-authenticated-client"); err != nil {
 		t.Fatal("one client's budget exhausted another", err)
 	}
 }
@@ -99,19 +100,19 @@ func TestProtocolRateIntrospectionAndRevocationShareBudgets(t *testing.T) {
 	f := rateFacts(t, "198.51.100.2", "")
 	for i := range 241 {
 		action := []string{"introspect", "revoke"}[i%2]
-		_, err := l.admitIP(context.Background(), f, action)
+		_, err := l.AdmitIP(context.Background(), f, action)
 		if i < 240 && err != nil || i == 240 && !errors.Is(err, identityhttp.ErrRateLimited) {
 			t.Fatal("shared protocol IP budget", i, err)
 		}
 	}
 	l, _ = rateFixture(t)
 	for i := range 121 {
-		_, err := l.admitClient(context.Background(), f, []string{"introspect", "revoke"}[i%2], "authenticated-client")
+		_, err := l.AdmitClient(context.Background(), f, []string{"introspect", "revoke"}[i%2], "authenticated-client")
 		if i < 120 && err != nil || i == 120 && !errors.Is(err, identityhttp.ErrRateLimited) {
 			t.Fatal("shared protocol client budget", i, err)
 		}
 	}
-	if _, err := l.admitClient(context.Background(), f, "token", "authenticated-client"); err != nil {
+	if _, err := l.AdmitClient(context.Background(), f, "token", "authenticated-client"); err != nil {
 		t.Fatal("protocol admission consumed token policy", err)
 	}
 }
@@ -120,30 +121,30 @@ func TestProtocolRateTenantScopeAndFailClosed(t *testing.T) {
 	l, backend := rateFixture(t)
 	f := rateFacts(t, "198.51.100.3", "tenant-a")
 	for i := range 601 {
-		_, err := l.admitClient(context.Background(), f, "introspect", fmt.Sprintf("client-%d", i))
+		_, err := l.AdmitClient(context.Background(), f, "introspect", fmt.Sprintf("client-%d", i))
 		if i < 600 && err != nil || i == 600 && !errors.Is(err, identityhttp.ErrRateLimited) {
 			t.Fatal("issuer tenant budget", i, err)
 		}
 	}
-	if _, err := l.admitClient(context.Background(), rateFacts(t, "198.51.100.3", "tenant-b"), "introspect", "client-new"); err != nil {
+	if _, err := l.AdmitClient(context.Background(), rateFacts(t, "198.51.100.3", "tenant-b"), "introspect", "client-new"); err != nil {
 		t.Fatal("tenant budget crossed tenant scope", err)
 	}
 	for _, mode := range []error{ratelimit.ErrUnavailable, ratelimit.UnknownOutcome(nil)} {
 		backend.err = mode
-		if _, err := l.admitIP(context.Background(), f, "token"); !errors.Is(err, identityhttp.ErrRateUnavailable) {
+		if _, err := l.AdmitIP(context.Background(), f, "token"); !errors.Is(err, identityhttp.ErrRateUnavailable) {
 			t.Fatal("unavailable rate authority did not fail closed", err)
 		}
 	}
 	backend.err = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := l.admitIP(ctx, f, "token"); !errors.Is(err, context.Canceled) {
+	if _, err := l.AdmitIP(ctx, f, "token"); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled admission lost context", err)
 	}
-	if _, err := l.admitIP(context.Background(), identityhttp.NetworkFacts{}, "token"); !errors.Is(err, identityhttp.ErrInvalidInput) {
+	if _, err := l.AdmitIP(context.Background(), identityhttp.NetworkFacts{}, "token"); !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("untrusted network facts admitted", err)
 	}
-	if _, err := l.admitIP(context.Background(), f, "unknown"); !errors.Is(err, identityhttp.ErrInvalidInput) {
+	if _, err := l.AdmitIP(context.Background(), f, "unknown"); !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("unknown protocol policy admitted", err)
 	}
 }

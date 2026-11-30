@@ -11,6 +11,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
 	openapi "github.com/faustbrian/go-openapi/v2"
@@ -85,7 +86,7 @@ func TestDeviceWireValidatesActualConsentProjectionsAndDenials(t *testing.T) {
 			assertDeviceResponse(t, w, 200, map[string]any{"state": "denied", "completion": map[string]any{"outcome": "committed", "replayed": true}})
 			deviceWireResponse(t, wire, w)
 		}
-		for _, failure := range []error{device.ErrAccessDenied, device.ErrUnavailable, protocolFailure{status: 403, code: "origin_or_csrf_denied"}} {
+		for _, failure := range []error{device.ErrAccessDenied, device.ErrUnavailable, transport.Failure{Status: 403, Code: "origin_or_csrf_denied"}} {
 			w = httptest.NewRecorder()
 			rejectDevice(w, r, failure)
 			deviceWireResponse(t, wire, w)
@@ -110,7 +111,7 @@ func TestDeviceWireValidatesActualProtocolCodeAndTokenProjections(t *testing.T) 
 			writeDevicePoll(w, r, now, deviceResponsePollResult(t, now, refresh), nil)
 			deviceWireResponse(t, wire, w)
 		}
-		for _, failure := range []error{device.ErrAuthorizationPending, device.ErrSlowDown, device.ErrExpiredToken, device.ErrAccessDenied, oauth.ErrInvalidClient, protocolFailure{status: 429, code: "temporarily_unavailable", retry: time.Second}} {
+		for _, failure := range []error{device.ErrAuthorizationPending, device.ErrSlowDown, device.ErrExpiredToken, device.ErrAccessDenied, oauth.ErrInvalidClient, transport.Failure{Status: 429, Code: "temporarily_unavailable", Retry: time.Second}} {
 			w = httptest.NewRecorder()
 			rejectDevice(w, r, failure)
 			deviceWireResponse(t, wire, w)

@@ -14,6 +14,8 @@
     {"module_directory":"oauth/postgres","directory":".","name":"postgres","import_path":"github.com/faustbrian/go-identity/oauth/postgres","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
     {"module_directory":"oauth","directory":".","name":"oauth","import_path":"github.com/faustbrian/go-identity/oauth","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
     {"module_directory":"http/oauthserver","directory":".","name":"oauthserverhttp","import_path":"github.com/faustbrian/go-identity/http/oauthserver","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+    {"module_directory":"http/oauthserver","directory":"base","name":"oauthserverbase","import_path":"github.com/faustbrian/go-identity/http/oauthserver/base","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+    {"module_directory":"http/oauthserver","directory":"internal/transport","name":"transport","import_path":"github.com/faustbrian/go-identity/http/oauthserver/internal/transport","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
     {
       "module_directory": "http/apikey",
       "directory": ".",

@@ -1,0 +1,69 @@
+// Package oauthserverbase composes opt-in OAuth workload token, introspection
+// and revocation endpoints without linking the optional device implementation.
+// Native OAuth services retain credential, grant, authority and storage ownership.
+package oauthserverbase
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
+	oauth "github.com/faustbrian/go-oauth-server"
+	ratelimit "github.com/faustbrian/go-rate-limit/v2"
+)
+
+// FeatureConfig borrows the native OAuth service, strong rate store and prompt
+// concurrent clock for the lifetime of its handlers. Network is copied; earlier
+// request deadlines win over MaximumDuration (1ms..30s). Native RFC8414
+// configuration supplies trusted issuer/endpoint availability without storage IO.
+// Each route is independently opt-in; Token selects Basic client_credentials.
+// Workload exchange requires its explicit constructor. No device, discovery,
+// password, session or other grant endpoints are implicitly selected.
+// Constructors start no goroutines and own none of the borrowed resources.
+type FeatureConfig struct {
+	Service                   *oauth.Service
+	Token, Introspect, Revoke bool
+	Network                   identityhttp.NetworkConfig
+	Rate                      RateConfig
+	Now                       func() time.Time
+	MaximumDuration           time.Duration
+}
+
+// Format redacts the borrowed configuration and credential-bearing service.
+func (FeatureConfig) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "oauthserverbase.FeatureConfig(redacted)")
+}
+
+// RateConfig borrows one concurrency-safe strong rate backend and a prompt,
+// trusted concurrent clock. Namespace is immutable deployment rate identity;
+// changing it resets budgets. MaximumDuration is 1ms..2s. There is no local
+// fallback, background work or ownership of the borrowed store.
+type RateConfig struct {
+	Shared          ratelimit.StrictBackend
+	Namespace       string
+	Now             func() time.Time
+	MaximumDuration time.Duration
+}
+
+// NewFeature freezes ordinary workload operations and their OpenAPI projection.
+// Missing or incompatible selected dependencies return no partial feature.
+// It performs no client authentication, admission, network or database IO.
+func NewFeature(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeature(ctx, transportConfig(c))
+}
+
+// NewFeatureWithWorkloadExchange explicitly selects restricted RFC8693 workload
+// access-token exchange on the Basic token route. Token and native workload
+// exchange must both be enabled. Human, API-key, device and private exchange
+// remain unselected, including on a mixed native issuer.
+func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithWorkloadExchange(ctx, transportConfig(c))
+}
+
+func transportConfig(c FeatureConfig) transport.FeatureConfig {
+	return transport.FeatureConfig{Service: c.Service, Token: c.Token, Introspect: c.Introspect, Revoke: c.Revoke,
+		Network: c.Network, Rate: transport.RateConfig(c.Rate), Now: c.Now, MaximumDuration: c.MaximumDuration}
+}

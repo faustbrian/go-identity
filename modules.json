@@ -692,6 +692,30 @@
           "coverage_required": true,
           "build_required": true,
           "build_tags": []
+        },
+        {
+          "module_directory": "http/oauthserver",
+          "directory": "base",
+          "name": "oauthserverbase",
+          "import_path": "github.com/faustbrian/go-identity/http/oauthserver/base",
+          "kind": "public",
+          "production": true,
+          "executable": true,
+          "coverage_required": true,
+          "build_required": true,
+          "build_tags": []
+        },
+        {
+          "module_directory": "http/oauthserver",
+          "directory": "internal/transport",
+          "name": "transport",
+          "import_path": "github.com/faustbrian/go-identity/http/oauthserver/internal/transport",
+          "kind": "internal",
+          "production": true,
+          "executable": true,
+          "coverage_required": true,
+          "build_required": true,
+          "build_tags": []
         }
       ],
       "purpose": "Opt-in confidential-workload OAuth token, introspection and revocation HTTP using native authority and shared rate policy.",
@@ -750,10 +774,12 @@
         ],
         "public_package_identifier": "oauthserverhttp",
         "primary_entry_packages": [
-          "github.com/faustbrian/go-identity/http/oauthserver"
+          "github.com/faustbrian/go-identity/http/oauthserver",
+          "github.com/faustbrian/go-identity/http/oauthserver/base"
         ],
         "package_selection": {
-          "github.com/faustbrian/go-identity/http/oauthserver": "Explicit client_credentials, owning-client introspection and revocation through the configured native OAuth owner."
+          "github.com/faustbrian/go-identity/http/oauthserver": "Existing workload and explicitly selected device transports through configured native owners.",
+          "github.com/faustbrian/go-identity/http/oauthserver/base": "Selected workload, exchange, introspection and revocation transport without a compiled device implementation."
         },
         "lifecycle_status": "active",
         "maturity": "experimental",

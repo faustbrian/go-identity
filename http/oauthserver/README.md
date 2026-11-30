@@ -10,6 +10,13 @@ unfinished.
 
 ## Selected endpoints
 
+For an application that does not use device authorization, import
+`github.com/faustbrian/go-identity/http/oauthserver/base`. That package uses the
+same ordinary handlers and rate policy without importing the device
+implementation. Its workload constructors do not select device routes or
+advertise the grant. Applications that already use `http/oauthserver` can keep
+their existing import and configuration, including device authorization.
+
 - `Token`: `POST /oauth2/token`, confidential `client_credentials` only.
 - `Introspect`: `POST /oauth2/introspect`, owning-client RFC 7662 disclosure.
 - `Revoke`: `POST /oauth2/revoke`, owning-client RFC 7009 revocation.

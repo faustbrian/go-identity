@@ -1,4 +1,4 @@
-package oauthserverhttp
+package transport
 
 import (
 	"encoding/json"
@@ -8,11 +8,8 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 )
 
-func operationWire(action string, first bool) *identityhttp.WireOperation {
-	return operationWireSelected(action, first, credentialsGrantProfile)
-}
-
-func operationWireSelected(action string, first bool, profile tokenGrantProfile) *identityhttp.WireOperation {
+// OperationWire projects only the explicitly selected ordinary grant profile.
+func OperationWire(action string, first bool, profile TokenGrantProfile) *identityhttp.WireOperation {
 	text := func(maximum int) any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": maximum}
 	}
@@ -21,7 +18,7 @@ func operationWireSelected(action string, first bool, profile tokenGrantProfile)
 	}
 	request := object([]string{"token"}, map[string]any{"token": text(2048), "token_type_hint": text(128)})
 	result := any(nil)
-	selectedExchange := action == "token" && profile == workloadExchangeGrantProfile
+	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})

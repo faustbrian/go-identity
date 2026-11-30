@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	"github.com/faustbrian/go-oauth-server/device"
 )
 
@@ -123,7 +124,7 @@ func deviceAuthorizationWire(first bool) *identityhttp.WireOperation {
 		"responses":   deviceWireResponses(success, "POST", false),
 	}
 	data, _ := json.Marshal(definition)
-	return &identityhttp.WireOperation{Definition: data, SecuritySchemes: operationWire("token", first).SecuritySchemes}
+	return &identityhttp.WireOperation{Definition: data, SecuritySchemes: transport.OperationWire("token", first, transport.CredentialsGrantProfile).SecuritySchemes}
 }
 
 // deviceClientForm retains the native parser's public-none/Basic distinction
@@ -160,9 +161,9 @@ func deviceClientForm(poll, public bool) map[string]any {
 // tokenWireWithDevice extends the existing token definition only when device
 // polling is selected. The ordinary workload-only definition remains untouched.
 func tokenWireWithDevice(workload, first bool) *identityhttp.WireOperation {
-	wire := operationWire("token", first)
+	wire := transport.OperationWire("token", first, transport.CredentialsGrantProfile)
 	var definition map[string]any
-	_ = json.Unmarshal(wire.Definition, &definition) // operationWire emits only the known static object above.
+	_ = json.Unmarshal(wire.Definition, &definition) // The shared wire owner emits a known static object.
 	requestMedia := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/x-www-form-urlencoded"].(map[string]any)
 	requests := []any{deviceClientForm(true, true), deviceClientForm(true, false)}
 	if workload {

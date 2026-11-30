@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `http/oauthserver/base` for applications that need the selected workload
+  routes without compiling the device implementation. The existing import and
+  device constructors remain supported.
+
 - Opt into workload-only RFC 8693 on the existing Basic token path. Only
   the selected access-token grant uses the standard issued-token-type field.
 

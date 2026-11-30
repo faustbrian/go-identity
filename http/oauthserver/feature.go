@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
 	"github.com/faustbrian/go-identity/session"
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
@@ -50,7 +48,7 @@ func (FeatureConfig) Format(s fmt.State, _ rune) {
 // incompatible selected dependencies return no partial feature. It performs no
 // client authentication, admission, network or database IO.
 func NewFeature(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
-	return newWorkloadFeature(ctx, c, credentialsGrantProfile)
+	return transport.NewFeature(ctx, transportConfig(c))
 }
 
 // NewFeatureWithWorkloadExchange selects the restricted RFC 8693 workload
@@ -59,18 +57,7 @@ func NewFeature(ctx context.Context, c FeatureConfig) (identityhttp.Feature, err
 // private exchange are not selected even on a mixed native issuer. The
 // default constructor remains client-credentials only.
 func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
-	if !c.Token || !c.Service.WorkloadExchangeEnabled() {
-		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
-	}
-	return newWorkloadFeature(ctx, c, workloadExchangeGrantProfile)
-}
-
-func newWorkloadFeature(ctx context.Context, c FeatureConfig, profile tokenGrantProfile) (identityhttp.Feature, error) {
-	features, err := newFeatures(ctx, c, nil, profile)
-	if err != nil {
-		return identityhttp.Feature{}, err
-	}
-	return features[0], nil
+	return transport.NewFeatureWithWorkloadExchange(ctx, transportConfig(c))
 }
 
 // DeviceFeatureConfig selects device authorization, native session consent,
@@ -94,105 +81,10 @@ func NewFeaturesWithDevice(ctx context.Context, c FeatureConfig, selected Device
 	if !selected.Service.Enabled() {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	return newFeatures(ctx, c, &selected, credentialsGrantProfile)
+	return transport.NewFeatures(ctx, transportConfig(c), deviceSelection{config: c, selected: selected}, transport.CredentialsGrantProfile)
 }
 
-type tokenGrantProfile uint8
-
-const (
-	credentialsGrantProfile tokenGrantProfile = iota
-	workloadExchangeGrantProfile
-)
-
-func newFeatures(ctx context.Context, c FeatureConfig, selected *DeviceFeatureConfig, profile tokenGrantProfile) ([]identityhttp.Feature, error) {
-	invalid := identityhttp.ErrInvalidInput
-	if ctx == nil || c.Service == nil || selected == nil && !c.Token && !c.Introspect && !c.Revoke || c.Now == nil ||
-		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
-		return nil, invalid
-	}
-	metadata, err := c.Service.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})
-	if err != nil {
-		return nil, invalid
-	}
-	m := metadata.Metadata
-	issuerURL, err := url.Parse(m.Issuer)
-	if err != nil {
-		return nil, invalid
-	}
-	issuerHost := issuerURL.Hostname()
-	if strings.Contains(issuerHost, ":") {
-		issuerHost = "[" + issuerHost + "]"
-	}
-	hostSelected := slices.Contains(c.Network.PublicHosts, issuerHost)
-	for _, binding := range c.Network.TenantHosts {
-		hostSelected = hostSelected || binding.Host == issuerHost
-	}
-	if !hostSelected {
-		return nil, invalid
-	}
-	tokenSelected := c.Token || selected != nil
-	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
-		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || c.Token && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
-		profile == workloadExchangeGrantProfile && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
-		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
-		return nil, invalid
-	}
-	network, err := identityhttp.NewNetworkResolver(c.Network)
-	if err != nil {
-		return nil, err
-	}
-	decoder, err := identityhttp.NewRequestDecoder(c.Network.Limits)
-	if err != nil {
-		return nil, err
-	}
-	rate, err := newProtocolRate(c.Rate, m.Issuer)
-	if err != nil {
-		return nil, err
-	}
-	var ops []identityhttp.OperationDescriptor
-	for _, route := range []struct {
-		action string
-		on     bool
-	}{{"token", tokenSelected}, {"introspect", c.Introspect}, {"revoke", c.Revoke}} {
-		if !route.on {
-			continue
-		}
-		var selectedToken *device.Service
-		if route.action == "token" && selected != nil {
-			selectedToken = selected.Service
-		}
-		h, err := newProtocolHandler(c, route.action, m.Issuer, network, decoder, rate, selectedToken, profile)
-		if err != nil {
-			return nil, err
-		}
-		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "oauth-server", OperationID: "identity.oauth-server." + route.action, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384})
-		if err != nil {
-			return nil, err
-		}
-		if selectedToken != nil {
-			op.Wire = tokenWireWithDevice(c.Token, len(ops) == 0)
-		} else {
-			op.Wire = operationWireSelected(route.action, len(ops) == 0, profile)
-		}
-		ops = append(ops, op)
-	}
-	issuer, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server", Operations: ops})
-	if err != nil {
-		return nil, err
-	}
-	if selected == nil {
-		return []identityhttp.Feature{issuer}, nil
-	}
-	browser := DeviceConsentConfig{Service: selected.Service, SessionCookie: selected.SessionCookie,
-		Origin: identityhttp.Origin(m.Issuer), Network: c.Network, Now: c.Now, MaximumDuration: c.MaximumDuration}
-	deviceFeature, err := newDeviceFeature(browser, network, decoder, rate)
-	if err != nil {
-		return nil, err
-	}
-	return []identityhttp.Feature{issuer, deviceFeature}, nil
-}
-
-func newDeviceFeature(browser DeviceConsentConfig, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *protocolRate) (identityhttp.Feature, error) {
+func newDeviceFeature(browser DeviceConsentConfig, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *transport.Rate) (identityhttp.Feature, error) {
 	const owner = "oauth-server/device"
 	operations := make([]identityhttp.OperationDescriptor, 0, 4)
 	for _, action := range []string{"device-authorize", "device-inspect", "device-approve", "device-deny"} {
