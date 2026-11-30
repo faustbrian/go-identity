@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep pending managed SCIM connections readable over HTTPS after native
+  mapping disposition without restoring provisioning or changing delete replay.
+
 - Compose opt-in one-use CAPTCHA for email/password signup, using the existing
   velocity graph, HIBP screening and native verification delivery.
 
