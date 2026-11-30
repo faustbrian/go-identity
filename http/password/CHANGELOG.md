@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into bounded `Accept-Language` selection for email password reset.
+  This does not change the public enumeration-safe acknowledgement.
+
 - Opt into a required write-only `captchaToken` for email/password signup.
   The handler borrows the exact bounded value for the selected native owner;
   it performs no provider verification. Unselected and username routes stay

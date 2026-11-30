@@ -59,6 +59,9 @@ type resetRequestRuntime struct {
 func (s *ResetService) newRequestRuntime(c ResetRequestConfig) (*resetRequestRuntime, error) {
 	base := s.config()
 	d := c.Delivery
+	if validateSignupDeliveryLocalePolicy(d) != nil {
+		return nil, password.ErrPasswordWork
+	}
 	if c.Lifetime <= 0 || c.Lifetime > base.Profile.MaximumLifetime || c.Lifetime%time.Second != 0 || c.RequestKeys.Policy.PolicyVersion != base.Coordinator.AdmissionPolicy.PolicyVersion || d.Owner == nil || d.Renderer == nil || d.Resolver == nil || d.Resolver != base.Issuer.Crypto.Resolver || d.TemplateVersion == 0 || d.ProviderVersion == 0 || d.ScopeKey == ([32]byte{}) || !reauthenticationText(d.TemplateID, 128) || len(d.Locales) == 0 || len(d.Locales) > 16 || d.Timeout <= 0 || d.Timeout > 5*time.Second || !signinURLs([]string{d.Endpoint}, false) {
 		return nil, password.ErrPasswordWork
 	}
@@ -84,6 +87,10 @@ func (s *ResetService) newRequestRuntime(c ResetRequestConfig) (*resetRequestRun
 	}
 	profile := sha256.Sum256(frame)
 	clear(frame)
+	profile, err = resetRequestDeliveryLocaleProfile(profile, d)
+	if err != nil {
+		return nil, err
+	}
 	r := &resetRequestRuntime{config: c, custody: custody, profile: profile, delivery: resetRequestDeliveryPreparation{issuer: s.issuer, codec: codec, profile: s.profile, owner: d.Owner, renderer: d.Renderer, resolver: d.Resolver, endpoint: d.Endpoint, template: d.TemplateID, templateVersion: d.TemplateVersion, providerVersion: d.ProviderVersion, locales: slices.Clone(d.Locales), scopeKey: d.ScopeKey, timeout: d.Timeout}}
 	if _, _, err = s.requestCoordinator(&resetRequestPhase{service: s, runtime: r}); err != nil {
 		return nil, err
@@ -118,6 +125,10 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 	if ctx == nil || s == nil || s.request == nil || r.Validate() != nil {
 		return out, password.ErrPasswordWork
 	}
+	if validateSignupDeliveryLocales(r.DeliveryLocales, s.request.config.Delivery) != nil {
+		return out, password.ErrPasswordWork
+	}
+	r.DeliveryLocales = slices.Clone(r.DeliveryLocales)
 	ctx, stop := context.WithTimeout(ctx, s.config().Repository.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -137,22 +148,12 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 	if err != nil {
 		return out, password.ErrPasswordWork
 	}
-	// Complete raw intent enters only a keyed digest, never journal metadata.
-	frame, err := json.Marshal(struct {
-		Profile                                       [32]byte
-		Tenant                                        identity.TenantID
-		Command                                       identity.CommandID
-		Identifier, Callback, Origin, Network, Device string
-	}{s.request.profile, r.TenantID, r.CommandID, string(r.Identifier), r.CallbackURL, r.Origin, r.Network, r.Device})
-	if err != nil {
-		return out, password.ErrPasswordWork
-	}
-	defer clear(frame)
 	key := s.config().IdentifierKey
-	mac := hmac.New(sha256.New, key[:])
-	mac.Write([]byte("identity-password-reset-request-input-v1\x00"))
-	mac.Write(frame)
-	fields := []identity.FeatureField{{Name: "request.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(mac.Sum(nil))}}, {Name: "request.configuration", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(s.request.profile[:])}}}
+	// Complete raw intent enters only a keyed digest, never journal metadata.
+	fields, err := s.request.intentFields(r, key)
+	if err != nil {
+		return out, err
+	}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
 		return out, err
@@ -179,7 +180,7 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 	if err != nil {
 		return out, err
 	}
-	mac = hmac.New(sha256.New, key[:])
+	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte("identity-password-reset-request-counter-v1\x00" + string(r.TenantID) + "\x00" + p.canonical))
 	p.subject = risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: hex.EncodeToString(mac.Sum(nil))}
 	plan, err := p.plan(time.Now().UTC(), false)

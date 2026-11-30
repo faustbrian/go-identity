@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into request-selected email reset templates. The original keyed request
+  binds its effective locale order; exact replay preserves the prepared
+  delivery without rendering or sending again. SMS and default behavior stay unchanged.
+
 - Select native CAPTCHA for email/password signup. Verify through the configured
   provider only in the original started generation; bind consumption to the
   same transaction as signup and never verify again on original replay. Install

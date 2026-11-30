@@ -238,6 +238,9 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 			}
 		})
 	}
+	t.Run("request-selected email delivery locales", func(t *testing.T) {
+		testResetRequestLocales(t, ctx, service, keys, mail, mailCrypto, r)
+	})
 	t.Run("audit rollback", func(t *testing.T) {
 		failed := r
 		failed.CommandID, _ = identity.NewCommandID()

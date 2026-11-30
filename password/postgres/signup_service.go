@@ -61,11 +61,11 @@ type SignupDeliveryConfig struct {
 	TemplateVersion      uint32
 	ProviderVersion      uint64
 	Locales              []string
-	// RequestLocales explicitly permits SignupRequest.DeliveryLocales for
-	// password signup. Locales then also declares the immutable canonical
-	// supported allowlist (eight entries, 35 bytes each). Empty request selection
-	// still uses the static Locales chain. Retain the old disabled service profile
-	// for its original prepared-input recovery; enabled custody is distinct.
+	// RequestLocales permits effective delivery locales for email password
+	// signup or email password reset. Locales then also declares the canonical
+	// supported allowlist (eight entries, 35 bytes each). Empty selection uses
+	// the configured chain. Retain the disabled profile for original recovery;
+	// enabling negotiation changes the custody profile. It does not select SMS.
 	RequestLocales bool
 	ScopeKey       [32]byte
 	Timeout        time.Duration

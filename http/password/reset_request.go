@@ -46,6 +46,16 @@ type ResetRequestConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// DeliveryLocales opts into Accept-Language for reset email templates only.
+	// Nil leaves the header ignored and uses the native configured chain.
+	DeliveryLocales *ResetDeliveryLocaleConfig
+}
+
+// ResetDeliveryLocaleConfig selects an immutable set of supported email
+// template locales. It must match the native reset request delivery profile.
+type ResetDeliveryLocaleConfig struct {
+	SupportedLocales []string
+	DefaultLocale    string
 }
 
 // Format redacts borrowed runtime configuration.
@@ -178,6 +188,13 @@ func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp
 	if e != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var deliveryLocale *deliveryLocaleSelector
+	if locales := c.DeliveryLocales; locales != nil {
+		deliveryLocale, e = newDeliveryLocaleSelector(locales.SupportedLocales, locales.DefaultLocale)
+		if e != nil {
+			return nil, e
+		}
+	}
 	caller := func(tenant identity.TenantID, correlation string) authorization.DecisionContext {
 		return authorization.DecisionContext{CorrelationID: correlation, PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Action: "identity.password.reset-request", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.reset-request"}}}
 	}
@@ -271,8 +288,12 @@ func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp
 			if err != nil {
 				return s, identityhttp.ErrUnavailable
 			}
+			locales, err := deliveryLocale.selectLocales(r.Header)
+			if err != nil {
+				return s, err
+			}
 			s.facts = facts
-			s.request = password.ResetRequestRequest{TenantID: facts.TenantID(), CommandID: id, Identifier: identifierInput, CallbackURL: callback, IdempotencyKey: key, Caller: caller(facts.TenantID(), string(correlation)), Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: s.device.DeviceID()}
+			s.request = password.ResetRequestRequest{TenantID: facts.TenantID(), CommandID: id, Identifier: identifierInput, CallbackURL: callback, IdempotencyKey: key, Caller: caller(facts.TenantID(), string(correlation)), Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), DeliveryLocales: locales}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

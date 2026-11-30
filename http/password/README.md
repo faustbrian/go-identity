@@ -78,6 +78,12 @@ query/trailers, alternative keys and Authorization deny. Trusted-IP admission
 precedes native normalization, then shared destination admission and one native
 request. Neither transport nor normalization discovers account existence.
 
+Set `ResetRequestConfig.DeliveryLocales` to enable optional `Accept-Language`
+selection for the reset email. Use the same allowed locales as the native reset
+delivery profile. Headers select only a template, not an address or a recovery
+method. Keep the effective locale order unchanged when retrying with the same
+key. A nil config ignores the header and preserves the configured native chain.
+
 Eligible and suppressed recipients receive the same acknowledgement. Responses
 contain only original command/outcome and attempt/tenant/actor recovery metadata,
 never a mailbox, token, key or session. For native proof-free recovery, use the
@@ -85,8 +91,8 @@ returned commandID and attemptID as `RecoveryQuery.CommandID` and
 `AnonymousFlowID`; trusted current query policy remains required. No automatic
 retry, recovery or redirect occurs. A real PostgreSQL-through-HTTP journey
 exercises request, captured delivery, completion and session revocation.
-Reference-server composition remains unfinished; this is not a delivered reset
-slice or verified-unit claim.
+See the Reference module for executable composition. This is not full reset
+unit qualification.
 
 ### Explicit password-reset completion
 

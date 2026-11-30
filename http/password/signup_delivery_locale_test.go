@@ -47,7 +47,7 @@ func TestSignupDeliveryLocaleOpenAPIIsOptIn(t *testing.T) {
 
 func TestSignupDeliveryLocaleSelection(t *testing.T) {
 	config := SignupDeliveryLocaleConfig{SupportedLocales: []string{"en", "fi", "sv"}, DefaultLocale: "en"}
-	selector, err := newSignupDeliveryLocaleSelector(config)
+	selector, err := newDeliveryLocaleSelector(config.SupportedLocales, config.DefaultLocale)
 	if err != nil {
 		t.Fatal(err)
 	}

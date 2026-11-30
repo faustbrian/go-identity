@@ -168,7 +168,7 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 	var artifacts resetRequestDelivery
 	var err error
 	if !p.selected.recipient.Suppressed {
-		artifacts, err = p.service.repository.generateResetRequestDelivery(ctx, spec.Binding, p.selected.origin, p.selected.recipient, a.admission, generation, p.runtime.delivery)
+		artifacts, err = p.service.repository.generateResetRequestDelivery(ctx, spec.Binding, p.selected.origin, p.selected.recipient, a.admission, generation, p.runtime.deliveryForRequest(p.request.DeliveryLocales))
 		if err != nil {
 			return nil, err
 		}

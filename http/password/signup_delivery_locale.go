@@ -17,17 +17,17 @@ type SignupDeliveryLocaleConfig struct {
 	DefaultLocale    string
 }
 
-type signupDeliveryLocaleSelector struct {
+type deliveryLocaleSelector struct {
 	supported     []i18n.Locale
 	defaultLocale i18n.Locale
 }
 
-func newSignupDeliveryLocaleSelector(c SignupDeliveryLocaleConfig) (*signupDeliveryLocaleSelector, error) {
-	if len(c.SupportedLocales) == 0 || len(c.SupportedLocales) > 8 {
+func newDeliveryLocaleSelector(supported []string, fallback string) (*deliveryLocaleSelector, error) {
+	if len(supported) == 0 || len(supported) > 8 {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	out := &signupDeliveryLocaleSelector{supported: make([]i18n.Locale, len(c.SupportedLocales)), defaultLocale: i18n.Locale(c.DefaultLocale)}
-	for i, locale := range c.SupportedLocales {
+	out := &deliveryLocaleSelector{supported: make([]i18n.Locale, len(supported)), defaultLocale: i18n.Locale(fallback)}
+	for i, locale := range supported {
 		if len(locale) > 35 {
 			return nil, identityhttp.ErrInvalidInput
 		}
@@ -39,7 +39,7 @@ func newSignupDeliveryLocaleSelector(c SignupDeliveryLocaleConfig) (*signupDeliv
 	return out, nil
 }
 
-func (s *signupDeliveryLocaleSelector) selectLocales(header http.Header) ([]string, error) {
+func (s *deliveryLocaleSelector) selectLocales(header http.Header) ([]string, error) {
 	if s == nil {
 		return nil, nil
 	}

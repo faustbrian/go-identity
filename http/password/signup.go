@@ -140,13 +140,13 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}
-	var deliveryLocale *signupDeliveryLocaleSelector
+	var deliveryLocale *deliveryLocaleSelector
 	if c.DeliveryLocales != nil {
 		if usernameProfile {
 			return nil, identityhttp.ErrInvalidInput
 		}
 		var err error
-		deliveryLocale, err = newSignupDeliveryLocaleSelector(*c.DeliveryLocales)
+		deliveryLocale, err = newDeliveryLocaleSelector(c.DeliveryLocales.SupportedLocales, c.DeliveryLocales.DefaultLocale)
 		if err != nil {
 			return nil, err
 		}
