@@ -4,13 +4,14 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
+	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
-	github.com/faustbrian/go-identity v0.0.0-20261020120243-19670fe0ec13
-	github.com/faustbrian/go-identity/otp v0.0.0-20261018204834-5abf38983241
-	github.com/faustbrian/go-identity/password v0.0.0-20261020120243-19670fe0ec13
-	github.com/faustbrian/go-identity/risk v0.0.0-20261020120243-19670fe0ec13
-	github.com/faustbrian/go-identity/session v0.0.0-20261015104034-f16881100907
+	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
+	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c
+	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
+	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df
+	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/nyaruka/phonenumbers/v2 v2.0.14
 )

@@ -7,7 +7,8 @@ import (
 	"net/netip"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -64,7 +65,7 @@ type RemoveRequestSpec struct {
 	IdentifierID                                           identity.IdentifierID
 	ExpectedIdentifierVersion, ExpectedVerificationVersion uint64
 	Reason                                                 identity.PolicyReason
-	Session                                                auth.BearerCredential
+	Session                                                bearerauth.BearerCredential
 	Proof                                                  auth.ReauthenticationProof
 	CSRFToken                                              session.CSRFToken
 	IdempotencyKey                                         identity.IdempotencyKey

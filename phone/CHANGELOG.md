@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 opaque code, proof and assurance values while
+  retaining v2 bearer credentials. Original proof age, phone normalization,
+  authorization, recovery policy and stored formats remain unchanged.
+
 - Add opaque initiation-risk input that precedes any evidence reference.
   Native composition resolves the original browser/number account; no caller
   selects a user or supplies carrier facts. This input alone enables no route.

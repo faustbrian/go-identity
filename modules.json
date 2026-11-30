@@ -1774,7 +1774,10 @@
       "family": "service-edge",
       "version": "0.0.0",
       "tag_prefix": "phone/v",
-      "owned_dependencies": [],
+      "owned_dependencies": [
+        "github.com/faustbrian/go-authentication/v2",
+        "github.com/faustbrian/go-authentication/v3"
+      ],
       "reverse_owned_dependencies": [],
       "external_runtime_dependencies": [
         "github.com/nyaruka/phonenumbers/v2",

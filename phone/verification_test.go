@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -83,7 +84,7 @@ func enrollmentRequest(t *testing.T) phone.EnrollmentRequestSpec {
 	}
 	now := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
 	return phone.EnrollmentRequestSpec{TenantID: "tenant", UserID: "user", Number: number,
-		Session:        auth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"),
+		Session:        bearerauth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"),
 		Proof:          auth.ReauthenticationProof{Proof: auth.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Tenant: "tenant", Subject: "user", Purpose: "identity.password.verify", Audience: "phone", Method: "password", Assurance: auth.AssuranceSingleFactor, IssuedAt: now, ExpiresAt: now.Add(time.Minute)}, SessionID: "original-session", SessionVersion: 1, Action: "identity.phone.send-verification"},
 		Caller:         authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.phone.send-verification", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}},
 		IdempotencyKey: key, Network: "192.0.2.1", Device: "original-device"}
@@ -108,7 +109,7 @@ func TestEnrollmentRequestValidatesSelfActionAndBoundedOriginalInput(t *testing.
 		"action":         func(r *phone.EnrollmentRequestSpec) { r.Caller.Request.Action = "identity.phone.verify" },
 		"policy":         func(r *phone.EnrollmentRequestSpec) { r.Caller.PolicyRevision = 0 },
 		"number":         func(r *phone.EnrollmentRequestSpec) { r.Number = phone.Number{} },
-		"session":        func(r *phone.EnrollmentRequestSpec) { r.Session = auth.BearerCredential{} },
+		"session":        func(r *phone.EnrollmentRequestSpec) { r.Session = bearerauth.BearerCredential{} },
 		"proof-user":     func(r *phone.EnrollmentRequestSpec) { r.Proof.Proof.Subject = "foreign" },
 		"proof-tenant":   func(r *phone.EnrollmentRequestSpec) { r.Proof.Proof.Tenant = "foreign" },
 		"proof-action":   func(r *phone.EnrollmentRequestSpec) { r.Proof.Action = "identity.phone.verify" },
