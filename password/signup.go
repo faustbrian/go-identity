@@ -42,16 +42,22 @@ type SignupRequest struct {
 	// Empty preserves the legacy password-signup profile. The selected native
 	// username policy must normalize/validate and atomically reserve it alongside
 	// Email; this transport field provides neither ownership nor availability.
-	Username       string
-	Password       primitive.Secret
-	AllowedFields  []identity.AttributeUpdate
-	RememberPolicy session.RememberPolicy
-	Origin         string
-	CallbackURL    string
-	Caller         authorization.DecisionContext
-	Network        string
-	Device         string
-	IdempotencyKey identity.IdempotencyKey
+	Username string
+	// DeliveryLocales is an optional pre-negotiated verification-email locale
+	// chain, not raw language-header input or a durable user preference. At most
+	// eight unique entries of at most 35 ASCII bytes are accepted structurally.
+	// Native startup policy must explicitly enable selection and require exact
+	// membership in its canonical supported locales. Empty keeps static delivery.
+	DeliveryLocales []string
+	Password        primitive.Secret
+	AllowedFields   []identity.AttributeUpdate
+	RememberPolicy  session.RememberPolicy
+	Origin          string
+	CallbackURL     string
+	Caller          authorization.DecisionContext
+	Network         string
+	Device          string
+	IdempotencyKey  identity.IdempotencyKey
 }
 
 // Validate checks bounded structure only, without IO, hashing, password borrow,
@@ -68,6 +74,24 @@ func (r SignupRequest) Validate() error {
 	}
 	if r.IdempotencyKey == (identity.IdempotencyKey{}) || r.Caller.Request.Action != action || r.Email.Validate() != nil || !validSignupFields(r.AllowedFields) {
 		return ErrPasswordWork
+	}
+	if len(r.DeliveryLocales) > 8 {
+		return ErrPasswordWork
+	}
+	for i, locale := range r.DeliveryLocales {
+		if len(locale) == 0 || len(locale) > 35 {
+			return ErrPasswordWork
+		}
+		for _, c := range []byte(locale) {
+			if c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+				return ErrPasswordWork
+			}
+		}
+		for _, previous := range r.DeliveryLocales[:i] {
+			if previous == locale {
+				return ErrPasswordWork
+			}
+		}
 	}
 	// Reuse the shared original-flow transport/provenance boundary without
 	// interpreting the address as an identifier or invoking any policy callback.

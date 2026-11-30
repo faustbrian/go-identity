@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow an explicitly selected signup owner to receive bounded effective email
+  delivery locales, separate from user preference and error localization.
+
 - Distinguish explicitly selected bearer-only password signin results from the
   existing cookie/synchronizer default. Bearer results reject cookie metadata,
   stored CSRF and credential redelivery; MFA continuation is not selected.
