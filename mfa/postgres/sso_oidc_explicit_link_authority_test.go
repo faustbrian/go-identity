@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -43,7 +44,7 @@ func ssoOIDCExplicitLinkFactorFixture(t *testing.T, callback bool) (identity.Fea
 
 func ssoOIDCExplicitLinkFactorCommand(t *testing.T, spec identity.FeatureCommandSpec) identity.Command {
 	t.Helper()
-	token := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+	token := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
 	command, err := identity.NewFeatureSessionCommand(spec, token)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +140,7 @@ func TestSSOOIDCExplicitLinkFactorScopeIsExact(t *testing.T) {
 			if err := ssoOIDCExplicitLinkFactorScope(command, changed, registration, life); err == nil {
 				t.Fatal("substituted original binding admitted")
 			}
-			cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+			cookie := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
 			preauth, err := identity.NewFeaturePreAuthCommand(spec, cookie)
 			if err != nil {
 				t.Fatal(err)

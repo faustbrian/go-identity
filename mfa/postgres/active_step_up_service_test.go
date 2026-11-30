@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -44,7 +45,7 @@ func TestActiveStepUpUnselectedEmailChangeDeniesBeforeOwnerWork(t *testing.T) {
 		TenantID: "tenant-a", CommandID: "AAAAAAAAAAAAAAAAAAAAAw", FactorID: "AAAAAAAAAAAAAAAAAAAABA",
 		Code: code, Origin: "https://app.example", Network: "192.0.2.1",
 		Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user-a"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}},
-		StepUp: &mfa.TOTPAuthenticatedStepUp{Session: auth.NewBearerCredential(strings.Repeat("A", 43)), CSRFToken: csrf, Purpose: "identity.email.change-request"},
+		StepUp: &mfa.TOTPAuthenticatedStepUp{Session: bearerauth.NewBearerCredential(strings.Repeat("A", 43)), CSRFToken: csrf, Purpose: "identity.email.change-request"},
 	}
 	if err := r.Validate(); err != nil {
 		t.Fatal("fixture must reach native selection", err)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, code, recovery-path and signed authority
+  contracts, including their validation errors, while retaining v2 bearer
+  credentials. Original proof age, scope, replay, custody and stored formats
+  remain unchanged.
+
 - Fence the issuing human's original confirmed TOTP enrollment and factor
   generation during exact native SSO break-glass issue Apply and final Commit,
   independently of the named recipient. Preserve the published issue intent

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	password "github.com/faustbrian/go-password/v2"

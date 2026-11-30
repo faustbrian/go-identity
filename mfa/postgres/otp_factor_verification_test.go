@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 )
 
 func otpFactorVerificationFixture(t testing.TB) factorVerificationRecord {
