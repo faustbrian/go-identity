@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Select native CAPTCHA for email/password signup. Verify through the configured
+  provider only in the original started generation; bind consumption to the
+  same transaction as signup and never verify again on original replay. Install
+  the Identity counter-preparation and selected risk PostgreSQL migration
+  histories first. This does not select an HTTP route or a default provider.
+
 - Opt into trusted effective signup email locales, retaining the selection in
   existing original request and generation custody.
 

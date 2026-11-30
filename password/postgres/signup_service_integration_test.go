@@ -453,7 +453,7 @@ func testSignupPasswordOwnerRecovery(t *testing.T, ctx context.Context, pool *da
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := signupExecutionPlan(coordinator, registry, p, command, time.Now().UTC(), kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{})
+	plan, err := signupExecutionPlan(coordinator, registry, p, command, time.Now().UTC(), kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

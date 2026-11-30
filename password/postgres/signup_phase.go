@@ -9,24 +9,28 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
+	riskpostgres "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
 // Invocation-local phase; closure custody never enters a shared registry or
 // survives its synchronous public call. The kernel alone owns generation.
 type signupPhase struct {
-	service     *SignupService
-	request     func() password.SignupRequest
-	coordinator *kernel.Coordinator
-	registry    *kernel.ContributorRegistry
-	original    identity.Command
-	input       signupExecutionPreparation
-	execution   *signupExecution
+	service       *SignupService
+	request       func() password.SignupRequest
+	coordinator   *kernel.Coordinator
+	registry      *kernel.ContributorRegistry
+	original      identity.Command
+	input         signupExecutionPreparation
+	execution     *signupExecution
+	captchaIntent [32]byte
 }
 
 var _ kernel.RequestKeyPreparationContributor = (*signupPhase)(nil)
@@ -55,11 +59,18 @@ func (p *signupPhase) initialize(r password.SignupRequest, b identity.CommandBin
 	if err != nil {
 		return err
 	}
+	c := p.service.config()
+	if c.Captcha != nil {
+		field, err := signupCaptchaIssuanceField(b)
+		if err != nil || p.captchaIntent == ([32]byte{}) {
+			return password.ErrPasswordWork
+		}
+		fields = append(fields, field)
+	}
 	command, err := identity.NewFeaturePasswordSignupInputCommand(identity.FeatureCommandSpec{Binding: b, Operation: p.service.operation(), Fields: fields}, r.Password, r.Cookie)
 	if err != nil {
 		return err
 	}
-	c := p.service.config()
 	var key session.DigestKey
 	possessed := false
 	for _, candidate := range c.FlowKeys {
@@ -77,11 +88,15 @@ func (p *signupPhase) initialize(r password.SignupRequest, b identity.CommandBin
 	p.original = command
 	p.input = signupExecutionPreparation{owner: p, original: command, selected: selected, flow: flow, flowKey: key, storage: c.Session, at: at, request: r, domain: p.service.domain, generation: p.service.generationForSignup(r.DeliveryLocales), risk: c.Risk, subject: risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: hex.EncodeToString(mac.Sum(nil))}}
 	p.input.authorizationNamespace = c.AuthorizationNamespace
+	p.input.captcha = c.Captcha
 	return nil
 }
 
 func (p *signupPhase) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
 	if p == nil || p.service == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || !plan.SignupAcceptance || plan.Lifecycle == nil || plan.Lifecycle.EventType != "user.created.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.OTP != nil || plan.Capability != nil {
+		return password.ErrPasswordWork
+	}
+	if plan.SignupCaptchaRequired != (p.service.config().Captcha != nil) {
 		return password.ErrPasswordWork
 	}
 	if c == p.original {
@@ -128,7 +143,7 @@ func (p *signupPhase) RestoreFeaturePreparation(ctx context.Context, c identity.
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
-	plan, err := signupExecutionPlan(p.coordinator, p.registry, p, p.execution.command, p.input.at, p.execution.issuancePlan, p.execution.deliveryPlan)
+	plan, err := signupExecutionPlan(p.coordinator, p.registry, p, p.execution.command, p.input.at, p.execution.issuancePlan, p.execution.deliveryPlan, p.execution.captchaPlan)
 	return p.execution.command, plan, err
 }
 func (p *signupPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
@@ -145,8 +160,9 @@ func (p *signupPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c i
 }
 
 type signupAdmission struct {
-	owner     *signupPhase
-	admission risk.AuthenticationAdmission
+	owner          *signupPhase
+	admission      risk.AuthenticationAdmission
+	captchaPending bool
 }
 
 func (a *signupAdmission) Check(ctx context.Context) error {
@@ -156,8 +172,10 @@ func (a *signupAdmission) Check(ctx context.Context) error {
 	// The coordinator may call Check under SQL locks. No injected clock or
 	// provider is called here; primary-time checks also fence final execution.
 	now := time.Now().UTC()
-	if err := a.admission.CheckAt(ctx, now); err != nil {
-		return err
+	if !a.captchaPending {
+		if err := a.admission.CheckAt(ctx, now); err != nil {
+			return err
+		}
 	}
 	p := a.owner
 	b := p.input.selected.Creation.Binding
@@ -168,28 +186,81 @@ func (a *signupAdmission) Generate(ctx context.Context, generation uint64) ([]by
 		return nil, err
 	}
 	p := a.owner
-	return p.service.repository.generateSignupOutput(ctx, p.original, p.input.selected, p.input.flow, p.input.at, a.admission, generation, p.input.generation)
+	config := p.input.generation
+	if a.captchaPending {
+		var use risk.CaptchaEvidenceUse
+		admission, err := p.evaluateAdmission(ctx, func(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+			var err error
+			use, err = p.issueSignupCaptchaUse(ctx, scope)
+			return use, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		a.admission, a.captchaPending = admission, false
+		config.captchaUse = use
+	}
+	return p.service.repository.generateSignupOutput(ctx, p.original, p.input.selected, p.input.flow, p.input.at, a.admission, generation, config)
 }
 func (p *signupPhase) PrepareFeatureAdmission(ctx context.Context, c identity.Command) (kernel.FeaturePreparationAdmission, error) {
 	if p == nil || c != p.original || p.service == nil {
 		return nil, password.ErrPasswordWork
 	}
-	spec, _ := c.PasswordSignupInputFeature()
-	b := spec.Binding
-	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
-	evaluation, err := p.service.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.input.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
-	if err != nil {
-		return nil, readerFailure(ctx)
+	a := &signupAdmission{owner: p, captchaPending: p.input.captcha != nil}
+	if !a.captchaPending {
+		admission, err := p.evaluateAdmission(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		a.admission = admission
 	}
-	admission, err := p.service.custody.Prepare(ctx, evaluation, scope, p.input.subject)
-	if err != nil {
-		return nil, readerFailure(ctx)
-	}
-	a := &signupAdmission{owner: p, admission: admission}
 	if err := a.Check(ctx); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+func (p *signupPhase) evaluateAdmission(ctx context.Context, read func(context.Context, risk.Context) (risk.CaptchaEvidenceUse, error)) (risk.AuthenticationAdmission, error) {
+	spec, _ := p.original.PasswordSignupInputFeature()
+	b := spec.Binding
+	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
+	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.input.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}
+	evaluator := p.service.config().Risk.Evaluation
+	var evaluation risk.EvaluateResult
+	var err error
+	if read != nil {
+		evaluation, err = evaluator.EvaluateSignupWithCaptcha(ctx, request, read)
+	} else {
+		evaluation, err = evaluator.Evaluate(ctx, request)
+	}
+	if err != nil {
+		return risk.AuthenticationAdmission{}, readerFailure(ctx)
+	}
+	admission, err := p.service.custody.Prepare(ctx, evaluation, scope, p.input.subject)
+	if err != nil {
+		return risk.AuthenticationAdmission{}, readerFailure(ctx)
+	}
+	return admission, nil
+}
+
+func (p *signupPhase) issueSignupCaptchaUse(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+	var zero risk.CaptchaEvidenceUse
+	spec, ok := p.original.PasswordSignupInputFeature()
+	if !ok || scope.Attempt != string(spec.Binding.CommandID) || scope.Tenant != string(spec.Binding.TenantID) || scope.Operation != risk.Action(spec.Binding.OperationID) {
+		return zero, password.ErrPasswordWork
+	}
+	audit, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		return zero, password.ErrPasswordWork
+	}
+	lifecycle, err := lifecyclepg.NewContributor()
+	if err != nil {
+		return zero, password.ErrPasswordWork
+	}
+	c := p.service.config()
+	return issueSignupCaptcha(ctx, p.input.captcha, riskpostgres.ExecutorConfig{Pool: p.service.pool, Audit: audit, Lifecycle: lifecycle,
+		Coordinator: c.Coordinator, Caller: p.input.request.Caller, PolicyID: c.PolicyID, RetentionPolicyVersion: 1},
+		spec.Binding, p.captchaIntent, p.input.request.CaptchaToken)
 }
 func (p *signupPhase) RestoreFeatureAdmission(ctx context.Context, c identity.Command, generation uint64, wire []byte) (kernel.FeaturePreparationAdmission, error) {
 	if _, _, err := p.RestoreFeaturePreparation(ctx, c, generation, wire); err != nil {

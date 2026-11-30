@@ -31,6 +31,7 @@ type signupGeneratedOutput struct {
 	Issuance     kernel.CapabilityIssuancePlan
 	IssuanceWire []byte
 	DeliveryWire []byte
+	Captcha      *signupCaptchaCheckpoint
 }
 
 // CapabilityPlan deliberately refuses general JSON export. This private
@@ -52,6 +53,7 @@ type signupStoredOutput struct {
 	Issuance     signupStoredIssuance
 	IssuanceWire []byte
 	DeliveryWire []byte
+	Captcha      *signupCaptchaCheckpoint `json:",omitempty"`
 }
 
 func signupOutputProjection(out signupGeneratedOutput) signupStoredOutput {
@@ -59,7 +61,7 @@ func signupOutputProjection(out signupGeneratedOutput) signupStoredOutput {
 	for i, grant := range out.Issuance.Grants {
 		grants[i] = signupStoredGrant(grant)
 	}
-	return signupStoredOutput{out.Schema, out.Hash, out.Admission, out.Facts, signupStoredIssuance{out.Issuance.Contributor, grants, out.Issuance.RegistrationUserID}, out.IssuanceWire, out.DeliveryWire}
+	return signupStoredOutput{out.Schema, out.Hash, out.Admission, out.Facts, signupStoredIssuance{out.Issuance.Contributor, grants, out.Issuance.RegistrationUserID}, out.IssuanceWire, out.DeliveryWire, out.Captcha}
 }
 
 func (stored signupStoredOutput) output() signupGeneratedOutput {
@@ -67,7 +69,7 @@ func (stored signupStoredOutput) output() signupGeneratedOutput {
 	for i, grant := range stored.Issuance.Grants {
 		grants[i] = kernel.CapabilityPlan(grant)
 	}
-	return signupGeneratedOutput{stored.Schema, stored.Hash, stored.Admission, stored.Facts, kernel.CapabilityIssuancePlan{Contributor: stored.Issuance.Contributor, Grants: grants, RegistrationUserID: stored.Issuance.RegistrationUserID}, stored.IssuanceWire, stored.DeliveryWire}
+	return signupGeneratedOutput{stored.Schema, stored.Hash, stored.Admission, stored.Facts, kernel.CapabilityIssuancePlan{Contributor: stored.Issuance.Contributor, Grants: grants, RegistrationUserID: stored.Issuance.RegistrationUserID}, stored.IssuanceWire, stored.DeliveryWire, stored.Captcha}
 }
 
 const maximumSignupOutput = 1 << 20
@@ -96,6 +98,9 @@ func signupOutputAAD(original identity.Command, generation uint64, profile [32]b
 func (r *Repository) validateSignupOutput(original identity.Command, issuer *issuerpg.Issuer, out signupGeneratedOutput) error {
 	spec, ok := original.PasswordSignupInputFeature()
 	if r == nil || issuer == nil || !ok || !signupOperation(spec.Operation) || out.Schema != 1 || r.policy.Algorithm() == "" || len(out.Hash) > int(r.policy.Limits().EncodedHashBytes) || len(out.Facts) == 0 || len(out.Facts) > 32 || len(out.Admission.Signals) == 0 || len(out.Admission.Signals) > 31 || out.Admission.KeyVersion == 0 || out.Admission.PolicyVersion == 0 || out.Admission.Signature == ([32]byte{}) || out.Admission.ProofDigest == ([32]byte{}) || !reauthenticationText(out.Admission.CounterFingerprint, 256) || out.Admission.Scope.Tenant != string(spec.Binding.TenantID) || out.Admission.Scope.Operation != risk.Action(spec.Binding.OperationID) || out.Admission.Scope.Attempt != string(spec.Binding.CommandID) || len(out.IssuanceWire) == 0 || len(out.IssuanceWire) > 512<<10 || len(out.DeliveryWire) > 512<<10 || len(out.IssuanceWire)+len(out.DeliveryWire) > 512<<10 || len(out.Issuance.Grants) != 1 {
+		return password.ErrPasswordWork
+	}
+	if !validSignupCaptchaCheckpoint(spec, out.Captcha) {
 		return password.ErrPasswordWork
 	}
 	hash, err := primitive.ParseEncodedHash(out.Hash, r.policy.Limits())

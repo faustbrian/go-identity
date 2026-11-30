@@ -23,6 +23,7 @@ type signupGenerationPreparation struct {
 	crypto       *envelope.Service
 	envelopeKey  string
 	profile      [32]byte
+	captchaUse   risk.CaptchaEvidenceUse
 }
 
 // Only the native journal's acknowledged original generation calls this.
@@ -65,6 +66,14 @@ func (r *Repository) generateSignupOutput(ctx context.Context, original identity
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
+	selectedCaptcha := signupCaptchaSelection(spec.Fields) != ""
+	if selectedCaptcha {
+		field, err := signupCaptchaIssuanceField(spec.Binding)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, field)
+	}
 	// The root owner freezes and orders fields before fingerprinting; compare
 	// those owned canonical projections, not the intent builder's input order.
 	expected, err := identity.NewFeaturePasswordSignupInputCommand(identity.FeatureCommandSpec{Binding: spec.Binding, Operation: spec.Operation, Fields: fields}, candidate, cookie)
@@ -79,6 +88,17 @@ func (r *Repository) generateSignupOutput(ctx context.Context, original identity
 	hash, facts, err := r.prepareSignupHash(ctx, c.screening, admission, scope, candidate)
 	if err != nil {
 		return nil, err
+	}
+	var captcha *signupCaptchaCheckpoint
+	if selectedCaptcha {
+		command, err := identity.NewFeaturePasswordSignupCommand(spec, hash.String(), cookie)
+		if err != nil {
+			return nil, password.ErrPasswordWork
+		}
+		captcha, err = prepareSignupCaptchaCheckpoint(command, c.captchaUse)
+		if err != nil || !validSignupCaptchaCheckpoint(spec, captcha) {
+			return nil, password.ErrPasswordWork
+		}
 	}
 	verification, issuance, err := r.prepareSignupVerification(ctx, spec.Binding, selected, flow, at, c.verification)
 	if err != nil {
@@ -106,5 +126,5 @@ func (r *Repository) generateSignupOutput(ctx context.Context, original identity
 	if err := checkSignupScreening(ctx, c.screening.Policy, scope, facts, c.screening.Now()); err != nil {
 		return nil, err
 	}
-	return r.sealSignupOutput(ctx, c.crypto, c.envelopeKey, original, generation, c.profile, c.verification.issuer, signupGeneratedOutput{Schema: 1, Hash: hash.String(), Admission: signupStoredAdmission(admission.Prepared()), Facts: facts, Issuance: plan, IssuanceWire: issuanceWire, DeliveryWire: deliveryWire})
+	return r.sealSignupOutput(ctx, c.crypto, c.envelopeKey, original, generation, c.profile, c.verification.issuer, signupGeneratedOutput{Schema: 1, Hash: hash.String(), Admission: signupStoredAdmission(admission.Prepared()), Facts: facts, Issuance: plan, IssuanceWire: issuanceWire, DeliveryWire: deliveryWire, Captcha: captcha})
 }

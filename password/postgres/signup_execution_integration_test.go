@@ -72,7 +72,7 @@ func (p *signupExecutionFixture) RestoreFeaturePreparation(ctx context.Context, 
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
-	plan, err := signupExecutionPlan(p.coordinator, p.registry, p, p.execution.command, p.input.at, p.execution.issuancePlan, p.execution.deliveryPlan)
+	plan, err := signupExecutionPlan(p.coordinator, p.registry, p, p.execution.command, p.input.at, p.execution.issuancePlan, p.execution.deliveryPlan, nil)
 	return p.execution.command, plan, err
 }
 func (p *signupExecutionFixture) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
@@ -206,7 +206,7 @@ func testNativeSignupGeneratedExecution(t *testing.T, ctx context.Context, pool 
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := signupExecutionPlan(p.coordinator, p.registry, p, command, at, kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{})
+			plan, err := signupExecutionPlan(p.coordinator, p.registry, p, command, at, kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

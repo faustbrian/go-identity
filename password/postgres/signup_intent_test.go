@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,31 @@ func TestSignupIntentBindsRawCustodyAndAllRequestedIntent(t *testing.T) {
 	policy.Enabled = false
 	if _, err := owner.signupRequestIntent(context.Background(), r, key, profile, policy); err != password.ErrRegistrationDisabled {
 		t.Fatal("disabled signup admitted intent")
+	}
+}
+
+func TestSignupIntentBindsOnlyDigestOfExactCaptchaToken(t *testing.T) {
+	r, _, _, _ := nativeSignupFlow(t)
+	r.IdempotencyKey, _ = identity.NewIdempotencyKey(bytes.Repeat([]byte{51}, 32))
+	policy := password.RegistrationPolicy{Enabled: true, MinimumBytes: 8, MaximumBytes: 128, RequireVerifiedEmail: true}
+	owner := &Repository{}
+	var observed [][]identity.FeatureField
+	for _, token := range []string{"", " synthetic-captcha ", "synthetic-captcha", " synthetic-captcha "} {
+		r.CaptchaToken = []byte(token)
+		intent, err := owner.signupRequestIntent(t.Context(), r, [32]byte{1}, [32]byte{2}, policy)
+		fields, ok := intent.Fields()
+		if err != nil || !ok {
+			t.Fatal("valid signup correlation rejected", err)
+		}
+		for _, field := range fields {
+			if token != "" && (strings.Contains(field.Value.Text, token) || bytes.Contains(field.Value.Bytes, []byte(token))) {
+				t.Fatal("original CAPTCHA token escaped into retained fields")
+			}
+		}
+		observed = append(observed, fields)
+	}
+	if reflect.DeepEqual(observed[0], observed[1]) || reflect.DeepEqual(observed[1], observed[2]) || !reflect.DeepEqual(observed[1], observed[3]) {
+		t.Fatal("CAPTCHA token was omitted, normalized, or not stable on exact repeat")
 	}
 }
 

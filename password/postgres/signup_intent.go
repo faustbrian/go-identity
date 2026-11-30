@@ -56,6 +56,11 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 		return identity.RequestIntent{}, password.ErrInvalidPassword
 	}
 	defer clear(candidate)
+	var captcha []byte
+	if len(r.CaptchaToken) != 0 {
+		captcha = digest("captcha", r.CaptchaToken)
+		defer clear(captcha)
+	}
 	remember, err := r.RememberPolicy.Bindings()
 	if err != nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
@@ -77,7 +82,9 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 		// Effective order controls rendering. Omission retains exact legacy bytes;
 		// raw headers and whole preference state never enter this commitment.
 		DeliveryLocales []string `json:",omitempty"`
-	}{string(r.TenantID), string(r.Caller.Request.Subject.ID), string(r.Caller.Request.Subject.Kind), string(r.Caller.Request.Action), string(r.PreAuthID), string(r.Email), r.Origin, r.CallbackURL, r.Network, r.Device, remember, policy, fields, r.Username, r.DeliveryLocales})
+		// Preserve the legacy commitment when no CAPTCHA token is supplied.
+		CaptchaDigest []byte `json:",omitempty"`
+	}{string(r.TenantID), string(r.Caller.Request.Subject.ID), string(r.Caller.Request.Subject.Kind), string(r.Caller.Request.Action), string(r.PreAuthID), string(r.Email), r.Origin, r.CallbackURL, r.Network, r.Device, remember, policy, fields, r.Username, r.DeliveryLocales, captcha})
 	defer clear(frame)
 	if err != nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork

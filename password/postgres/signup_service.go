@@ -108,9 +108,14 @@ type SignupConfig struct {
 	ActiveEnvelopeKeyID       string
 	Screening                 password.HashPreparationConfig
 	Risk                      risk.AuthenticationAdmissionCustodyConfig
-	Coordinator               kernel.CoordinatorConfig
-	Verification              SignupVerificationConfig
-	Delivery                  SignupDeliveryConfig
+	// Captcha opts email signup into exactly one native signed evidence profile.
+	// Require CAPTCHA in both Risk and Screening; only Screening includes HIBP.
+	// Install the kernel counter-preparation and native risk histories first.
+	// Nil preserves existing signup and rejects submitted CAPTCHA tokens.
+	Captcha      *SignupCaptchaConfig
+	Coordinator  kernel.CoordinatorConfig
+	Verification SignupVerificationConfig
+	Delivery     SignupDeliveryConfig
 }
 
 // SignupService owns keyed native registration and password-free historical
@@ -136,8 +141,20 @@ var _ password.SignupService = (*SignupService)(nil)
 // migrations or password work. Local keyring custody excludes remote decrypt
 // callbacks under the kernel's restoration locks. Zero/mixed profiles deny.
 func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provider) (*SignupService, error) {
-	if validateSignupDeliveryLocalePolicy(c.Delivery) != nil || c.Delivery.RequestLocales && c.Username != nil {
+	if validateSignupDeliveryLocalePolicy(c.Delivery) != nil || c.Delivery.RequestLocales && c.Username != nil || c.Captcha != nil && c.Username != nil {
 		return nil, password.ErrPasswordWork
+	}
+	captcha, err := freezeSignupCaptcha(c.Captcha)
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	c.Captcha = captcha
+	if captcha != nil {
+		admission, err := c.Screening.Policy.Admit("identity.password.signup")
+		if err != nil || admission.Preflight != "" || admission.Profile.Class != risk.Authentication ||
+			!slices.Contains(admission.Profile.RequiredSignals, "captcha") || !slices.Contains(admission.Profile.RequiredSignals, "hibp") {
+			return nil, password.ErrPasswordWork
+		}
 	}
 	if c.Username != nil && c.Username.ReservedVersion() == 0 {
 		return nil, password.ErrPasswordWork
@@ -244,6 +261,13 @@ func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provide
 	if err != nil {
 		return nil, err
 	}
+	if c.Captcha != nil {
+		hash := sha256.New()
+		_, _ = hash.Write([]byte("golib.identity.password.signup.captcha-profile.v1\x00"))
+		_, _ = hash.Write(profile[:])
+		_, _ = hash.Write([]byte(c.Captcha.ConfigurationID))
+		copy(profile[:], hash.Sum(nil))
+	}
 	s := &SignupService{pool: pool, repository: repository, directory: directory, domain: domain, crypto: crypto, custody: custody, config: func() SignupConfig { return c }, profile: profile}
 	if _, _, err := s.coordinator(&signupPhase{service: s}); err != nil {
 		return nil, password.ErrPasswordWork
@@ -261,7 +285,11 @@ func (s *SignupService) coordinator(p *signupPhase) (*kernel.Coordinator, *kerne
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, audits, outbox, c.Verification.Issuer, c.Delivery.Owner, p})
+	participants := []kernel.Contributor{s.directory, audits, outbox, c.Verification.Issuer, c.Delivery.Owner, p}
+	if c.Captcha != nil {
+		participants = append(participants, c.Captcha.Repository)
+	}
+	registry, err := kernel.NewContributorRegistry(participants)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -295,6 +323,9 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		return result, password.ErrPasswordWork
 	}
 	c := s.config()
+	if (c.Captcha != nil) != (len(r.CaptchaToken) != 0) {
+		return result, password.ErrPasswordWork
+	}
 	if (c.Username != nil) != (r.Username != "") || r.Caller.Request.Action != authorization.Action(s.operation().OperationID) {
 		return result, password.ErrPasswordWork
 	}
@@ -303,6 +334,8 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 	}
 	// Borrow no mutable locale collection into original custody or generation.
 	r.DeliveryLocales = slices.Clone(r.DeliveryLocales)
+	r.CaptchaToken = slices.Clone(r.CaptchaToken)
+	defer clear(r.CaptchaToken)
 	ctx, stop := context.WithTimeout(ctx, c.Repository.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -351,10 +384,11 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		return result, password.ErrPasswordWork
 	}
 	result.Outcome = identity.CommitOutcomeUnknown
+	p.captchaIntent = k.IntentDigest
 	if err := p.initialize(r, b, selected, flow, at); err != nil {
 		return result, err
 	}
-	plan, err := signupExecutionPlan(coordinator, registry, p, p.original, at, kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{})
+	plan, err := signupExecutionPlan(coordinator, registry, p, p.original, at, kernel.CapabilityIssuancePlan{}, kernel.DeliveryPlan{}, nil)
 	if err != nil {
 		return result, err
 	}

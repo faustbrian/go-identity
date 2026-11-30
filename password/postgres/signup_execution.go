@@ -33,6 +33,7 @@ type signupExecutionPreparation struct {
 	generation             signupGenerationPreparation
 	risk                   risk.AuthenticationAdmissionCustodyConfig
 	subject                risk.Subject
+	captcha                *SignupCaptchaConfig
 }
 
 // Restored invocation-local custody borrows the existing journal and Work.
@@ -41,6 +42,7 @@ type signupExecution struct {
 	command          identity.Command
 	issuancePlan     kernel.CapabilityIssuancePlan
 	deliveryPlan     kernel.DeliveryPlan
+	captchaPlan      *kernel.CaptchaEvidencePlan
 	repository       *Repository
 	input            signupExecutionPreparation
 	admission        risk.AuthenticationAdmission
@@ -68,8 +70,20 @@ func (r *Repository) restoreSignupExecution(ctx context.Context, p signupExecuti
 	if !ok || !originalCustody || cookie.Token() != p.request.Cookie.Token() {
 		return nil, password.ErrPasswordWork
 	}
+	if (p.captcha != nil) != (out.Captcha != nil) || !validSignupCaptchaCheckpoint(spec, out.Captcha) {
+		return nil, password.ErrPasswordWork
+	}
+	var captchaPlan *kernel.CaptchaEvidencePlan
+	if out.Captcha != nil {
+		spec.Fields = append(spec.Fields, out.Captcha.Fields...)
+		plan := kernel.CaptchaEvidencePlan(out.Captcha.Plan)
+		captchaPlan = &plan
+	}
 	command, err := identity.NewFeaturePasswordSignupCommand(spec, out.Hash, cookie)
 	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	if captchaPlan != nil && p.captcha.Repository.ValidateCaptchaUseCommand(command, *captchaPlan) != nil {
 		return nil, password.ErrPasswordWork
 	}
 	if _, err := r.signupMaterial(command, p.selected); err != nil {
@@ -99,7 +113,7 @@ func (r *Repository) restoreSignupExecution(ctx context.Context, p signupExecuti
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	return &signupExecution{command: command, issuancePlan: out.Issuance, deliveryPlan: deliveryPlan, repository: r, input: p, admission: admission, facts: out.Facts, issuance: issuance, delivery: delivery, outputDigest: sha256.Sum256(wire), outputGeneration: generation}, nil
+	return &signupExecution{command: command, issuancePlan: out.Issuance, deliveryPlan: deliveryPlan, captchaPlan: captchaPlan, repository: r, input: p, admission: admission, facts: out.Facts, issuance: issuance, delivery: delivery, outputDigest: sha256.Sum256(wire), outputGeneration: generation}, nil
 }
 
 func (e *signupExecution) checkFacts(ctx context.Context, w kernel.Work) error {
@@ -175,7 +189,7 @@ func (e *signupExecution) checkCommit(ctx context.Context, w kernel.Work, c iden
 	return e.checkFacts(ctx, w)
 }
 
-func signupExecutionPlan(coordinator *kernel.Coordinator, registry *kernel.ContributorRegistry, owner kernel.FeatureExecutionContributor, command identity.Command, at time.Time, issuance kernel.CapabilityIssuancePlan, delivery kernel.DeliveryPlan) (kernel.CommandPlan, error) {
+func signupExecutionPlan(coordinator *kernel.Coordinator, registry *kernel.ContributorRegistry, owner kernel.FeatureExecutionContributor, command identity.Command, at time.Time, issuance kernel.CapabilityIssuancePlan, delivery kernel.DeliveryPlan, captcha *kernel.CaptchaEvidencePlan) (kernel.CommandPlan, error) {
 	if coordinator == nil || registry == nil || owner == nil {
 		return kernel.CommandPlan{}, password.ErrPasswordWork
 	}
@@ -185,6 +199,10 @@ func signupExecutionPlan(coordinator *kernel.Coordinator, registry *kernel.Contr
 		spec, ok = command.PasswordSignupFeature()
 	}
 	if !ok || !signupOperation(spec.Operation) {
+		return kernel.CommandPlan{}, password.ErrPasswordWork
+	}
+	selectedCaptcha := signupCaptchaSelection(spec.Fields) != ""
+	if (!original && selectedCaptcha) != (captcha != nil) {
 		return kernel.CommandPlan{}, password.ErrPasswordWork
 	}
 	b, op := spec.Binding, spec.Operation
@@ -210,12 +228,26 @@ func signupExecutionPlan(coordinator *kernel.Coordinator, registry *kernel.Contr
 		return kernel.CommandPlan{}, err
 	}
 	plan := kernel.CommandPlan{Feature: &kernel.FeatureRegistration{Contributor: owner.Descriptor(), Operation: op}, SubjectType: "user", SignupAcceptance: true, Lifecycle: &kernel.LifecyclePlan{EventType: "user.created.v1"}, Audits: []kernel.AuditPlan{{EventType: op.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
+	plan.SignupCaptchaRequired = selectedCaptcha
 	// The journal authenticates the unchanged declaration prefix. Generated
-	// issuance and delivery contributors are appended only after restoration.
+	// CAPTCHA consumption, issuance and delivery are added on restoration.
+	riskStore := kernel.ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}
+	riskRegistered := false
 	for _, d := range registry.Descriptors() {
+		if d == riskStore {
+			riskRegistered = true
+			continue
+		}
 		if d.ContractID != "capability.issuance" && d.ContractID != "identity.delivery.effects" {
 			plan.Contributors = append(plan.Contributors, d)
 		}
+	}
+	if riskRegistered != selectedCaptcha {
+		return kernel.CommandPlan{}, password.ErrPasswordWork
+	}
+	if captcha != nil {
+		plan.CaptchaEvidence = captcha
+		plan.Contributors = append(plan.Contributors, riskStore)
 	}
 	if len(issuance.Grants) != 0 {
 		plan.CapabilityIssuance = &issuance
