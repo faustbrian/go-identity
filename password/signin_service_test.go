@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
@@ -123,7 +124,7 @@ func signinSession(t testing.TB) session.Session {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := session.NewSession(session.SessionSpec{SessionID: "session", FamilyID: "family", TenantID: r.TenantID, UserID: "user", Audience: "identity-service", Version: 7, FamilyVersion: 6, Remember: r.Remember, Authority: authority, Lookup: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, IssuedAt: now, LastActivityAt: now, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "tenant", Subject: "user", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "identity-service", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}})
+	s, err := session.NewSession(session.SessionSpec{SessionID: "session", FamilyID: "family", TenantID: r.TenantID, UserID: "user", Audience: "identity-service", Version: 7, FamilyVersion: 6, Remember: r.Remember, Authority: authority, Lookup: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, IssuedAt: now, LastActivityAt: now, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authproof.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "tenant", Subject: "user", Method: "password", Assurance: authproof.AssuranceSingleFactor, Purpose: "session-issue", Audience: "identity-service", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +135,9 @@ func signinResult(t testing.TB, outcome identity.CommitOutcome) password.SigninR
 	t.Helper()
 	recovery := signinRecovery(t, false)
 	q, _, _ := recovery.Bindings()
-	r := password.SigninResult{State: auth.SignInStateRejected, Recovery: recovery, Issuance: session.IssueResult{CommandID: q.CommandID, CommitOutcome: outcome}}
+	r := password.SigninResult{State: authproof.SignInStateRejected, Recovery: recovery, Issuance: session.IssueResult{CommandID: q.CommandID, CommitOutcome: outcome}}
 	if outcome == identity.CommitOutcomeCommitted {
-		r.State = auth.SignInStateAuthenticated
+		r.State = authproof.SignInStateAuthenticated
 		r.SessionID = "session"
 		r.Issuance.Session = signinSession(t)
 	}
@@ -145,10 +146,10 @@ func signinResult(t testing.TB, outcome identity.CommitOutcome) password.SigninR
 
 func TestSigninResultClosedStateAndOutcome(t *testing.T) {
 	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeInvalid, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeCommitted, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress, 255} {
-		for _, state := range []auth.SignInState{auth.SignInStateUnspecified, auth.SignInStateAuthenticated, auth.SignInStateChallengeRequired, auth.SignInStateRejected, 255} {
+		for _, state := range []authproof.SignInState{authproof.SignInStateUnspecified, authproof.SignInStateAuthenticated, authproof.SignInStateChallengeRequired, authproof.SignInStateRejected, 255} {
 			r := signinResult(t, outcome)
 			r.State = state
-			want := outcome == identity.CommitOutcomeCommitted && state == auth.SignInStateAuthenticated || (outcome == identity.CommitOutcomeNotCommitted || outcome == identity.CommitOutcomeUnknown || outcome == identity.CommitOutcomeConflict || outcome == identity.CommitOutcomeInProgress) && state == auth.SignInStateRejected
+			want := outcome == identity.CommitOutcomeCommitted && state == authproof.SignInStateAuthenticated || (outcome == identity.CommitOutcomeNotCommitted || outcome == identity.CommitOutcomeUnknown || outcome == identity.CommitOutcomeConflict || outcome == identity.CommitOutcomeInProgress) && state == authproof.SignInStateRejected
 			if (r.Validate() == nil) != want {
 				t.Fatalf("state %d outcome %d", state, outcome)
 			}
@@ -307,7 +308,7 @@ func TestSigninResultBearerTransport(t *testing.T) {
 		}
 	}
 	challenge := signinResult(t, identity.CommitOutcomeCommitted)
-	challenge.Transport, challenge.State, challenge.SessionID = password.BearerSignin, auth.SignInStateChallengeRequired, ""
+	challenge.Transport, challenge.State, challenge.SessionID = password.BearerSignin, authproof.SignInStateChallengeRequired, ""
 	challenge.Issuance.Session = session.Session{}
 	challenge.Challenge = password.MFAChallengeResult{ID: challenge.Issuance.CommandID, Method: "totp", ExpiresAt: time.Date(2026, 10, 10, 6, 0, 0, 0, time.UTC)}
 	if challenge.Validate() == nil {

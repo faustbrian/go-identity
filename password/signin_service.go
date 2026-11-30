@@ -9,6 +9,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -135,7 +136,7 @@ const (
 // Zero is an unobserved service error result, not a valid terminal observation.
 type SigninResult struct {
 	Transport SigninTransport
-	State     auth.SignInState
+	State     authproof.SignInState
 	SessionID string
 	Issuance  session.IssueResult
 	CSRFToken session.CSRFToken
@@ -183,7 +184,7 @@ func (r SigninResult) Validate() error {
 		return ErrPasswordWork
 	}
 	hasToken, hasCSRF := i.Token != (session.Token{}), r.CSRFToken != (session.CSRFToken{})
-	if r.State == auth.SignInStateChallengeRequired {
+	if r.State == authproof.SignInStateChallengeRequired {
 		c := r.Challenge
 		if _, err := identity.ParseCommandID(string(c.ID)); err != nil || r.Transport != CookieSignin || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || c.Method != "totp" || c.ExpiresAt.IsZero() || !c.ExpiresAt.After(time.Unix(0, 0)) || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {
 			return ErrPasswordWork
@@ -198,7 +199,7 @@ func (r SigninResult) Validate() error {
 	}
 	switch i.CommitOutcome {
 	case identity.CommitOutcomeCommitted:
-		if r.State != auth.SignInStateAuthenticated || !boundedChangeText(r.SessionID) || i.Replayed && hasToken {
+		if r.State != authproof.SignInStateAuthenticated || !boundedChangeText(r.SessionID) || i.Replayed && hasToken {
 			return ErrPasswordWork
 		}
 		if i.Session == (session.Session{}) {
@@ -212,7 +213,7 @@ func (r SigninResult) Validate() error {
 			}
 		}
 	case identity.CommitOutcomeNotCommitted, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress:
-		if r.State != auth.SignInStateRejected || r.SessionID != "" || i.Session != (session.Session{}) || hasToken {
+		if r.State != authproof.SignInStateRejected || r.SessionID != "" || i.Session != (session.Session{}) || hasToken {
 			return ErrPasswordWork
 		}
 	default:

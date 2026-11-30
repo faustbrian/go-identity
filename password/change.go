@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -29,7 +30,7 @@ import (
 type ChangeRequest struct {
 	TenantID       identity.TenantID
 	Session        auth.BearerCredential
-	Proof          auth.ReauthenticationProof
+	Proof          authproof.ReauthenticationProof
 	Password       primitive.Secret
 	Caller         authorization.DecisionContext
 	Network        string

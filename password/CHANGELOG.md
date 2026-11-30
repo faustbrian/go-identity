@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, purpose, recovery-path and signin-state values
+  while retaining v2 bearer transport. Callers must use matching proof types;
+  password policy, original scope/freshness and durable effects are unchanged.
+
 - Allow selected native email reset requests to carry bounded effective
   delivery locales without supplying recipient or recovery authority.
 

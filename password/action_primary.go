@@ -5,6 +5,7 @@ import (
 	"io"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -28,7 +29,7 @@ type ActionPrimaryRequest struct {
 	CommandID       identity.CommandID
 	RecordID        string
 	Session         auth.BearerCredential
-	Proof           auth.ReauthenticationProof
+	Proof           authproof.ReauthenticationProof
 	Caller          authorization.DecisionContext
 	CSRFToken       session.CSRFToken
 }

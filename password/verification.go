@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -16,7 +17,7 @@ import (
 // from the native owner's trusted startup allowlist. It cannot select expiry,
 // assurance, signing keys or a different identity. Zero is invalid.
 type VerificationTarget struct {
-	Purpose          auth.Purpose
+	Purpose          authproof.Purpose
 	Action, Audience string
 }
 
@@ -93,7 +94,7 @@ func (VerificationRequest) LogValue() slog.Value {
 // Outcome none is not rollback. Recovery returns history without a proof and
 // never resubmits passwords, redelivers evidence or renews source freshness.
 type VerificationResult struct {
-	Proof     auth.ReauthenticationProof
+	Proof     authproof.ReauthenticationProof
 	CommandID identity.CommandID
 	Outcome   identity.CommitOutcome
 }

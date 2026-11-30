@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
@@ -90,7 +91,7 @@ func TestVerificationRequestBoundsAndBorrowedCustody(t *testing.T) {
 }
 
 func TestVerificationTargetExactIntrinsicBounds(t *testing.T) {
-	valid := password.VerificationTarget{Purpose: auth.Purpose(strings.Repeat("p", 128)), Action: strings.Repeat("a", 128), Audience: strings.Repeat("b", 256)}
+	valid := password.VerificationTarget{Purpose: authproof.Purpose(strings.Repeat("p", 128)), Action: strings.Repeat("a", 128), Audience: strings.Repeat("b", 256)}
 	if err := valid.Validate(); err != nil {
 		t.Fatal("inclusive bounds denied", err)
 	}
