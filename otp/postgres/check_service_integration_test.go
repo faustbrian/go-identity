@@ -9,7 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -150,7 +151,7 @@ func testPublicCheckAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 	if leaked, err := restarted.RecoverCheck(ctx, changed); err == nil || leaked.CommandID != "" || leaked.Valid {
 		t.Fatal("changed original plan disclosed receipt")
 	}
-	badBearer := auth.NewBearerCredential(strings.Repeat("A", 43))
+	badBearer := bearerauth.NewBearerCredential(strings.Repeat("A", 43))
 	kind, id, _, _ := send.Flow.Bindings()
 	if kind == otp.FlowAuthorizationAuthenticatedSession {
 		recovery.Flow, _ = otp.NewSessionSendFlow(id, badBearer)

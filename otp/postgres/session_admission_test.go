@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -88,7 +89,7 @@ func nativeSessionFixture(t *testing.T, age ...time.Duration) (nativeSessionConf
 		UserAuthorityVersion: 4, IdentifierAuthorityVersion: 5, CredentialAuthorityVersion: 6,
 		Credential:        identity.CredentialRef{ID: "credential", TenantID: "tenant", UserID: "user", Kind: identity.CredentialPassword, Owner: "identity/password", Version: 14},
 		UserAuthorization: kernel.UserAuthorizationAdmission{Scope: policy, Version: 9}}
-	command, plan, err := codec.MapSessionWithAuthority(context.Background(), a, 3, spec, auth.NewBearerCredential(wire), original)
+	command, plan, err := codec.MapSessionWithAuthority(context.Background(), a, 3, spec, bearerauth.NewBearerCredential(wire), original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestNativeSessionContributorRequiresOriginalAndToken(t *testing.T) {
 	spec, _ := command.Feature()
 	code, _ := command.OneTimeCode()
 	wrongWire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32))
-	wrong, _ := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, auth.NewBearerCredential(wrongWire))
+	wrong, _ := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, bearerauth.NewBearerCredential(wrongWire))
 	if p.ValidateOTPAttemptCommand(wrong, plan) == nil {
 		t.Fatal("wrong token admitted")
 	}

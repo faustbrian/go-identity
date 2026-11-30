@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -334,7 +335,7 @@ func TestNativeIssuanceCoordinatorAtomicity(t *testing.T) {
 				if err != nil || retryBinding != binding || !bytes.Equal(retryWire, wire) {
 					t.Fatal("matching restart repeated native reads or changed original", err)
 				}
-				if _, err := fresh.restoreSendInitiation(ctx, retryBinding, retryWire, auth.BearerCredential{}); err == nil {
+				if _, err := fresh.restoreSendInitiation(ctx, retryBinding, retryWire, bearerauth.BearerCredential{}); err == nil {
 					t.Fatal("stored original became bearer possession")
 				}
 				coldKey, _ := identity.NewIdempotencyKey([]byte("cold-preparation-needs-primary"))

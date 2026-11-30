@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -407,7 +408,7 @@ func TestAuthenticationSendRejectsCodeBearingVariantsBeforeRisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, makeCommand := range []func(identity.FeatureCommandSpec, auth.OneTimeCode, auth.BearerCredential) (identity.Command, error){identity.NewFeatureOneTimeCodeSessionCommand, identity.NewFeatureOneTimeCodePreAuthCommand} {
+	for _, makeCommand := range []func(identity.FeatureCommandSpec, auth.OneTimeCode, bearerauth.BearerCredential) (identity.Command, error){identity.NewFeatureOneTimeCodeSessionCommand, identity.NewFeatureOneTimeCodePreAuthCommand} {
 		mixed, err := makeCommand(spec, code, bearer)
 		if err != nil {
 			t.Fatal(err)

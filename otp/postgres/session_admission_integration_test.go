@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -320,7 +321,7 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 				if err != nil || got != binding || !bytes.Equal(data, wire) {
 					t.Fatal("session retry recaptured current authority", err)
 				}
-				if _, err := p.restoreSendInitiation(ctx, binding, wire, auth.BearerCredential{}); err == nil {
+				if _, err := p.restoreSendInitiation(ctx, binding, wire, bearerauth.BearerCredential{}); err == nil {
 					t.Fatal("stored session became bearer possession")
 				}
 				return

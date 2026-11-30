@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 opaque code, purpose and session-proof values while
+  retaining v2 bearer credentials. Digest bindings, attempt/reservation/recovery
+  policy, original proof age and stored formats remain unchanged.
+
 - Add explicit closed-purpose selection for authenticated MFA OTP challenge
   generation, including disable. Default issuance remains factor-update-only;
   selected action identity and original challenge custody survive retry without

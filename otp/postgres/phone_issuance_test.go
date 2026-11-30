@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/otp"
@@ -371,7 +372,7 @@ func TestPhoneEnrollmentIssuerZeroDenies(t *testing.T) {
 
 // Mapping proves retained issuance custody only, never ownership or permission
 // to persist a phone candidate. The actual kernel/native Work supplies those.
-func phoneEnrollmentIssuanceFixture(t *testing.T) (*AttemptCodec, otp.Challenge, identity.FeatureCommandSpec, auth.BearerCredential, AttemptAuthority) {
+func phoneEnrollmentIssuanceFixture(t *testing.T) (*AttemptCodec, otp.Challenge, identity.FeatureCommandSpec, bearerauth.BearerCredential, AttemptAuthority) {
 	t.Helper()
 	codec, old, spec, bearer, authority := issuanceCustodyFixture(t, true)
 	s, _ := old.Bindings()

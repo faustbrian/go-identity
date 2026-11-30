@@ -3,7 +3,8 @@ package postgres
 import (
 	"context"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -92,7 +93,7 @@ func phoneRecoveryAttemptRecord(record otp.CommandAttemptRecord) bool {
 // This private borrow does not project the command into legacy one-code custody.
 // Only the exact root-owned compound variants are reachable; Contributor.original
 // remains independently closed until its compound-verification profile is selected.
-func phoneRecoveryAttemptCustody(command identity.Command) (identity.FeatureCommandSpec, auth.OneTimeCode, auth.BearerCredential, bool) {
+func phoneRecoveryAttemptCustody(command identity.Command) (identity.FeatureCommandSpec, auth.OneTimeCode, bearerauth.BearerCredential, bool) {
 	spec, ok := command.PhonePasswordResetInputFeature()
 	_, _, sms, _, custody := command.PhonePasswordResetInputCustody()
 	if !ok {

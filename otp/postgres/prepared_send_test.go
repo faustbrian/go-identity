@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/otp"
@@ -155,7 +156,7 @@ func TestPreparedSendRejectsChangedOriginalAndCancellation(t *testing.T) {
 			}
 		}
 	}
-	wrong, err := identity.NewFeatureSessionCommand(spec, auth.NewBearerCredential("unrelated"))
+	wrong, err := identity.NewFeatureSessionCommand(spec, bearerauth.NewBearerCredential("unrelated"))
 	if err == nil {
 		if _, _, err := p.RestoreFeaturePreparation(context.Background(), wrong, 1, wire); err == nil {
 			t.Fatal("output invented bearer possession")

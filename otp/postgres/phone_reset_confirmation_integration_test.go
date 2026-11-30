@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -197,7 +198,7 @@ func TestPhoneResetConfirmationRejectsForeignOriginal(t *testing.T) {
 		})
 	}
 	wrong, _ := identity.NewFeaturePhonePasswordResetInputCommand(spec, password, proof, sms, totp)
-	wrong, err := identity.BindPhonePasswordResetPreAuth(wrong, auth.NewBearerCredential(wrongCookieWire()))
+	wrong, err := identity.BindPhonePasswordResetPreAuth(wrong, bearerauth.NewBearerCredential(wrongCookieWire()))
 	if err != nil {
 		t.Fatal("foreign cookie fixture", err)
 	}

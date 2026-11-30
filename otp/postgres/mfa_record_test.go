@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -131,7 +132,7 @@ func TestMFANativeAttemptAuthenticatesOriginalCookieWithoutPendingFlow(t *testin
 	issuer, record, original, correlation := mfaAttemptRecordFixture(t)
 	p, _, _ := nativeContributorFixture(t)
 	s, _ := original.Bindings()
-	bearer := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32)))
+	bearer := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32)))
 	token, _ := session.ParseToken(bearer.Token())
 	s.Cookie, _ = token.PreAuthDigest(p.preauth.keys[3], s.Binding)
 	original, err := session.NewPreAuthTransaction(s)
@@ -174,7 +175,7 @@ func TestMFANativeAttemptAuthenticatesOriginalCookieWithoutPendingFlow(t *testin
 	if err != nil || actualErr != nil || actual != s || flow.mfa != correlation || flow.preauth != (session.PreAuthTransaction{}) {
 		t.Fatal("actual cookie authentication changed consumed-primary custody", err)
 	}
-	wrong := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
+	wrong := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
 	substituted, _ := identity.NewFeatureOneTimeCodePreAuthCommand(metadata, code, wrong)
 	if p.ValidateOTPAttemptCommand(substituted, plan) == nil {
 		t.Fatal("foreign browser possession reached secondary OTP")

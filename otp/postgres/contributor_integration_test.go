@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -211,7 +212,7 @@ func contributorCommand(t *testing.T, now time.Time, submitted string, profile .
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, plan, err := c.MapPreAuthWithAuthority(context.Background(), a, 3, spec, auth.NewBearerCredential(wire), originalAuthority)
+	command, plan, err := c.MapPreAuthWithAuthority(context.Background(), a, 3, spec, bearerauth.NewBearerCredential(wire), originalAuthority)
 	if err != nil {
 		t.Fatal(err)
 	}

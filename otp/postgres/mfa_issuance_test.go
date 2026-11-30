@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
-func mfaEnrollmentIssuanceFixture(t *testing.T) (*AttemptCodec, otp.Challenge, identity.FeatureCommandSpec, auth.BearerCredential, AttemptAuthority) {
+func mfaEnrollmentIssuanceFixture(t *testing.T) (*AttemptCodec, otp.Challenge, identity.FeatureCommandSpec, bearerauth.BearerCredential, AttemptAuthority) {
 	t.Helper()
 	codec, old, spec, bearer, authority := issuanceCustodyFixture(t, true)
 	s, _ := old.Bindings()

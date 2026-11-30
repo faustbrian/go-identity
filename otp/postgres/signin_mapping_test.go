@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -18,7 +19,7 @@ import (
 )
 
 // This fixture proves native mapping/custody, not the composed public login.
-func signinMappingFixture(t *testing.T, phoneProfile ...bool) (*AttemptCodec, otp.AttemptCommand, identity.FeatureCommandSpec, auth.BearerCredential, issuanceCustody, session.Session) {
+func signinMappingFixture(t *testing.T, phoneProfile ...bool) (*AttemptCodec, otp.AttemptCommand, identity.FeatureCommandSpec, bearerauth.BearerCredential, issuanceCustody, session.Session) {
 	t.Helper()
 	c, challenge, spec, cookie, authority := issuanceCustodyFixture(t, false)
 	draft, _ := challenge.Bindings()

@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -306,7 +307,7 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 				spec, _ := command.PhonePasswordResetFeature()
 				_, proof, sms, totp, _ := command.PhonePasswordResetCustody()
 				foreign, _ := identity.NewFeaturePhonePasswordResetCommand(spec, "$fixture$replacement", proof, sms, totp)
-				foreign, _ = identity.BindPhonePasswordResetPreAuth(foreign, auth.NewBearerCredential("invalid-original-cookie"))
+				foreign, _ = identity.BindPhonePasswordResetPreAuth(foreign, bearerauth.NewBearerCredential("invalid-original-cookie"))
 				if _, err := owner.PreparePhoneRecovery(ctx, foreign, attempt, PhoneRecoveryPreparation{Factor: snapshot, Verifier: factor, ValidUntil: until}); err == nil {
 					t.Fatal("foreign browser bearer acquired plaintext preparation")
 				}

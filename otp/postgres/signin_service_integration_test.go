@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
@@ -90,7 +91,7 @@ func proveSigninSourceDiscovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 		t.Fatal("signin fixture lacks pre-auth variant")
 	}
 	bad = r
-	bad.Flow, _ = otp.NewPreAuthSendFlow(identity.PreAuthTransactionID(id), auth.NewBearerCredential(strings.Repeat("Z", 42)+"A"))
+	bad.Flow, _ = otp.NewPreAuthSendFlow(identity.PreAuthTransactionID(id), bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"))
 	if source, err := service.ResolveSigninSource(ctx, bad); err == nil || source != (otp.SigninSource{}) {
 		t.Fatal("foreign bearer disclosed original destination")
 	}
@@ -475,7 +476,7 @@ CREATE TRIGGER reject_signin_session BEFORE INSERT ON session_store.sessions FOR
 		},
 		func(r *otp.SigninRecoveryRequest) {
 			_, id, _, _ := r.Flow.Bindings()
-			r.Flow, err = otp.NewPreAuthSendFlow(identity.PreAuthTransactionID(id), auth.NewBearerCredential(strings.Repeat("A", 43)))
+			r.Flow, err = otp.NewPreAuthSendFlow(identity.PreAuthTransactionID(id), bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 			if err != nil {
 				t.Fatal(err)
 			}

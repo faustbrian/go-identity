@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -23,7 +24,7 @@ func TestMFALoginIssuerRetainsOriginalConsumedBrowserAndDelivery(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	projection, _ := original.Bindings()
 	projection.Binding.IssuedAt, projection.Binding.ExpiresAt = now, now.Add(5*time.Minute)
-	bearer := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32)))
+	bearer := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x55}, 32)))
 	token, _ := session.ParseToken(bearer.Token())
 	projection.Cookie, _ = token.PreAuthDigest(native.preauth.keys[3], projection.Binding)
 	original, _ = session.NewPreAuthTransaction(projection)
@@ -146,7 +147,7 @@ func TestMFALoginIssuerRetainsOriginalConsumedBrowserAndDelivery(t *testing.T) {
 	}
 	otherCookie, _ := session.NewToken(32)
 	otherBearer, _ := otherCookie.Reveal()
-	foreignAttempt, _ = identity.NewFeaturePreAuthCommand(verify, auth.NewBearerCredential(otherBearer))
+	foreignAttempt, _ = identity.NewFeaturePreAuthCommand(verify, bearerauth.NewBearerCredential(otherBearer))
 	if _, _, err := completion.RestorePrepared(t.Context(), foreignAttempt, code, stored); err == nil {
 		t.Fatal("retained consuming metadata adopted another cookie")
 	}
@@ -175,7 +176,7 @@ func TestMFALoginIssuerRetainsOriginalConsumedBrowserAndDelivery(t *testing.T) {
 	if _, err := issuer.Restore(t.Context(), root, input, 2, wire); err == nil {
 		t.Fatal("login output adopted another generation")
 	}
-	wrong := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
+	wrong := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
 	foreign, _ := identity.NewFeaturePreAuthCommand(spec, wrong)
 	if _, err := issuer.Restore(t.Context(), foreign, input, 1, wire); err == nil {
 		t.Fatal("another browser obtained original login delivery")

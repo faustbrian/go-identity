@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -73,7 +74,7 @@ func phoneRecoveryCommandFixture(t *testing.T) (*AttemptCodec, otp.AttemptComman
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err = identity.BindPhonePasswordResetPreAuth(input, auth.NewBearerCredential(wire))
+	input, err = identity.BindPhonePasswordResetPreAuth(input, bearerauth.NewBearerCredential(wire))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestPhoneRecoveryAttemptMappingRejectsPartialOrChangedCustody(t *testing.T)
 	if _, err := codec.restoreAttempt(changed, plan); !errors.Is(err, ErrInvalidCommand) {
 		t.Fatal("restart accepted changed original SMS", err)
 	}
-	wrongCookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
+	wrongCookie := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x59}, 32)))
 	changed, _ = identity.NewFeaturePhonePasswordResetInputCommand(metadata, password, proof, sms, totp)
 	changed, _ = identity.BindPhonePasswordResetPreAuth(changed, wrongCookie)
 	profile, _ := newPreAuthProfile(sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}, map[uint32][]byte{3: bytes.Repeat([]byte{0x56}, 32)})
