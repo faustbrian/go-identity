@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the exact native SCIM deletion cleanup command check the absence of
+  one original Bulk child claim without taking over its identity or returning
+  its command data. Live and retired claims stay unresolved for cleanup.
+
 - Bind a managed SCIM connection deletion request to its original pending
   cascade and exact version in feature Work. Reject unbound or premature
   deletion events without changing unrelated lifecycle events.
