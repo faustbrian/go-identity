@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -141,17 +142,17 @@ func TestMFAIssuerGatesOriginalCustodyAndExactCommittedSession(t *testing.T) {
 				t.Fatal("unbound factor issuance executed")
 			}
 			code, _ := auth.NewOneTimeCode("123456")
-			original, err = identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+			original, err = identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 			if profile.recovery {
 				recoveryCode, _ := auth.NewRecoveryCode("synthetic-recovery-code")
-				original, err = identity.NewFeatureRecoveryCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, recoveryCode, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+				original, err = identity.NewFeatureRecoveryCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, recoveryCode, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			if profile.recovery {
 				wrongCode, _ := auth.NewOneTimeCode("123456")
-				mixed, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, wrongCode, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+				mixed, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, wrongCode, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	authentication "github.com/faustbrian/go-authentication/v2"
+	authentication "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 

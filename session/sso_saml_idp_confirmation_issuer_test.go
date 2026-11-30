@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -44,7 +45,7 @@ func samlIDPConfirmationIssuerCommand(t *testing.T, feature identity.FeatureComm
 	t.Helper()
 	cookie := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
 	form := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
-	command, err := identity.NewFeatureSAMLIDPConfirmationCommand(feature, auth.NewBearerCredential(cookie), auth.NewBearerCredential(form))
+	command, err := identity.NewFeatureSAMLIDPConfirmationCommand(feature, bearerauth.NewBearerCredential(cookie), bearerauth.NewBearerCredential(form))
 	if err != nil {
 		t.Fatal("construct paired native confirmation custody", err)
 	}

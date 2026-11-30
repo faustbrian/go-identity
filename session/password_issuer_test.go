@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -57,7 +58,7 @@ func passwordIssuerFixture(t *testing.T, anonymous bool) (*session.SessionIssuer
 	}
 	password, _ := primitive.NewSecret([]byte("raw candidate password"))
 	t.Cleanup(password.Destroy)
-	c, err := identity.NewFeaturePasswordSigninCommand(identity.FeatureCommandSpec{Binding: b, Operation: d, Fields: []identity.FeatureField{{Name: "native.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "native-mapping-fixture"}}}}, password, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+	c, err := identity.NewFeaturePasswordSigninCommand(identity.FeatureCommandSpec{Binding: b, Operation: d, Fields: []identity.FeatureField{{Name: "native.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "native-mapping-fixture"}}}}, password, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}

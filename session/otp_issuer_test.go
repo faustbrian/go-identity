@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -74,7 +75,7 @@ func otpIssuerPolicyFixture(t testing.TB, anonymous, csrf bool, choice session.R
 		t.Fatal(err)
 	}
 	code, _ := auth.NewOneTimeCode("123456")
-	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: d, Fields: []identity.FeatureField{{Name: "native.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "frozen-native-intent"}}}}, code, auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
+	command, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: d, Fields: []identity.FeatureField{{Name: "native.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "frozen-native-intent"}}}}, code, bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}

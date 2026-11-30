@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Construct session proofs, assurance values and issuance authorities with
+  `go-authentication/v3`. Existing v2 bearer credentials keep their type;
+  stored proof fields and session encodings are unchanged.
+
 - Issue an explicit SSO recovery pre-auth flow bound to one capability,
   organization, recipient and policy revision. It uses a distinct strict
   cookie and cannot be projected or consumed as an ordinary login flow.
