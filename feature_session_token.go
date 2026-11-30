@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 // NewFeatureOneTimeCodeSessionCommand freezes an OTP submission with a separate
@@ -18,7 +19,7 @@ import (
 // Copies are immutable and safe for concurrent reads. Never retain, persist,
 // export or log borrowed secrets beyond bounded use. Recovery uses code/token-free
 // metadata; Go cannot guarantee complete immutable secret erasure.
-func NewFeatureOneTimeCodeSessionCommand(spec FeatureCommandSpec, code authentication.OneTimeCode, token authentication.BearerCredential) (Command, error) {
+func NewFeatureOneTimeCodeSessionCommand(spec FeatureCommandSpec, code authproof.OneTimeCode, token authentication.BearerCredential) (Command, error) {
 	// Root cannot import its session module, which already depends on root.
 	// This validates transport syntax only; session retains digest/admission policy.
 	wire := token.Token()

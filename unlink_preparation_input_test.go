@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 func unlinkPreparationFixture(t *testing.T) (AccountUnlinkPreparationCommand, authentication.BearerCredential) {
@@ -17,8 +18,8 @@ func unlinkPreparationFixture(t *testing.T) (AccountUnlinkPreparationCommand, au
 	original := unlinkCounterCommand(t)
 	unlink, _ := original.UnlinkAccount()
 	now := queryClock{}.Now()
-	proof := authentication.ReauthenticationProof{
-		Proof:     authentication.Proof{ID: "reauthentication-original", Tenant: string(unlink.Binding.TenantID), Subject: string(unlink.Binding.UserID), Method: "password", Assurance: authentication.AssuranceSingleFactor, Purpose: "identity.password.verify", Audience: "identity-backend", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)},
+	proof := authproof.ReauthenticationProof{
+		Proof:     authproof.Proof{ID: "reauthentication-original", Tenant: string(unlink.Binding.TenantID), Subject: string(unlink.Binding.UserID), Method: "password", Assurance: authproof.AssuranceSingleFactor, Purpose: "identity.password.verify", Audience: "identity-backend", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)},
 		SessionID: unlink.SessionID, SessionVersion: unlink.SessionVersion, Action: unlink.Binding.OperationID,
 	}
 	return AccountUnlinkPreparationCommand{
@@ -81,7 +82,7 @@ func TestAccountUnlinkPreparationRejectsUnboundPrimaryAndMalformedSession(t *tes
 		func(s *AccountUnlinkPreparationCommand) { s.Primary.Proof.Subject = "different-user" },
 		func(s *AccountUnlinkPreparationCommand) { s.Primary.Proof.Method = "totp" },
 		func(s *AccountUnlinkPreparationCommand) {
-			s.Primary.Proof.Assurance = authentication.AssuranceUnspecified
+			s.Primary.Proof.Assurance = authproof.AssuranceUnspecified
 		},
 		func(s *AccountUnlinkPreparationCommand) { s.Primary.Proof.Purpose = "different-purpose" },
 		func(s *AccountUnlinkPreparationCommand) { s.Primary.Proof.Audience = "" },

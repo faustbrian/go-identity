@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 // AccountUnlinkPreparationCommand freezes explicit self-unlink intent before
@@ -21,7 +22,7 @@ type AccountUnlinkPreparationCommand struct {
 	SessionVersion uint64
 	RevokeProvider bool
 	Counters       AccountUnlinkCounterContext
-	Primary        authentication.ReauthenticationProof
+	Primary        authproof.ReauthenticationProof
 	// FactorAuthorityVersion is the original known-empty MFA generation. A
 	// retry must use the same generation, even if factors are now empty again.
 	FactorAuthorityVersion uint64
@@ -51,14 +52,14 @@ func NewAccountUnlinkPreparationCommand(spec AccountUnlinkPreparationCommand, be
 		return Command{}, invalidAccountUnlinkPreparation()
 	}
 	p := spec.Primary
-	if p.Proof.Method != "password" || p.Proof.Assurance != authentication.AssuranceSingleFactor {
+	if p.Proof.Method != "password" || p.Proof.Assurance != authproof.AssuranceSingleFactor {
 		return Command{}, invalidAccountUnlinkPreparation()
 	}
 	// AccountUnlinkConfig caps the consuming age policy at fifteen minutes.
 	// Testing at the original issuance instant checks framing only; native
 	// current admission must enforce its actual configured age and expiry.
-	use := authentication.ReauthenticationUse{
-		ProofUse:  authentication.ProofUse{Tenant: string(spec.Binding.TenantID), Subject: string(spec.Binding.UserID), Purpose: "identity.password.verify", Audience: p.Proof.Audience, Now: p.Proof.IssuedAt},
+	use := authproof.ReauthenticationUse{
+		ProofUse:  authproof.ProofUse{Tenant: string(spec.Binding.TenantID), Subject: string(spec.Binding.UserID), Purpose: "identity.password.verify", Audience: p.Proof.Audience, Now: p.Proof.IssuedAt},
 		SessionID: spec.SessionID, SessionVersion: spec.SessionVersion,
 		Action: "identity.account.unlink", MaximumAge: 15 * time.Minute,
 	}

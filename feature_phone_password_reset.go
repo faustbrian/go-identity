@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	primitive "github.com/faustbrian/go-password/v2"
 )
@@ -13,7 +14,7 @@ type phonePasswordResetCommandState struct {
 	password            primitive.Secret
 	hash                string
 	proof               capability.Proof
-	phoneCode, totpCode auth.OneTimeCode
+	phoneCode, totpCode authproof.OneTimeCode
 	preAuthCookie       auth.BearerCredential
 }
 
@@ -35,7 +36,7 @@ type phonePasswordResetCommandState struct {
 // must commit atomically. Legacy email-reset and single-code accessors deny;
 // construction enables no workflow or endpoint. Errors are redacted; no IO,
 // callbacks, clocks or goroutines run. Immutable concurrent reads are safe.
-func NewFeaturePhonePasswordResetInputCommand(spec FeatureCommandSpec, password primitive.Secret, proof capability.Proof, phoneCode, totpCode auth.OneTimeCode) (Command, error) {
+func NewFeaturePhonePasswordResetInputCommand(spec FeatureCommandSpec, password primitive.Secret, proof capability.Proof, phoneCode, totpCode authproof.OneTimeCode) (Command, error) {
 	if password.Len() == 0 || password.Len() > 1<<20 {
 		return Command{}, invalidFeatureCommand()
 	}
@@ -49,7 +50,7 @@ func NewFeaturePhonePasswordResetInputCommand(spec FeatureCommandSpec, password 
 // lifetimes and atomicity are otherwise identical to the input constructor.
 // Preparation input and generated execution remain mutually exclusive; native
 // owners must preserve every original input rather than issue substitute proof.
-func NewFeaturePhonePasswordResetCommand(spec FeatureCommandSpec, encodedHash string, proof capability.Proof, phoneCode, totpCode auth.OneTimeCode) (Command, error) {
+func NewFeaturePhonePasswordResetCommand(spec FeatureCommandSpec, encodedHash string, proof capability.Proof, phoneCode, totpCode authproof.OneTimeCode) (Command, error) {
 	if !validPasswordHashTransport(encodedHash) {
 		return Command{}, invalidFeatureCommand()
 	}
@@ -60,7 +61,7 @@ func newFeaturePhonePasswordResetCommand(spec FeatureCommandSpec, state phonePas
 	if !phonePasswordResetOperation(spec.Operation) || state.proof.ValidateBounds(32, 4096) != nil {
 		return Command{}, invalidFeatureCommand()
 	}
-	for _, code := range []auth.OneTimeCode{state.phoneCode, state.totpCode} {
+	for _, code := range []authproof.OneTimeCode{state.phoneCode, state.totpCode} {
 		if _, err := code.CommandDigest([32]byte{1}, "identity.command.validation"); err != nil {
 			return Command{}, invalidFeatureCommand()
 		}
@@ -148,7 +149,7 @@ func (c Command) PhonePasswordResetInputFeature() (FeatureCommandSpec, bool) {
 // proof, phone OTP and independent TOTP together, in that order. Presence is
 // structural only; recheck all owner lifetimes and native authority during use.
 // Never log, serialize or persist this tuple. Zero/mixed/other variants deny.
-func (c Command) PhonePasswordResetInputCustody() (primitive.Secret, capability.Proof, auth.OneTimeCode, auth.OneTimeCode, bool) {
+func (c Command) PhonePasswordResetInputCustody() (primitive.Secret, capability.Proof, authproof.OneTimeCode, authproof.OneTimeCode, bool) {
 	s, ok := c.phonePasswordResetState(true)
 	return s.password, s.proof, s.phoneCode, s.totpCode, ok
 }
@@ -168,7 +169,7 @@ func (c Command) PhonePasswordResetFeature() (FeatureCommandSpec, bool) {
 // nothing and grants no transaction authority. Proof aliases share terminal
 // transfer; Go cannot erase immutable verifier/code strings completely. Discard
 // all secret-bearing copies after bounded use and keep only code-free recovery.
-func (c Command) PhonePasswordResetCustody() (string, capability.Proof, auth.OneTimeCode, auth.OneTimeCode, bool) {
+func (c Command) PhonePasswordResetCustody() (string, capability.Proof, authproof.OneTimeCode, authproof.OneTimeCode, bool) {
 	s, ok := c.phonePasswordResetState(false)
 	return s.hash, s.proof, s.phoneCode, s.totpCode, ok
 }

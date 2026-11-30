@@ -1,6 +1,9 @@
 package identity
 
-import authentication "github.com/faustbrian/go-authentication/v2"
+import (
+	authentication "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
+)
 
 // NewFeatureRecoveryCodePreAuthCommand freezes a distinct recovery-code
 // submission and its original canonical browser cookie for a trusted adapter.
@@ -15,7 +18,7 @@ import authentication "github.com/faustbrian/go-authentication/v2"
 // copies share secret custody and are safe for concurrent reads; discard every
 // copy on terminal outcomes. Durable recovery uses secret-free metadata. Go
 // cannot guarantee complete erasure of immutable credential storage.
-func NewFeatureRecoveryCodePreAuthCommand(spec FeatureCommandSpec, code authentication.RecoveryCode, cookie authentication.BearerCredential) (Command, error) {
+func NewFeatureRecoveryCodePreAuthCommand(spec FeatureCommandSpec, code authproof.RecoveryCode, cookie authentication.BearerCredential) (Command, error) {
 	frozen, err := freezeFeaturePreAuthCookie(cookie)
 	if err != nil {
 		return Command{}, err
@@ -35,12 +38,12 @@ func NewFeatureRecoveryCodePreAuthCommand(spec FeatureCommandSpec, code authenti
 // native fingerprint/comparison owner. It does not verify, consume or disclose
 // a plaintext code. Zero, ordinary, OTP and mixed commands return zero/false.
 // Copies remain immutable; discard after bounded use and never persist them.
-func (c Command) RecoveryCode() (authentication.RecoveryCode, bool) {
+func (c Command) RecoveryCode() (authproof.RecoveryCode, bool) {
 	if c.feature == nil || c.feature.recovery == nil {
-		return authentication.RecoveryCode{}, false
+		return authproof.RecoveryCode{}, false
 	}
 	if _, ok := c.Feature(); !ok {
-		return authentication.RecoveryCode{}, false
+		return authproof.RecoveryCode{}, false
 	}
 	return *c.feature.recovery, true
 }

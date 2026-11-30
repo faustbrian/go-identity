@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 // NewFeaturePasswordChangeCommand freezes existing-password change metadata,
@@ -29,19 +30,19 @@ import (
 // mutate inputs concurrently with construction. Copies are immutable and safe
 // for concurrent reads; discard all secret-bearing copies after bounded use.
 // Go cannot guarantee immutable string erasure. Never supply plaintext passwords.
-func NewFeaturePasswordChangeCommand(spec FeatureCommandSpec, encodedHash string, bearer authentication.BearerCredential, proof authentication.ReauthenticationProof) (Command, error) {
+func NewFeaturePasswordChangeCommand(spec FeatureCommandSpec, encodedHash string, bearer authentication.BearerCredential, proof authproof.ReauthenticationProof) (Command, error) {
 	if !passwordChangeOperation(spec.Operation) || proof.Proof.Purpose != "identity.password.verify" {
 		return Command{}, invalidFeatureCommand()
 	}
 	// Use the upstream structural contract rather than a second proof validator.
 	// This historical instant deliberately establishes no current freshness.
-	if proof.Validate(authentication.ReauthenticationUse{
-		ProofUse:  authentication.ProofUse{Tenant: string(spec.Binding.TenantID), Subject: string(spec.Binding.UserID), Purpose: "identity.password.verify", Audience: proof.Proof.Audience, Now: proof.Proof.IssuedAt},
+	if proof.Validate(authproof.ReauthenticationUse{
+		ProofUse:  authproof.ProofUse{Tenant: string(spec.Binding.TenantID), Subject: string(spec.Binding.UserID), Purpose: "identity.password.verify", Audience: proof.Proof.Audience, Now: proof.Proof.IssuedAt},
 		SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: spec.Operation.OperationID, MaximumAge: 24 * time.Hour,
 	}) != nil {
 		return Command{}, invalidFeatureCommand()
 	}
-	frozenProof, err := authentication.NewProof(authentication.ProofSpec(proof.Proof))
+	frozenProof, err := authproof.NewProof(authproof.ProofSpec(proof.Proof))
 	if err != nil {
 		return Command{}, invalidFeatureCommand()
 	}
@@ -61,7 +62,7 @@ func NewFeaturePasswordChangeCommand(spec FeatureCommandSpec, encodedHash string
 	hashCommand.feature.passwordHash = nil
 	// Closure custody prevents fmt reflection on private wrapper fields from
 	// traversing raw verifier, bearer or proof material.
-	hashCommand.feature.passwordChange = func() (string, authentication.BearerCredential, authentication.ReauthenticationProof) {
+	hashCommand.feature.passwordChange = func() (string, authentication.BearerCredential, authproof.ReauthenticationProof) {
 		return hash, token, proof
 	}
 	return hashCommand, nil
@@ -94,9 +95,9 @@ func (c Command) PasswordChangeFeature() (FeatureCommandSpec, bool) {
 // serialize/log these values or put them in the journal or public responses.
 // Borrowing grants no signed provenance, freshness, consumption or transaction
 // authority. Immutable concurrent reads are safe; discard copies after use.
-func (c Command) PasswordChangeCustody() (string, authentication.BearerCredential, authentication.ReauthenticationProof, bool) {
+func (c Command) PasswordChangeCustody() (string, authentication.BearerCredential, authproof.ReauthenticationProof, bool) {
 	if !c.validPasswordChangeVariant() {
-		return "", authentication.BearerCredential{}, authentication.ReauthenticationProof{}, false
+		return "", authentication.BearerCredential{}, authproof.ReauthenticationProof{}, false
 	}
 	hash, bearer, proof := c.feature.passwordChange()
 	return hash, bearer, proof, true

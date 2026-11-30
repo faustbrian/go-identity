@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 func TestRecoveryFeatureMixedCustodyDeniesEveryBorrow(t *testing.T) {
-	code, _ := auth.NewRecoveryCode("synthetic-recovery-code")
-	otp, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewRecoveryCode("synthetic-recovery-code")
+	otp, _ := authproof.NewOneTimeCode("123456")
 	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
 	for _, corrupt := range []func(*Command){
 		func(c *Command) { c.feature.code = &otp },

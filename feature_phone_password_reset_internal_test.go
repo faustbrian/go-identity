@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	primitive "github.com/faustbrian/go-password/v2"
 )
@@ -11,9 +12,9 @@ import (
 func TestPhonePasswordResetMixedVariantsDenyEveryAccessor(t *testing.T) {
 	secret, _ := primitive.NewSecret([]byte("synthetic"))
 	defer secret.Destroy()
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	bearer := auth.NewBearerCredential("synthetic")
-	recovery, _ := auth.NewRecoveryCode("synthetic-recovery-code")
+	recovery, _ := authproof.NewRecoveryCode("synthetic-recovery-code")
 	for _, corrupt := range []func(*Command){
 		func(c *Command) { c.linkPreparation = &accountLinkPreparationState{} },
 		func(c *Command) { c.create = &CreateUserCommand{} },
@@ -45,8 +46,8 @@ func TestPhonePasswordResetMixedVariantsDenyEveryAccessor(t *testing.T) {
 			c.feature.passwordSignupInput = func() (primitive.Secret, auth.BearerCredential) { return secret, bearer }
 		},
 		func(c *Command) {
-			c.feature.passwordChange = func() (string, auth.BearerCredential, auth.ReauthenticationProof) {
-				return "synthetic", bearer, auth.ReauthenticationProof{}
+			c.feature.passwordChange = func() (string, auth.BearerCredential, authproof.ReauthenticationProof) {
+				return "synthetic", bearer, authproof.ReauthenticationProof{}
 			}
 		},
 	} {

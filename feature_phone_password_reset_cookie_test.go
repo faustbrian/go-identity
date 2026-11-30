@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	primitive "github.com/faustbrian/go-password/v2"
 )
@@ -16,8 +17,8 @@ func TestPhoneResetPreAuthCookieRetainsJointCustodyWithoutLegacyAccess(t *testin
 	proof, _ := passwordResetProof(t, 0)
 	secret, _ := primitive.NewSecret([]byte("synthetic phone reset password"))
 	defer secret.Destroy()
-	sms, _ := auth.NewOneTimeCode("123456")
-	totp, _ := auth.NewOneTimeCode("654321")
+	sms, _ := authproof.NewOneTimeCode("123456")
+	totp, _ := authproof.NewOneTimeCode("654321")
 	input, _ := identity.NewFeaturePhonePasswordResetInputCommand(phonePasswordResetSpec(), secret, proof, sms, totp)
 	generated, _ := identity.NewFeaturePhonePasswordResetCommand(phonePasswordResetSpec(), "synthetic-hash", proof, sms, totp)
 	wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))

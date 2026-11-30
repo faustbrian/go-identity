@@ -1,6 +1,6 @@
 package identity
 
-import authentication "github.com/faustbrian/go-authentication/v2"
+import authentication "github.com/faustbrian/go-authentication/v3"
 
 // NewFeatureOneTimeCodeCommand freezes structural feature intent and one opaque
 // submitted code for a trusted native adapter. Code bytes never enter FeatureValue

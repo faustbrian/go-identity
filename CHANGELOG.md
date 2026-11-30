@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use Authentication v3 for Identity command codes and reauthentication
+  proofs, without changing the Authentication v2 bearer inputs or any
+  retained command encoding.
+
 - Add the closed canonical lifecycle acknowledgement V1 codec and dedicated
   HMAC evidence key, including distinct canonical and retained kernel event IDs.
 

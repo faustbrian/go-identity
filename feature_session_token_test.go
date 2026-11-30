@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
 func TestFeatureCodeRetainsDisjointSessionToken(t *testing.T) {
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	wire := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	c, err := identity.NewFeatureOneTimeCodeSessionCommand(featureCommandSpec(), code, auth.NewBearerCredential(wire))
 	if err != nil {
@@ -54,7 +55,7 @@ func TestFeatureCodeRetainsDisjointSessionToken(t *testing.T) {
 			t.Fatal("failed constructor retained session token")
 		}
 	}
-	if _, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, auth.OneTimeCode{}, auth.NewBearerCredential(wire)); err == nil {
+	if _, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, authproof.OneTimeCode{}, auth.NewBearerCredential(wire)); err == nil {
 		t.Fatal("zero code accepted")
 	}
 	if _, err := identity.NewFeatureOneTimeCodeSessionCommand(identity.FeatureCommandSpec{}, code, auth.NewBearerCredential(wire)); err == nil {

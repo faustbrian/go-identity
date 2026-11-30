@@ -2,6 +2,7 @@ package identity
 
 import (
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	primitive "github.com/faustbrian/go-password/v2"
 	"testing"
 )
@@ -10,7 +11,7 @@ func TestPasswordSignupMixedVariantsDenyAllCustody(t *testing.T) {
 	b := authentication.NewBearerCredential("synthetic-cookie")
 	p, _ := primitive.NewSecret([]byte("synthetic-password"))
 	defer p.Destroy()
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	for _, corrupt := range []func(*Command){
 		func(c *Command) { c.create = &CreateUserCommand{} },
 		func(c *Command) { c.update = &UpdateUserCommand{} },
@@ -25,8 +26,8 @@ func TestPasswordSignupMixedVariantsDenyAllCustody(t *testing.T) {
 		func(c *Command) { c.feature.sessionToken = &b },
 		func(c *Command) { c.feature.passwordHash = func() string { return "synthetic" } },
 		func(c *Command) {
-			c.feature.passwordChange = func() (string, authentication.BearerCredential, authentication.ReauthenticationProof) {
-				return "synthetic", b, authentication.ReauthenticationProof{}
+			c.feature.passwordChange = func() (string, authentication.BearerCredential, authproof.ReauthenticationProof) {
+				return "synthetic", b, authproof.ReauthenticationProof{}
 			}
 		},
 		func(c *Command) {

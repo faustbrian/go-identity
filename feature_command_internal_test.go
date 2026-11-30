@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
@@ -40,7 +41,7 @@ func TestPasswordSigninMixedVariantsDenyEveryAccessor(t *testing.T) {
 	p, _ := primitive.NewSecret([]byte("candidate"))
 	defer p.Destroy()
 	b := authentication.NewBearerCredential("opaque-cookie")
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	for _, corrupt := range []func(*Command){
 		func(c *Command) { c.create = &CreateUserCommand{} },
 		func(c *Command) { c.update = &UpdateUserCommand{} },
@@ -58,8 +59,8 @@ func TestPasswordSigninMixedVariantsDenyEveryAccessor(t *testing.T) {
 			c.feature.passwordSignup = func() (string, authentication.BearerCredential) { return "synthetic", b }
 		},
 		func(c *Command) {
-			c.feature.passwordChange = func() (string, authentication.BearerCredential, authentication.ReauthenticationProof) {
-				return "synthetic", b, authentication.ReauthenticationProof{}
+			c.feature.passwordChange = func() (string, authentication.BearerCredential, authproof.ReauthenticationProof) {
+				return "synthetic", b, authproof.ReauthenticationProof{}
 			}
 		},
 	} {
@@ -82,7 +83,7 @@ func TestPasswordSigninMixedVariantsDenyEveryAccessor(t *testing.T) {
 }
 
 func TestFeatureOneTimeCodeMixedVariantDenied(t *testing.T) {
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	c := Command{feature: &featureCommandState{code: &code}, create: &CreateUserCommand{}}
 	if _, ok := c.OneTimeCode(); ok {
 		t.Fatal("mixed command disclosed custody")
@@ -90,7 +91,7 @@ func TestFeatureOneTimeCodeMixedVariantDenied(t *testing.T) {
 }
 
 func TestFeaturePreAuthCookieMixedVariantDenied(t *testing.T) {
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	cookie := authentication.NewBearerCredential("private-cookie")
 	c := Command{feature: &featureCommandState{code: &code, preAuthCookie: &cookie}, create: &CreateUserCommand{}}
 	if _, ok := c.PreAuthCookie(); ok {
@@ -99,7 +100,7 @@ func TestFeaturePreAuthCookieMixedVariantDenied(t *testing.T) {
 }
 
 func TestFeatureMixedBearerCustodyDenied(t *testing.T) {
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	token := authentication.NewBearerCredential("private-token")
 	c := Command{feature: &featureCommandState{code: &code, preAuthCookie: &token, sessionToken: &token}}
 	_, feature := c.Feature()
@@ -129,7 +130,7 @@ func TestFeatureCodeFreeMixedBearerCustodyDenied(t *testing.T) {
 }
 
 func TestFeaturePasswordHashMixedVariantsDenyEveryAccessor(t *testing.T) {
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	bearer := authentication.NewBearerCredential("private-token")
 	for _, mutate := range []func(*Command){
 		func(c *Command) { c.create = &CreateUserCommand{} },
@@ -147,8 +148,8 @@ func TestFeaturePasswordHashMixedVariantsDenyEveryAccessor(t *testing.T) {
 			c.feature.passwordSignup = func() (string, authentication.BearerCredential) { return "synthetic", bearer }
 		},
 		func(c *Command) {
-			c.feature.passwordChange = func() (string, authentication.BearerCredential, authentication.ReauthenticationProof) {
-				return "synthetic", bearer, authentication.ReauthenticationProof{}
+			c.feature.passwordChange = func() (string, authentication.BearerCredential, authproof.ReauthenticationProof) {
+				return "synthetic", bearer, authproof.ReauthenticationProof{}
 			}
 		},
 	} {
@@ -167,7 +168,7 @@ func TestFeaturePasswordHashMixedVariantsDenyEveryAccessor(t *testing.T) {
 }
 
 func TestFeaturePasswordChangeMixedVariantsDenyEveryAccessor(t *testing.T) {
-	code, _ := authentication.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	bearer := authentication.NewBearerCredential("private-token")
 	for _, mutate := range []func(*Command){
 		func(c *Command) { c.create = &CreateUserCommand{} },
@@ -186,8 +187,8 @@ func TestFeaturePasswordChangeMixedVariantsDenyEveryAccessor(t *testing.T) {
 			c.feature.passwordSignup = func() (string, authentication.BearerCredential) { return "synthetic", bearer }
 		},
 	} {
-		c := Command{feature: &featureCommandState{spec: FeatureCommandSpec{Operation: FeatureOperation{Owner: "identity/password", OperationID: "identity.password.change", SchemaID: "password-change", SchemaVersion: 1, RecordRequirement: FeatureRecordRequired}}, passwordChange: func() (string, authentication.BearerCredential, authentication.ReauthenticationProof) {
-			return "synthetic", bearer, authentication.ReauthenticationProof{}
+		c := Command{feature: &featureCommandState{spec: FeatureCommandSpec{Operation: FeatureOperation{Owner: "identity/password", OperationID: "identity.password.change", SchemaID: "password-change", SchemaVersion: 1, RecordRequirement: FeatureRecordRequired}}, passwordChange: func() (string, authentication.BearerCredential, authproof.ReauthenticationProof) {
+			return "synthetic", bearer, authproof.ReauthenticationProof{}
 		}}}
 		mutate(&c)
 		_, feature := c.Feature()

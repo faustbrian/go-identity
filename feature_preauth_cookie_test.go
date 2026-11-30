@@ -9,11 +9,12 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
 func TestFeatureCodeRetainsSeparatePreAuthCookie(t *testing.T) {
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	wire := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	c, err := identity.NewFeatureOneTimeCodePreAuthCommand(featureCommandSpec(), code, auth.NewBearerCredential(wire))
 	if err != nil {
@@ -69,7 +70,7 @@ func FuzzFeaturePreAuthCookieCustody(f *testing.F) {
 		if len(wire) > 128 {
 			return
 		}
-		code, _ := auth.NewOneTimeCode("123456")
+		code, _ := authproof.NewOneTimeCode("123456")
 		c, err := identity.NewFeatureOneTimeCodePreAuthCommand(featureCommandSpec(), code, auth.NewBearerCredential(wire))
 		if err != nil {
 			return
@@ -86,7 +87,7 @@ func FuzzFeaturePreAuthCookieCustody(f *testing.F) {
 }
 
 func TestFeatureCodeRejectsMalformedPreAuthCookies(t *testing.T) {
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	valid := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	for _, wire := range []string{"", valid + "=", " " + valid, valid + "\n", base64.RawURLEncoding.EncodeToString(make([]byte, 31)), base64.RawURLEncoding.EncodeToString(make([]byte, 65)), valid[:42] + "B"} {
 		c, err := identity.NewFeatureOneTimeCodePreAuthCommand(featureCommandSpec(), code, auth.NewBearerCredential(wire))
@@ -97,7 +98,7 @@ func TestFeatureCodeRejectsMalformedPreAuthCookies(t *testing.T) {
 			t.Fatal("failed constructor retained cookie")
 		}
 	}
-	if _, err := identity.NewFeatureOneTimeCodePreAuthCommand(featureCommandSpec(), auth.OneTimeCode{}, auth.NewBearerCredential(valid)); err == nil {
+	if _, err := identity.NewFeatureOneTimeCodePreAuthCommand(featureCommandSpec(), authproof.OneTimeCode{}, auth.NewBearerCredential(valid)); err == nil {
 		t.Fatal("zero code accepted")
 	}
 	if _, err := identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{}, code, auth.NewBearerCredential(valid)); err == nil {

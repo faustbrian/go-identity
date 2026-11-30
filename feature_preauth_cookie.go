@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 )
 
 // NewFeatureOneTimeCodePreAuthCommand freezes an OTP submission and its separate
@@ -19,7 +20,7 @@ import (
 // callbacks, time samples or disclosure occur. Immutable copies are concurrency
 // safe; discard every secret-bearing copy at terminal outcomes. Recovery uses
 // code/cookie-free metadata; Go cannot guarantee immutable secret erasure.
-func NewFeatureOneTimeCodePreAuthCommand(spec FeatureCommandSpec, code authentication.OneTimeCode, cookie authentication.BearerCredential) (Command, error) {
+func NewFeatureOneTimeCodePreAuthCommand(spec FeatureCommandSpec, code authproof.OneTimeCode, cookie authentication.BearerCredential) (Command, error) {
 	frozen, err := freezeFeaturePreAuthCookie(cookie)
 	if err != nil {
 		return Command{}, err

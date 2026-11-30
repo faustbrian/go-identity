@@ -11,13 +11,14 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
-func passwordChangeProof(s identity.FeatureCommandSpec) auth.ReauthenticationProof {
+func passwordChangeProof(s identity.FeatureCommandSpec) authproof.ReauthenticationProof {
 	now := time.Date(2026, 10, 9, 20, 0, 0, 123456789, time.UTC)
-	return auth.ReauthenticationProof{Proof: auth.Proof{
-		ID: auth.ProofID(strings.Repeat("p", 22)), Tenant: string(s.Binding.TenantID), Subject: string(s.Binding.UserID),
+	return authproof.ReauthenticationProof{Proof: authproof.Proof{
+		ID: authproof.ProofID(strings.Repeat("p", 22)), Tenant: string(s.Binding.TenantID), Subject: string(s.Binding.UserID),
 		Method: "password", Assurance: 1, Purpose: "identity.password.verify", Audience: "identity-platform",
 		IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 	}, SessionID: "original-session", SessionVersion: math.MaxUint64, Action: s.Operation.OperationID}
@@ -93,46 +94,46 @@ func TestFeaturePasswordChangeRetainsAllCustodyAndClosesLegacyPaths(t *testing.T
 func TestFeaturePasswordChangeRejectsWrongScopeAndMalformedCustody(t *testing.T) {
 	s := passwordHashFeatureSpec()
 	bearer := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("b", 32))))
-	for _, mutate := range []func(*identity.FeatureCommandSpec, *auth.ReauthenticationProof, *string, *auth.BearerCredential){
-		func(s *identity.FeatureCommandSpec, _ *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+	for _, mutate := range []func(*identity.FeatureCommandSpec, *authproof.ReauthenticationProof, *string, *auth.BearerCredential){
+		func(s *identity.FeatureCommandSpec, _ *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			s.Operation.SchemaVersion = 2
 			s.Binding.SchemaVersion = 2
 		},
-		func(s *identity.FeatureCommandSpec, _ *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(s *identity.FeatureCommandSpec, _ *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			s.Operation.SchemaID = "other"
 			s.Binding.SchemaID = "other"
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Proof.Tenant = "foreign"
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Proof.Subject = "foreign"
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Action = "identity.password.reset-complete"
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Proof.Purpose = "other"
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.SessionVersion = 0
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.SessionID = strings.Repeat("s", 129)
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Proof.ID = ""
 		},
-		func(_ *identity.FeatureCommandSpec, p *auth.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, p *authproof.ReauthenticationProof, _ *string, _ *auth.BearerCredential) {
 			p.Proof.ExpiresAt = p.Proof.IssuedAt
 		},
-		func(_ *identity.FeatureCommandSpec, _ *auth.ReauthenticationProof, h *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, _ *authproof.ReauthenticationProof, h *string, _ *auth.BearerCredential) {
 			*h = strings.Repeat("h", 16385)
 		},
-		func(_ *identity.FeatureCommandSpec, _ *auth.ReauthenticationProof, h *string, _ *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, _ *authproof.ReauthenticationProof, h *string, _ *auth.BearerCredential) {
 			*h = "not\ncanonical"
 		},
-		func(_ *identity.FeatureCommandSpec, _ *auth.ReauthenticationProof, _ *string, b *auth.BearerCredential) {
+		func(_ *identity.FeatureCommandSpec, _ *authproof.ReauthenticationProof, _ *string, b *auth.BearerCredential) {
 			*b = auth.NewBearerCredential("malformed")
 		},
 	} {
@@ -142,7 +143,7 @@ func TestFeaturePasswordChangeRejectsWrongScopeAndMalformedCustody(t *testing.T)
 		if err == nil {
 			t.Fatal("invalid command accepted")
 		}
-		if h, b, p, ok := c.PasswordChangeCustody(); ok || h != "" || b.Token() != "" || p != (auth.ReauthenticationProof{}) {
+		if h, b, p, ok := c.PasswordChangeCustody(); ok || h != "" || b.Token() != "" || p != (authproof.ReauthenticationProof{}) {
 			t.Fatal("rejected command retained custody")
 		}
 	}
@@ -172,7 +173,7 @@ func FuzzFeaturePasswordChangeTransport(f *testing.F) {
 		c, err := identity.NewFeaturePasswordChangeCommand(s, hash, bearer, p)
 		h, b, got, ok := c.PasswordChangeCustody()
 		if err != nil {
-			if ok || h != "" || b.Token() != "" || got != (auth.ReauthenticationProof{}) {
+			if ok || h != "" || b.Token() != "" || got != (authproof.ReauthenticationProof{}) {
 				t.Fatal("invalid transport retained custody")
 			}
 			return

@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
 func TestRecoveryFeaturePreservesDistinctOpaqueCustody(t *testing.T) {
 	const submitted = "synthetic-recovery-code"
-	code, _ := auth.NewRecoveryCode(submitted)
+	code, _ := authproof.NewRecoveryCode(submitted)
 	wire := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	spec := featureCommandSpec()
 	command, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, auth.NewBearerCredential(wire))
@@ -56,15 +57,15 @@ func TestRecoveryFeaturePreservesDistinctOpaqueCustody(t *testing.T) {
 }
 
 func TestRecoveryFeatureRejectsMissingAndForeignCustody(t *testing.T) {
-	code, _ := auth.NewRecoveryCode("synthetic-recovery-code")
+	code, _ := authproof.NewRecoveryCode("synthetic-recovery-code")
 	wire := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	for _, input := range []struct {
 		spec   identity.FeatureCommandSpec
-		code   auth.RecoveryCode
+		code   authproof.RecoveryCode
 		cookie auth.BearerCredential
 	}{
 		{identity.FeatureCommandSpec{}, code, auth.NewBearerCredential(wire)},
-		{featureCommandSpec(), auth.RecoveryCode{}, auth.NewBearerCredential(wire)},
+		{featureCommandSpec(), authproof.RecoveryCode{}, auth.NewBearerCredential(wire)},
 		{featureCommandSpec(), code, auth.BearerCredential{}},
 		{featureCommandSpec(), code, auth.NewBearerCredential(wire + "=")},
 	} {
@@ -80,7 +81,7 @@ func TestRecoveryFeatureRejectsMissingAndForeignCustody(t *testing.T) {
 	if _, ok := plain.RecoveryCode(); ok {
 		t.Fatal("structural command acquired recovery code")
 	}
-	otp, _ := auth.NewOneTimeCode("123456")
+	otp, _ := authproof.NewOneTimeCode("123456")
 	legacy, _ := identity.NewFeatureOneTimeCodeCommand(featureCommandSpec(), otp)
 	if _, ok := legacy.RecoveryCode(); ok {
 		t.Fatal("OTP acquired recovery custody")

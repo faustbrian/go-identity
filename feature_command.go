@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -77,12 +78,12 @@ type FeatureCommandSpec struct {
 
 type featureCommandState struct {
 	spec                FeatureCommandSpec
-	code                *authentication.OneTimeCode
-	recovery            *authentication.RecoveryCode
+	code                *authproof.OneTimeCode
+	recovery            *authproof.RecoveryCode
 	preAuthCookie       *authentication.BearerCredential
 	sessionToken        *authentication.BearerCredential
 	passwordHash        func() string
-	passwordChange      func() (string, authentication.BearerCredential, authentication.ReauthenticationProof)
+	passwordChange      func() (string, authentication.BearerCredential, authproof.ReauthenticationProof)
 	passwordReset       func() (string, capability.Proof)
 	passwordResetInput  func() (primitive.Secret, capability.Proof)
 	passwordSignin      func() (primitive.Secret, authentication.BearerCredential)
