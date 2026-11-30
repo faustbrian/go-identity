@@ -9,6 +9,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -193,15 +194,15 @@ func newRegistrationHandler(c RegistrationConfig, m []identityhttp.MiddlewareDes
 				return s, failure{status: 403, code: "denied"}
 			}
 			s.deviceWire = ""
-			proof, err := c.Proofs.Reauthentication(r.Context(), auth.ProofID(s.body.proofID))
+			proof, err := c.Proofs.Reauthentication(r.Context(), authv3.ProofID(s.body.proofID))
 			if err != nil {
-				if errors.Is(err, auth.ErrInvalidProof) {
+				if errors.Is(err, authv3.ErrInvalidProof) {
 					return s, failure{status: 403, code: "denied"}
 				}
 				return s, identityhttp.ErrUnavailable
 			}
 			p := proof.Proof
-			if p.Proof.ID != auth.ProofID(s.body.proofID) || p.Proof.Tenant != string(record.TenantID) || p.Proof.Subject != string(record.UserID) || p.SessionID != record.SessionID || p.SessionVersion != record.Version || p.Action != action || p.Proof.Purpose != "identity.password.verify" {
+			if p.Proof.ID != authv3.ProofID(s.body.proofID) || p.Proof.Tenant != string(record.TenantID) || p.Proof.Subject != string(record.UserID) || p.SessionID != record.SessionID || p.SessionVersion != record.Version || p.Action != action || p.Proof.Purpose != "identity.password.verify" {
 				return s, failure{status: 403, code: "denied"}
 			}
 			s.proofExpires = p.Proof.ExpiresAt

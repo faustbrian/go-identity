@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Validate delivered session proofs with authentication v3 while retaining
+  stable v2 browser and session bearer custody. Explicit SSO route profiles,
+  callback scope, original proof expiry and failure mapping remain unchanged.
+
 - Opt into browser directory Start, Status and Cancel with primary session
   custody and the shared administrative and read budgets. Return the exact
   generation version without exposing direct batch Apply.

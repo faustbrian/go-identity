@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof and opaque code contracts while retaining v2
+  bearer credentials. Selected routes, request/response formats, error mapping,
+  original proof age, phone authorization and recovery policy remain unchanged.
+
 - Add explicitly selected phone/password recovery request and completion
   transport with original recovery-browser/device custody, separate owned risk
   evaluation and staged shared rate admission. Request acknowledgments reveal

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof and assurance values while retaining v2 bearer
+  credentials. OAuth callbacks, selected routes, wire responses, original proof
+  age, replay and credential-delivery policy remain unchanged.
+
 - Add opt-in production OAuth proxy query callback and exact preview browser
   landing/completion. An encrypted fragment is cleared before same-origin
   completion, which only delivers cookies for a fresh acknowledged preview

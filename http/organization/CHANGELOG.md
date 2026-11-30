@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 signed proof sources for selected owner transfer and
+  organization lifecycle operations. Session bearer custody, route selection,
+  original proof age, keyed recovery and failure mapping remain unchanged.
+
 - Charge managed SCIM connection deletion to the existing atomic admin quota,
   including keyed retries, and retain the exact operation in denial audit.
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, assurance, purpose and opaque code contracts
+  while retaining v2 bearer credentials. Selected routes, wire responses,
+  proof age, factor policy, replay and error mapping remain unchanged.
+
 - Select original passkey/TOTP completion with the explicit `passkey` variant.
   Deliver only the native UV-passkey plus independently completed TOTP session;
   password/email primaries and absent or ambiguous variants never substitute.

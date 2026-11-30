@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 signed proof sources and session proof validation.
+  Stable v2 bearer custody, explicit passkey profiles, original proof and
+  ceremony expiry, response custody and failure mapping remain unchanged.
+
 - Explicitly project native passkey/TOTP continuation challenges through
   reveal-once response custody, without issuing a session or synchronizer.
   Existing signin contracts remain unchanged when the option is absent.

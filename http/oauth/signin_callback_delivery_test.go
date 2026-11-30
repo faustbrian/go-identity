@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -99,7 +100,7 @@ func signinDeliveryResult(t *testing.T, c oauthhttp.Config, choice session.Remem
 		t.Fatal("prepare prospective public session", err)
 	}
 	operation := identity.FeatureOperation{Owner: "identity/oauth", OperationID: binding.OperationID, SchemaID: binding.SchemaID, SchemaVersion: 1, SubjectRequirement: identity.FeatureSubjectAnonymousFlow, RecordRequirement: identity.FeatureRecordOmitted}
-	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: operation}, auth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
+	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: operation}, bearerauth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
 	if err != nil {
 		t.Fatal(err)
 	}

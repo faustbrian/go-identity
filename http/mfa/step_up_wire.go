@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 

@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -55,7 +56,7 @@ func (EnableConfig) LogValue() slog.Value { return slog.StringValue("mfahttp.Ena
 
 type enableState struct {
 	facts      identityhttp.NetworkFacts
-	bearer     auth.BearerCredential
+	bearer     bearerauth.BearerCredential
 	credential session.Credential
 	csrf       session.CSRFToken
 	key        identity.IdempotencyKey

@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -223,7 +224,7 @@ func oneTapCallbackHTTPResult(t *testing.T, c oauthhttp.OneTapCallbackConfig, ch
 		t.Fatal(err)
 	}
 	operation := identity.FeatureOperation{Owner: "identity/oauth/onetap", OperationID: binding.OperationID, SchemaID: binding.SchemaID, SchemaVersion: 1, SubjectRequirement: identity.FeatureSubjectAnonymousFlow, RecordRequirement: identity.FeatureRecordRequired}
-	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: operation}, auth.NewBearerCredential(strings.Repeat("A", 43)))
+	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: operation}, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
 	}

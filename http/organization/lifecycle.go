@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	organization "github.com/faustbrian/go-organization"
 )
 

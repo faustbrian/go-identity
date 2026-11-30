@@ -16,7 +16,8 @@ import (
 	"strings"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/oauth"
@@ -31,7 +32,7 @@ import (
 // locator; native completion authenticates original browser and provider state.
 type OneTapCallbackHTTPInput struct {
 	FlowID     identity.PreAuthTransactionID
-	FlowCookie auth.BearerCredential
+	FlowCookie bearerauth.BearerCredential
 	Callback   onetap.Callback
 	Network    netip.Addr
 	Device     string

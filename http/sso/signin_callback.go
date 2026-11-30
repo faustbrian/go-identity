@@ -10,6 +10,7 @@ import (
 	"time"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
+	authenticationv3 "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/oauth"
@@ -488,10 +489,10 @@ func (c SigninCallbackConfig) deliveryCookies(operation, method string, out Sign
 	}
 	spec, err := issued.Session.Bindings()
 	if err != nil || spec.TenantID != b.TenantID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationVerified ||
-		spec.Authentication.Proof.Method != method || spec.Authentication.Proof.ID != authentication.ProofID(command) {
+		spec.Authentication.Proof.Method != method || spec.Authentication.Proof.ID != authenticationv3.ProofID(command) {
 		return deny()
 	}
-	if spec.Authentication.Proof.Validate(authentication.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.Audience, Now: now}) != nil {
+	if spec.Authentication.Proof.Validate(authenticationv3.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.Audience, Now: now}) != nil {
 		return deny()
 	}
 	if _, err := issued.Session.Lifetime(now); err != nil {

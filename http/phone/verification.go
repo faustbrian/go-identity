@@ -11,7 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -88,7 +89,7 @@ type verificationState struct {
 	facts    identityhttp.NetworkFacts
 	flow     otp.SendFlow
 	csrf     session.CSRFToken
-	bearer   auth.BearerCredential
+	bearer   bearerauth.BearerCredential
 	device   session.BrowserDevice
 	key      identity.IdempotencyKey
 	number   phone.Number

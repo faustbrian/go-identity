@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	organization "github.com/faustbrian/go-organization"
 )
 
 // Authentication ProofID/audience are22..128/1..128 visible ASCII bytes,
-// respectively (go-authentication/v2 Proof and ReauthenticationProof). They are
+// respectively (go-authentication/v3 Proof and ReauthenticationProof). They are
 // original-owner identifiers, not a transport-invented bearer-token grammar.
 func canonicalProofText(value string, min, max int) bool {
 	if len(value) < min || len(value) > max {
