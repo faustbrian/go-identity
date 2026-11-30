@@ -15,7 +15,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
@@ -504,7 +505,7 @@ func oneTapSessionPreparedFixture(t *testing.T, ctx context.Context, pool *datab
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: append(fields, accountFields...)}, auth.NewBearerCredential(cookieWire))
+	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: append(fields, accountFields...)}, bearerauth.NewBearerCredential(cookieWire))
 	if err != nil {
 		t.Fatal(err)
 	}

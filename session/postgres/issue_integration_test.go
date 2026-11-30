@@ -9,7 +9,7 @@ import (
 	"errors"
 	"github.com/faustbrian/go-audit"
 	auditpostgres "github.com/faustbrian/go-audit/postgres"
-	authentication "github.com/faustbrian/go-authentication/v2"
+	authentication "github.com/faustbrian/go-authentication/v3"
 	authorization "github.com/faustbrian/go-authorization/v3"
 	policyStore "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"

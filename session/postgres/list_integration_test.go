@@ -26,11 +26,16 @@ func testPublicSessionList(t *testing.T, ctx context.Context, pool *database.Poo
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureIDs := []string{"list-active-a", "list-expired-b", "list-revoked-c", "list-other-audience-d", "list-family-revoked-e"}
+	// Earlier authentication fixtures can fill more than one page. Keep the
+	// corruptible row ahead of them in bytewise session-ID order.
+	const activeFixtureID = "!list-active-a"
+	fixtureIDs := []string{activeFixtureID, "list-expired-b", "list-revoked-c", "list-other-audience-d", "list-family-revoked-e"}
 	for i, id := range fixtureIDs {
 		s := spec
 		s.SessionID, s.FamilyID = id, "family-"+id
-		s.Lookup.Sum[0] = byte(i + 50)
+		// Distinct nonzero deltas keep fixture digests disjoint from the issued
+		// cookie and from each other for every possible original digest.
+		s.Lookup.Sum[0] ^= byte(i + 50)
 		if i == 1 {
 			s.IssuedAt = s.IssuedAt.Add(-24 * time.Hour)
 			s.LastActivityAt = s.LastActivityAt.Add(-24 * time.Hour)
@@ -116,7 +121,7 @@ func testPublicSessionList(t *testing.T, ctx context.Context, pool *database.Poo
 		return nil
 	}
 	active := collect(false)
-	if !active[spec.SessionID].Current || active["list-active-a"].SessionID == "" {
+	if !active[spec.SessionID].Current || active[activeFixtureID].SessionID == "" {
 		t.Fatal("issued current/active session absent")
 	}
 	for _, id := range fixtureIDs[1:] {
@@ -240,19 +245,30 @@ func testPublicSessionList(t *testing.T, ctx context.Context, pool *database.Poo
 		}
 	})
 	t.Run("corrupt indexed record denies entire page", func(t *testing.T) {
+		query := session.SessionPageQuery{TenantID: spec.TenantID, UserID: spec.UserID, Audience: spec.Audience, Limit: 100}
+		before, e := native.ReadSessionPage(ctx, query)
+		if e != nil || len(before.Entries) == 0 {
+			t.Fatal("missing first fixture page", e)
+		}
+		first, e := before.Entries[0].Session.Bindings()
+		if e != nil || first.SessionID != activeFixtureID {
+			t.Fatal("corruptible fixture is not first on the tested page", e)
+		}
 		var originalExpiry string
-		if e := pool.Raw().QueryRow(ctx, `SELECT expires_at FROM session_store.sessions WHERE tenant_id=$1 AND session_id='list-active-a'`, string(spec.TenantID)).Scan(&originalExpiry); e != nil {
+		if e := pool.Raw().QueryRow(ctx, `SELECT expires_at FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, string(spec.TenantID), activeFixtureID).Scan(&originalExpiry); e != nil {
 			t.Fatal(e)
 		}
-		if _, e := pool.Raw().Exec(ctx, `UPDATE session_store.sessions SET expires_at='2000-01-01T00:00:00.000000000Z' WHERE tenant_id=$1 AND session_id='list-active-a'`, string(spec.TenantID)); e != nil {
-			t.Fatal(e)
+		const corruptExpiry = "2000-01-01T00:00:00.000000000Z"
+		var storedExpiry string
+		if e := pool.Raw().QueryRow(ctx, `UPDATE session_store.sessions SET expires_at=$1 WHERE tenant_id=$2 AND session_id=$3 RETURNING expires_at`, corruptExpiry, string(spec.TenantID), activeFixtureID).Scan(&storedExpiry); e != nil || storedExpiry != corruptExpiry || storedExpiry == originalExpiry {
+			t.Fatal("fixture did not corrupt the selected indexed expiry", e)
 		}
 		defer func() {
-			if _, e := pool.Raw().Exec(ctx, `UPDATE session_store.sessions SET expires_at=$1 WHERE tenant_id=$2 AND session_id='list-active-a'`, originalExpiry, string(spec.TenantID)); e != nil {
+			if _, e := pool.Raw().Exec(ctx, `UPDATE session_store.sessions SET expires_at=$1 WHERE tenant_id=$2 AND session_id=$3`, originalExpiry, string(spec.TenantID), activeFixtureID); e != nil {
 				t.Error("restore corrupted fixture")
 			}
 		}()
-		page, e := native.ReadSessionPage(ctx, session.SessionPageQuery{TenantID: spec.TenantID, UserID: spec.UserID, Audience: spec.Audience, Limit: 100})
+		page, e := native.ReadSessionPage(ctx, query)
 		if !errors.Is(e, ErrInvalidRecord) || len(page.Entries) != 0 || page.HasMore {
 			t.Fatal("partial corrupt page disclosed", e)
 		}

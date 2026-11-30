@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use Authentication v3 proof and assurance types for native issuance and
+  admission. Keep v2 bearer handling, stored proof fields and freshness
+  decisions unchanged.
+
 - Permit the exact provider-bound SSO settlement command to verify its
   retained session acknowledgement inside the original transaction.
 

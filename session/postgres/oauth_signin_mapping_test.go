@@ -6,13 +6,14 @@ import (
 	"errors"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
 
-func oauthSigninMappingFixture(t testing.TB, csrf bool) (identity.FeatureCommandSpec, session.Session, auth.BearerCredential) {
+func oauthSigninMappingFixture(t testing.TB, csrf bool) (identity.FeatureCommandSpec, session.Session, bearerauth.BearerCredential) {
 	t.Helper()
 	record, _, _ := identifierSessionFixture(t)
 	spec, _ := record.Bindings()
@@ -40,7 +41,7 @@ func oauthSigninMappingFixture(t testing.TB, csrf bool) (identity.FeatureCommand
 		t.Fatal("map provider session", err)
 	}
 	operation := identity.FeatureOperation{Owner: "identity/oauth", OperationID: binding.OperationID, SchemaID: binding.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
-	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{21}, 32)))
+	cookie := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{21}, 32)))
 	return identity.FeatureCommandSpec{Binding: binding, Operation: operation, Fields: fields}, record, cookie
 }
 

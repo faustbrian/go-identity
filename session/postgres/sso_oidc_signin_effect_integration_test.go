@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
@@ -1014,10 +1015,10 @@ func ssoOIDCSessionPreparedFixture(t *testing.T, ctx context.Context, pool *data
 	feature := identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: fields}
 	if idp {
 		command, err = identity.NewFeatureSAMLIDPConfirmationCommand(feature,
-			auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))),
-			auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))))
+			bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))),
+			bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))))
 	} else {
-		command, err = identity.NewFeaturePreAuthCommand(feature, auth.NewBearerCredential(cookieWire))
+		command, err = identity.NewFeaturePreAuthCommand(feature, bearerauth.NewBearerCredential(cookieWire))
 	}
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
@@ -521,7 +522,9 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 		t.Fatal(err)
 	}
 	counters := installMFACounters(t, ctx, pool)
-	for _, mode := range []string{"late-denial", "blocked-user", "stale-factor", "changed-remember", "wrong-cookie", "foreign-primary", "released-flow", "foreign-browser-fingerprint", "foreign-browser-generation", "counted-wrong-code", "counted-wrong-cookie", "counted-risk-wrong-code", "counted-risk-correct-code", "counted-risk-wrong-cookie", "counted-risk-audit-failure", "commit", "risk-commit", "recovery-late-denial", "recovery-wrong-cookie", "recovery-commit", "recovery-risk-commit", "stale-policy", "passkey-commit", "passkey-late-denial", "passkey-disabled-credential", "passkey-final-expiry"} {
+	// The stale-policy case advances the shared fixture's epoch irreversibly.
+	// Run it after the passkey cases that require the original authority.
+	for _, mode := range []string{"late-denial", "blocked-user", "stale-factor", "changed-remember", "wrong-cookie", "foreign-primary", "released-flow", "foreign-browser-fingerprint", "foreign-browser-generation", "counted-wrong-code", "counted-wrong-cookie", "counted-risk-wrong-code", "counted-risk-correct-code", "counted-risk-wrong-cookie", "counted-risk-audit-failure", "commit", "risk-commit", "recovery-late-denial", "recovery-wrong-cookie", "recovery-commit", "recovery-risk-commit", "passkey-commit", "passkey-late-denial", "passkey-disabled-credential", "passkey-final-expiry", "stale-policy"} {
 		t.Run(mode, func(t *testing.T) {
 			recovery := strings.HasPrefix(mode, "recovery-")
 			passkey := strings.HasPrefix(mode, "passkey-")
@@ -688,7 +691,7 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 			command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: magicLinkSessionOperation(), Fields: []identity.FeatureField{{Name: "proof-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: primary.CapabilityID}}}})
 			if passkey {
 				op := identity.FeatureOperation{Owner: "passkey", OperationID: b.OperationID, SchemaID: b.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
-				command, err = identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, auth.NewBearerCredential(strings.Repeat("A", 43)))
+				command, err = identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op}, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -947,9 +950,9 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 			if mode == "wrong-cookie" || mode == "counted-wrong-cookie" || mode == "counted-risk-wrong-cookie" || mode == "recovery-wrong-cookie" {
 				browserCookie = strings.Repeat("B", 42) + "A"
 			}
-			command, err = identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: mfaTOTPCompletionSessionOperation(), Fields: fields}, code, auth.NewBearerCredential(browserCookie))
+			command, err = identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: mfaTOTPCompletionSessionOperation(), Fields: fields}, code, bearerauth.NewBearerCredential(browserCookie))
 			if recovery {
-				command, err = identity.NewFeatureRecoveryCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: mfaRecoveryCompletionSessionOperation(), Fields: fields}, recoveryCode, auth.NewBearerCredential(browserCookie))
+				command, err = identity.NewFeatureRecoveryCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: mfaRecoveryCompletionSessionOperation(), Fields: fields}, recoveryCode, bearerauth.NewBearerCredential(browserCookie))
 			}
 			if err != nil {
 				t.Fatal(err)
