@@ -1,5 +1,20 @@
 # Identity PostgreSQL
 
+## Original SSO Group receipt during SCIM deletion
+
+`Work.SSODirectoryDeletionCommittedGroupChild` is a native adapter seam for
+the exact SSO administrator reconciliation operation. SSO must independently
+authorize the administrator and lock the pending SCIM admission and its exact
+held generation. Derive the grant identity and batch commitment from that
+held scope, append `SSODirectoryDeletionCommittedGroupChildScope.Fields()`
+to the command, and call the guard in Apply and the final commit check.
+
+The guard uses the existing command journal and returns only the original
+committed Group result for the SSO cursor calculation. It never reruns the
+original child, impersonates its service account, completes a cascade, or
+turns pending or lost history into success. It is unavailable outside that
+cleanup Work; rejection prevents that Work from committing.
+
 ## Atomic SCIM kernel creation
 
 `NewSCIMUserCreationDomain(repository)` is a trusted native-adapter seam, not a

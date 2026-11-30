@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize one exact committed original SSO Group child in authorized
+  SCIM deletion cleanup Work without re-running the provisioning command.
+
 - Expose the original committed managed SCIM deletion audit declaration
   only inside its exact native audit acknowledgement Work. The native owner
   must still prove pending admission and retained audit storage.
