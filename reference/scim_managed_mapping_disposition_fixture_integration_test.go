@@ -11,6 +11,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	scimpg "github.com/faustbrian/go-scim/postgres"
@@ -22,12 +23,12 @@ func (p referenceSCIMMappingFixturePolicy) Decide(ctx context.Context, d authori
 	return p(ctx, d)
 }
 
-func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope) {
+func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope) (*scimpg.ManagedConnectionService, uint64) {
 	t.Helper()
 	if c.HTTPManagedSCIMCreate == nil || scope.Connection.TenantID != human.auth.TenantID {
 		t.Fatal("disposition requires the selected managed owner and actual deletion administrator")
 	}
-	installReferenceSCIMMappingDispositionMigrations(t, ctx, c, source)
+	installReferenceSCIMMappingDispositionMigrations(t, ctx, source)
 	profile := referenceManagedSCIMNativeConfiguration(c.HTTPManagedSCIMCreate)
 	policy := func(allow func(authorization.Request) bool) authorization.Service {
 		return referenceSCIMMappingFixturePolicy(func(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -53,7 +54,7 @@ func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Contex
 		case "identity.scim.connection-delete.audit-ack", "identity.scim.connection-delete.sso-ack",
 			"identity.scim.connection-delete.bulk-progress", "identity.scim.connection-delete.organization-ack",
 			"identity.scim.connection-delete.hold-decision", "identity.scim.connection-delete.dispose-mappings",
-			"identity.scim.connection-delete.dispose-external-ids":
+			"identity.scim.connection-delete.dispose-external-ids", "identity.scim.connection-delete.dispose-bulk-preparations":
 			return request.Resource.Type == "identity.user" && request.Resource.ID == authorization.ResourceID(human.user) ||
 				request.Resource.Type == "identity.request-admission" && request.Resource.ID == authorization.ResourceID(action)
 		default:
@@ -127,6 +128,13 @@ func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Contex
 	if err != nil {
 		t.Fatal("select separate original-scope external-ID retention authority", err)
 	}
+	native, err = native.WithConnectionDeletionBulkPreparationDisposition(policy(func(request authorization.Request) bool {
+		return request.Action == scimpg.ConnectionDeletionBulkPreparationDispositionPermission && exactDeletionResource(request) &&
+			attributeEquals(request, "scim.hold-revision", "1") && attributeEquals(request, "scim.material", "bulk-mutation-preparations")
+	}))
+	if err != nil {
+		t.Fatal("select separate original-scope Bulk preparation retention authority", err)
+	}
 	key := func(operation string) identity.IdempotencyKey {
 		t.Helper()
 		selected, err := identity.NewIdempotencyKey([]byte("reference-mapping-disposition-" + operation))
@@ -192,12 +200,13 @@ func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Contex
 	groupsRequest.ExpectedRevision = users.Revision
 	groups, err := native.DisposeConnectionDeletionExternalIDs(ctx, human.auth, groupsRequest, key("dispose-group-external-ids"))
 	if err != nil || groups.CommandID == "" || groups.Revision != 2 || groups.HoldRevision != clear.Revision ||
-		groups.Processed != 0 || groups.Changed != 0 || !groups.Exhausted {
-		t.Fatal("exhaust the empty Group phase for the original scope", err)
+		groups.Processed != 1 || groups.Changed != 0 || !groups.Exhausted {
+		t.Fatal("preserve the original scoped Group without an external ID and finish the Group phase", err)
 	}
 	if replay, err := native.DisposeConnectionDeletionExternalIDs(ctx, human.auth, usersRequest, usersKey); err != nil || replay != users {
 		t.Fatal("recover the original User page without repeating it or returning the latest cursor", err)
 	}
+	return native, clear.Revision
 }
 
 func assertReferenceSCIMMappingAcknowledgement(t *testing.T, scope scimpg.ConnectionDeletionBulkScope, consumer string, key identity.LifecycleAcknowledgementEvidenceKey, proof identity.LifecycleAcknowledgementV1) {
@@ -222,61 +231,81 @@ func assertReferenceSCIMMappingAcknowledgement(t *testing.T, scope scimpg.Connec
 	}
 }
 
-func installReferenceSCIMMappingDispositionMigrations(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource) {
+func installReferenceSCIMManagedBulkPreparationMigrations(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource) {
 	t.Helper()
-	install := func(declaration migrations.Source, first migrations.Version) {
-		t.Helper()
-		history, err := declaration.Load(ctx)
+	if c.SCIMBulk != nil {
+		t.Fatal("managed connection deletion fixture must not select the public Bulk route")
+	}
+	// The browser fixture owns managed connections and projections. Install the
+	// published native Bulk suffix without enabling another HTTP surface.
+	keyed := kernel.RequestKeyMigrationSource{Base: kernel.MigrationSource{}, Version: 1017}
+	requests := kernel.CanonicalRequestMigrationSource{Base: keyed, Version: 2451}
+	saml := kernel.CanonicalSAMLStartRequestMigrationSource{Base: requests, Version: 2452}
+	aliases := kernel.CanonicalSCIMBulkRequestMigrationSource{Base: saml, Version: 2454}
+	installReferenceSCIMDispositionSuffix(t, ctx, source, aliases, requests.Version)
+
+	groups := scimpg.GroupsMigrationSource{Base: scimpg.UsersMigrationSource{Base: scimpg.MigrationSource{Version: 1}, Version: 2}, Version: 3}
+	admission := scimpg.BulkAdmissionMigrationSource{Base: groups, Version: 4}
+	children := scimpg.BulkChildExecutionMigrationSource{Base: admission, Version: 5}
+	mutations := scimpg.BulkGroupMutationMigrationSource{Base: children, Version: 6}
+	installReferenceSCIMDispositionSuffix(t, ctx, source, mutations, admission.Version)
+}
+
+func installReferenceSCIMDispositionSuffix(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource, declaration migrations.Source, first migrations.Version) {
+	t.Helper()
+	history, err := declaration.Load(ctx)
+	if err != nil {
+		t.Fatal("load the published additive native migration", err)
+	}
+	for _, step := range history {
+		if step.Version() < first {
+			continue
+		}
+		connection, err := source.pool.Raw().Acquire(ctx)
 		if err != nil {
-			t.Fatal("load the published additive native migration", err)
+			t.Fatal("acquire the fixture migration connection", err)
 		}
-		for _, step := range history {
-			if step.Version() < first {
-				continue
+		func() {
+			defer connection.Release()
+			if step.TransactionMode() == migrations.TransactionModeNone {
+				if _, err := connection.Exec(ctx, "SET lock_timeout='5s'"); err != nil {
+					t.Fatal("bound the concurrent-index fixture migration", err)
+				}
+				_, applyErr := connection.Exec(ctx, step.UpSQL())
+				_, resetErr := connection.Exec(context.WithoutCancel(ctx), "RESET lock_timeout")
+				if applyErr != nil || resetErr != nil {
+					t.Fatalf("install the published nontransactional migration %d: %v; reset: %v", step.Version(), applyErr, resetErr)
+				}
+				return
 			}
-			connection, err := source.pool.Raw().Acquire(ctx)
+			transaction, err := connection.Begin(ctx)
 			if err != nil {
-				t.Fatal("acquire the fixture migration connection", err)
+				t.Fatal("begin the additive fixture migration", err)
 			}
-			func() {
-				defer connection.Release()
-				if step.TransactionMode() == migrations.TransactionModeNone {
-					if _, err := connection.Exec(ctx, "SET lock_timeout='5s'"); err != nil {
-						t.Fatal("bound the concurrent-index fixture migration", err)
-					}
-					_, applyErr := connection.Exec(ctx, step.UpSQL())
-					_, resetErr := connection.Exec(context.WithoutCancel(ctx), "RESET lock_timeout")
-					if applyErr != nil || resetErr != nil {
-						t.Fatalf("install the published nontransactional migration %d: %v; reset: %v", step.Version(), applyErr, resetErr)
-					}
-					return
-				}
-				transaction, err := connection.Begin(ctx)
-				if err != nil {
-					t.Fatal("begin the additive fixture migration", err)
-				}
-				defer func() { _ = transaction.Rollback(context.WithoutCancel(ctx)) }()
-				if _, err := transaction.Exec(ctx, step.UpSQL()); err != nil {
-					t.Fatalf("install published native migration %d: %v", step.Version(), err)
-				}
-				if err := transaction.Commit(ctx); err != nil {
-					t.Fatal("commit the additive fixture migration", err)
-				}
-			}()
-		}
+			defer func() { _ = transaction.Rollback(context.WithoutCancel(ctx)) }()
+			if _, err := transaction.Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatalf("install published native migration %d: %v", step.Version(), err)
+			}
+			if err := transaction.Commit(ctx); err != nil {
+				t.Fatal("commit the additive fixture migration", err)
+			}
+		}()
 	}
-	// Reference already owns projections and managed deletion. Bulk storage is
-	// installed only by its Bulk profile; inventory needs admission, not a route.
-	if c.SCIMBulk == nil {
-		groups := scimpg.GroupsMigrationSource{Base: scimpg.UsersMigrationSource{Base: scimpg.MigrationSource{Version: 1}, Version: 2}, Version: 3}
-		install(scimpg.BulkAdmissionMigrationSource{Base: groups, Version: 4}, 4)
+}
+
+func installReferenceSCIMMappingDispositionMigrations(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource) {
+	t.Helper()
+	install := func(declaration migrations.Source) {
+		t.Helper()
+		installReferenceSCIMDispositionSuffix(t, ctx, source, declaration, 0)
 	}
-	install(scimpg.ConnectionDeletionAuditAcknowledgementMigrationSource{Version: 20}, 20)
-	install(scimpg.ConnectionDeletionSSOAcknowledgementMigrationSource{Version: 21}, 21)
-	install(scimpg.ConnectionDeletionBulkInventoryMigrationSource{Version: 22}, 22)
-	install(scimpg.ConnectionDeletionBulkProgressMigrationSource{Version: 23}, 23)
-	install(scimpg.ConnectionDeletionOrganizationAcknowledgementMigrationSource{Version: 24}, 24)
-	install(scimpg.ConnectionDeletionHoldDecisionMigrationSource{Version: 25}, 25)
-	install(scimpg.ConnectionDeletionMappingDispositionMigrationSource{Version: 26}, 26)
-	install(scimpg.ConnectionDeletionExternalIDDispositionMigrationSource{Version: 27}, 27)
+	install(scimpg.ConnectionDeletionAuditAcknowledgementMigrationSource{Version: 20})
+	install(scimpg.ConnectionDeletionSSOAcknowledgementMigrationSource{Version: 21})
+	install(scimpg.ConnectionDeletionBulkInventoryMigrationSource{Version: 22})
+	install(scimpg.ConnectionDeletionBulkProgressMigrationSource{Version: 23})
+	install(scimpg.ConnectionDeletionOrganizationAcknowledgementMigrationSource{Version: 24})
+	install(scimpg.ConnectionDeletionHoldDecisionMigrationSource{Version: 25})
+	install(scimpg.ConnectionDeletionMappingDispositionMigrationSource{Version: 26})
+	install(scimpg.ConnectionDeletionExternalIDDispositionMigrationSource{Version: 27})
+	install(scimpg.ConnectionDeletionBulkPreparationDispositionMigrationSource{Version: 28})
 }

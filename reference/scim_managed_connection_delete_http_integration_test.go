@@ -198,6 +198,10 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 	if created[0].Connection.ConnectionID == created[1].Connection.ConnectionID || created[0].Bearer == created[1].Bearer {
 		t.Fatal("target and sibling share connection or credential identity")
 	}
+	bulkPreparations := prepareReferenceSCIMBulkPreparations(t, ctx, c, source,
+		[2]scimhttp.ManagedConnectionView{created[0].Connection, created[1].Connection},
+		[2]string{created[0].Bearer, created[1].Bearer})
+	bulkCustody := bulkPreparations.custody(t, ctx, source)
 	readConnections := func(targetVersion uint64) {
 		t.Helper()
 		for index, issued := range created {
@@ -320,6 +324,9 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 		if preserved() != before {
 			t.Fatal("pending deletion changed users, memberships, mappings, credential custody or sibling connections")
 		}
+		if bulkPreparations.custody(t, ctx, source) != bulkCustody {
+			t.Fatal("pending deletion changed the original terminal Bulk graph, Group projection or retained child effects")
+		}
 	}
 	assertPending()
 	admitted := connectionState()
@@ -352,10 +359,14 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 	if json.Unmarshal(document, &metadata) != nil || metadata.Paths[route]["post"].OperationID != "identity.scim.connection-delete" {
 		t.Fatal("opted-in browser connection deletion is missing from the composed OpenAPI contract")
 	}
+	if metadata.Paths["/scim/v2/Bulk"] != nil {
+		t.Fatal("native managed Group Bulk acceptance enabled an unselected public Bulk route")
+	}
 	for _, methods := range metadata.Paths {
 		for _, operation := range methods {
 			if operation.OperationID == "identity.scim.connection-delete.dispose-mappings" ||
-				operation.OperationID == "identity.scim.connection-delete.dispose-external-ids" {
+				operation.OperationID == "identity.scim.connection-delete.dispose-external-ids" ||
+				operation.OperationID == "identity.scim.connection-delete.dispose-bulk-preparations" {
 				t.Fatal("native retention was exposed as a public HTTP operation")
 			}
 		}
@@ -423,7 +434,8 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 			t.Fatal("persisted SCIM externalId must match the original nonempty HTTPS roundtrip")
 		}
 	}
-	disposeReferenceSCIMMappingsAndExternalIDs(t, ctx, c, source, human, scope)
+	disposition, holdRevision := disposeReferenceSCIMMappingsAndExternalIDs(t, ctx, c, source, human, scope)
+	bulkPreparations.dispose(t, ctx, c, source, human, scope, disposition, holdRevision)
 	for index, user := range originalUsers {
 		connectionIndex := 0
 		if index == 2 {
