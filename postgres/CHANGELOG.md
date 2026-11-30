@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let SCIM deletion cleanup verify a canonical original dependency-failure
+  rollback of one Bulk child without replaying or disclosing that command.
+  Pending, typed, retired and foreign outcomes remain ineligible.
+
 - Let the exact native SCIM deletion cleanup command check the absence of
   one original Bulk child claim without taking over its identity or returning
   its command data. Live and retired claims stay unresolved for cleanup.

@@ -46,7 +46,7 @@ func (w Work) RequireSCIMDeletionUnstartedBulkChild(ctx context.Context, owner F
 		transition != (LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}) ||
 		w.state.subjectType != scimDeletionUnstartedBulkChildSubject ||
 		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || binding.ActorID != identity.ActorID(binding.UserID) ||
-		child == binding.CommandID || !matchesSCIMDeletionOriginalChild(spec.Fields, child) {
+		child == binding.CommandID || !matchesSCIMDeletionBulkCommandID(spec.Fields, "scim.bulk.original-child", child) {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
 	if _, err := identity.ParseCommandID(string(child)); err != nil {
@@ -71,11 +71,11 @@ func (w Work) RequireSCIMDeletionUnstartedBulkChild(ctx context.Context, owner F
 	return nil
 }
 
-func matchesSCIMDeletionOriginalChild(fields []identity.FeatureField, child identity.CommandID) bool {
+func matchesSCIMDeletionBulkCommandID(fields []identity.FeatureField, name string, id identity.CommandID) bool {
 	found := false
 	for _, field := range fields {
-		if field.Name == "scim.bulk.original-child" {
-			if found || field.Value.Kind != identity.FeatureText || field.Value.Text != string(child) {
+		if field.Name == name {
+			if found || field.Value.Kind != identity.FeatureText || field.Value.Text != string(id) {
 				return false
 			}
 			found = true
