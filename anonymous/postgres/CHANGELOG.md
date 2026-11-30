@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 target proofs in original upgrade intent and
+  encrypted request custody. Stable v2 bearer possession, protected upgrade
+  effects, original authority deadlines and signed recovery remain unchanged.
+
 - Compose service-owned abandoned-guest cleanup with bounded indexed database-
   time selection, stored disposal/retention policy, current authority fences,
   atomic session/audit/outbox effects and original-command recovery. Hold

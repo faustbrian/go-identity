@@ -1472,7 +1472,7 @@
       "family": "service-edge",
       "version": "0.0.0",
       "tag_prefix": "anonymous/postgres/v",
-      "owned_dependencies": ["github.com/faustbrian/go-identity", "github.com/faustbrian/go-identity/anonymous", "github.com/faustbrian/go-identity/postgres", "github.com/faustbrian/go-migrations/v3", "github.com/faustbrian/go-postgres"],
+      "owned_dependencies": ["github.com/faustbrian/go-authentication/v2", "github.com/faustbrian/go-authentication/v3", "github.com/faustbrian/go-identity", "github.com/faustbrian/go-identity/anonymous", "github.com/faustbrian/go-identity/postgres", "github.com/faustbrian/go-migrations/v3", "github.com/faustbrian/go-postgres"],
       "reverse_owned_dependencies": [],
       "external_runtime_dependencies": ["github.com/jackc/pgx/v5"],
       "required_services": ["postgresql"],

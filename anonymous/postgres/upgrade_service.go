@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	identity "github.com/faustbrian/go-identity"
@@ -227,7 +228,7 @@ func (s *UpgradeService) intent(r anonymous.UpgradeRequest) (identity.RequestInt
 		Tenant                  identity.TenantID
 		Guest, Target           session.TokenDigest
 		GuestCSRF, TargetCSRF   session.CSRFStateSpec
-		Proof                   auth.ReauthenticationProof
+		Proof                   authv3.ReauthenticationProof
 		Merge                   [32]byte
 		Remember                session.RememberPolicySpec
 		Caller                  authorization.DecisionContext

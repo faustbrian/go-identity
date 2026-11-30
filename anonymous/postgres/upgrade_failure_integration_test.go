@@ -13,6 +13,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/anonymous"
@@ -249,7 +250,7 @@ func TestNativeAnonymousUpgradeDeniesForeignAndChangedAuthority(t *testing.T) {
 				r.TargetCSRF, _ = session.NewCSRFToken()
 			case "proof":
 				id, _ := identity.NewSubjectID()
-				r.TargetProof.Proof.ID = auth.ProofID(id)
+				r.TargetProof.Proof.ID = authv3.ProofID(id)
 			case "source-version":
 				source, _ := r.Plan.Source.Record()
 				source.Version++

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -124,7 +125,7 @@ func newAnonymousUpgradeTarget(t *testing.T, f publicAnonymousFixture, remember 
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: string(tenant), Subject: string(upgradeTargetID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: profile.Audience, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}, CredentialID: "password", CredentialVersion: 1, ProofVersion: 1}
+	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authv3.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: string(tenant), Subject: string(upgradeTargetID), Method: "password", Assurance: authv3.AssuranceSingleFactor, Purpose: "session-issue", Audience: profile.Audience, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}, CredentialID: "password", CredentialVersion: 1, ProofVersion: 1}
 	record, err := session.NewSessionWithCSRF(session.SessionSpec{SessionID: sessionID, FamilyID: familyID, TenantID: tenant, UserID: upgradeTargetID, Audience: profile.Audience, Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, Authentication: metadata, IssuedAt: now, LastActivityAt: now}, csrfState)
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +179,7 @@ func newAnonymousUpgradeTarget(t *testing.T, f publicAnonymousFixture, remember 
 	return anonymousUpgradeTarget{record: record, bearer: auth.NewBearerCredential(wire), csrf: csrf, profile: profile, proofs: proofs, primary: primary}
 }
 
-func (a anonymousUpgradeTarget) verify(t *testing.T, f publicAnonymousFixture) auth.ReauthenticationProof {
+func (a anonymousUpgradeTarget) verify(t *testing.T, f publicAnonymousFixture) authv3.ReauthenticationProof {
 	t.Helper()
 	secret, err := primitive.NewSecret([]byte(upgradeFixturePassword))
 	if err != nil {
@@ -188,7 +189,7 @@ func (a anonymousUpgradeTarget) verify(t *testing.T, f publicAnonymousFixture) a
 	b, _ := a.record.Bindings()
 	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(b.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(b.UserID)}, Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
 	out, err := a.proofs.Verify(f.ctx, passwordpg.ReauthenticationRequest{TenantID: b.TenantID, Session: a.bearer, Password: secret, Target: passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: "identity.anonymous.upgrade", Audience: upgradeProofAudience}, Caller: caller, Network: "192.0.2.1", Device: "upgrade-target"})
-	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Proof == (auth.ReauthenticationProof{}) {
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Proof == (authv3.ReauthenticationProof{}) {
 		t.Fatal("real target password verification", err, out.Outcome)
 	}
 	return out.Proof
