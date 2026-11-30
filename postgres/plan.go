@@ -63,6 +63,10 @@ type CommandPlan struct {
 	// commits a neutral acknowledgement rather than creating a conflicting account.
 	// False preserves historical declarations; this flag grants no authority.
 	SignupAcceptance bool
+	// SignupCaptchaRequired selects the closed email signup preparation profile.
+	// The original declaration has no evidence; the generated command must
+	// attach the exact signed use before the native transaction can begin.
+	SignupCaptchaRequired bool
 	// MagicLinkRequestAcceptance freezes the anonymous signup-by-link request's
 	// neutral no-issuance/no-delivery alternative for a final mailbox collision.
 	// It preserves the request lifecycle and audit; it does not grant permission
@@ -172,7 +176,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	if plan.CapabilityIssuance != nil {
 		return encodeIssuanceWrappedPlan(binding, fingerprint, plan, encodeKernelPlan)
 	}
-	if plan.SCIMUserUpdate != nil || plan.SignupAcceptance || plan.Feature != nil || plan.SubjectType != "" || plan.RiskEvidence != nil || plan.CaptchaEvidence != nil || plan.CommandCounters != nil || plan.CaptchaReplayReservation || plan.OTP != nil {
+	if plan.SCIMUserUpdate != nil || plan.SignupAcceptance || plan.SignupCaptchaRequired || plan.Feature != nil || plan.SubjectType != "" || plan.RiskEvidence != nil || plan.CaptchaEvidence != nil || plan.CommandCounters != nil || plan.CaptchaReplayReservation || plan.OTP != nil {
 		return nil, invalidPlan()
 	}
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
@@ -261,6 +265,7 @@ type admittedKernelPlan struct {
 	magicLinkRegistration      *MagicLinkRegistrationPlan
 	passkeyRegistration        *PasskeyRegistrationPlan
 	signupAcceptance           bool
+	signupCaptchaRequired      bool
 	magicLinkRequestAcceptance bool
 	identifierAdmission        *registeredContributor
 	registry                   *contributorRegistryState

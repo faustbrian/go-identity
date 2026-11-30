@@ -304,6 +304,12 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	if _, ok := feature.contributor.(FeatureExecutionContributor); !ok {
 		return nil, invalidPlan()
 	}
+	if p.SignupCaptchaRequired {
+		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
+		if !gated || preparation && p.CaptchaEvidence != nil || !preparation && p.CaptchaEvidence == nil {
+			return nil, invalidPlan()
+		}
+	}
 	if oneTapStartSelected(p) {
 		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
 		_, final := feature.contributor.(FeatureCommitContributor)
@@ -760,7 +766,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		copy := *p.Capability
 		proof = &copy
 	}
-	return &admittedKernelPlan{ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance}, nil
+	return &admittedKernelPlan{ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
 }
 
 // ApplyFeature invokes only the frozen exact native adapter once through Work.

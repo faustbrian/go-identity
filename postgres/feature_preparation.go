@@ -126,7 +126,10 @@ func (w Work) FeaturePreparationOutput(p FeaturePreparationContributor) ([]byte,
 // original code-free caller intent, using the existing claim/journal owner.
 // declaration fixes feature, subject, mandatory audits and lifecycle before
 // generation; the authenticated final plan may additionally enlist Delivery
-// and exact anonymous-signup new-user verification issuance. Closed reset and
+// and exact anonymous-signup new-user verification issuance. Selected email
+// signup also binds one exact CAPTCHA issuance before preparation and reserves
+// its signed use only after the final output is attached. This opt-in requires
+// CounterPreparationMigrationSource to retain the original declaration. Closed reset and
 // magic-link consumption retain their original one-use input unchanged while
 // generating the replacement/session. Other one-use profiles are rejected,
 // not silently omitted. Explicit protected
@@ -279,7 +282,8 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 		}
 	}
 	generated, final, err := phase.RestoreFeaturePreparation(ctx, original, r.outputGeneration, bytes.Clone(wire))
-	if err != nil || ctx.Err() != nil || !preparationFinalDeclaration(b, admitted.snapshot(), final) {
+	if err != nil || ctx.Err() != nil || !preparationFinalDeclaration(b, admitted.snapshot(), final) ||
+		admitted.signupCaptchaRequired && !sameSignupCaptchaIssuance(original, generated, final) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
 	if ssoSAMLIDPConfirmationClaim(q) && !sameSSOSAMLIDPConfirmationCustody(original, generated) {
@@ -394,6 +398,13 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || !sameParticipant(phase, phase) {
 		return q, nil, nil, invalidPreparation()
 	}
+	if p.SignupCaptchaRequired {
+		input, hasInput := original.PasswordSignupInputFeature()
+		_, hasIssuance := signupCaptchaOriginalIssuance(input)
+		if !hasInput || !hasIssuance {
+			return q, nil, nil, invalidPreparation()
+		}
+	}
 	q, e = prepareClaim(original, c.keys.retained[c.keys.current])
 	if e != nil || !validClaim(q, c.keys) {
 		return q, nil, nil, invalidPreparation()
@@ -465,7 +476,7 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 	// reserved before exchange, so recovery needs the same frozen declaration.
 	// Enterprise start likewise retains its admission-gated declaration
 	// through terminal state issuance and temporary output erasure.
-	return p.CommandCounters != nil || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
+	return p.CommandCounters != nil || p.SignupCaptchaRequired || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
 		p.Feature != nil && (p.Feature.Operation == SSOEnterpriseGrantRefreshOperation() || p.Feature.Operation == SSOSAMLLogoutRelayIssueOperation())
 }
 
@@ -514,6 +525,15 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	// original admission stays issuance-free and cannot introduce consumption.
 	withoutIssuance := final
 	withoutIssuance.CapabilityIssuance = nil
+	if original.SignupCaptchaRequired != final.SignupCaptchaRequired {
+		return false
+	}
+	if original.SignupCaptchaRequired {
+		if !signupCaptchaProfile(b, original) || !signupCaptchaProfile(b, final) || final.CaptchaEvidence == nil || validateCaptchaEvidencePlan(b, final) != nil {
+			return false
+		}
+		withoutIssuance.CaptchaEvidence = nil
+	}
 	if i := final.CapabilityIssuance; i != nil {
 		if !validCapabilityIssuancePlan(i) {
 			return false
@@ -580,6 +600,9 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	if addedEnrollmentOTP {
 		expected++
 	}
+	if original.SignupCaptchaRequired {
+		expected++
+	}
 	if len(final.Contributors) != expected {
 		return false
 	}
@@ -589,6 +612,12 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 	}
 	i := len(original.Contributors)
+	if original.SignupCaptchaRequired {
+		if final.Contributors[i] != (ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}) {
+			return false
+		}
+		i++
+	}
 	if addedEnrollmentOTP {
 		if final.Contributors[i] != otpDescriptor() {
 			return false
@@ -832,7 +861,7 @@ func (c *Coordinator) attachFeaturePreparation(ctx context.Context, original, ge
 		}
 	}
 	stateReservedBeforeGeneration := providerSigninPreparation(admitted.snapshot())
-	if admitted.otp != nil || admitted.risk != nil || admitted.capability != nil && !stateReservedBeforeGeneration {
+	if admitted.otp != nil || admitted.risk != nil || admitted.captchaUse != nil || admitted.capability != nil && !stateReservedBeforeGeneration {
 		// Denial must roll back the entire consuming prefix, not just its last
 		// participant. Otherwise a rejected command can strand the child's
 		// one-use reservation, or retain OTP after a later child conflict.
@@ -853,6 +882,9 @@ func (c *Coordinator) attachFeaturePreparation(ctx context.Context, original, ge
 			// Keep this reservation in the same rollback prefix as OTP/capability;
 			// later failure cannot strand a legitimate remaining one-use proof.
 			err = c.reserveRisk(ctx, participants, original, admitted, journal, owner)
+		}
+		if err == nil && admitted.captchaUse != nil {
+			err = c.reserveCaptchaUse(ctx, participants, *generated.source, original, admitted, journal, owner)
 		}
 		if err == nil && admitted.capability != nil && !stateReservedBeforeGeneration {
 			// Preserve capability-last enlistment for the joined OTP profile.

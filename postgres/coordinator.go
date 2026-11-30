@@ -336,6 +336,9 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 	}
 	// These native browser paths must pass gated preparation before obtaining
 	// Work. A caller-supplied plan cannot substitute for original admission.
+	if plan.SignupCaptchaRequired || plan.CaptchaEvidence != nil && plan.Feature != nil && captchaSignupOperation(plan.Feature.Operation) {
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
 	if binding.OperationID == oauthProxyStartPurpose || binding.OperationID == oauthProxyForwardPurpose || binding.OperationID == ssoSAMLSigninPurpose || binding.OperationID == ssoSAMLIDPConfirmationPurpose || binding.OperationID == oneTapStartPurpose {
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}

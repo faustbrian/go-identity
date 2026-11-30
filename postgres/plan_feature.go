@@ -35,6 +35,9 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if p.SignupCaptchaRequired && !signupCaptchaProfile(binding, p) {
+		return nil, invalidPlan()
+	}
 	denialOnly := p.SCIMBulkDenial != 0
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
 	breakGlassConsume := binding.OperationID == ssoBreakGlassConsumeID
@@ -326,6 +329,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 		return fail()
 	}
 	snapshot := CommandPlan{Contributors: append([]ContributorDescriptor(nil), p.Contributors...), Audits: append([]AuditPlan(nil), p.Audits...), Capability: p.Capability, SubjectType: p.SubjectType, CaptchaReplayReservation: p.CaptchaReplayReservation, SignupAcceptance: p.SignupAcceptance}
+	snapshot.SignupCaptchaRequired = p.SignupCaptchaRequired
 	snapshot.APIKeyVerification = cloneAPIKeyVerificationPlan(p.APIKeyVerification)
 	snapshot.SSOBreakGlassPolicyVersion = p.SSOBreakGlassPolicyVersion
 	snapshot.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption)

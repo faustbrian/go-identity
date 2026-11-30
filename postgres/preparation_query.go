@@ -73,7 +73,7 @@ func (c *Coordinator) QueryPreparedFeature(ctx context.Context, q identity.Recov
 	ctx, stop := context.WithTimeout(ctx, c.maximumDuration)
 	defer stop()
 	var original commandObservation
-	var protectedCounters bool
+	var protectedCounters, signupCaptchaRequired bool
 	receipt, err := c.queryCommandReceiptChecked(ctx, q, caller, func(observed commandObservation) error {
 		b, op, err := decodeObservedScope(observed.scope)
 		if err != nil || op == nil || *op != feature.Operation || len(observed.fingerprint) != 32 {
@@ -84,7 +84,10 @@ func (c *Coordinator) QueryPreparedFeature(ctx context.Context, q identity.Recov
 			return identity.ForbiddenError{}
 		}
 		original = observed
-		protectedCounters = plan.CommandCounters != nil
+		// This reader exposes both original input and output to the exact
+		// request-key owner. CAPTCHA signup freezes its original declaration
+		// without protected command counters; unrelated profiles stay closed.
+		protectedCounters, signupCaptchaRequired = plan.CommandCounters != nil, plan.SignupCaptchaRequired
 		return nil
 	})
 	if err != nil {
@@ -115,6 +118,9 @@ AND NOT c.retired AND c.safe_fields=$7 AND c.fingerprint=$8 AND j.command_plan=$
 	version, e := strconv.ParseUint(generation, 10, 64)
 	currentVersion, currentError := strconv.ParseUint(current, 10, 64)
 	validProfile := !protectedCounters && (profile == 1 || profile == 2) || protectedCounters && (profile == 3 || profile == 4)
+	if signupCaptchaRequired {
+		validProfile = profile == 4 // Selected CAPTCHA always uses gated preparation.
+	}
 	if e != nil || version == 0 || generation != started || currentError != nil || currentVersion < version || !validProfile || keyVersion < 1 || keyVersion > math.MaxUint32 || len(digest) != 32 || len(input) == 0 || len(output) == 0 || !hmac.Equal(expectedIdentity[:], preparationIdentity) || !hmac.Equal(expectedNamespace[:], namespaceBinding) {
 		return zero, identity.UnavailableError{}
 	}

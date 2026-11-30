@@ -9,6 +9,7 @@ import (
 
 const signupAcceptedEvent = "identity.password.signup.accepted.v1"
 const signupAcceptanceProfile = "identity-password-signup-acceptance-v1"
+const signupCaptchaAcceptanceProfile = "identity-password-signup-captcha-v1"
 const magicLinkRequestAcceptanceProfile = "identity-magic-link-request-acceptance-v1"
 
 // The wrapper explicitly freezes both possible lifecycle branches while
@@ -21,8 +22,16 @@ func encodeSignupAcceptancePlan(b identity.CommandBinding, fp [32]byte, p Comman
 	if p.Feature == nil || !passwordRegistrationOperation(p.Feature.Operation) || p.Feature.Contributor != (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) || p.Feature.Operation.SubjectRequirement != identity.FeatureSubjectAnonymousFlow || b.UserID != "" || b.AnonymousFlowID == "" || p.SubjectType != "user" || p.Lifecycle == nil || p.Lifecycle.EventType != "user.created.v1" || p.Lifecycle.BeforeVersion != 0 || p.Lifecycle.AfterVersion != 0 || len(p.Audits) == 0 || p.Audits[0].RetentionClass != "protected" {
 		return nil, invalidPlan()
 	}
+	profile := signupAcceptanceProfile
+	if p.SignupCaptchaRequired {
+		if !signupCaptchaProfile(b, p) {
+			return nil, invalidPlan()
+		}
+		profile = signupCaptchaAcceptanceProfile
+	}
 	p.SignupAcceptance = false
-	return encodeAcceptanceBase(b, fp, p, signupAcceptanceProfile)
+	p.SignupCaptchaRequired = false
+	return encodeAcceptanceBase(b, fp, p, profile)
 }
 
 func encodeMagicLinkRequestAcceptancePlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
@@ -63,14 +72,15 @@ func decodeSignupAcceptancePlan(b identity.CommandBinding, fp [32]byte, wire []b
 	r.data = r.data[int(n):]
 	r.key("profile")
 	profile, valid := r.text(128)
-	if !r.ok || !valid || len(r.data) != 0 || profile != signupAcceptanceProfile && profile != magicLinkRequestAcceptanceProfile {
+	if !r.ok || !valid || len(r.data) != 0 || profile != signupAcceptanceProfile && profile != signupCaptchaAcceptanceProfile && profile != magicLinkRequestAcceptanceProfile {
 		return fail()
 	}
 	p, err := decodeFeaturePlan(b, fp, base)
 	if err != nil {
 		return fail()
 	}
-	p.SignupAcceptance = profile == signupAcceptanceProfile
+	p.SignupCaptchaRequired = profile == signupCaptchaAcceptanceProfile
+	p.SignupAcceptance = profile == signupAcceptanceProfile || p.SignupCaptchaRequired
 	p.MagicLinkRequestAcceptance = profile == magicLinkRequestAcceptanceProfile
 	canonical, err := encodeFeaturePlan(b, fp, p)
 	if err != nil || !bytes.Equal(canonical, wire) {
