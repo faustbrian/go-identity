@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose the original committed managed SCIM deletion audit declaration
+  only inside its exact native audit acknowledgement Work. The native owner
+  must still prove pending admission and retained audit storage.
+
 - Allow the exact SCIM administrator cleanup Work to recover one expired
   ready Group creation. Require unanimous original noncommit evidence and
   stage the original terminal receipt without closing cleanup's transaction.
