@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep acknowledgement of a managed SCIM deletion in its own privileged SSO
+  counter bucket, distinct from directory reconciliation and cancellation.
+
 - Prepare opaque CAPTCHA use directly from exact committed issuance custody,
   without calling the provider again or renewing the original expiry.
 
