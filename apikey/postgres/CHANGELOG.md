@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare session proof assurance through Auth v3 while preserving v2 bearer custody.
+
 - Add a fixed-organization/service-actor permission-reduction Store using the
   existing original preparation, coordinator and atomic required effects. Current
   organization authority is independent of creator membership; exact recovery,

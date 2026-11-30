@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
@@ -460,7 +460,7 @@ func (s *Service) human(ctx context.Context, a apikey.Authentication) (session.G
 		return session.GetResult{}, apikey.ErrDenied
 	}
 	b, err := observed.Session.Bindings()
-	if err != nil || b.TenantID != a.TenantID || b.Authentication.Kind != session.AuthenticationVerified || b.Authentication.Proof.Method != "password" || b.Authentication.Proof.Assurance != auth.AssuranceSingleFactor {
+	if err != nil || b.TenantID != a.TenantID || b.Authentication.Kind != session.AuthenticationVerified || b.Authentication.Proof.Method != "password" || auth3.Assurance(b.Authentication.Proof.Assurance) != auth3.AssuranceSingleFactor {
 		return session.GetResult{}, apikey.ErrDenied
 	}
 	return observed, nil
