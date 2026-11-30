@@ -15,18 +15,22 @@ import (
 // CAPTCHA custody has a separate envelope profile: an original response must
 // never be transplanted into the existing phone-risk issuance namespace.
 func (c recordCipher) sealCaptcha(ctx context.Context, b identity.CommandBinding, r risk.CaptchaEvidenceRecord) ([]byte, error) {
-	if ctx == nil || c.service == nil {
+	if _, err := risk.ParseCaptchaEvidenceRef(r.Reference.Reveal()); err != nil {
 		return nil, risk.ErrInvalidEvidenceExecution
 	}
-	if _, err := risk.ParseCaptchaEvidenceRef(r.Reference.Reveal()); err != nil {
+	plaintext := []byte(r.Reference.Reveal())
+	defer clear(plaintext)
+	return c.sealCaptchaPayload(ctx, b, r, plaintext)
+}
+
+func (c recordCipher) sealCaptchaPayload(ctx context.Context, b identity.CommandBinding, r risk.CaptchaEvidenceRecord, plaintext []byte) ([]byte, error) {
+	if ctx == nil || c.service == nil {
 		return nil, risk.ErrInvalidEvidenceExecution
 	}
 	aad, err := captchaRecordAAD(b, r)
 	if err != nil {
 		return nil, risk.ErrInvalidEvidenceExecution
 	}
-	plaintext := []byte(r.Reference.Reveal())
-	defer clear(plaintext)
 	e, err := c.service.Encrypt(ctx, secretenvelope.EncryptRequest{Plaintext: plaintext, KeyReference: c.current, Context: aad})
 	if err != nil {
 		return nil, risk.ErrEvidenceUnavailable
@@ -39,30 +43,40 @@ func (c recordCipher) sealCaptcha(ctx context.Context, b identity.CommandBinding
 }
 
 func (c recordCipher) openCaptcha(ctx context.Context, b identity.CommandBinding, r risk.CaptchaEvidenceRecord, encoded []byte) (risk.CaptchaEvidenceRecord, error) {
+	record, _, err := c.openCaptchaPayload(ctx, b, r, encoded)
+	return record, err
+}
+
+func (c recordCipher) openCaptchaPayload(ctx context.Context, b identity.CommandBinding, r risk.CaptchaEvidenceRecord, encoded []byte) (risk.CaptchaEvidenceRecord, retainedCaptchaOriginal, error) {
+	var zero retainedCaptchaOriginal
 	if ctx == nil || c.service == nil || r.Reference != (risk.CaptchaEvidenceRef{}) || len(encoded) == 0 || len(encoded) > 1024 {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrInvalidEvidenceExecution
+		return risk.CaptchaEvidenceRecord{}, zero, risk.ErrInvalidEvidenceExecution
+	}
+	if err := ctx.Err(); err != nil {
+		return risk.CaptchaEvidenceRecord{}, zero, err
 	}
 	aad, err := captchaRecordAAD(b, r)
 	if err != nil {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrInvalidEvidenceExecution
+		return risk.CaptchaEvidenceRecord{}, zero, risk.ErrInvalidEvidenceExecution
 	}
 	e, err := secretenvelope.ParseEnvelope(encoded)
 	if err != nil {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrEvidenceUnavailable
+		return risk.CaptchaEvidenceRecord{}, zero, risk.ErrEvidenceUnavailable
 	}
 	plaintext, err := c.service.Decrypt(ctx, secretenvelope.DecryptRequest{Envelope: e, Context: aad})
 	if err != nil {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrEvidenceUnavailable
+		return risk.CaptchaEvidenceRecord{}, zero, risk.ErrEvidenceUnavailable
 	}
 	defer clear(plaintext)
-	if len(plaintext) < 93 || len(plaintext) > 103 {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrEvidenceUnavailable
-	}
-	r.Reference, err = risk.ParseCaptchaEvidenceRef(string(plaintext))
+	ref, original, err := parseCaptchaResponse(plaintext)
 	if err != nil {
-		return risk.CaptchaEvidenceRecord{}, risk.ErrEvidenceUnavailable
+		return risk.CaptchaEvidenceRecord{}, zero, err
 	}
-	return r, nil
+	if err := ctx.Err(); err != nil {
+		return risk.CaptchaEvidenceRecord{}, zero, err
+	}
+	r.Reference = ref
+	return r, original, nil
 }
 
 func captchaRecordAAD(b identity.CommandBinding, r risk.CaptchaEvidenceRecord) (secretenvelope.Context, error) {

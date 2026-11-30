@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in encrypted retention of the exact signed original CAPTCHA proof
+  for provider-free recovery and use preparation after restart. Read legacy
+  responses without inventing a proof or extending their expiry.
+
 - Prepare and restore only exact native SSO directory-sync-start with stable
   organization/source/provider resource counters instead of its unique
   generation record. The original authenticated admin, tenant, attempt, network,

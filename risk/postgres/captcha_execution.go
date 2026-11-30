@@ -95,7 +95,12 @@ func (r *Repository) applyCaptcha(ctx context.Context, w identitypostgres.Work, 
 	if err != nil {
 		return identity.FeatureReceipt{}, identity.ConflictError{}
 	}
-	envelope, err := r.cipher.sealCaptcha(ctx, b, record)
+	var envelope []byte
+	if r.retainCaptchaOriginal {
+		envelope, err = r.cipher.sealCaptchaWithOriginal(ctx, b, record, issue)
+	} else {
+		envelope, err = r.cipher.sealCaptcha(ctx, b, record)
+	}
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

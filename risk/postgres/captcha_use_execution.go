@@ -98,7 +98,7 @@ func (r *Repository) checkCaptchaUse(ctx context.Context, w captchaCurrentWork) 
 	if err != nil {
 		return identitypostgres.CaptchaUseReservationBinding{}, nil, err
 	}
-	s, ok := command.Feature()
+	s, ok := captchaUseFeature(command)
 	if !ok || s.Binding != b.Command || b.PreviousGeneration != 0 || r.ValidateCaptchaUseCommand(command, b.Plan) != nil {
 		return bad()
 	}

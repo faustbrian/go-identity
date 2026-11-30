@@ -20,6 +20,43 @@ import (
 // Inputs must not be concurrently mutated. Zero/invalid input returns a redacted
 // ErrInvalidEvidenceExecution and zero outputs.
 func MapCaptchaUse(use risk.CaptchaEvidenceUse, spec identity.FeatureCommandSpec) (identity.Command, identitypostgres.CaptchaEvidencePlan, error) {
+	return mapCaptchaUseCommand(use, spec, identity.NewFeatureCommand)
+}
+
+// MapCaptchaUsePasswordSignup attaches signed CAPTCHA use to the exact anonymous
+// email signup command. It preserves the original opaque input or prepared
+// verifier and its paired pre-auth cookie; neither can enter ordinary feature
+// custody. Use the same signed proof for preparation and execution. This does
+// not verify a provider, establish freshness, or reserve or consume evidence.
+func MapCaptchaUsePasswordSignup(use risk.CaptchaEvidenceUse, command identity.Command) (identity.Command, identitypostgres.CaptchaEvidencePlan, error) {
+	if spec, ok := command.PasswordSignupInputFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
+		secret, cookie, owned := command.PasswordSignupInputCustody()
+		if owned {
+			return mapCaptchaUseCommand(use, spec, func(s identity.FeatureCommandSpec) (identity.Command, error) {
+				return identity.NewFeaturePasswordSignupInputCommand(s, secret, cookie)
+			})
+		}
+	}
+	if spec, ok := command.PasswordSignupFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
+		hash, cookie, owned := command.PasswordSignupCustody()
+		if owned {
+			return mapCaptchaUseCommand(use, spec, func(s identity.FeatureCommandSpec) (identity.Command, error) {
+				return identity.NewFeaturePasswordSignupCommand(s, hash, cookie)
+			})
+		}
+	}
+	return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
+}
+
+func captchaPasswordSignupOperation(op identity.FeatureOperation) bool {
+	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.signup",
+		SchemaID: "password-signup", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
+		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+}
+
+func mapCaptchaUseCommand(use risk.CaptchaEvidenceUse, spec identity.FeatureCommandSpec,
+	build func(identity.FeatureCommandSpec) (identity.Command, error),
+) (identity.Command, identitypostgres.CaptchaEvidencePlan, error) {
 	p := use.Prepared()
 	if p.Signature == ([32]byte{}) || !captchaUseBindingMatches(p, spec) || len(spec.Fields) > 99 {
 		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
@@ -39,11 +76,24 @@ func MapCaptchaUse(use risk.CaptchaEvidenceUse, spec identity.FeatureCommandSpec
 		// Canonical text conserves those bytes without truncation or resigning.
 		textField("captcha.use-checked-at", p.CheckedAt.Format(time.RFC3339Nano)))
 	spec.Fields = fields
-	command, err := identity.NewFeatureCommand(spec)
+	command, err := build(spec)
 	if err != nil {
 		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
 	}
 	return command, captchaUsePlan(p), nil
+}
+
+func captchaUseFeature(command identity.Command) (identity.FeatureCommandSpec, bool) {
+	if spec, ok := command.Feature(); ok {
+		return spec, true
+	}
+	if spec, ok := command.PasswordSignupInputFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
+		return spec, true
+	}
+	if spec, ok := command.PasswordSignupFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
+		return spec, true
+	}
+	return identity.FeatureCommandSpec{}, false
 }
 
 func captchaUseBindingMatches(p risk.PreparedCaptchaEvidenceUse, s identity.FeatureCommandSpec) bool {
@@ -65,7 +115,7 @@ func restoreCaptchaUseCommand(command identity.Command, keys []risk.EvidenceKey,
 	fail := func() (risk.CaptchaEvidenceUseClaim, error) {
 		return risk.CaptchaEvidenceUseClaim{}, risk.ErrInvalidEvidenceExecution
 	}
-	spec, ok := command.Feature()
+	spec, ok := captchaUseFeature(command)
 	if !ok || spec.Binding.ValidateFor(spec.Operation) != nil || len(keys) < 1 || len(keys) > 16 || policy == 0 {
 		return fail()
 	}

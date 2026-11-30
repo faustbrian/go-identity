@@ -237,24 +237,34 @@ func (e *CaptchaExecutor) original(ctx context.Context, i risk.CaptchaEvidenceIn
 	if err != nil || status != identitypostgres.RecoveryCommitted {
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
-	matched := false
+	var matched risk.CaptchaIntentBinding
 	for _, candidate := range i.Bindings() {
 		if int64(candidate.KeyVersion) == row.key && candidate.IntentDigest == [32]byte(row.intent) {
-			matched = true
+			matched = candidate
 			break
 		}
 	}
-	if !matched {
+	if matched.KeyVersion == 0 {
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
 	r := row.record
 	r.KeyVersion, r.IntentDigest, r.ProofDigest, r.EvidenceDigest = uint32(row.key), [32]byte(row.intent), [32]byte(row.proof), [32]byte(row.lookup)
 	r.IssuedAt, r.ExpiresAt = r.IssuedAt.UTC(), r.ExpiresAt.UTC()
-	r, err = e.executor.repository.cipher.openCaptcha(ctx, b, r, row.envelope)
+	r, prepared, err := e.executor.repository.cipher.openCaptchaWithOriginal(ctx, b, r, row.envelope, matched)
 	if err != nil || ctx.Err() != nil {
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
-	return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceCommitted, r)
+	if prepared.Signature == ([32]byte{}) {
+		return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceCommitted, r)
+	}
+	// Reading authentic history needs the original evidence key, not current
+	// eligibility. PrepareUse separately rechecks the issuer's current policy.
+	for _, key := range e.executor.repository.keys {
+		if original, err := key.RestoreCaptchaIssue(prepared); err == nil {
+			return risk.NewCaptchaEvidenceExecutionWithOriginal(i, r, original)
+		}
+	}
+	return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 }
 
 // Format redacts trusted flow and runtime composition.

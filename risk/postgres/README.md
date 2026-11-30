@@ -167,6 +167,13 @@ requires no additional migration.
   complete cleanup/retirement, protected workflow composition and release gates remain
   unfinished for CAPTCHA.
 
+- `Config.RetainCaptchaOriginal` opts new issuances into retaining the exact
+  signed original inside the existing encrypted response. Upgrade all readers
+  before enabling it on any writer. Upgraded readers accept both formats;
+  legacy responses remain recoverable but cannot be used by `PrepareUse`.
+  No new migration is required. The original expiry and historical replay
+  aliases are unchanged, including after process restart.
+
 - `Config.CaptchaCustody` selects bounded immutable core verifier profiles with
   the exact risk policy and retained evidence-key set. Empty preserves existing
   setup. The native participant authenticates signed input against a selected

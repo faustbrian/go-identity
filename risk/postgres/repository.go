@@ -67,6 +67,11 @@ type Config struct {
 	// No provider callbacks
 	// are retained or invoked by this durable owner.
 	CaptchaCustody []risk.CaptchaEvidenceCustody
+	// RetainCaptchaOriginal keeps the signed issuance input encrypted with the
+	// original CAPTCHA reply, so PrepareUse can recover it after restart.
+	// Enable only once all readers of this store support the extended envelope.
+	// False keeps existing issuance writes; both formats remain readable.
+	RetainCaptchaOriginal bool
 }
 
 // Format redacts copied and caller-owned key material in all diagnostics.
@@ -90,18 +95,19 @@ func (Config) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSeria
 // domain/factor authority. Counter retirement and pruning remain unsupported.
 // Selection is not a complete consumer workflow service.
 type Repository struct {
-	schema             string
-	policy             uint64
-	keys               []risk.EvidenceKey
-	cipher             recordCipher
-	counters           *risk.CommandCounterPolicyConfig
-	counterPolicy      risk.CommandCounterPolicy
-	counterKeyVersions bool
-	useIssuer          *risk.PhoneEvidenceIssuer
-	useCounters        *durableCounterState
-	lockouts           bool
-	lockoutMutation    *lockoutMutationState
-	captcha            []risk.CaptchaEvidenceCustody
+	schema                string
+	policy                uint64
+	keys                  []risk.EvidenceKey
+	cipher                recordCipher
+	counters              *risk.CommandCounterPolicyConfig
+	counterPolicy         risk.CommandCounterPolicy
+	counterKeyVersions    bool
+	useIssuer             *risk.PhoneEvidenceIssuer
+	useCounters           *durableCounterState
+	lockouts              bool
+	lockoutMutation       *lockoutMutationState
+	captcha               []risk.CaptchaEvidenceCustody
+	retainCaptchaOriginal bool
 }
 
 // Format hides runtime custody configuration and retained key material.
@@ -146,7 +152,7 @@ func NewRepository(c Config) (*Repository, error) {
 	}
 	r := &Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), policy: c.PolicyVersion, keys: append([]risk.EvidenceKey(nil), c.EvidenceKeys...), cipher: cipher, lockouts: c.EnforceLockouts}
 	r.counterKeyVersions = c.RetainCounterKeyVersions
-	if len(c.CaptchaCustody) > 32 {
+	if len(c.CaptchaCustody) > 32 || c.RetainCaptchaOriginal && len(c.CaptchaCustody) == 0 {
 		return nil, risk.ErrInvalidPolicy
 	}
 	for _, custody := range c.CaptchaCustody {
@@ -155,6 +161,7 @@ func NewRepository(c Config) (*Repository, error) {
 		}
 	}
 	r.captcha = append([]risk.CaptchaEvidenceCustody(nil), c.CaptchaCustody...)
+	r.retainCaptchaOriginal = c.RetainCaptchaOriginal
 	if c.UseIssuer != nil {
 		issuer := *c.UseIssuer
 		if issuer.ValidateUseConfiguration(c.PolicyVersion, c.EvidenceKeys) != nil {

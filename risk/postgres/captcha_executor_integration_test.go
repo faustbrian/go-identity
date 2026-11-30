@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -67,7 +68,7 @@ func testPublicCaptchaExecutor(t *testing.T, ctx context.Context, pool *database
 	if len(production) == 1 {
 		prefix = "production-"
 	}
-	for _, variant := range []string{"pre-auth-anonymous", "pre-auth-subject", "authenticated", "admin-subject", "admin-anonymous", "admin-session", "lost-ack", "audit-rollback", "outbox-rollback"} {
+	for _, variant := range []string{"pre-auth-anonymous", "pre-auth-subject", "authenticated", "admin-subject", "admin-anonymous", "admin-session", "lost-ack", "audit-rollback", "outbox-rollback", "retained-original"} {
 		t.Run(variant, func(t *testing.T) {
 			flow := captchaFlowFixture()
 			flow.ChallengeID = "public-" + prefix + variant
@@ -77,7 +78,7 @@ func testPublicCaptchaExecutor(t *testing.T, ctx context.Context, pool *database
 			if variant == "authenticated" {
 				flow.Kind, flow.Subject, flow.AnonymousFlow, flow.PreAuthTransaction, flow.Session = risk.FlowAuthenticated, "subject", "", "", "session"
 			}
-			if variant == "admin-subject" || variant == "admin-anonymous" || variant == "admin-session" {
+			if variant == "admin-subject" || variant == "admin-anonymous" || variant == "admin-session" || variant == "retained-original" {
 				flow.Kind, flow.PreAuthTransaction, flow.Actor = risk.FlowAdministrator, "", "administrator"
 				if variant != "admin-anonymous" {
 					flow.Subject, flow.AnonymousFlow = "subject", ""
@@ -92,7 +93,7 @@ func testPublicCaptchaExecutor(t *testing.T, ctx context.Context, pool *database
 			if err != nil {
 				t.Fatal(err)
 			}
-			repo, err := NewRepository(Config{Schema: "risk_store", PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}})
+			repo, err := NewRepository(Config{Schema: "risk_store", PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}, RetainCaptchaOriginal: variant == "retained-original"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -296,7 +297,7 @@ func testPublicCaptchaExecutor(t *testing.T, ctx context.Context, pool *database
 			}
 			// A fresh authorized instance restores signed custody, without tokens,
 			// and recovers an expired historical result without renewal.
-			restartRepo, err := NewRepository(Config{Schema: "risk_store", PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}})
+			restartRepo, err := NewRepository(Config{Schema: "risk_store", PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}, RetainCaptchaOriginal: variant == "retained-original"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,9 +316,77 @@ func testPublicCaptchaExecutor(t *testing.T, ctx context.Context, pool *database
 				return risk.CaptchaObservation{}, nil
 			}
 			profile.Clock = func() time.Time { return at.Add(2 * time.Minute) }
+			useTime := time.Now().UTC()
+			if variant == "retained-original" {
+				profile.Clock = func() time.Time { return useTime }
+			}
 			restarted, err := risk.NewCaptchaEvidenceIssuer(profile)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if variant == "retained-original" {
+				// Only the trusted original request and token re-enter the fresh
+				// public owner. Captured provisional custody is an oracle, never
+				// an input to original resolution or protected-use preparation.
+				freshIntent, err := restarted.Prepare(risk.CaptchaEvidenceRequest{CommandID: string(id), Flow: trusted}, token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				consumerID, err := identity.NewCommandID()
+				if err != nil {
+					t.Fatal(err)
+				}
+				consumer := risk.CaptchaEvidenceUseRequest{CommandID: string(consumerID), Actor: flow.Actor, Flow: trusted, Reference: recovered.Evidence.Reference}
+				use, err := restarted.PrepareUse(ctx, freshIntent, consumer)
+				if err != nil || use.Validate(consumer, useTime) != nil {
+					t.Fatal("fresh public owner could not prepare use from committed original", err)
+				}
+				preparedUse := use.Prepared()
+				if !reflect.DeepEqual(preparedUse.Original, capture.prepared) || preparedUse.ConsumerCommandID != consumer.CommandID || preparedUse.ConsumerActor != flow.Actor || preparedUse.IssuedAt != recovered.Evidence.IssuedAt || preparedUse.ExpiresAt != recovered.Evidence.ExpiresAt || preparedUse.CheckedAt != useTime || verifications != 1 {
+					t.Fatal("fresh public preparation changed original custody or reran provider")
+				}
+				claim, err := key.RestoreCaptchaUse(preparedUse)
+				if err != nil || claim.Validate(useTime) != nil {
+					t.Fatal("public preparation returned unauthenticated consuming custody", err)
+				}
+				for _, change := range []func(*risk.CaptchaEvidenceUseRequest){
+					func(r *risk.CaptchaEvidenceUseRequest) { r.CommandID = string(id) },
+					func(r *risk.CaptchaEvidenceUseRequest) { r.Actor = "foreign-administrator" },
+					func(r *risk.CaptchaEvidenceUseRequest) { r.Flow = foreignContext },
+				} {
+					wrong := consumer
+					change(&wrong)
+					proof, err := restarted.PrepareUse(ctx, freshIntent, wrong)
+					if err == nil || proof != (risk.CaptchaEvidenceUse{}) {
+						t.Fatal("foreign consuming binding obtained public use custody")
+					}
+				}
+				parts := strings.Split(consumer.Reference.Reveal(), ".")
+				mac, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
+				if err != nil {
+					t.Fatal(err)
+				}
+				mac[0] ^= 1
+				parts[3] = base64.RawURLEncoding.EncodeToString(mac)
+				wrongReference := consumer
+				wrongReference.Reference, err = risk.ParseCaptchaEvidenceRef(strings.Join(parts, "."))
+				if err != nil {
+					t.Fatal(err)
+				}
+				proof, err := restarted.PrepareUse(ctx, freshIntent, wrongReference)
+				if err == nil || proof != (risk.CaptchaEvidenceUse{}) {
+					t.Fatal("substituted bearer obtained public use custody")
+				}
+				useTime = at.Add(2 * time.Minute)
+				proof, err = restarted.PrepareUse(ctx, freshIntent, consumer)
+				if err == nil || proof != (risk.CaptchaEvidenceUse{}) {
+					t.Fatal("expired original acquired fresh public use custody")
+				}
+				historical, err := restarted.Recover(ctx, freshIntent)
+				if err != nil || historical != recovered || verifications != 1 {
+					t.Fatal("public historical recovery renewed original or reran provider", err)
+				}
+				return
 			}
 			original, err := restarted.RestoreCaptchaIssue(capture.prepared)
 			if err != nil {

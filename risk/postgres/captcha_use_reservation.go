@@ -47,7 +47,7 @@ func (r *Repository) reserveCaptchaEvidence(ctx context.Context, w identitypostg
 	if err != nil {
 		return err
 	}
-	spec, ok := command.Feature()
+	spec, ok := captchaUseFeature(command)
 	if !ok || spec.Binding != owner.Command || owner.Generation == 0 || owner.Fingerprint == ([32]byte{}) ||
 		!rebind && owner.PreviousGeneration != 0 || rebind && (owner.PreviousGeneration == 0 || owner.PreviousGeneration == ^uint64(0) || owner.Generation != owner.PreviousGeneration+1) || r.ValidateCaptchaUseCommand(command, owner.Plan) != nil {
 		return identity.ConflictError{}
