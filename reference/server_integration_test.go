@@ -53,7 +53,18 @@ func TestReferenceServerNativePasswordReset(t *testing.T) {
 	testNativeServerOriginalFlow(t, false, true)
 }
 
-func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool) {
+func TestReferenceServerNativePasswordResetLocalizedDelivery(t *testing.T) {
+	for _, profile := range []referenceResetDeliveryProfile{
+		{name: "finnish", language: "fi-FI, fi;q=0.9, en;q=0.5", subject: "Vaihda salasanasi", bodyStart: "Vaihda salasana: "},
+		{name: "unsupported-language-falls-back-to-english", language: "sv-SE", subject: "Reset your password", bodyStart: "Reset your password: "},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			testNativeServerOriginalFlow(t, false, true, &profile)
+		})
+	}
+}
+
+func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDelivery ...*referenceResetDeliveryProfile) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	f := newLiveStores(t, ctx)
@@ -67,6 +78,8 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool) {
 	c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-server-native", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 	c.HTTPPreAuth = &reference.HTTPPreAuthConfiguration{Lifetime: session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute}}
 	codes := make(chan string, 1)
+	var resetMessages chan referenceResetDeliveryMessage
+	var selectedResetDelivery *referenceResetDeliveryProfile
 	if consuming || reset {
 		c.Velocity.LeaseDuration = 10 * time.Second
 		configureReferenceSignin(t, &c)
@@ -90,6 +103,12 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool) {
 	if reset {
 		configureReferencePasswordReset(t, &c, origin, f.pool)
 		c.HTTPEmailSignin = nil
+		resetMessages = make(chan referenceResetDeliveryMessage, 1)
+		deps.DeliverySender = referenceResetDeliverySender{messages: resetMessages}
+		if len(resetDelivery) != 0 {
+			selectedResetDelivery = resetDelivery[0]
+			configureReferenceResetDeliveryLocales(t, &c)
+		}
 	}
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
@@ -372,7 +391,7 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool) {
 		probe(false)
 	}
 	if reset {
-		proveNativeServerPasswordReset(t, ctx, f, features, workers, client, networkServer.URL, origin, out, cookies, codes, c.PasswordReset.Native, c.PasswordSignin.Native)
+		proveNativeServerPasswordReset(t, ctx, f, features, workers, client, networkServer.URL, origin, out, cookies, resetMessages, c.PasswordReset.Native, c.PasswordSignin.Native, selectedResetDelivery)
 	}
 	if err := stores.Close(ctx); err != nil {
 		t.Fatal(err)

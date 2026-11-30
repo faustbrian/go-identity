@@ -34,6 +34,7 @@ type passwordResetHTTPState struct {
 	rate            *identityhttp.ChallengeVerificationRateLimiter
 	inspectRate     *identityhttp.KeyedSecretRateLimiter
 	maximumDuration time.Duration
+	deliveryLocales *passwordhttp.ResetDeliveryLocaleConfig
 }
 
 func composePasswordResetHTTP(c StoreConfiguration, device *preAuthHTTPState, rate *httpRateState) (*passwordResetHTTPState, error) {
@@ -49,6 +50,13 @@ func composePasswordResetHTTP(c StoreConfiguration, device *preAuthHTTPState, ra
 	if p.ActorID == "" || p.PolicyRevision == 0 || uint64(p.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || !slices.Contains(n.Origins, device.deployment.Origin) || !slices.Contains(n.Profile.Callbacks, p.CallbackURL) {
 		return nil, invalid
 	}
+	var deliveryLocales *passwordhttp.ResetDeliveryLocaleConfig
+	if delivery := n.Request.Delivery; delivery.RequestLocales {
+		if len(delivery.Locales) == 0 || len(delivery.Locales) > 8 {
+			return nil, invalid
+		}
+		deliveryLocales = &passwordhttp.ResetDeliveryLocaleConfig{SupportedLocales: slices.Clone(delivery.Locales), DefaultLocale: delivery.Locales[0]}
+	}
 	limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: p.VerificationNamespace, Key: p.VerificationKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 	if err != nil {
 		return nil, invalid
@@ -61,7 +69,7 @@ func composePasswordResetHTTP(c StoreConfiguration, device *preAuthHTTPState, ra
 			return nil, invalid
 		}
 	}
-	return &passwordResetHTTPState{config: p, rate: limiter, inspectRate: inspection, maximumDuration: n.Repository.MaximumDuration}, nil
+	return &passwordResetHTTPState{config: p, rate: limiter, inspectRate: inspection, maximumDuration: n.Repository.MaximumDuration, deliveryLocales: deliveryLocales}, nil
 }
 
 func (h *passwordResetHTTPState) close() {
@@ -92,7 +100,7 @@ func (s *Server) passwordResetHTTPConfig(network identityhttp.NetworkConfig, f F
 	// PasswordReset exclusively constructs this sealed graph/lifetime handle.
 	native := owner.(composedPasswordReset)
 	c := h.config
-	request := passwordhttp.ResetRequestConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(p.deployment.Origin), CallbackURL: c.CallbackURL, Device: *p.device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Now: time.Now, MaximumDuration: h.maximumDuration}
+	request := passwordhttp.ResetRequestConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(p.deployment.Origin), CallbackURL: c.CallbackURL, Device: *p.device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Now: time.Now, MaximumDuration: h.maximumDuration, DeliveryLocales: h.deliveryLocales}
 	complete := passwordhttp.ResetCompleteConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.deployment.Origin), Device: *p.device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Now: time.Now, MaximumDuration: h.maximumDuration}
 	selected := passwordhttp.FeatureConfig{ResetRequest: &request, ResetComplete: &complete}
 	if c.Inspect {

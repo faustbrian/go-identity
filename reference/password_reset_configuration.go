@@ -42,6 +42,9 @@ func composePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluat
 	if n.Request == nil || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || n.Risk.Evaluation != (risk.Evaluator{}) || n.Request.Delivery.Owner != nil || n.Request.Delivery.Renderer != nil || n.GlobalAuthorityID != o.Store.GlobalAuthorityID || n.AuthorizationNamespace != o.Store.UserPolicyNamespace || n.Repository.MaximumDuration > o.Timeout || n.Request.Delivery.ProviderVersion != o.ProviderVersion {
 		return nil, invalid
 	}
+	if n.Request.Delivery.RequestLocales && !hasEmailDeliveryLocaleTemplates(n.Request.Delivery, c.Delivery.Templates) {
+		return nil, invalid
+	}
 	for _, policy := range []struct {
 		service any
 		version uint64

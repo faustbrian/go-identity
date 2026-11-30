@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose optional request-selected password-reset email languages without
+  changing public recovery acknowledgements or reset completion.
+
 - Verify native external-ID cleanup against HTTPS-provisioned SCIM users,
   preserving sibling provisioning, local user state and browser delete replay.
 

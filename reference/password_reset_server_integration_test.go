@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,6 +39,49 @@ import (
 )
 
 type referenceResetPolicy struct{}
+
+type referenceResetDeliveryProfile struct {
+	name, language, subject, bodyStart string
+}
+
+type referenceResetDeliveryMessage struct {
+	subject, body, recipient, contentType string
+}
+
+type referenceResetDeliverySender struct {
+	messages chan<- referenceResetDeliveryMessage
+}
+
+func (s referenceResetDeliverySender) Send(ctx context.Context, attempt delivery.Attempt) (delivery.DeliveryResult, error) {
+	message := referenceResetDeliveryMessage{subject: attempt.Subject, body: attempt.Body, recipient: attempt.Recipient, contentType: attempt.ContentType}
+	select {
+	case s.messages <- message:
+		return delivery.DeliveryResult{State: delivery.StateAccepted, ObservedAt: time.Now().UTC()}, nil
+	case <-ctx.Done():
+		return delivery.DeliveryResult{}, ctx.Err()
+	}
+}
+
+func configureReferenceResetDeliveryLocales(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	c.PasswordReset.Native.Request.Delivery.RequestLocales = true
+	c.PasswordReset.Native.Request.Delivery.Locales = []string{"en", "fi"}
+	for i := range c.Delivery.Templates {
+		if c.Delivery.Templates[i].ID != "password-reset" {
+			continue
+		}
+		english := &c.Delivery.Templates[i]
+		english.Subject = "Reset your password"
+		english.Body = "Reset your password: {{.link}}\n"
+		finnish := *english
+		finnish.Locale = "fi"
+		finnish.Subject = "Vaihda salasanasi"
+		finnish.Body = "Vaihda salasana: {{.link}}\n"
+		c.Delivery.Templates = append(c.Delivery.Templates, finnish)
+		return
+	}
+	t.Fatal("reference reset delivery template missing")
+}
 
 func (referenceResetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
@@ -162,7 +206,7 @@ func configureReferencePasswordResetPolicy(t *testing.T, c *reference.StoreConfi
 	c.HTTPPasswordSignin = &reference.HTTPPasswordSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9}
 }
 
-func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, baseURL, origin string, otpFlow sessionhttp.PreAuthResponse, cookies []*http.Cookie, messages <-chan string, native passwordpg.ResetConfig, signin passwordpg.SigninConfig) {
+func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, baseURL, origin string, otpFlow sessionhttp.PreAuthResponse, cookies []*http.Cookie, messages <-chan referenceResetDeliveryMessage, native passwordpg.ResetConfig, signin passwordpg.SigninConfig, selectedDelivery *referenceResetDeliveryProfile) {
 	t.Helper()
 	// The preexisting account has no password/factor authority yet: enumeration
 	// suppression must still produce a committed, replay-stable public response
@@ -184,6 +228,9 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", origin)
+		if selectedDelivery != nil && path == "/v1/password/reset-request" {
+			request.Header.Set("Accept-Language", selectedDelivery.language)
+		}
 		if key != "" {
 			request.Header.Set("Idempotency-Key", key)
 		}
@@ -309,13 +356,28 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 	}
 	var link string
 	select {
-	case link = <-messages:
+	case message := <-messages:
+		link = message.body
+		if selectedDelivery != nil {
+			link = strings.TrimSuffix(strings.TrimPrefix(message.body, selectedDelivery.bodyStart), "\n")
+			if message.subject != selectedDelivery.subject || message.body != selectedDelivery.bodyStart+link+"\n" || message.recipient != "recipient@example.invalid" || message.contentType != "text/plain" {
+				t.Fatal("reference reset sender received different selected-locale text or recipient")
+			}
+		}
 	case <-ctx.Done():
 		t.Fatal("reference reset delivery missing")
 	}
 	parsed, err := url.Parse(link)
 	if err != nil || parsed.Scheme != "https" || parsed.Host != mustResetHost(t, origin) || parsed.Path != "/password/reset" || parsed.Query().Get("token") == "" {
 		t.Fatal("reference reset delivery lost original link")
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal("reference reset replay delivery", err)
+	}
+	select {
+	case <-messages:
+		t.Fatal("reference reset replay sent a second message")
+	default:
 	}
 	completion, err := identity.NewCommandID()
 	if err != nil {

@@ -2360,6 +2360,13 @@ HTTP initiation and selected email OTP Send/signin/recovery over that same graph
 Optional `PasswordReset` composes the native public request/completion/recovery
 service with graph-owned risk and encrypted delivery; `HTTPPasswordReset`
 selects its two routes using the existing signed-device and primary rate owners.
+To negotiate the reset email language, set
+`PasswordReset.Native.Request.Delivery.RequestLocales` to `true`. Provide the
+ordered canonical locales in `Delivery.Locales` and an email template for every
+locale under the same template ID and version. The first locale is the default;
+the selected HTTP reset request matches `Accept-Language` against this list.
+This does not read a recipient preference, change the acknowledgement or select
+an SMS profile. Keep the same effective language order when retrying a key.
 The selected PostgreSQL/TLS-Valkey integration journey proves reset delivery,
 completion, predecessor-session revocation, old-password rejection and usable
 replacement-password login. Full release and remaining reset failure-path
