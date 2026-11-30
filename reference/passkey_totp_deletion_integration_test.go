@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -35,7 +36,7 @@ func referenceRemovalTOTPCompletion(t *testing.T, ctx context.Context, f liveSto
 			t.Fatal(err)
 		}
 		command, _ := identity.NewCommandID()
-		code, _ := auth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
+		code, _ := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
 		request := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, ChallengeID: mfa.ChallengeID(primary.Challenge.ID), FactorID: factor, Proof: primary.Challenge.Proof, Code: code, PreAuthID: browser.FlowID, Cookie: auth.NewBearerCredential(cookie), Origin: browser.Origin, Callback: c.Passkey.Flow.CallbackURL, Network: browser.Network, Device: browser.Device, Caller: authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(primary.Challenge.ID)}}}}
 		out, err := completion.TotpVerify(ctx, request)
 		if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Session.Token == (session.Token{}) || out.CSRFToken == (session.CSRFToken{}) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -42,7 +43,7 @@ func testPublicTOTPConfirmation(t *testing.T, ctx context.Context, pool *databas
 	digest := h.Sum(nil)
 	defer clear(digest)
 	offset := digest[len(digest)-1] & 15
-	code, _ := auth.NewOneTimeCode(fmt.Sprintf("%06d", (binary.BigEndian.Uint32(digest[offset:offset+4])&0x7fffffff)%1000000))
+	code, _ := proofauth.NewOneTimeCode(fmt.Sprintf("%06d", (binary.BigEndian.Uint32(digest[offset:offset+4])&0x7fffffff)%1000000))
 	r := mfa.TotpVerifyRequest{TenantID: reveal.TenantID, CommandID: command, FactorID: mfa.FactorID(reveal.EnrollmentID), Code: code, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: reveal.Session, CSRFToken: reveal.CSRFToken}, Caller: caller, Origin: reveal.Origin, Network: reveal.Network}
 	sessionSnapshot := func() string {
 		t.Helper()
@@ -77,7 +78,7 @@ func testPublicTOTPConfirmation(t *testing.T, ctx context.Context, pool *databas
 	}
 	wrong := r
 	wrong.CommandID, _ = identity.NewCommandID()
-	wrong.Code, _ = auth.NewOneTimeCode("0000000")
+	wrong.Code, _ = proofauth.NewOneTimeCode("0000000")
 	if denied, err := service.TotpVerify(ctx, wrong); err == nil || denied.Enrollment.ID != "" || denied.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("invalid confirmation code activated pending factor")
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -52,7 +53,7 @@ func TestReferencePostgresRetainedEmailFactorConsumers(t *testing.T) {
 	}
 }
 
-func proveReferenceEmailTOTPChange(t *testing.T, ctx context.Context, f liveStores, features, defaults reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, notices <-chan string, deliveries <-chan emailChangeDelivery, user identity.UserID, proof auth.ReauthenticationProof, cookies []*http.Cookie, csrfWire string, recovery []string, defaultRequest passwordpg.EmailManagementRequest, browserProof auth.ProofID, mode string) {
+func proveReferenceEmailTOTPChange(t *testing.T, ctx context.Context, f liveStores, features, defaults reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, notices <-chan string, deliveries <-chan emailChangeDelivery, user identity.UserID, proof proofauth.ReauthenticationProof, cookies []*http.Cookie, csrfWire string, recovery []string, defaultRequest passwordpg.EmailManagementRequest, browserProof proofauth.ProofID, mode string) {
 	t.Helper()
 	const previous = "new-primary@example.invalid"
 	const candidate = "totp-primary@example.invalid"
@@ -87,19 +88,19 @@ drain:
 	csrf, _ := session.ParseCSRFToken(csrfWire)
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.email.change-request", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
 	r := passwordpg.EmailManagementRequest{Primary: passwordpg.EmailPrimaryRequest{TenantID: otpTenant, CommandID: command, AddressID: "totp-email-candidate", Session: auth.NewBearerCredential(cookies[0].Value), CSRFToken: csrf, Proof: proof, Caller: caller}, Address: candidate, CallbackURL: origin + "/login", Network: "127.0.0.1"}
-	for _, mutate := range []func(*auth.ReauthenticationProof){
-		func(p *auth.ReauthenticationProof) { p.Proof.Method = "password" },
-		func(p *auth.ReauthenticationProof) { p.Proof.Assurance = auth.AssuranceSingleFactor },
-		func(p *auth.ReauthenticationProof) {
+	for _, mutate := range []func(*proofauth.ReauthenticationProof){
+		func(p *proofauth.ReauthenticationProof) { p.Proof.Method = "password" },
+		func(p *proofauth.ReauthenticationProof) { p.Proof.Assurance = proofauth.AssuranceSingleFactor },
+		func(p *proofauth.ReauthenticationProof) {
 			p.Proof.Purpose = "identity.mfa.factor-update"
 			p.Action = string(p.Proof.Purpose)
 		},
-		func(p *auth.ReauthenticationProof) { p.Proof.Audience = "foreign-email-audience" },
-		func(p *auth.ReauthenticationProof) { p.Proof.Subject = "foreign-user" },
-		func(p *auth.ReauthenticationProof) { p.Proof.Tenant = "foreign-tenant" },
-		func(p *auth.ReauthenticationProof) { p.SessionID = "foreign-session" },
-		func(p *auth.ReauthenticationProof) { p.SessionVersion++ },
-		func(p *auth.ReauthenticationProof) { p.Proof.ExpiresAt = p.Proof.IssuedAt },
+		func(p *proofauth.ReauthenticationProof) { p.Proof.Audience = "foreign-email-audience" },
+		func(p *proofauth.ReauthenticationProof) { p.Proof.Subject = "foreign-user" },
+		func(p *proofauth.ReauthenticationProof) { p.Proof.Tenant = "foreign-tenant" },
+		func(p *proofauth.ReauthenticationProof) { p.SessionID = "foreign-session" },
+		func(p *proofauth.ReauthenticationProof) { p.SessionVersion++ },
+		func(p *proofauth.ReauthenticationProof) { p.Proof.ExpiresAt = p.Proof.IssuedAt },
 	} {
 		bad := r
 		bad.Primary.CommandID, _ = identity.NewCommandID()
@@ -450,7 +451,7 @@ drain:
 	}
 }
 
-func proofIDFactor(t *testing.T, ctx context.Context, f liveStores, id auth.ProofID) string {
+func proofIDFactor(t *testing.T, ctx context.Context, f liveStores, id proofauth.ProofID) string {
 	t.Helper()
 	var factor string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT factor_id FROM identity_mfa.factor_verifications WHERE proof_id=$1`, string(id)).Scan(&factor); err != nil {

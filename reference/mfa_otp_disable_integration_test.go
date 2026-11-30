@@ -9,6 +9,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -50,7 +51,7 @@ func otpDisableSnapshot(t *testing.T, ctx context.Context, f liveStores) string 
 	return value
 }
 
-func proveReferenceOTPDisable(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer string, csrf session.CSRFToken, origin string, factor mfa.FactorID, user identity.UserID, proof auth.ReauthenticationProof) {
+func proveReferenceOTPDisable(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer string, csrf session.CSRFToken, origin string, factor mfa.FactorID, user identity.UserID, proof proofauth.ReauthenticationProof) {
 	t.Helper()
 	owner, err := features.MFAOTPDisable()
 	if err != nil {

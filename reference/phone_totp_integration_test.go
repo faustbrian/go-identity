@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -92,7 +93,7 @@ func proveReferencePhoneTOTP(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal(err)
 	}
 	signed, err := primary.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: flow.Binding.ID, Cookie: auth.NewBearerCredential(wire), Identifier: "+12025550123", Password: candidate, Remember: remember, Origin: origin, CallbackURL: flow.Binding.Intent.CallbackURL, Network: "127.0.0.1", Device: "phone-totp-consumer", Caller: caller})
-	if err != nil || signed.State != auth.SignInStateChallengeRequired || signed.SessionID != "" || signed.Issuance.Token != (session.Token{}) {
+	if err != nil || signed.State != proofauth.SignInStateChallengeRequired || signed.SessionID != "" || signed.Issuance.Token != (session.Token{}) {
 		t.Fatal("phone comparison did not require real TOTP", err)
 	}
 	var after int
@@ -100,7 +101,7 @@ func proveReferencePhoneTOTP(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("phone comparison issued session before factor", err)
 	}
 	command, _ := identity.NewCommandID()
-	code, err := auth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)))
+	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func proveReferencePhoneTOTP(t *testing.T, ctx context.Context, f liveStores, fe
 	}
 	wrong := request
 	wrong.CommandID, _ = identity.NewCommandID()
-	wrong.Code, err = auth.NewOneTimeCode(wrongWire)
+	wrong.Code, err = proofauth.NewOneTimeCode(wrongWire)
 	if err != nil {
 		t.Fatal(err)
 	}

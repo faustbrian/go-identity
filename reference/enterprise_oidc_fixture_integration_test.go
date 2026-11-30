@@ -13,6 +13,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -286,8 +287,8 @@ func seedEnterpriseAdministrator(t *testing.T, ctx context.Context, pool *databa
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: otpTenant, Subject: string(user),
-		Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: profile.Audience, IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)},
+	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: proofauth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: otpTenant, Subject: string(user),
+		Method: "password", Assurance: proofauth.AssuranceSingleFactor, Purpose: "session-issue", Audience: profile.Audience, IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)},
 		ProofVersion: 1, CredentialID: "enterprise-fixture-password", CredentialVersion: 1}
 	if _, err := session.NewSession(session.SessionSpec{SessionID: sessionID, FamilyID: familyID, TenantID: otpTenant, UserID: user, Audience: profile.Audience,
 		Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, Authentication: metadata, IssuedAt: now, LastActivityAt: now}); err != nil {

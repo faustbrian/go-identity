@@ -19,6 +19,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -136,7 +137,7 @@ func TestReferenceTOTPReplacementContinuationDenials(t *testing.T) {
 	}
 }
 
-func proveReferenceFactorReplacementBegin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, predecessor mfa.FactorID, predecessorSecret []byte, predecessorCodes []string, proof auth.ReauthenticationProof, client *http.Client, base, cookieName string) {
+func proveReferenceFactorReplacementBegin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, predecessor mfa.FactorID, predecessorSecret []byte, predecessorCodes []string, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string) {
 	t.Helper()
 	management, err := features.MFAFactorManagement()
 	if err != nil {
@@ -467,7 +468,7 @@ func proveReferenceFactorReplacementBegin(t *testing.T, ctx context.Context, f l
 	confirmCaller.Request.Action = "identity.mfa.totp-verify"
 	confirmCommand, _ := identity.NewCommandID()
 	codeWire := passwordMFAFixtureCode(secret, time.Now())
-	code, _ := auth.NewOneTimeCode(codeWire)
+	code, _ := proofauth.NewOneTimeCode(codeWire)
 	confirmRequest := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: confirmCommand, FactorID: out.Factor.ID, Code: code, Caller: confirmCaller, Origin: origin, Network: r.Network, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: r.Session, CSRFToken: csrf}}
 	confirmationBearer, confirmationCSRF := bearer, csrfWire
 	if f.replacementContinuationDenial == "confirmation-other-session" {
@@ -973,7 +974,7 @@ func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStor
 	if parseErr != nil {
 		t.Fatal("new-factor password challenge malformed")
 	}
-	code, _ := auth.NewOneTimeCode(body["code"].(string))
+	code, _ := proofauth.NewOneTimeCode(body["code"].(string))
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(challenge.ChallengeID)}}}
 	request := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, ChallengeID: mfa.ChallengeID(challenge.ChallengeID), FactorID: factor, PreAuthID: flow.FlowID, Proof: proof, Code: code, Cookie: auth.NewBearerCredential(cookies[0].Value), Caller: caller, Origin: origin, Callback: origin + "/reset", Network: "127.0.0.1"}
 	if _, _, _, err := source.TotpVerificationRateSource(ctx, request); err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -228,7 +229,7 @@ func testPublicOTPEnrollmentSend(t *testing.T, ctx context.Context, pool *databa
 		t.Fatal("actual delivery worker composition unavailable", err)
 	}
 	calls := 0
-	var captured, wrong auth.OneTimeCode
+	var captured, wrong proofauth.OneTimeCode
 	var capturedWire string
 	worker, err := queue.NewWorker(deliverypg.WorkerConfig{ProviderConfigVersion: 1, Scope: authorization.DecisionContext{PolicyRevision: 9, CorrelationID: "otp-worker", Request: authorization.Request{Subject: authorization.Subject{ID: "otp-worker", Kind: authorization.SubjectServiceAccount}, Tenant: authorization.TenantID(enable.TenantID), Action: "identity.delivery.process", Resource: authorization.Resource{Type: "identity.delivery-worker", ID: "otp-worker"}}}}, otpEnrollmentSender(func(_ context.Context, a delivery.Attempt) (delivery.DeliveryResult, error) {
 		if a.Recipient != "mfa@example.test" || len(a.Body) != 6 {
@@ -242,13 +243,13 @@ func testPublicOTPEnrollmentSend(t *testing.T, ctx context.Context, pool *databa
 		calls++
 		capturedWire = strings.Clone(a.Body)
 		var err error
-		captured, err = auth.NewOneTimeCode(a.Body)
+		captured, err = proofauth.NewOneTimeCode(a.Body)
 		if err != nil {
 			return delivery.DeliveryResult{}, err
 		}
 		changed := []byte(a.Body)
 		changed[0] = '0' + (changed[0]-'0'+1)%10
-		wrong, err = auth.NewOneTimeCode(string(changed))
+		wrong, err = proofauth.NewOneTimeCode(string(changed))
 		clear(changed)
 		if err != nil {
 			return delivery.DeliveryResult{}, err
@@ -270,6 +271,6 @@ func testPublicOTPEnrollmentSend(t *testing.T, ctx context.Context, pool *databa
 		testPublicOTPEnrollmentConfirmation(t, ctx, pool, sender, senderConfig, cfg, keys, request, captured, wrong, confirmation, beforeProvider)
 	}
 	if strings.HasPrefix(confirmation, "login-") {
-		testPublicPasswordOTPLoginSend(t, ctx, pool, source, cfg, keys, request, codec, deliveryOwner, policy, templates, worker, func() (auth.OneTimeCode, auth.OneTimeCode, string) { return captured, wrong, capturedWire }, confirmation)
+		testPublicPasswordOTPLoginSend(t, ctx, pool, source, cfg, keys, request, codec, deliveryOwner, policy, templates, worker, func() (proofauth.OneTimeCode, proofauth.OneTimeCode, string) { return captured, wrong, capturedWire }, confirmation)
 	}
 }

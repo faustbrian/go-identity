@@ -19,6 +19,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -406,7 +407,7 @@ func proveReferenceVerificationMFASignin(t *testing.T, ctx context.Context, f li
 	caller.CorrelationID = string(id)
 	caller.Request.Action = "identity.mfa.totp-verify"
 	caller.Request.Resource = authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(scope.ID)}
-	code, err := auth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
+	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +678,7 @@ func enrollVerificationMFATOTP(t *testing.T, ctx context.Context, features refer
 	}
 	id, _ = identity.NewCommandID()
 	caller.Request.Action = "identity.mfa.totp-verify"
-	code, err := auth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC()))
+	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC()))
 	if err != nil {
 		t.Fatal(err)
 	}

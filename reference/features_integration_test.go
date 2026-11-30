@@ -13,6 +13,7 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
@@ -129,9 +130,9 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	c, deps, worker := otpGraphConfiguration(t, f.config)
-	var codes chan auth.OneTimeCode
+	var codes chan proofauth.OneTimeCode
 	if signin {
-		codes = make(chan auth.OneTimeCode, 1)
+		codes = make(chan proofauth.OneTimeCode, 1)
 		configureReferenceSignin(t, &c)
 		configureReferencePreAuth(t, &c)
 		deps.DeliverySender = otpSigninCapture{codes: codes}

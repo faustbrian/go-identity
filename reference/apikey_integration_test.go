@@ -16,6 +16,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -471,7 +472,7 @@ func referenceAPIKeyBearer(t *testing.T, ctx context.Context, features reference
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Tenant: otpTenant, Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}
 	result, err := owner.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: bindings.Binding.ID, Cookie: auth.NewBearerCredential(flowToken), Identifier: input, Password: secret, Remember: remember, Caller: caller, Origin: origin, CallbackURL: c.PasswordSignin.Native.CallbackURLs[0], Network: "127.0.0.1", Device: "reference-api-key"})
-	if err != nil || result.Transport != password.BearerSignin || result.State != auth.SignInStateAuthenticated || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
+	if err != nil || result.Transport != password.BearerSignin || result.State != proofauth.SignInStateAuthenticated || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
 		t.Fatal("Reference genuine bearer signin", err)
 	}
 	bound, err := result.Issuance.Session.Bindings()

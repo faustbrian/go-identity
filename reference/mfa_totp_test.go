@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -214,7 +215,7 @@ func nativeTOTPRequest(t *testing.T) mfa.TotpVerifyRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := auth.NewOneTimeCode("123456")
+	code, err := proofauth.NewOneTimeCode("123456")
 	if err != nil {
 		t.Fatal(err)
 	}

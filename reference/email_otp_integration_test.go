@@ -14,6 +14,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -125,18 +126,18 @@ func proveReferenceEmailOTPVerification(t *testing.T, ctx context.Context, f liv
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("native OTP delivery", err)
 	}
-	var code auth.OneTimeCode
-	var wrong auth.OneTimeCode
-	var wrongCodes []auth.OneTimeCode
+	var code proofauth.OneTimeCode
+	var wrong proofauth.OneTimeCode
+	var wrongCodes []proofauth.OneTimeCode
 	select {
 	case body := <-messages:
-		code, err = auth.NewOneTimeCode(body)
+		code, err = proofauth.NewOneTimeCode(body)
 		if err != nil {
 			t.Fatal("captured native code", err)
 		}
 		for _, candidate := range []string{"000000", "000001", "000002", "000003"} {
 			if candidate != body {
-				bad, _ := auth.NewOneTimeCode(candidate)
+				bad, _ := proofauth.NewOneTimeCode(candidate)
 				wrongCodes = append(wrongCodes, bad)
 			}
 		}

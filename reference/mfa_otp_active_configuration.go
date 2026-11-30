@@ -3,7 +3,7 @@ package reference
 import (
 	"fmt"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"

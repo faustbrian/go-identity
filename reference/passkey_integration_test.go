@@ -23,6 +23,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -306,7 +307,7 @@ func proveReferencePasskey(t *testing.T, ctx context.Context, features reference
 	}
 	request := registration("identity.passkey.register-options")
 	missing := request
-	missing.Primary.Proof = auth.ReauthenticationProof{}
+	missing.Primary.Proof = proofauth.ReauthenticationProof{}
 	if _, err := owner.RegistrationOptions(ctx, missing); err == nil {
 		t.Fatal("missing proof enrolled")
 	}

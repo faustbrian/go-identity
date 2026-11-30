@@ -17,6 +17,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -446,7 +447,7 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 	caller.Request.Action = "identity.phone.password-signin"
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.phone.password-signin"}
 	denied, err := primary.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: loginFlow.Binding.ID, Cookie: auth.NewBearerCredential(cookie), Identifier: "+12025550123", Password: oldPassword, Remember: remember, Origin: origin, CallbackURL: loginFlow.Binding.Intent.CallbackURL, Network: "127.0.0.1", Device: "phone-reset-old-password", Caller: caller})
-	if err != nil || denied.State != auth.SignInStateRejected || denied.SessionID != "" || denied.Issuance.Token != (session.Token{}) {
+	if err != nil || denied.State != proofauth.SignInStateRejected || denied.SessionID != "" || denied.Issuance.Token != (session.Token{}) {
 		t.Fatal("old password did not produce a real authentication rejection", err)
 	}
 	// A real reset consumed the only next-step code available after enrollment.

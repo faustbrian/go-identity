@@ -16,6 +16,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -243,12 +244,12 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("actual change OTP delivery", err)
 	}
-	var code, wrong auth.OneTimeCode
+	var code, wrong proofauth.OneTimeCode
 	var deliveredCode string
 	select {
 	case body := <-messages:
 		deliveredCode = body
-		code, err = auth.NewOneTimeCode(body)
+		code, err = proofauth.NewOneTimeCode(body)
 		if err != nil || len(body) != 6 {
 			t.Fatal("captured purpose-bound OTP", err)
 		}
@@ -256,7 +257,7 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 		if body == bad {
 			bad = "000001"
 		}
-		wrong, _ = auth.NewOneTimeCode(bad)
+		wrong, _ = proofauth.NewOneTimeCode(bad)
 	case <-ctx.Done():
 		t.Fatal("change OTP delivery missing")
 	}
@@ -310,7 +311,7 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 			t.Fatal("owned predecessor partition fault", err)
 		}
 		baseline := snapshot()
-		for _, input := range []auth.OneTimeCode{wrong, code} {
+		for _, input := range []proofauth.OneTimeCode{wrong, code} {
 			confirmation.Code = input
 			if out, err := service.EmailChangeConfirm(ctx, confirmation); err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.Address != (identity.IdentifierProjection{}) {
 				t.Fatal("changed first-primary partition admitted OTP")
@@ -368,7 +369,7 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 			t.Fatal("intervening mutation did not isolate expected stale input", err)
 		}
 		baseline := snapshot()
-		for _, input := range []auth.OneTimeCode{wrong, code} {
+		for _, input := range []proofauth.OneTimeCode{wrong, code} {
 			confirmation.Code = input
 			if out, err := service.EmailChangeConfirm(ctx, confirmation); err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.Address != (identity.IdentifierProjection{}) {
 				t.Fatal("stale original candidate/previous authority admitted OTP")
@@ -448,7 +449,7 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 		if history, err := service.RecoverEmailChange(ctx, otp.EmailChangeRecoveryRequest{TenantID: otpTenant, UserID: user, Caller: recoveryCaller, Flow: flow, Recovery: denied.Recovery}); err != nil || history.Outcome != identity.CommitOutcomeNotCommitted || history.Address != (identity.IdentifierProjection{}) {
 			t.Fatal("original-family revocation erased authorized metadata-only history", err)
 		}
-		for _, input := range []auth.OneTimeCode{wrong, code} {
+		for _, input := range []proofauth.OneTimeCode{wrong, code} {
 			confirmation.Code = input
 			if out, err := service.EmailChangeConfirm(ctx, confirmation); err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.Address != (identity.IdentifierProjection{}) {
 				t.Fatal("newer signin bypassed initiating family revocation")

@@ -17,6 +17,7 @@ import (
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-identifier/v2"
@@ -158,7 +159,7 @@ func (f *referenceEnforcementAdminFixture) enforcementProviderBearer(t *testing.
 	t.Helper()
 	result, err := f.enforcementNativeBearerSignin(t, ctx, stores, features, "registered@example.invalid", "enforcement-provider-setup", nil)
 	bound, bindErr := result.Issuance.Session.Bindings()
-	if err != nil || result.State != auth.SignInStateAuthenticated || result.Transport != password.BearerSignin ||
+	if err != nil || result.State != proofauth.SignInStateAuthenticated || result.Transport != password.BearerSignin ||
 		result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || bindErr != nil || bound.UserID != f.owner {
 		t.Fatal("real registered owner did not obtain supported bearer session", err, bindErr)
 	}
@@ -637,7 +638,7 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 		// rather than failing the earlier bearer MFA selection guard.
 		witness := &referenceEnforcementSigninWitness{owner: fixture.recipient}
 		denied, err := f.enforcementNativeBearerSignin(t, ctx, stores, fixture.features, "enforcement-recipient@example.invalid", "enforcement-required-password-only", witness)
-		if err == nil || !witness.denied.Load() || denied.State == auth.SignInStateAuthenticated ||
+		if err == nil || !witness.denied.Load() || denied.State == proofauth.SignInStateAuthenticated ||
 			denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
 			t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
 		}

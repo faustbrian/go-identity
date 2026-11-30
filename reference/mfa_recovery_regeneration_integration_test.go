@@ -15,6 +15,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -51,7 +52,7 @@ func TestReferenceRecoveryRegenerationRejectsChangedAuthority(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, activeStepUp: true, regeneration: true, regenerationDenials: true}, true)
 }
 
-func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, proof auth.ReauthenticationProof, client *http.Client, base, cookieName string) string {
+func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string) string {
 	t.Helper()
 	service, err := features.MFARecoveryRegeneration()
 	if err != nil {

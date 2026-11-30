@@ -13,6 +13,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -64,7 +65,7 @@ func TestReferenceDisableRejectsChangedAuthority(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{disable: true, mfaEnrollment: true, activeStepUp: true, factorRemoval: true, factorManagementDenials: true}, true)
 }
 
-func proveReferenceDisable(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, proof auth.ReauthenticationProof, client *http.Client, base, cookieName string) {
+func proveReferenceDisable(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string) {
 	t.Helper()
 	owner, err := features.MFADisable()
 	if err != nil {

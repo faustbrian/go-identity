@@ -17,6 +17,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	"github.com/faustbrian/go-clock"
@@ -134,7 +135,7 @@ func proveReferenceTOTPCompletion(t *testing.T, ctx context.Context, f liveStore
 		}
 	}
 	var codeWire string
-	code := func() auth.OneTimeCode {
+	code := func() proofauth.OneTimeCode {
 		var step [8]byte
 		binary.BigEndian.PutUint64(step[:], uint64(time.Now().Unix()/30))
 		h := hmac.New(sha1.New, secret)
@@ -144,7 +145,7 @@ func proveReferenceTOTPCompletion(t *testing.T, ctx context.Context, f liveStore
 		value := (binary.BigEndian.Uint32(digest[offset:offset+4]) & 0x7fffffff) % 1000000
 		clear(digest)
 		codeWire = fmt.Sprintf("%06d", value)
-		out, err := auth.NewOneTimeCode(codeWire)
+		out, err := proofauth.NewOneTimeCode(codeWire)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +238,7 @@ func proveReferenceTOTPCompletion(t *testing.T, ctx context.Context, f liveStore
 	wrong.CommandID, _ = identity.NewCommandID()
 	wrong.Caller = request.Caller.Clone()
 	wrong.Caller.CorrelationID = string(wrong.CommandID)
-	wrong.Code, err = auth.NewOneTimeCode("0000") // Valid opaque input, impossible six-digit TOTP.
+	wrong.Code, err = proofauth.NewOneTimeCode("0000") // Valid opaque input, impossible six-digit TOTP.
 	if err != nil {
 		t.Fatal(err)
 	}

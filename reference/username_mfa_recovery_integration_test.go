@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -82,7 +83,7 @@ func proveReferenceUsernamePrimaryRecovery(t *testing.T, ctx context.Context, c 
 		t.Fatal("original username challenge expiry missing")
 	}
 	history, err := owner.RecoverSignin(ctx, request)
-	if err != nil || history.Validate() != nil || history.State != auth.SignInStateChallengeRequired || history.Issuance.CommandID != q.CommandID || !history.Issuance.Replayed || history.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || history.Challenge.ID != challenge.ChallengeID || !history.Challenge.ExpiresAt.Equal(expires) || history.Challenge.Proof != (capability.Proof{}) || history.SessionID != "" || history.Issuance.Token != (session.Token{}) || history.Issuance.Cookie.Name != "" || history.CSRFToken != (session.CSRFToken{}) {
+	if err != nil || history.Validate() != nil || history.State != proofauth.SignInStateChallengeRequired || history.Issuance.CommandID != q.CommandID || !history.Issuance.Replayed || history.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || history.Challenge.ID != challenge.ChallengeID || !history.Challenge.ExpiresAt.Equal(expires) || history.Challenge.Proof != (capability.Proof{}) || history.SessionID != "" || history.Issuance.Token != (session.Token{}) || history.Issuance.Cookie.Name != "" || history.CSRFToken != (session.CSRFToken{}) {
 		t.Fatal("restarted username primary recovery changed metadata or redelivered credentials", err)
 	}
 	retained, _, err := history.Recovery.Bindings()

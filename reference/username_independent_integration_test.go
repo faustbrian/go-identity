@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	"github.com/faustbrian/go-identifier/v2"
@@ -266,7 +267,7 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	logged, err := signin.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Identifier: identifier, Password: secret, Remember: remember, Origin: origin, CallbackURL: c.PasswordSignin.PreAuth.CallbackURL, Caller: caller("identity.username.signin", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device"})
-	if err != nil || logged.State != auth.SignInStateAuthenticated || logged.SessionID == "" || logged.Issuance.CommitOutcome != identity.CommitOutcomeCommitted {
+	if err != nil || logged.State != proofauth.SignInStateAuthenticated || logged.SessionID == "" || logged.Issuance.CommitOutcome != identity.CommitOutcomeCommitted {
 		t.Fatal("native-only verified username session", err)
 	}
 }

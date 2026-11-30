@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -113,7 +114,7 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	if raw == wrong {
 		wrong = "000001"
 	}
-	code, err := auth.NewOneTimeCode(wrong)
+	code, err := proofauth.NewOneTimeCode(wrong)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	custody.SendCommandID = sent.CommandID
 	check := mfa.OtpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Caller: caller, Origin: origin, Network: "127.0.0.1", StepUp: &custody}
 	valid := check
-	valid.Code, err = auth.NewOneTimeCode(raw)
+	valid.Code, err = proofauth.NewOneTimeCode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,13 +143,13 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 		t.Fatal("wrong delivered code created factor action proof", err)
 	}
 	check.CommandID, _ = identity.NewCommandID()
-	check.Code, err = auth.NewOneTimeCode(raw)
+	check.Code, err = proofauth.NewOneTimeCode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := service.OtpVerify(ctx, check)
 	proof := out.StepUpProof.Bindings()
-	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != auth.ProofID(check.CommandID) || proof.Proof.Method != "otp" || proof.Proof.Purpose != custody.Purpose || proof.SessionID == "" || proof.SessionVersion == 0 {
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != proofauth.ProofID(check.CommandID) || proof.Proof.Method != "otp" || proof.Proof.Purpose != custody.Purpose || proof.SessionID == "" || proof.SessionVersion == 0 {
 		command, _ := base64.RawURLEncoding.DecodeString(string(check.CommandID))
 		var state string
 		var started, output bool

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
@@ -145,7 +146,7 @@ func proveReferencePhonePasswordHTTPS(t *testing.T, ctx context.Context, f liveS
 			t.Fatal(err)
 		}
 		history, err := owner.RecoverSignin(ctx, password.SigninRecoveryRequest{Recovery: recovery, Cookie: flowBearer, Origin: origin, Network: "127.0.0.1", Device: device.DeviceID(), Caller: authorization.DecisionContext{CorrelationID: "phone-history", PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.phone.password-signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.phone.password-signin"}}}})
-		if err != nil || history.State != auth.SignInStateAuthenticated || history.SessionID != out.SessionID || !history.Issuance.Replayed || history.Issuance.Token != (session.Token{}) || history.Issuance.Cookie.Name != "" || history.CSRFToken != (session.CSRFToken{}) {
+		if err != nil || history.State != proofauth.SignInStateAuthenticated || history.SessionID != out.SessionID || !history.Issuance.Replayed || history.Issuance.Token != (session.Token{}) || history.Issuance.Cookie.Name != "" || history.CSRFToken != (session.CSRFToken{}) {
 			t.Fatal("phone native history changed original or redelivered credentials", err)
 		}
 		r, _ = call("/v1/phone/password-signin", body, original, "")

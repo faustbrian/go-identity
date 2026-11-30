@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -50,7 +51,7 @@ func testURIPrimaryRestoration(t *testing.T, ctx context.Context, base *password
 	if port.Admit(ctx, kernel.Work{}, nil, c) == nil {
 		t.Fatal("restoration alone granted mutation without registered native Work")
 	}
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := proofauth.NewOneTimeCode("123456")
 	confirmCaller := caller.Clone()
 	confirmCaller.Request.Action = "identity.mfa.totp-verify"
 	confirm := mfa.TotpVerifyRequest{TenantID: enable.TenantID, CommandID: command, FactorID: mfa.FactorID(enable.FactorID), Code: code, Origin: r.Origin, Network: r.Network, Caller: confirmCaller, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: enable.Session, CSRFToken: csrf}}

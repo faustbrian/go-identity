@@ -16,6 +16,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -100,7 +101,7 @@ func TestReferenceFactorRemovalSerializesRecoveryAuthority(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, mfaListing: true, activeStepUp: true, factorManagement: true, factorRemoval: true, factorRemovalLocks: true}, true)
 }
 
-func proveReferenceFactorRename(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, proof auth.ReauthenticationProof, client *http.Client, base, cookieName string) {
+func proveReferenceFactorRename(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string) {
 	t.Helper()
 	management, err := features.MFAFactorManagement()
 	if err != nil {

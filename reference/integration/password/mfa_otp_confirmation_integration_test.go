@@ -15,6 +15,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -163,7 +164,7 @@ func testSecondaryOTPEnrollmentConfirmationIntegration(t *testing.T, scenario st
 	testPrimaryPasswordCredentialIntegration(t, name, scenario)
 }
 
-func testPublicOTPEnrollmentConfirmation(t *testing.T, ctx context.Context, pool *database.Pool, sender *mfapg.OTPEnrollmentSendService, senderConfig mfapg.OTPEnrollmentSendConfig, cfg mfapg.OTPEnrollmentConfig, keys *keyring.Provider, sent mfa.OtpSendRequest, code, wrong auth.OneTimeCode, scenario string, beforeProvider *func(context.Context)) {
+func testPublicOTPEnrollmentConfirmation(t *testing.T, ctx context.Context, pool *database.Pool, sender *mfapg.OTPEnrollmentSendService, senderConfig mfapg.OTPEnrollmentSendConfig, cfg mfapg.OTPEnrollmentConfig, keys *keyring.Provider, sent mfa.OtpSendRequest, code, wrong proofauth.OneTimeCode, scenario string, beforeProvider *func(context.Context)) {
 	t.Helper()
 	items, err := (otppg.ConsumingMigrationSource{Schema: "mfa_otp", Version: 104}).Load(ctx)
 	if err != nil {

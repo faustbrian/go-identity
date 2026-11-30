@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose selected MFA reauthentication, purpose and code inputs with
+  Authentication v3. Stable v2 bearer inputs, opt-in routes and original
+  proof deadlines remain unchanged.
+
 - Compose optional request-selected password-reset email languages without
   changing public recovery acknowledgements or reset completion.
 

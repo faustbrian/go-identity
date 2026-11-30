@@ -15,6 +15,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -56,7 +57,7 @@ func (f otpLoginBrowserFixture) Exec(ctx context.Context, query string, args ...
 // This is the actual public password -> signed OTP-only child -> native sender
 // -> encrypted delivery path. The sole seeded boundary is browser pre-auth;
 // account, confirmed factor and code come from the preceding native fixture.
-func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *database.Pool, source passwordpg.ReauthenticationConfig, enrollment mfapg.OTPEnrollmentConfig, keys *keyring.Provider, enrolled mfa.OtpSendRequest, codec *otppg.AttemptCodec, deliveryOwner *deliverypg.Contributor, attemptPolicy otp.AttemptPolicy, templates []delivery.Template, worker *deliverypg.Worker, captured func() (auth.OneTimeCode, auth.OneTimeCode, string), mode string) {
+func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *database.Pool, source passwordpg.ReauthenticationConfig, enrollment mfapg.OTPEnrollmentConfig, keys *keyring.Provider, enrolled mfa.OtpSendRequest, codec *otppg.AttemptCodec, deliveryOwner *deliverypg.Contributor, attemptPolicy otp.AttemptPolicy, templates []delivery.Template, worker *deliverypg.Worker, captured func() (proofauth.OneTimeCode, proofauth.OneTimeCode, string), mode string) {
 	t.Helper()
 	base := mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}
 	passwordHistory, err := (mfapg.PasswordContinuationMigrationSource{Base: base, Version: 16}).Load(ctx)
@@ -162,7 +163,7 @@ func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("original browser fixture unavailable", err)
 	}
 	result, err := primary.Signin(ctx, r)
-	if err != nil || result.State != auth.SignInStateChallengeRequired || result.Issuance.Token != (session.Token{}) {
+	if err != nil || result.State != proofauth.SignInStateChallengeRequired || result.Issuance.Token != (session.Token{}) {
 		t.Fatalf("password did not issue actual OTP-only child: state=%d error=%v", result.State, err)
 	}
 	childOwner, _ := capabilitypg.NewIssuer(issuer)

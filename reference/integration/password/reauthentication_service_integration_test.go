@@ -20,6 +20,7 @@ import (
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -189,7 +190,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	wire := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{38}, 32))
 	token, _ := session.ParseToken(wire)
 	digest, _ := token.Digest(lookupKey, "AAAAAAAAAAAAAAAAAAAAAQ")
-	original, err := session.NewSession(session.SessionSpec{SessionID: "reauth-session", FamilyID: "reauth-family", TenantID: "AAAAAAAAAAAAAAAAAAAAAQ", UserID: "AAAAAAAAAAAAAAAAAAAAAg", Audience: "backend", Version: 1, FamilyVersion: 1, Remember: remember, Authority: authority, Lookup: digest, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "aaaaaaaaaaaaaaaaaaaaaa", Tenant: "AAAAAAAAAAAAAAAAAAAAAQ", Subject: "AAAAAAAAAAAAAAAAAAAAAg", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "backend", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "reauth-password", CredentialVersion: 7}, IssuedAt: now, LastActivityAt: now})
+	original, err := session.NewSession(session.SessionSpec{SessionID: "reauth-session", FamilyID: "reauth-family", TenantID: "AAAAAAAAAAAAAAAAAAAAAQ", UserID: "AAAAAAAAAAAAAAAAAAAAAg", Audience: "backend", Version: 1, FamilyVersion: 1, Remember: remember, Authority: authority, Lookup: digest, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: proofauth.Proof{ID: "aaaaaaaaaaaaaaaaaaaaaa", Tenant: "AAAAAAAAAAAAAAAAAAAAAQ", Subject: "AAAAAAAAAAAAAAAAAAAAAg", Method: "password", Assurance: proofauth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "backend", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "reauth-password", CredentialVersion: 7}, IssuedAt: now, LastActivityAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		t.Fatal("verification extended or changed source session")
 	}
 	recovered, err := workflow.Recover(ctx, identity.RecoveryQuery{CommandID: result.CommandID, TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser, OperationID: "identity.password.verify", RecordID: string(result.CommandID)}, portableCaller)
-	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Proof != (auth.ReauthenticationProof{}) {
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Proof != (proofauth.ReauthenticationProof{}) {
 		t.Fatal("recovery reissued proof or lost outcome", err)
 	}
 	// Independent invocations own distinct command IDs, not a caller-selected
@@ -331,7 +332,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				// audit: rollback alone cannot certify the durable outcome.
 				wantOutcome, wantAudits = identity.CommitOutcomeUnknown, 0
 			}
-			if e == nil || failed.Proof != (auth.ReauthenticationProof{}) || failed.Outcome != wantOutcome || riskFixture.charges.Load() != before+1 {
+			if e == nil || failed.Proof != (proofauth.ReauthenticationProof{}) || failed.Outcome != wantOutcome || riskFixture.charges.Load() != before+1 {
 				t.Fatal("failed participant delivered proof or lost known rollback", e, failed.Outcome)
 			}
 			command, e := base64.RawURLEncoding.DecodeString(string(failed.CommandID))
@@ -361,7 +362,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		defer stop()
 		before := riskFixture.charges.Load()
 		failed, e := service.Verify(bounded, request)
-		if !errors.Is(e, context.DeadlineExceeded) || failed.Proof != (auth.ReauthenticationProof{}) || failed.Outcome == identity.CommitOutcomeCommitted || riskFixture.charges.Load() != before+1 {
+		if !errors.Is(e, context.DeadlineExceeded) || failed.Proof != (proofauth.ReauthenticationProof{}) || failed.Outcome == identity.CommitOutcomeCommitted || riskFixture.charges.Load() != before+1 {
 			t.Fatal("lock wait lost caller deadline or delivered authority", e, failed.Outcome)
 		}
 	})
@@ -380,7 +381,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		}
 		before := riskFixture.charges.Load()
 		got, e := restarted.Recover(ctx, s.TenantID, result.CommandID, caller)
-		if e != nil || got.Outcome != identity.CommitOutcomeCommitted || got.CommandID != result.CommandID || got.Proof != (auth.ReauthenticationProof{}) || riskFixture.charges.Load() != before {
+		if e != nil || got.Outcome != identity.CommitOutcomeCommitted || got.CommandID != result.CommandID || got.Proof != (proofauth.ReauthenticationProof{}) || riskFixture.charges.Load() != before {
 			t.Fatal("restart recovery renewed authentication or lost original outcome", e)
 		}
 	})
@@ -412,7 +413,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				t.Fatal("fault service composition failed")
 			}
 			original, e := faultService.Verify(ctx, request)
-			if e == nil || !fault.hit.Load() || original.Outcome != identity.CommitOutcomeUnknown || original.Proof != (auth.ReauthenticationProof{}) || original.CommandID == "" {
+			if e == nil || !fault.hit.Load() || original.Outcome != identity.CommitOutcomeUnknown || original.Proof != (proofauth.ReauthenticationProof{}) || original.CommandID == "" {
 				t.Fatal("disconnect fabricated outcome or delivered proof", e, original.Outcome)
 			}
 			id, _ := base64.RawURLEncoding.DecodeString(string(original.CommandID))
@@ -440,7 +441,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			charges := riskFixture.charges.Load()
 			for {
 				recovered, e := restarted.Recover(bounded, s.TenantID, original.CommandID, caller)
-				if recovered.Proof != (auth.ReauthenticationProof{}) || riskFixture.charges.Load() != charges {
+				if recovered.Proof != (proofauth.ReauthenticationProof{}) || riskFixture.charges.Load() != charges {
 					t.Fatal("disconnect recovery renewed authority or charged again")
 				}
 				if recovered.Outcome == outcome {
@@ -478,7 +479,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				}
 			})
 			got, _ := service.Verify(ctx, request)
-			if got.Proof != (auth.ReauthenticationProof{}) || got.Outcome == identity.CommitOutcomeCommitted {
+			if got.Proof != (proofauth.ReauthenticationProof{}) || got.Outcome == identity.CommitOutcomeCommitted {
 				t.Fatal("stale source owner issued authority")
 			}
 			id, _ := base64.RawURLEncoding.DecodeString(string(got.CommandID))
@@ -497,7 +498,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		}
 		before := riskFixture.charges.Load()
 		got, e := expired.Verify(ctx, request)
-		if e == nil || got.Proof != (auth.ReauthenticationProof{}) || got.Outcome == identity.CommitOutcomeCommitted || riskFixture.charges.Load() != before {
+		if e == nil || got.Proof != (proofauth.ReauthenticationProof{}) || got.Outcome == identity.CommitOutcomeCommitted || riskFixture.charges.Load() != before {
 			t.Fatal("expired original session reached password work or gained authority")
 		}
 	})
@@ -554,7 +555,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			defer cleanup()
 			before := riskFixture.charges.Load()
 			denied, e := service.Verify(call, r)
-			if denied.Proof != (auth.ReauthenticationProof{}) || denied.Outcome == identity.CommitOutcomeCommitted {
+			if denied.Proof != (proofauth.ReauthenticationProof{}) || denied.Outcome == identity.CommitOutcomeCommitted {
 				t.Fatal("denied submission delivered authority")
 			}
 			if kind == "wrong-password" || kind == "blocked" || kind == "changed-reference" {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	mfahttp "github.com/faustbrian/go-identity/http/mfa"
@@ -47,7 +48,7 @@ func configureReferenceActiveStepUp(t *testing.T, c *reference.StoreConfiguratio
 	c.MFAEnrollment.ActiveStepUp = &mfapg.TOTPActiveStepUpConfig{AllowedOrigins: []string{origin}, ComparisonKey: [32]byte{193}, ComparisonKeyVersion: 1, SigningKey: signing, VerificationKeys: map[string]ed25519.PublicKey{"reference-factor-proof": key.Public().(ed25519.PublicKey)}, Issuer: origin, Environment: "reference", Audience: "reference-mfa-regenerate", TTL: time.Minute}
 }
 
-func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, secret []byte, client *http.Client, base, cookieName string) auth.ReauthenticationProof {
+func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, factor mfa.FactorID, secret []byte, client *http.Client, base, cookieName string) proofauth.ReauthenticationProof {
 	t.Helper()
 	service, err := features.MFAActiveStepUp()
 	if err != nil {
@@ -72,7 +73,7 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 		t.Fatal("step-up authoritative fixture time unavailable")
 	}
 	codeWire := passwordMFAFixtureCode(secret, now.Add(30*time.Second))
-	code, _ := auth.NewOneTimeCode(codeWire)
+	code, _ := proofauth.NewOneTimeCode(codeWire)
 	command, _ := identity.NewCommandID()
 	r := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Caller: caller, Origin: origin, Network: "127.0.0.1", StepUp: &mfa.TOTPAuthenticatedStepUp{Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Purpose: "identity.mfa.recovery-regenerate"}}
 	if f.factorManagement {
@@ -140,14 +141,14 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 		if err == nil || out.Outcome != identity.CommitOutcomeUnknown || proof.Proof.ID != "" || !f.completionFault.hit.Load() {
 			t.Fatal("lost factor-proof commit acknowledgement disclosed proof", out.Outcome, err)
 		}
-	} else if !f.activeStepUpHTTP && (err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != auth.ProofID(r.CommandID) || proof.Proof.Method != "totp" || proof.Proof.Assurance != auth.AssuranceMultiFactor || proof.SessionID != spec.SessionID || proof.SessionVersion != spec.Version || proof.Action != string(r.StepUp.Purpose)) {
+	} else if !f.activeStepUpHTTP && (err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != proofauth.ProofID(r.CommandID) || proof.Proof.Method != "totp" || proof.Proof.Assurance != proofauth.AssuranceMultiFactor || proof.SessionID != spec.SessionID || proof.SessionVersion != spec.Version || proof.Action != string(r.StepUp.Purpose)) {
 		t.Fatal("actual TOTP did not issue exact original factor proof", out.Outcome, err)
 	}
 	source, err := mfapg.NewFactorVerificationSource(f.pool, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := source.Reauthentication(ctx, auth.ProofID(r.CommandID))
+	signed, err := source.Reauthentication(ctx, proofauth.ProofID(r.CommandID))
 	if f.activeStepUpHTTP || f.completionFault != nil && !f.regeneration && !f.factorManagement && !f.disable && !f.emailTOTPChange {
 		proof = signed.Proof
 	}
@@ -184,9 +185,9 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 	return proof
 }
 
-func proveReferenceActiveStepUpHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin, bearer, csrf, cookieName string, command identity.CommandID, factor mfa.FactorID, code string, purpose auth.Purpose) auth.ProofID {
+func proveReferenceActiveStepUpHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin, bearer, csrf, cookieName string, command identity.CommandID, factor mfa.FactorID, code string, purpose proofauth.Purpose) proofauth.ProofID {
 	t.Helper()
-	var original auth.ProofID
+	var original proofauth.ProofID
 	for _, attempt := range []string{"missing-csrf", "fresh", "replay"} {
 		body := `{"commandID":"` + string(command) + `","factorID":"` + string(factor) + `","code":"` + code + `"}`
 		if purpose != "identity.mfa.recovery-regenerate" {
@@ -223,7 +224,7 @@ func proveReferenceActiveStepUpHTTP(t *testing.T, ctx context.Context, client *h
 			if response.StatusCode != 200 || !result.Verified || result.CommitOutcome != "committed" || result.CommandID != string(command) || result.ProofID != string(command) {
 				t.Fatal("fresh public step-up failed", response.StatusCode)
 			}
-			original = auth.ProofID(result.ProofID)
+			original = proofauth.ProofID(result.ProofID)
 		} else if response.StatusCode == 200 || result.Verified || result.ProofID != "" {
 			t.Fatal("denied/replayed step-up disclosed proof", attempt, response.StatusCode)
 		}
