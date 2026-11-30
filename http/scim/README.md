@@ -456,6 +456,15 @@ authority is serialized. Failures disclose no partial page. All responses are
 no-store/nosniff JSON; owner failures are redacted. This selection does not
 enable ConnectionCreate, provisioning writes, credential issue or Bulk.
 
+For a pending connection whose provisioning mappings have been removed, Get
+and List retain the same scope, policy and version with `mappings: []` and
+`mappingsDisposed: true`. Ordinary rows keep their existing nonempty mappings
+and omit the marker. Use `ManagedConnectionReadView` or
+`ManagedConnectionReadListResponse` to decode the new state. The marker is not
+deletion completion. Upgrade all readers before enabling optional native
+mapping disposal; old binaries cannot read the disposed row. Create, update
+and rotation keep the existing write-response contract.
+
 ## Managed connection creation
 
 `NewManagedCreateFeature` selects only

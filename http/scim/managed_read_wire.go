@@ -10,12 +10,22 @@ func managedReadWire(operation string) *identityhttp.WireOperation {
 		"target":   fields{"type": "string", "minLength": 1, "maxLength": 128},
 		"writable": fields{"type": "boolean"},
 	})
-	record := wireObject([]string{"tenantID", "organizationID", "providerID", "connectionID", "mappings", "deprovisionPolicy", "version"}, fields{
-		"tenantID": id, "organizationID": id, "providerID": fields{"type": "string", "minLength": 1, "maxLength": 128}, "connectionID": id,
-		"mappings":          fields{"type": "array", "minItems": 1, "maxItems": 128, "items": mapping},
-		"deprovisionPolicy": fields{"type": "string", "enum": []string{"suspend", "remove-membership", "delete-identity"}},
-		"version":           fields{"type": "integer", "minimum": 1, "maximum": ^uint64(0)},
-	})
+	connectionRecord := func(disposed bool) fields {
+		required := []string{"tenantID", "organizationID", "providerID", "connectionID", "mappings", "deprovisionPolicy", "version"}
+		properties := fields{
+			"tenantID": id, "organizationID": id, "providerID": fields{"type": "string", "minLength": 1, "maxLength": 128}, "connectionID": id,
+			"mappings":          fields{"type": "array", "minItems": 1, "maxItems": 128, "items": mapping},
+			"deprovisionPolicy": fields{"type": "string", "enum": []string{"suspend", "remove-membership", "delete-identity"}},
+			"version":           fields{"type": "integer", "minimum": 1, "maximum": ^uint64(0)},
+		}
+		if disposed {
+			required = append(required, "mappingsDisposed")
+			properties["mappingsDisposed"] = fields{"type": "boolean", "const": true}
+			properties["mappings"] = fields{"type": "array", "minItems": 0, "maxItems": 0, "items": mapping}
+		}
+		return wireObject(required, properties)
+	}
+	record := fields{"oneOf": []fields{connectionRecord(false), connectionRecord(true)}}
 	parameter := func(name string, required bool, schema fields) fields {
 		return fields{"name": name, "in": "query", "required": required, "schema": schema}
 	}

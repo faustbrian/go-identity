@@ -94,6 +94,21 @@ type ManagedConnectionListResponse struct {
 	NextCursor  string                  `json:"nextCursor,omitempty"`
 }
 
+// ManagedConnectionReadView is the exact Get/List projection. When mappings
+// were disposed, Mappings is an empty array and MappingsDisposed is true.
+// This is not an aggregate deletion result and confers no authority.
+type ManagedConnectionReadView struct {
+	ManagedConnectionView
+	MappingsDisposed bool `json:"mappingsDisposed,omitempty"`
+}
+
+// ManagedConnectionReadListResponse is the current typed List response,
+// including disposed mapping state when present. Connections is always an array.
+type ManagedConnectionReadListResponse struct {
+	Connections []ManagedConnectionReadView `json:"connections"`
+	NextCursor  string                      `json:"nextCursor,omitempty"`
+}
+
 // NewManagedReadFeature explicitly selects GET /v1/scim/connection-get and/or
 // /v1/scim/connection-list for the corresponding nonnil ports. It selects no
 // provisioning or management writes. For Bulk coexistence, combine the two
@@ -365,7 +380,7 @@ func managedReadResult(ctx context.Context, c ManagedReadConfig, operation strin
 		if record.Scope().ProviderConnectionID != in.connection {
 			return nil, identityhttp.ErrUnavailable
 		}
-		return managedConnectionView(record, in.auth.TenantID, "")
+		return managedReadConnectionView(record, in.auth.TenantID, "")
 	}
 	page, err := c.Lister.ConnectionList(ctx, scimpostgres.ConnectionListRequest{Authentication: in.auth, OrganizationID: in.organization, Limit: in.limit, Cursor: in.cursor})
 	if err != nil {
@@ -374,12 +389,12 @@ func managedReadResult(ctx context.Context, c ManagedReadConfig, operation strin
 	if len(page.Connections) > int(in.limit) || page.NextCursor != "" && (!managedCursorShape(page.NextCursor) || len(page.Connections) == 0) {
 		return nil, identityhttp.ErrUnavailable
 	}
-	out := ManagedConnectionListResponse{Connections: make([]ManagedConnectionView, len(page.Connections)), NextCursor: page.NextCursor}
+	out := ManagedConnectionReadListResponse{Connections: make([]ManagedConnectionReadView, len(page.Connections)), NextCursor: page.NextCursor}
 	for i, record := range page.Connections {
 		if i > 0 && page.Connections[i-1].Scope().ProviderConnectionID >= record.Scope().ProviderConnectionID {
 			return nil, identityhttp.ErrUnavailable
 		}
-		out.Connections[i], err = managedConnectionView(record, in.auth.TenantID, in.organization)
+		out.Connections[i], err = managedReadConnectionView(record, in.auth.TenantID, in.organization)
 		if err != nil {
 			return nil, err
 		}
@@ -388,11 +403,33 @@ func managedReadResult(ctx context.Context, c ManagedReadConfig, operation strin
 }
 
 func managedConnectionView(record scim.ConnectionRecord, tenant identity.TenantID, org organization.ID) (ManagedConnectionView, error) {
+	return projectManagedConnectionView(record, tenant, org, false)
+}
+
+func managedReadConnectionView(record scim.ConnectionRecord, tenant identity.TenantID, org organization.ID) (ManagedConnectionReadView, error) {
+	view, err := projectManagedConnectionView(record, tenant, org, true)
+	if err != nil {
+		return ManagedConnectionReadView{}, err
+	}
+	return ManagedConnectionReadView{ManagedConnectionView: view, MappingsDisposed: record.MappingsDisposed()}, nil
+}
+
+func projectManagedConnectionView(record scim.ConnectionRecord, tenant identity.TenantID, org organization.ID, allowDisposed bool) (ManagedConnectionView, error) {
 	scope := record.Scope()
 	if scope.TenantID != tenant || org != "" && scope.OrganizationID != org || record.Version() == 0 {
 		return ManagedConnectionView{}, identityhttp.ErrUnavailable
 	}
-	if _, err := scim.NewConnectionRecord(scope, record.Mappings(), record.DeprovisionPolicy(), record.Version()); err != nil {
+	entries := record.Mappings().Entries()
+	var err error
+	if record.MappingsDisposed() {
+		if !allowDisposed || len(entries) != 0 {
+			return ManagedConnectionView{}, identityhttp.ErrUnavailable
+		}
+		_, err = scim.NewConnectionRecordWithDisposedMappings(scope, record.DeprovisionPolicy(), record.Version())
+	} else {
+		_, err = scim.NewConnectionRecord(scope, record.Mappings(), record.DeprovisionPolicy(), record.Version())
+	}
+	if err != nil {
 		return ManagedConnectionView{}, identityhttp.ErrUnavailable
 	}
 	policy := ""
@@ -404,7 +441,6 @@ func managedConnectionView(record scim.ConnectionRecord, tenant identity.TenantI
 	case scim.DeleteIdentity:
 		policy = "delete-identity"
 	}
-	entries := record.Mappings().Entries()
 	out := ManagedConnectionView{TenantID: scope.TenantID, OrganizationID: scope.OrganizationID, ProviderID: scope.ProviderID, ConnectionID: scope.ProviderConnectionID, Mappings: make([]ManagedMappingView, len(entries)), DeprovisionPolicy: policy, Version: record.Version()}
 	for i, mapping := range entries {
 		out.Mappings[i] = ManagedMappingView{Source: mapping.Source.String(), Target: mapping.Target, Writable: mapping.Writable}

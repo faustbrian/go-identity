@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep managed connection Get and List readable after native mapping disposal.
+  Show an empty array and an explicit marker only for disposed mappings; retain
+  existing provisioning and management write response shapes.
+
 - Select browser SCIM connection deletion with the existing admin quota,
   stored synchronizer and a typed, redacted cascade and recovery response.
 
