@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select optional native device storage from `go-oauth-server/postgres/device`.
+  Use that package's `Config` for `OAuthDeviceConfiguration.Device`; the
+  existing device schema and HTTP routes remain unchanged.
+
 - Compose selected MFA reauthentication, purpose and code inputs with
   Authentication v3. Stable v2 bearer inputs, opt-in routes and original
   proof deadlines remain unchanged.

@@ -7,6 +7,7 @@ import (
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
+	devicepg "github.com/faustbrian/go-oauth-server/postgres/device"
 )
 
 func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
@@ -38,7 +39,7 @@ func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []mig
 	schema := n.oauthDevice.schema
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
 	consent := oauthpg.ConsentMigrationSource{Base: base, Schema: schema, Version: 2}
-	steps, err := (oauthpg.DeviceMigrationSource{Base: consent, Schema: schema, Version: 3}).Load(ctx)
+	steps, err := (devicepg.MigrationSource{Base: consent, Schema: schema, Version: 3}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}

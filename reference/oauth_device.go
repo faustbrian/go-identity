@@ -16,6 +16,7 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
+	devicepg "github.com/faustbrian/go-oauth-server/postgres/device"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
@@ -39,7 +40,7 @@ type OAuthDeviceConfiguration struct {
 	RequestKeys           kernel.RequestKeyConfig
 	PolicyID              string
 	Counters              riskpg.Config
-	Device                oauthpg.DeviceConfig
+	Device                devicepg.Config
 }
 
 // HTTPOAuthDeviceConfiguration enables the device authorization and consent
@@ -133,7 +134,7 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_protocol"}
 	}
-	native, err := store.DeviceStore(p.Device)
+	native, err := devicepg.NewStore(store, p.Device)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_policy"}
 	}

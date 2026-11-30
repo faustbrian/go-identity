@@ -27,6 +27,7 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 	"github.com/faustbrian/go-oauth-server/device"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
+	devicepg "github.com/faustbrian/go-oauth-server/postgres/device"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -109,7 +110,7 @@ func configureReferenceDevice(t *testing.T, c *reference.StoreConfiguration, ori
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke"},
 		Clock:     clock.System{}, MaximumDuration: c.OTP.Timeout, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	policy := device.Config{Enabled: true, TenantID: otpTenant, VerificationURI: origin + "/device", TokenEndpoint: origin + "/oauth2/token", AuthorizationEndpoint: origin + "/oauth2/device_authorization", TTL: time.Minute, PollInterval: 5 * time.Second, VerificationURICompleteBytes: 512, LookupLimit: 32}
-	c.OAuthDevice = &reference.OAuthDeviceConfiguration{Protocol: protocol, Schema: "oauth_store", TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope", Coordinator: c.PasswordSignup.Native.Coordinator, RequestKeys: requestKeys, PolicyID: "reference-device", Counters: counters, Device: oauthpg.DeviceConfig{Policy: policy, LookupKeys: []oauth.TokenDigestKey{lookupKey}, ActiveLookupKeyVersion: 1}}
+	c.OAuthDevice = &reference.OAuthDeviceConfiguration{Protocol: protocol, Schema: "oauth_store", TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope", Coordinator: c.PasswordSignup.Native.Coordinator, RequestKeys: requestKeys, PolicyID: "reference-device", Counters: counters, Device: devicepg.Config{Policy: policy, LookupKeys: []oauth.TokenDigestKey{lookupKey}, ActiveLookupKeyVersion: 1}}
 	c.HTTPOAuthDevice = &reference.HTTPOAuthDeviceConfiguration{Namespace: "reference-device-http"}
 }
 
