@@ -49,15 +49,19 @@ type SignupRequest struct {
 	// Native startup policy must explicitly enable selection and require exact
 	// membership in its canonical supported locales. Empty keeps static delivery.
 	DeliveryLocales []string
-	Password        primitive.Secret
-	AllowedFields   []identity.AttributeUpdate
-	RememberPolicy  session.RememberPolicy
-	Origin          string
-	CallbackURL     string
-	Caller          authorization.DecisionContext
-	Network         string
-	Device          string
-	IdempotencyKey  identity.IdempotencyKey
+	// CaptchaToken is borrowed original provider input for an explicitly
+	// selected email signup profile. Do not normalize, log or persist it. The
+	// provider may impose a tighter bound than the transport's 8192 bytes.
+	CaptchaToken   []byte
+	Password       primitive.Secret
+	AllowedFields  []identity.AttributeUpdate
+	RememberPolicy session.RememberPolicy
+	Origin         string
+	CallbackURL    string
+	Caller         authorization.DecisionContext
+	Network        string
+	Device         string
+	IdempotencyKey identity.IdempotencyKey
 }
 
 // Validate checks bounded structure only, without IO, hashing, password borrow,
@@ -73,6 +77,9 @@ func (r SignupRequest) Validate() error {
 		}
 	}
 	if r.IdempotencyKey == (identity.IdempotencyKey{}) || r.Caller.Request.Action != action || r.Email.Validate() != nil || !validSignupFields(r.AllowedFields) {
+		return ErrPasswordWork
+	}
+	if len(r.CaptchaToken) > 8192 || len(r.CaptchaToken) != 0 && (r.Username != "" || !utf8.Valid(r.CaptchaToken)) {
 		return ErrPasswordWork
 	}
 	if len(r.DeliveryLocales) > 8 {

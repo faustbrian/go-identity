@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow an opted-in email signup owner to accept the exact bounded provider
+  CAPTCHA token. This input is borrowed, redacted and does not grant admission.
+
 - Allow an explicitly selected signup owner to receive bounded effective email
   delivery locales, separate from user preference and error localization.
 
