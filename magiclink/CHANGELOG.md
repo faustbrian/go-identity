@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 sign-in state in consuming results. Stable v2 browser
+  bearer custody, explicit MFA selection, original link scope and lifetime,
+  one-use consumption and metadata-only recovery remain unchanged.
+
 - Compose current session custody backed by supported envelope v2. Existing
   workflow/HTTP contracts and original credential lifetimes are unchanged.
 

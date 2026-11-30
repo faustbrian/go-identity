@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Match selected API-key routes to Authentication v3 session assurance. Request
+  bearer parsing, proof freshness and route selection are unchanged.
+
 - Add independently selected keyed strict-bearer Update for exact name and
   permission replacement. Native current self/organization authority and fresh
   proof remain mandatory; expansion and credential/owner/expiry edits deny.

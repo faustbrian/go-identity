@@ -4,9 +4,10 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
+	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-identity v0.0.0-20261021021214-46ae60703809
-	github.com/faustbrian/go-identity/session v0.0.0-20261021021214-46ae60703809
+	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
+	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	golang.org/x/text v0.42.0
 )
 

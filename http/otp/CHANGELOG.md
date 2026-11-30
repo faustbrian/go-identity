@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt authentication v3 opaque code values without changing selected routes,
+  input/output formats, credential custody, policy or replay behavior.
+
 - Add an explicitly selected phone SMS-code consuming handler over the existing
   guarded OTP pipeline. It uses the phone action and original SMS rate source,
   and rejects email authentication before credential delivery. Generic OTP

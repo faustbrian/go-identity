@@ -7,6 +7,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -38,7 +39,7 @@ type Upgrader interface {
 type UpgradeRequest struct {
 	TenantID       identity.TenantID
 	TargetSession  auth.BearerCredential
-	TargetProof    auth.ReauthenticationProof
+	TargetProof    authv3.ReauthenticationProof
 	TargetCSRF     session.CSRFToken
 	Guest          session.Credential
 	GuestCSRF      session.CSRFToken
@@ -73,10 +74,10 @@ func (r UpgradeRequest) Validate() error {
 	// ReauthenticationService issues identity.password.verify proofs whose
 	// independent Action names the protected mutation. Conflating those two
 	// bindings would reject the actual password owner's signed records.
-	if proof.Action != "identity.anonymous.upgrade" || proof.Proof.Purpose != "identity.password.verify" || proof.Proof.Method != "password" || proof.Proof.Assurance != auth.AssuranceSingleFactor || proof.Proof.Tenant != string(r.TenantID) || proof.Proof.Subject != string(p.Target) || !visibleText(proof.SessionID, 128) || proof.SessionVersion == 0 {
+	if proof.Action != "identity.anonymous.upgrade" || proof.Proof.Purpose != "identity.password.verify" || proof.Proof.Method != "password" || proof.Proof.Assurance != authv3.AssuranceSingleFactor || proof.Proof.Tenant != string(r.TenantID) || proof.Proof.Subject != string(p.Target) || !visibleText(proof.SessionID, 128) || proof.SessionVersion == 0 {
 		return ErrInvalidInput
 	}
-	if _, err := auth.NewProof(auth.ProofSpec(proof.Proof)); err != nil {
+	if _, err := authv3.NewProof(authv3.ProofSpec(proof.Proof)); err != nil {
 		return ErrInvalidInput
 	}
 	return nil

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use authentication v3 target reauthentication proofs for anonymous upgrade
+  while retaining stable v2 bearer custody and unchanged upgrade, merge,
+  session-transition and original-command recovery policies.
+
 - Expose original expired-lifecycle eligibility without granting maintenance
   or erasure authority or weakening active browser-session requirements.
   Native abandoned-guest cleanup composition remains in development.

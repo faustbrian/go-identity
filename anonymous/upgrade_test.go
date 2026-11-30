@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/anonymous"
@@ -22,11 +23,11 @@ func upgradeRequest(t testing.TB) anonymous.UpgradeRequest {
 	plan := upgradePlanFixture(t)
 	plan.Conflicts = nil
 	source, _ := plan.Source.Record()
-	proof, err := auth.NewProof(auth.ProofSpec{ID: "abcdefghijklmnopqrstuv", Tenant: string(source.TenantID), Subject: string(plan.Target), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "identity.password.verify", Audience: "identity", IssuedAt: source.CreatedAt, ExpiresAt: source.ExpiresAt})
+	proof, err := authv3.NewProof(authv3.ProofSpec{ID: "abcdefghijklmnopqrstuv", Tenant: string(source.TenantID), Subject: string(plan.Target), Method: "password", Assurance: authv3.AssuranceSingleFactor, Purpose: "identity.password.verify", Audience: "identity", IssuedAt: source.CreatedAt, ExpiresAt: source.ExpiresAt})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return anonymous.UpgradeRequest{TenantID: source.TenantID, TargetSession: r.Cookie, TargetProof: auth.ReauthenticationProof{Proof: proof, SessionID: "permanent-session", SessionVersion: 1, Action: "identity.anonymous.upgrade"}, TargetCSRF: deletion.CSRFToken, Guest: deletion.Credential, GuestCSRF: deletion.CSRFToken, Plan: plan, Remember: r.Remember, Origin: r.Origin, Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(source.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(plan.Target)}, Action: "identity.anonymous.upgrade", Resource: authorization.Resource{Type: "anonymous", ID: authorization.ResourceID(source.UserID)}}}}
+	return anonymous.UpgradeRequest{TenantID: source.TenantID, TargetSession: r.Cookie, TargetProof: authv3.ReauthenticationProof{Proof: proof, SessionID: "permanent-session", SessionVersion: 1, Action: "identity.anonymous.upgrade"}, TargetCSRF: deletion.CSRFToken, Guest: deletion.Credential, GuestCSRF: deletion.CSRFToken, Plan: plan, Remember: r.Remember, Origin: r.Origin, Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(source.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(plan.Target)}, Action: "identity.anonymous.upgrade", Resource: authorization.Resource{Type: "anonymous", ID: authorization.ResourceID(source.UserID)}}}}
 }
 
 func TestUpgradeRequestKeepsTargetProofAndGuestPossessionDistinct(t *testing.T) {
@@ -38,7 +39,7 @@ func TestUpgradeRequestKeepsTargetProofAndGuestPossessionDistinct(t *testing.T) 
 		func(r *anonymous.UpgradeRequest) { r.TenantID = "other-tenant" },
 		func(r *anonymous.UpgradeRequest) { r.TargetSession = auth.BearerCredential{} },
 		func(r *anonymous.UpgradeRequest) { r.TargetSession = auth.NewBearerCredential("invalid") },
-		func(r *anonymous.UpgradeRequest) { r.TargetProof = auth.ReauthenticationProof{} },
+		func(r *anonymous.UpgradeRequest) { r.TargetProof = authv3.ReauthenticationProof{} },
 		func(r *anonymous.UpgradeRequest) {
 			s, _ := r.Plan.Source.Record()
 			r.TargetProof.Proof.Subject = string(s.ID)
