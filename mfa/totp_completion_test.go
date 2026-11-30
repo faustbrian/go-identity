@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -35,7 +36,7 @@ func totpRequestFixture(t *testing.T) mfa.TotpVerifyRequest {
 		t.Fatal(err)
 	}
 	code, _ := auth.NewOneTimeCode("123456")
-	return mfa.TotpVerifyRequest{TenantID: s.TenantID, CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", ChallengeID: mfa.ChallengeID(s.ID), FactorID: "AgICAgICAgICAgICAgICAg", Proof: proof, Code: code, PreAuthID: s.SourcePreAuthID, Cookie: auth.NewBearerCredential(strings.Repeat("A", 43)), Origin: s.Origin, Callback: "https://app.test/login", Network: "127.0.0.1", Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(s.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "transport"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(s.ID)}}}}
+	return mfa.TotpVerifyRequest{TenantID: s.TenantID, CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", ChallengeID: mfa.ChallengeID(s.ID), FactorID: "AgICAgICAgICAgICAgICAg", Proof: proof, Code: code, PreAuthID: s.SourcePreAuthID, Cookie: bearerauth.NewBearerCredential(strings.Repeat("A", 43)), Origin: s.Origin, Callback: "https://app.test/login", Network: "127.0.0.1", Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(s.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "transport"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(s.ID)}}}}
 }
 
 func TestTOTPCompletionInputBoundsAndRedaction(t *testing.T) {
@@ -44,7 +45,7 @@ func TestTOTPCompletionInputBoundsAndRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, change := range []func(*mfa.TotpVerifyRequest){
-		func(r *mfa.TotpVerifyRequest) { r.TenantID = "" }, func(r *mfa.TotpVerifyRequest) { r.CommandID = "" }, func(r *mfa.TotpVerifyRequest) { r.ChallengeID = "" }, func(r *mfa.TotpVerifyRequest) { r.FactorID = "foreign factor" }, func(r *mfa.TotpVerifyRequest) { r.Proof = capability.Proof{} }, func(r *mfa.TotpVerifyRequest) { r.Code = auth.OneTimeCode{} }, func(r *mfa.TotpVerifyRequest) { r.PreAuthID = "" }, func(r *mfa.TotpVerifyRequest) { r.Cookie = auth.BearerCredential{} }, func(r *mfa.TotpVerifyRequest) { r.Origin = "https://app.test/path" }, func(r *mfa.TotpVerifyRequest) { r.Callback = "https://user:password@app.test/login" }, func(r *mfa.TotpVerifyRequest) { r.Network = "not-an-ip" }, func(r *mfa.TotpVerifyRequest) { r.Device = strings.Repeat("x", 256) }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Tenant = "foreign" }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Action = "identity.mfa.enable" }, func(r *mfa.TotpVerifyRequest) { r.Caller.PolicyRevision = 0 }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Resource.ID = "foreign" },
+		func(r *mfa.TotpVerifyRequest) { r.TenantID = "" }, func(r *mfa.TotpVerifyRequest) { r.CommandID = "" }, func(r *mfa.TotpVerifyRequest) { r.ChallengeID = "" }, func(r *mfa.TotpVerifyRequest) { r.FactorID = "foreign factor" }, func(r *mfa.TotpVerifyRequest) { r.Proof = capability.Proof{} }, func(r *mfa.TotpVerifyRequest) { r.Code = auth.OneTimeCode{} }, func(r *mfa.TotpVerifyRequest) { r.PreAuthID = "" }, func(r *mfa.TotpVerifyRequest) { r.Cookie = bearerauth.BearerCredential{} }, func(r *mfa.TotpVerifyRequest) { r.Origin = "https://app.test/path" }, func(r *mfa.TotpVerifyRequest) { r.Callback = "https://user:password@app.test/login" }, func(r *mfa.TotpVerifyRequest) { r.Network = "not-an-ip" }, func(r *mfa.TotpVerifyRequest) { r.Device = strings.Repeat("x", 256) }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Tenant = "foreign" }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Action = "identity.mfa.enable" }, func(r *mfa.TotpVerifyRequest) { r.Caller.PolicyRevision = 0 }, func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Resource.ID = "foreign" },
 	} {
 		changed := request
 		change(&changed)

@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 )
@@ -46,7 +47,7 @@ func TestDisableRequiresExplicitTargetAndExactPurpose(t *testing.T) {
 		func(r *mfa.DisableRequest) { r.FactorProof.Assurance = auth.AssuranceSingleFactor },
 		func(r *mfa.DisableRequest) { r.Caller.Request.Action = "identity.mfa.factor-update" },
 		func(r *mfa.DisableRequest) { r.Caller.Request.Resource.ID = "foreign" },
-		func(r *mfa.DisableRequest) { r.Session = auth.BearerCredential{} },
+		func(r *mfa.DisableRequest) { r.Session = bearerauth.BearerCredential{} },
 		func(r *mfa.DisableRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
 	} {
 		bad := r

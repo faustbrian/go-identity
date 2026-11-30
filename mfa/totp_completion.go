@@ -8,7 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -44,7 +45,7 @@ type TotpVerifyRequest struct {
 	Code                              auth.OneTimeCode
 	TrustDevice                       bool
 	PreAuthID                         identity.PreAuthTransactionID
-	Cookie                            auth.BearerCredential
+	Cookie                            bearerauth.BearerCredential
 	Caller                            authorization.DecisionContext
 	Origin, Callback, Network, Device string
 	// Enrollment selects pending-factor confirmation instead of login-child
@@ -65,7 +66,7 @@ type TotpVerifyRequest struct {
 // session effects remain mandatory native-owner checks. Never mutate borrowed
 // fields while a verification call is running.
 type TOTPEnrollmentConfirmation struct {
-	Session   auth.BearerCredential
+	Session   bearerauth.BearerCredential
 	CSRFToken session.CSRFToken
 }
 
@@ -140,7 +141,7 @@ func (r TotpVerifyRequest) validateEnrollmentConfirmation() error {
 	return r.validateAuthenticatedTOTPCustody(r.Enrollment.Session, r.Enrollment.CSRFToken)
 }
 
-func (r TotpVerifyRequest) validateAuthenticatedTOTPCustody(token auth.BearerCredential, csrf session.CSRFToken) error {
+func (r TotpVerifyRequest) validateAuthenticatedTOTPCustody(token bearerauth.BearerCredential, csrf session.CSRFToken) error {
 	bad := func() error { return identity.InvalidInputError{Field: "mfa_totp_verify"} }
 	if r.ChallengeID != "" || r.PreAuthID != "" || r.Proof != (capability.Proof{}) || r.Cookie.Token() != "" || r.Callback != "" || r.Device != "" {
 		return bad()

@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -36,7 +37,7 @@ func TestRecoveryCompletionRequiresOriginalBoundedBrowserCustody(t *testing.T) {
 		func(r *mfa.RecoveryUseRequest) { r.RecoveryCode = auth.RecoveryCode{} },
 		func(r *mfa.RecoveryUseRequest) { r.Proof = capability.Proof{} },
 		func(r *mfa.RecoveryUseRequest) { r.PreAuthID = "" },
-		func(r *mfa.RecoveryUseRequest) { r.Cookie = auth.BearerCredential{} },
+		func(r *mfa.RecoveryUseRequest) { r.Cookie = bearerauth.BearerCredential{} },
 		func(r *mfa.RecoveryUseRequest) { r.Caller.Request.Action = "identity.mfa.totp-verify" },
 		func(r *mfa.RecoveryUseRequest) { r.Caller.Request.Tenant = "foreign" },
 		func(r *mfa.RecoveryUseRequest) { r.Caller.Request.Resource.ID = "foreign" },

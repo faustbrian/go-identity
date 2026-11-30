@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -33,7 +34,7 @@ func TestAuthenticatedTOTPIsDisjointFromLoginAndEnrollment(t *testing.T) {
 	}
 	for _, change := range []func(*mfa.TotpVerifyRequest){
 		func(r *mfa.TotpVerifyRequest) { r.StepUp.Purpose = "identity.password.change" },
-		func(r *mfa.TotpVerifyRequest) { r.StepUp.Session = auth.BearerCredential{} },
+		func(r *mfa.TotpVerifyRequest) { r.StepUp.Session = bearerauth.BearerCredential{} },
 		func(r *mfa.TotpVerifyRequest) { r.StepUp.CSRFToken = session.CSRFToken{} },
 		func(r *mfa.TotpVerifyRequest) { r.TrustDevice = true },
 		func(r *mfa.TotpVerifyRequest) { r.ChallengeID = "AAAAAAAAAAAAAAAAAAAABQ" },

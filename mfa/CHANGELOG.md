@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, assurance and opaque code values while
+  retaining v2 bearer credentials. Existing MFA policy, original proof age,
+  scope bindings, replay behavior and token formats remain unchanged.
+
 - Bind explicit TOTP-only passkey continuations to their original primary
   command in immutable scope and signed correlation. Omitted selection retains
   existing continuation bytes; no factor or session authority is inferred.

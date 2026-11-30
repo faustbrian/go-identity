@@ -7,7 +7,8 @@ import (
 	"net"
 	"net/url"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -25,7 +26,7 @@ type RecoveryRegenerateRequest struct {
 	TenantID    identity.TenantID
 	CommandID   identity.CommandID
 	FactorProof auth.Proof
-	Session     auth.BearerCredential
+	Session     bearerauth.BearerCredential
 	// Cookie transports require the exact session synchronizer and Origin;
 	// zero CSRFToken is permitted only for an explicitly selected bearer profile.
 	CSRFToken session.CSRFToken

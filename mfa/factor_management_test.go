@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 )
@@ -54,7 +55,7 @@ func TestFactorUpdateRequiresExactTargetVersionActionAndProofCustody(t *testing.
 		func(r *mfa.FactorUpdateRequest) { r.FactorProof.Method = "recovery-code" },
 		func(r *mfa.FactorUpdateRequest) { r.FactorProof.Assurance = auth.AssuranceSingleFactor },
 		func(r *mfa.FactorUpdateRequest) { r.FactorProof.Subject = "foreign" },
-		func(r *mfa.FactorUpdateRequest) { r.Session = auth.BearerCredential{} },
+		func(r *mfa.FactorUpdateRequest) { r.Session = bearerauth.BearerCredential{} },
 		func(r *mfa.FactorUpdateRequest) { r.Caller.Request.Action = "identity.mfa.disable" },
 		func(r *mfa.FactorUpdateRequest) { r.Caller.Request.Resource.ID = "foreign" },
 		func(r *mfa.FactorUpdateRequest) { r.Caller.PolicyRevision = 0 },

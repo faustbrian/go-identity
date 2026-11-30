@@ -4,7 +4,7 @@ import (
 	"crypto/hmac"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 )
 
 // totpOpaqueMatchingStep never extracts the submitted code. The trusted native

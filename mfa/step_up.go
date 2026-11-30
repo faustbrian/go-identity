@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -20,7 +21,7 @@ import (
 // authority, current policy/risk, the submitted TOTP and replay advancement in
 // the transaction that persists original signed proof evidence. Zero denies.
 type TOTPAuthenticatedStepUp struct {
-	Session   auth.BearerCredential
+	Session   bearerauth.BearerCredential
 	CSRFToken session.CSRFToken
 	Purpose   auth.Purpose
 }

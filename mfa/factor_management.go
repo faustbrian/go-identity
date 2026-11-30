@@ -8,7 +8,8 @@ import (
 	"net"
 	"net/url"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -104,7 +105,7 @@ type FactorUpdateRequest struct {
 	// Its maximum is MaxUint64-2; rename/removal retain MaxUint64-1.
 	ExpectedVersion uint64
 	FactorProof     auth.Proof
-	Session         auth.BearerCredential
+	Session         bearerauth.BearerCredential
 	CSRFToken       session.CSRFToken
 	Caller          authorization.DecisionContext
 	Origin          string

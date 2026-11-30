@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -23,7 +24,7 @@ import (
 // atomically. Copies cannot renew evidence. Unsupported profiles must deny;
 // this is neither pending enrollment, login nor trusted-device issuance.
 type OTPAuthenticatedStepUp struct {
-	Session       auth.BearerCredential
+	Session       bearerauth.BearerCredential
 	CSRFToken     session.CSRFToken
 	Purpose       auth.Purpose
 	SendCommandID identity.CommandID

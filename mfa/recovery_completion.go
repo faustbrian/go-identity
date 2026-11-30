@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -26,7 +27,7 @@ type RecoveryUseRequest struct {
 	RecoveryCode                      auth.RecoveryCode
 	Proof                             capability.Proof
 	PreAuthID                         identity.PreAuthTransactionID
-	Cookie                            auth.BearerCredential
+	Cookie                            bearerauth.BearerCredential
 	Caller                            authorization.DecisionContext
 	Origin, Callback, Network, Device string
 }

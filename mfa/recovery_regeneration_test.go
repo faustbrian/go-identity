@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -20,7 +21,7 @@ func regenerationRequest() mfa.RecoveryRegenerateRequest {
 	return mfa.RecoveryRegenerateRequest{
 		TenantID: "tenant-a", CommandID: "AAAAAAAAAAAAAAAAAAAAAQ",
 		FactorProof: auth.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAg", Tenant: "tenant-a", Subject: "user-a", Method: "totp", Assurance: auth.AssuranceMultiFactor, Purpose: "identity.mfa.recovery-regenerate", Audience: "backend", IssuedAt: at, ExpiresAt: at.Add(time.Minute)},
-		Session:     auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))),
+		Session:     bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))),
 		Caller:      authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user-a"}, Action: "identity.mfa.recovery-regenerate", Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}},
 		Origin:      "https://app.example", Network: "192.0.2.1",
 	}
@@ -42,7 +43,7 @@ func TestRegenerationRequiresPurposeBoundFactorAndExactCurrentCaller(t *testing.
 		func(r *mfa.RecoveryRegenerateRequest) { r.FactorProof.Assurance = auth.AssuranceSingleFactor },
 		func(r *mfa.RecoveryRegenerateRequest) { r.FactorProof.Subject = "other-user" },
 		func(r *mfa.RecoveryRegenerateRequest) { r.FactorProof.Tenant = "other-tenant" },
-		func(r *mfa.RecoveryRegenerateRequest) { r.Session = auth.BearerCredential{} },
+		func(r *mfa.RecoveryRegenerateRequest) { r.Session = bearerauth.BearerCredential{} },
 		func(r *mfa.RecoveryRegenerateRequest) {
 			r.Caller.Request.Subject.Kind = authorization.SubjectServiceAccount
 		},

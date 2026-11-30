@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -20,7 +21,7 @@ func enrollmentRequestFixture() EnableRequest {
 	key, _ := identity.NewIdempotencyKey([]byte("fixture-enrollment-key"))
 	primary := proof.Proof
 	primary.ID, primary.Purpose = "AAAAAAAAAAAAAAAAAAAABA", "identity.password.signin"
-	return EnableRequest{TenantID: "tenant-a", FactorPolicy: FactorPolicy{Method: "totp", RecoveryCodes: 10}, PrimaryProof: primary, Reauthentication: proof, Session: auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))), IdempotencyKey: key, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Action: "identity.mfa.enable", Subject: authorization.Subject{ID: "user-a", Kind: authorization.SubjectUser}, Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}}, Network: "192.0.2.1"}
+	return EnableRequest{TenantID: "tenant-a", FactorPolicy: FactorPolicy{Method: "totp", RecoveryCodes: 10}, PrimaryProof: primary, Reauthentication: proof, Session: bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 32))), IdempotencyKey: key, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Action: "identity.mfa.enable", Subject: authorization.Subject{ID: "user-a", Kind: authorization.SubjectUser}, Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}}, Network: "192.0.2.1"}
 }
 
 func TestEnableRequestRequiresExactPrimaryReauthenticationAndCallerScope(t *testing.T) {
@@ -28,7 +29,7 @@ func TestEnableRequestRequiresExactPrimaryReauthenticationAndCallerScope(t *test
 	if err := r.Validate(); err != nil {
 		t.Fatal("valid bounded enrollment input denied")
 	}
-	for _, change := range []func(*EnableRequest){func(r *EnableRequest) { r.TenantID = "other" }, func(r *EnableRequest) { r.PrimaryProof.Subject = "other" }, func(r *EnableRequest) { r.Reauthentication.Action = "identity.password.change" }, func(r *EnableRequest) { r.Reauthentication.SessionVersion = 0 }, func(r *EnableRequest) { r.Session = auth.BearerCredential{} }, func(r *EnableRequest) { r.IdempotencyKey = identity.IdempotencyKey{} }, func(r *EnableRequest) { r.Caller.Request.Subject.ID = "other" }, func(r *EnableRequest) { r.Caller.PolicyRevision = 0 }, func(r *EnableRequest) { r.Network = "not-an-ip" }, func(r *EnableRequest) { r.FactorPolicy.Method = "" }, func(r *EnableRequest) { r.FactorPolicy.RecoveryCodes = 65 }, func(r *EnableRequest) { r.FactorPolicy.RecoveryCodes = 0 }} {
+	for _, change := range []func(*EnableRequest){func(r *EnableRequest) { r.TenantID = "other" }, func(r *EnableRequest) { r.PrimaryProof.Subject = "other" }, func(r *EnableRequest) { r.Reauthentication.Action = "identity.password.change" }, func(r *EnableRequest) { r.Reauthentication.SessionVersion = 0 }, func(r *EnableRequest) { r.Session = bearerauth.BearerCredential{} }, func(r *EnableRequest) { r.IdempotencyKey = identity.IdempotencyKey{} }, func(r *EnableRequest) { r.Caller.Request.Subject.ID = "other" }, func(r *EnableRequest) { r.Caller.PolicyRevision = 0 }, func(r *EnableRequest) { r.Network = "not-an-ip" }, func(r *EnableRequest) { r.FactorPolicy.Method = "" }, func(r *EnableRequest) { r.FactorPolicy.RecoveryCodes = 65 }, func(r *EnableRequest) { r.FactorPolicy.RecoveryCodes = 0 }} {
 		bad := r
 		change(&bad)
 		if err := bad.Validate(); err == nil {
@@ -85,7 +86,7 @@ func TestEnableRequestValidationCannotAuthenticateOrRenewProofs(t *testing.T) {
 		func(r *EnableRequest) { r.Reauthentication.SessionID = "" },
 		func(r *EnableRequest) { r.Caller.Request.Resource.ID = "other" },
 		func(r *EnableRequest) { r.Caller.Request.Subject.Kind = authorization.SubjectServiceAccount },
-		func(r *EnableRequest) { r.Session = auth.NewBearerCredential(strings.Repeat("A", 4096)) },
+		func(r *EnableRequest) { r.Session = bearerauth.NewBearerCredential(strings.Repeat("A", 4096)) },
 	} {
 		bad := r
 		change(&bad)

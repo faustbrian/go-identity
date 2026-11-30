@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/session"
@@ -20,7 +21,7 @@ func enrollmentConfirmationFixture(t *testing.T) mfa.TotpVerifyRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mfa.TotpVerifyRequest{TenantID: "tenant-a", CommandID: "AAAAAAAAAAAAAAAAAAAAAg", FactorID: "AAAAAAAAAAAAAAAAAAAAAQ", Code: code, Origin: "https://app.test", Network: "192.0.2.1", Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user-a"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}}, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: auth.NewBearerCredential(strings.Repeat("A", 43)), CSRFToken: csrf}}
+	return mfa.TotpVerifyRequest{TenantID: "tenant-a", CommandID: "AAAAAAAAAAAAAAAAAAAAAg", FactorID: "AAAAAAAAAAAAAAAAAAAAAQ", Code: code, Origin: "https://app.test", Network: "192.0.2.1", Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant-a", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user-a"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.user", ID: "user-a"}}}, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: bearerauth.NewBearerCredential(strings.Repeat("A", 43)), CSRFToken: csrf}}
 }
 
 func TestTOTPVerificationExplicitEnrollmentVariantDoesNotRequireLoginChild(t *testing.T) {
@@ -34,13 +35,13 @@ func TestTOTPVerificationExplicitEnrollmentVariantDoesNotRequireLoginChild(t *te
 		t.Fatal("confirmation validation consumed borrowed synchronizer")
 	}
 	for _, change := range []func(*mfa.TotpVerifyRequest){
-		func(r *mfa.TotpVerifyRequest) { r.Enrollment.Session = auth.BearerCredential{} },
+		func(r *mfa.TotpVerifyRequest) { r.Enrollment.Session = bearerauth.BearerCredential{} },
 		func(r *mfa.TotpVerifyRequest) { r.Enrollment.CSRFToken = session.CSRFToken{} },
 		func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Resource.ID = "foreign" },
 		func(r *mfa.TotpVerifyRequest) { r.Caller.Request.Subject.Kind = authorization.SubjectServiceAccount },
 		func(r *mfa.TotpVerifyRequest) { r.ChallengeID = "AAAAAAAAAAAAAAAAAAAAAw" },
 		func(r *mfa.TotpVerifyRequest) { r.Callback = "https://app.test/login" },
-		func(r *mfa.TotpVerifyRequest) { r.Cookie = auth.NewBearerCredential(strings.Repeat("A", 43)) },
+		func(r *mfa.TotpVerifyRequest) { r.Cookie = bearerauth.NewBearerCredential(strings.Repeat("A", 43)) },
 		func(r *mfa.TotpVerifyRequest) { r.CommandID = "AAAAAAAAAAAAAAAAAAAAAQ" },
 	} {
 		candidate := r

@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -53,7 +54,7 @@ func TestMFAOTPSendInputBounds(t *testing.T) {
 		func(r *mfa.OtpSendRequest) { r.FactorID = "noncanonical" },
 		func(r *mfa.OtpSendRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
 		func(r *mfa.OtpSendRequest) { r.Proof = capability.Proof{} },
-		func(r *mfa.OtpSendRequest) { r.Cookie = auth.BearerCredential{} },
+		func(r *mfa.OtpSendRequest) { r.Cookie = bearerauth.BearerCredential{} },
 		func(r *mfa.OtpSendRequest) { r.Caller.Request.Action = "identity.otp.send" },
 		func(r *mfa.OtpSendRequest) { r.Origin += "#" },
 	} {
@@ -89,7 +90,7 @@ func TestMFAOTPVerifyInputBounds(t *testing.T) {
 		func(r *mfa.OtpVerifyRequest) { r.Code = auth.OneTimeCode{} },
 		func(r *mfa.OtpVerifyRequest) { r.Proof = capability.Proof{} },
 		func(r *mfa.OtpVerifyRequest) { r.PreAuthID = "" },
-		func(r *mfa.OtpVerifyRequest) { r.Cookie = auth.BearerCredential{} },
+		func(r *mfa.OtpVerifyRequest) { r.Cookie = bearerauth.BearerCredential{} },
 		func(r *mfa.OtpVerifyRequest) { r.Origin += "/path" },
 		func(r *mfa.OtpVerifyRequest) { r.Callback += "#" },
 		func(r *mfa.OtpVerifyRequest) { r.Network = "invalid" },
