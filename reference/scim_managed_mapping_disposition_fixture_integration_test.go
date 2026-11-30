@@ -22,10 +22,10 @@ func (p referenceSCIMMappingFixturePolicy) Decide(ctx context.Context, d authori
 	return p(ctx, d)
 }
 
-func disposeReferenceSCIMMappings(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope) {
+func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope) {
 	t.Helper()
 	if c.HTTPManagedSCIMCreate == nil || scope.Connection.TenantID != human.auth.TenantID {
-		t.Fatal("mapping disposition requires the selected managed owner and actual deletion administrator")
+		t.Fatal("disposition requires the selected managed owner and actual deletion administrator")
 	}
 	installReferenceSCIMMappingDispositionMigrations(t, ctx, c, source)
 	profile := referenceManagedSCIMNativeConfiguration(c.HTTPManagedSCIMCreate)
@@ -52,7 +52,8 @@ func disposeReferenceSCIMMappings(t *testing.T, ctx context.Context, c reference
 		switch action {
 		case "identity.scim.connection-delete.audit-ack", "identity.scim.connection-delete.sso-ack",
 			"identity.scim.connection-delete.bulk-progress", "identity.scim.connection-delete.organization-ack",
-			"identity.scim.connection-delete.hold-decision", "identity.scim.connection-delete.dispose-mappings":
+			"identity.scim.connection-delete.hold-decision", "identity.scim.connection-delete.dispose-mappings",
+			"identity.scim.connection-delete.dispose-external-ids":
 			return request.Resource.Type == "identity.user" && request.Resource.ID == authorization.ResourceID(human.user) ||
 				request.Resource.Type == "identity.request-admission" && request.Resource.ID == authorization.ResourceID(action)
 		default:
@@ -119,6 +120,13 @@ func disposeReferenceSCIMMappings(t *testing.T, ctx context.Context, c reference
 	if err != nil {
 		t.Fatal("select separate original-scope mapping retention authority", err)
 	}
+	native, err = native.WithConnectionDeletionExternalIDDisposition(policy(func(request authorization.Request) bool {
+		return request.Action == scimpg.ConnectionDeletionExternalIDDispositionPermission && exactDeletionResource(request) &&
+			attributeEquals(request, "scim.hold-revision", "1") && attributeEquals(request, "scim.material", "current-external-ids")
+	}))
+	if err != nil {
+		t.Fatal("select separate original-scope external-ID retention authority", err)
+	}
 	key := func(operation string) identity.IdempotencyKey {
 		t.Helper()
 		selected, err := identity.NewIdempotencyKey([]byte("reference-mapping-disposition-" + operation))
@@ -171,6 +179,24 @@ func disposeReferenceSCIMMappings(t *testing.T, ctx context.Context, c reference
 	}
 	if _, err := identity.ParseCommandID(string(disposed.CommandID)); err != nil {
 		t.Fatal("mapping disposition returned an invalid native command receipt", err)
+	}
+
+	usersRequest := scimpg.ConnectionDeletionExternalIDDispositionRequest{Scope: scope, HoldRevision: clear.Revision}
+	usersKey := key("dispose-user-external-ids")
+	users, err := native.DisposeConnectionDeletionExternalIDs(ctx, human.auth, usersRequest, usersKey)
+	if err != nil || users.CommandID == "" || users.Revision != 1 || users.HoldRevision != clear.Revision ||
+		users.Processed != 2 || users.Changed != 2 || users.Exhausted {
+		t.Fatal("clear both HTTPS-created User projections, then advance to Groups", err)
+	}
+	groupsRequest := usersRequest
+	groupsRequest.ExpectedRevision = users.Revision
+	groups, err := native.DisposeConnectionDeletionExternalIDs(ctx, human.auth, groupsRequest, key("dispose-group-external-ids"))
+	if err != nil || groups.CommandID == "" || groups.Revision != 2 || groups.HoldRevision != clear.Revision ||
+		groups.Processed != 0 || groups.Changed != 0 || !groups.Exhausted {
+		t.Fatal("exhaust the empty Group phase for the original scope", err)
+	}
+	if replay, err := native.DisposeConnectionDeletionExternalIDs(ctx, human.auth, usersRequest, usersKey); err != nil || replay != users {
+		t.Fatal("recover the original User page without repeating it or returning the latest cursor", err)
 	}
 }
 
@@ -252,4 +278,5 @@ func installReferenceSCIMMappingDispositionMigrations(t *testing.T, ctx context.
 	install(scimpg.ConnectionDeletionOrganizationAcknowledgementMigrationSource{Version: 24}, 24)
 	install(scimpg.ConnectionDeletionHoldDecisionMigrationSource{Version: 25}, 25)
 	install(scimpg.ConnectionDeletionMappingDispositionMigrationSource{Version: 26}, 26)
+	install(scimpg.ConnectionDeletionExternalIDDispositionMigrationSource{Version: 27}, 27)
 }

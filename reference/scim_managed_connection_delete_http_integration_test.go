@@ -152,17 +152,20 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 		Bearer     string                         `json:"bearer"`
 	}
 	type userDocument struct {
-		ID       string `json:"id"`
-		UserName string `json:"userName"`
+		ID         string `json:"id"`
+		UserName   string `json:"userName"`
+		ExternalID string `json:"externalId"`
 	}
 	var created [2]issuedConnection
 	var users [2]userDocument
 	mappings := []scimhttp.ManagedMappingView{{Source: "userName", Target: provisioning.UserNameField, Writable: true}}
 	provision := func(index int, name string) userDocument {
 		t.Helper()
-		input := marshal(map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": name})
+		externalID := name + "-external-id"
+		input := marshal(map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": name, "externalId": externalID})
 		var user userDocument
-		if json.Unmarshal(call(http.MethodPost, "/scim/v2/Users", created[index].Bearer, input, http.StatusCreated), &user) != nil || user.ID == "" || user.UserName != name {
+		if json.Unmarshal(call(http.MethodPost, "/scim/v2/Users", created[index].Bearer, input, http.StatusCreated), &user) != nil ||
+			user.ID == "" || user.UserName != name || user.ExternalID != externalID {
 			t.Fatal("TLS-issued managed bearer did not create an actual HTTPS User")
 		}
 		return user
@@ -351,7 +354,8 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 	}
 	for _, methods := range metadata.Paths {
 		for _, operation := range methods {
-			if operation.OperationID == "identity.scim.connection-delete.dispose-mappings" {
+			if operation.OperationID == "identity.scim.connection-delete.dispose-mappings" ||
+				operation.OperationID == "identity.scim.connection-delete.dispose-external-ids" {
 				t.Fatal("native retention was exposed as a public HTTP operation")
 			}
 		}
@@ -368,7 +372,80 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 		string(otpTenant), string(target.ConnectionID), string(scope.CascadeID), scope.Generation, scope.AggregateVersion).Scan(&scope.TriggerEventID); err != nil {
 		t.Fatal("read the trigger of the exact pending browser deletion", err)
 	}
-	disposeReferenceSCIMMappings(t, ctx, c, source, human, scope)
+	type storedUser struct {
+		externalID string
+		resource   []byte
+		metadata   string
+	}
+	stored := func(index int, user userDocument) storedUser {
+		t.Helper()
+		connection := created[index].Connection
+		var row storedUser
+		var live bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT external_id,resource,
+ (to_jsonb(u)-'external_id'-'resource')::text,deleted_at IS NULL FROM scim.users u
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3 AND connection_id=$4 AND resource_id=$5`,
+			string(connection.TenantID), string(connection.OrganizationID), string(connection.ProviderID), string(connection.ConnectionID), user.ID).
+			Scan(&row.externalID, &row.resource, &row.metadata, &live); err != nil || !live {
+			t.Fatal("original scoped SCIM User must remain live", err)
+		}
+		return row
+	}
+	retainedState := func() string {
+		t.Helper()
+		var state map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(preserved()), &state); err != nil {
+			t.Fatal("decode preserved identity and membership state", err)
+		}
+		delete(state, "mappings")
+		var resources string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT jsonb_agg(
+ CASE WHEN connection_id=$2 THEN to_jsonb(u)-'external_id'-'resource' ELSE to_jsonb(u) END
+ ORDER BY connection_id,resource_id)::text FROM scim.users u WHERE tenant_id=$1`,
+			string(otpTenant), string(target.ConnectionID)).Scan(&resources); err != nil {
+			t.Fatal("snapshot all unrelated SCIM rows and target attribution metadata", err)
+		}
+		state["resources"] = json.RawMessage(resources)
+		return string(marshal(state))
+	}
+	beforeRetention := retainedState()
+	originalUsers := []userDocument{users[0], warmedUser, users[1]}
+	originalRows := make([]storedUser, len(originalUsers))
+	for index, user := range originalUsers {
+		connectionIndex := 0
+		if index == 2 {
+			connectionIndex = 1
+		}
+		originalRows[index] = stored(connectionIndex, user)
+		var resource scim.Resource
+		if json.Unmarshal(originalRows[index].resource, &resource) != nil || resource.ID != user.ID ||
+			resource.ExternalID != user.ExternalID || originalRows[index].externalID != user.ExternalID || user.ExternalID == "" {
+			t.Fatal("persisted SCIM externalId must match the original nonempty HTTPS roundtrip")
+		}
+	}
+	disposeReferenceSCIMMappingsAndExternalIDs(t, ctx, c, source, human, scope)
+	for index, user := range originalUsers {
+		connectionIndex := 0
+		if index == 2 {
+			connectionIndex = 1
+		}
+		got, original := stored(connectionIndex, user), originalRows[index]
+		wantResource, wantExternalID := original.resource, original.externalID
+		if connectionIndex == 0 {
+			field := append([]byte(`"ExternalID":`), marshal(original.externalID)...)
+			if bytes.Count(original.resource, field) != 1 {
+				t.Fatal("original payload must contain exactly one externalId field")
+			}
+			wantResource = bytes.Replace(original.resource, field, []byte(`"ExternalID":""`), 1)
+			wantExternalID = ""
+		}
+		if got.externalID != wantExternalID || !bytes.Equal(got.resource, wantResource) || got.metadata != original.metadata {
+			t.Fatal("native disposition must clear only target externalId fields and preserve live User payload bytes, scope and row metadata")
+		}
+	}
+	if retainedState() != beforeRetention {
+		t.Fatal("native disposition changed identity, membership, organization, credential or sibling connection state")
+	}
 	assertDisposition := func(raw json.RawMessage, index int) {
 		t.Helper()
 		var got scimhttp.ManagedConnectionReadView
@@ -423,10 +500,12 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 		t.Fatal("administrator listing lost the pending connection or its live sibling")
 	}
 	readUser(0, users[0], http.StatusUnauthorized)
+	readUser(0, warmedUser, http.StatusUnauthorized)
+	call(http.MethodGet, "/scim/v2/Users", created[0].Bearer, nil, http.StatusUnauthorized)
 	blockedCreate := marshal(map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": "must-not-provision-after-disposition"})
 	call(http.MethodPost, "/scim/v2/Users", created[0].Bearer, blockedCreate, http.StatusUnauthorized)
 	readUser(1, users[1], http.StatusOK)
 	if replay := call(http.MethodPost, route, "", input, http.StatusOK, browser); !bytes.Equal(replay, deletedWire) || connectionState() != admitted {
-		t.Fatal("mapping disposal changed original browser deletion replay or finalized the pending connection")
+		t.Fatal("retention changed original browser deletion replay or finalized the pending connection")
 	}
 }

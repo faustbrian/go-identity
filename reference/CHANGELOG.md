@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify native external-ID cleanup against HTTPS-provisioned SCIM users,
+  preserving sibling provisioning, local user state and browser delete replay.
+
 - Keep pending managed SCIM connections readable over HTTPS after native
   mapping disposition without restoring provisioning or changing delete replay.
 
