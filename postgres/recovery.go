@@ -116,10 +116,8 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 		return result, readFailure(bounded, e)
 	}
 	closed := false
-	var work Work
 	defer func() {
 		panicked := recover() != nil
-		invalidateWork(work)
 		if !closed {
 			cleanup, stop := context.WithTimeout(context.Background(), c.maximumDuration)
 			defer stop()
@@ -132,10 +130,36 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 			err = identity.UnavailableError{}
 		}
 	}()
+	return c.recoverCommandInTransaction(bounded, tx, q, check, func(commit context.Context) error {
+		closed = true
+		return tx.Commit(commit)
+	})
+}
+
+// A nil commit borrows the existing deletion Work's transaction. Both
+// original locks then fail immediately rather than inverting lock order with
+// an original writer waiting on a deletion-owned authority or projection lock.
+// The caller must poison its Work on any inconclusive result or error.
+func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pgx.Tx, q identity.RecoveryQuery,
+	check func(commandObservation) error, commitTransaction func(context.Context) error,
+) (result identity.CommandResult, err error) {
+	var work Work
+	defer func() {
+		invalidateWork(work)
+		if recover() != nil {
+			err = identity.UnavailableError{}
+		}
+	}()
+	claimLock := `SELECT command_id FROM identity.identity_command_id_claims WHERE command_id=$1 FOR UPDATE`
+	journalLock := `SELECT command_id FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR UPDATE`
+	if commitTransaction == nil {
+		claimLock += ` NOWAIT`
+		journalLock += ` NOWAIT`
+	}
 	id, _ := base64.RawURLEncoding.DecodeString(string(q.CommandID))
 	var locked []byte
 	// Historical lookup never inserts a claim or requires original secret input.
-	e = tx.QueryRow(bounded, `SELECT command_id FROM identity.identity_command_id_claims WHERE command_id=$1 FOR UPDATE`, id).Scan(&locked)
+	e := tx.QueryRow(bounded, claimLock, id).Scan(&locked)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return result, identity.ForbiddenError{}
 	}
@@ -153,7 +177,7 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 		return result, err
 	}
 	// The claim lock precedes the scoped journal lock, also after a lock wait.
-	e = tx.QueryRow(bounded, `SELECT command_id FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR UPDATE`, id, string(q.TenantID), q.OperationID).Scan(&locked)
+	e = tx.QueryRow(bounded, journalLock, id, string(q.TenantID), q.OperationID).Scan(&locked)
 	if e != nil {
 		return result, readFailure(bounded, e)
 	}
@@ -296,8 +320,10 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 	if e = admitted.bindWork(work); e != nil {
 		return result, e
 	}
-	if e = configureKernelWork(bounded, work); e != nil {
-		return result, e
+	if commitTransaction != nil {
+		if e = configureKernelWork(bounded, work); e != nil {
+			return result, e
+		}
 	}
 	for _, entry := range admitted.contributors {
 		if preparationOnly && !knownAccountLinkRefusal {
@@ -400,12 +426,14 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 	if e = terminalizeJournal(work.state.ctx, tx, request, journal, owner, aborted, terminalClass); e != nil {
 		return result, e
 	}
+	if commitTransaction == nil {
+		return aborted, nil
+	}
 	deadline, _ := work.state.ctx.Deadline()
 	commit, stop := context.WithDeadline(bounded, deadline)
 	defer stop()
 	invalidateWork(work)
-	closed = true
-	if e = tx.Commit(commit); e != nil {
+	if e = commitTransaction(commit); e != nil {
 		return featureOutcome(result.Binding, request.feature, identity.CommitOutcomeUnknown, 0), readFailure(commit, e)
 	}
 	if knownAccountLinkRefusal {

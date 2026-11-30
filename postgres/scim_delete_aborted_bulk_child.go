@@ -93,36 +93,47 @@ func (w Work) RequireSCIMDeletionAbortedBulkChild(ctx context.Context, owner Fea
 }
 
 func eligibleSCIMDeletionAbortedBulkChild(observed commandObservation, tenant identity.TenantID, parentID, childID identity.CommandID, allocatedRecordID string) bool {
-	if observed.retired || observed.tenant != string(tenant) || observed.state == nil || *observed.state != "aborted" ||
-		observed.class == nil || *observed.class != "dependency-failure" || observed.resultVersion == nil || *observed.resultVersion != 1 ||
-		observed.until == nil || !postgresExactTime(*observed.until) || !postgresExactTime(observed.now) ||
-		len(observed.fingerprint) != 32 || observed.fingerprintKeyVersion <= 0 || len(observed.plan) == 0 {
+	if observed.state == nil || *observed.state != "aborted" || observed.class == nil || *observed.class != "dependency-failure" ||
+		observed.resultVersion == nil || *observed.resultVersion != 1 {
 		return false
 	}
-	original, operation, err := decodeObservedScope(observed.scope)
-	if err != nil || operation == nil || original.CommandID != childID || original.TenantID != tenant ||
-		original.ActorKind != authorization.SubjectServiceAccount || original.ActorID == "" ||
-		original.OperationID != observed.purpose || original.CorrelationID != string(parentID) || !queryScopeText(original.RecordID) {
-		return false
-	}
-	subject := featureFailureSubject(*operation)
-	if subject != "scim_user" && subject != "scim_group" {
-		return false
-	}
-	create := *operation == scimUserCreationOperation() || operation.OperationID == "identity.scim.group-create"
-	if (create && allocatedRecordID == "") || (allocatedRecordID != "" && allocatedRecordID != original.RecordID) {
-		return false
-	}
-	plan, _, err := observedCommandPlan(original, operation, observed)
-	if err != nil || plan.Feature == nil || plan.Feature.Operation != *operation || plan.Feature.Contributor != scimUserCreationDescriptor() ||
-		plan.SubjectType != subject || plan.SCIMBulkDenial != 0 || plan.Lifecycle == nil || len(plan.Audits) != 1 ||
-		!plan.Audits[0].Required || plan.Audits[0].EventType != scimBulkApplyChildAudit || plan.Audits[0].RetentionClass != "protected" {
-		return false
-	}
-	if _, _, err := featureAuditRecordScope(original, *operation, subject, scimBulkApplyChildAudit); err != nil {
+	original, operation, _, ok := scimDeletionBulkOriginal(observed, tenant, parentID, childID, allocatedRecordID)
+	if !ok {
 		return false
 	}
 	result, code, err := decodeJournalResultFailure(claimRequest{safeFields: observed.scope, feature: operation}, observed.result, *observed.class)
 	return err == nil && code == 0 && result.Binding == original && result.Outcome == identity.CommitOutcomeNotCommitted &&
 		result.Feature != nil && result.Feature.Operation == *operation
+}
+
+func scimDeletionBulkOriginal(observed commandObservation, tenant identity.TenantID, parentID, childID identity.CommandID, allocatedRecordID string) (identity.CommandBinding, *identity.FeatureOperation, CommandPlan, bool) {
+	if observed.retired || observed.tenant != string(tenant) ||
+		observed.until == nil || !postgresExactTime(*observed.until) || !postgresExactTime(observed.now) ||
+		len(observed.fingerprint) != 32 || observed.fingerprintKeyVersion <= 0 || len(observed.plan) == 0 {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	original, operation, err := decodeObservedScope(observed.scope)
+	if err != nil || operation == nil || original.CommandID != childID || original.TenantID != tenant ||
+		original.ActorKind != authorization.SubjectServiceAccount || original.ActorID == "" ||
+		original.OperationID != observed.purpose || original.CorrelationID != string(parentID) || !queryScopeText(original.RecordID) {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	subject := featureFailureSubject(*operation)
+	if subject != "scim_user" && subject != "scim_group" {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	create := *operation == scimUserCreationOperation() || operation.OperationID == "identity.scim.group-create"
+	if (create && allocatedRecordID == "") || (allocatedRecordID != "" && allocatedRecordID != original.RecordID) {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	plan, preparationOnly, err := observedCommandPlan(original, operation, observed)
+	if err != nil || preparationOnly || plan.Feature == nil || plan.Feature.Operation != *operation || plan.Feature.Contributor != scimUserCreationDescriptor() ||
+		plan.SubjectType != subject || plan.SCIMBulkDenial != 0 || plan.Lifecycle == nil || len(plan.Audits) != 1 ||
+		!plan.Audits[0].Required || plan.Audits[0].EventType != scimBulkApplyChildAudit || plan.Audits[0].RetentionClass != "protected" {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	if _, _, err := featureAuditRecordScope(original, *operation, subject, scimBulkApplyChildAudit); err != nil {
+		return identity.CommandBinding{}, nil, CommandPlan{}, false
+	}
+	return original, operation, plan, true
 }

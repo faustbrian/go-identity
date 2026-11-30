@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow the exact SCIM administrator cleanup Work to recover one expired
+  ready Group creation. Require unanimous original noncommit evidence and
+  stage the original terminal receipt without closing cleanup's transaction.
+
 - Let SCIM deletion cleanup verify a canonical original dependency-failure
   rollback of one Bulk child without replaying or disclosing that command.
   Pending, typed, retired and foreign outcomes remain ineligible.
