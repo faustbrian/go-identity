@@ -333,6 +333,7 @@ type signupGraphExtensions struct {
 	scimManagedGroupsDelete     bool
 	directorySync               bool
 	directorySyncStandalone     bool
+	directorySyncSCIMStart      bool
 	directoryGroupApply         bool
 	directoryGroupRoleApply     bool
 	directoryUserApply          bool
@@ -803,8 +804,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceSCIMManagedRead(t, &c, source)
 		}
 	}
-	var directoryGroupSource, directoryUserSource *referenceDirectorySCIMSource
-	if extensions.directorySync {
+	var directoryGroupSource, directoryUserSource, directorySCIMStartSource *referenceDirectorySCIMSource
+	if extensions.directorySyncSCIMStart {
+		source := configureReferenceDirectorySyncSCIMStart(t, &c, deps, origin)
+		directorySCIMStartSource = &source
+	} else if extensions.directorySync {
 		configureReferenceDirectorySync(t, &c, origin, extensions.directorySyncStandalone)
 		if extensions.directoryGroupApply || extensions.directoryGroupRoleApply || extensions.directoryMixedApply {
 			source := configureReferenceDirectoryGroupApply(t, &c, deps)
@@ -1625,6 +1629,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCache != nil {
 		extensions.sessionCache.configure(t, &c)
 	}
+	if extensions.directorySyncSCIMStart {
+		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
+		configureReferenceSCIMManagedConnectionDelete(t, &c, *directorySCIMStartSource, origin)
+	}
 	if extensions.scimManagedCreate || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch {
 		configureReferenceSCIMManagedCreate(t, &c, *scimBulkSource)
 	}
@@ -2384,10 +2392,10 @@ END $$`); err != nil {
 	}{
 		{"identity.scim.connection-get", c.HTTPManagedSCIMRead != nil && c.HTTPManagedSCIMRead.Get},
 		{"identity.scim.connection-list", c.HTTPManagedSCIMRead != nil && c.HTTPManagedSCIMRead.List},
-		{"identity.scim.connection-create", extensions.scimManagedCreate},
+		{"identity.scim.connection-create", extensions.scimManagedCreate || extensions.directorySyncSCIMStart},
 		{"identity.scim.connection-token-revoke", extensions.scimManagedTokenRevoke || extensions.scimManagedRotation},
 		{"identity.scim.connection-update", extensions.scimManagedMappingUpdate},
-		{"identity.scim.connection-delete", extensions.scimManagedConnectionDelete},
+		{"identity.scim.connection-delete", extensions.scimManagedConnectionDelete || extensions.directorySyncSCIMStart},
 		{"identity.scim.connection-rotate", extensions.scimManagedRotation},
 		{"identity.scim.user-list", extensions.scimManagedUsersList},
 		{"identity.scim.user-get", extensions.scimManagedUsersGet},
@@ -2862,7 +2870,46 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					installed.prove(t, ctx, selected)
 				}
 			}
-			if extensions.scimManagedConnectionDelete {
+			if extensions.directorySyncSCIMStart {
+				bind := func(ctx context.Context, nextConfig reference.StoreConfiguration) reference.FeatureSet {
+					graph, err := reference.ComposeStores(nextConfig, deps)
+					if err != nil {
+						t.Fatal("managed directory Start rebound stores", err)
+					}
+					// Signup retains its original owners after this journey. Keep all
+					// graphs alive until cleanup, after the synchronous requests end.
+					t.Cleanup(func() {
+						bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
+						defer stop()
+						if err := graph.Close(bounded); err != nil {
+							t.Error("managed directory Start rebound graph cleanup", err)
+						}
+					})
+					providers, err := reference.ComposeProviders(graph)
+					if err != nil {
+						t.Fatal("managed directory Start rebound providers", err)
+					}
+					workers, err := reference.ComposeWorkers(graph, providers, workerConfigs...)
+					if err != nil {
+						t.Fatal("managed directory Start rebound workers", err)
+					}
+					features, err := reference.ComposeFeatures(graph, providers, workers)
+					if err != nil {
+						t.Fatal("managed directory Start rebound features", err)
+					}
+					if err := features.Initialize(ctx); err != nil {
+						t.Fatal("managed directory Start rebound initialization", err)
+					}
+					rebound, err := reference.NewServer(config, deps, features)
+					if err != nil {
+						t.Fatal("managed directory Start rebound HTTPS server", err)
+					}
+					handler := rebound.Handler()
+					organizationHandler.Store(&handler)
+					return features
+				}
+				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
+			} else if extensions.scimManagedConnectionDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedRotation {

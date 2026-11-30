@@ -15,6 +15,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	organization "github.com/faustbrian/go-organization"
 	database "github.com/faustbrian/go-postgres"
+	scimpg "github.com/faustbrian/go-scim/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
@@ -31,6 +32,14 @@ type DirectorySyncConfiguration struct {
 	OrganizationID, ConnectionID string
 	PolicyID, KeyReference       string
 	Authorization                ssopg.DirectorySyncAuthorization
+	// RequireSCIMSourceForStart opts new Starts into the explicitly selected
+	// managed SCIM authority. Status, Cancel and exact Start replay retain
+	// their original behavior. This does not add routes or start workers.
+	RequireSCIMSourceForStart bool
+	// ManagedSCIMStartSource is the trusted native selector for this exact
+	// connection. Supply it only with RequireSCIMSourceForStart; it holds no
+	// bearer and may be reconstructed after the source has closed.
+	ManagedSCIMStartSource *scimpg.ManagedDirectoryStartSource
 	// GroupSource independently selects the native SCIM source and its migration
 	// history. Add its Apply configuration to bind a direct executor; neither
 	// selection starts a worker or adds routes.
@@ -114,6 +123,9 @@ func composeDirectorySync(c StoreConfiguration, d ReferenceDependencies, crypto 
 	pool := d.PostgreSQL
 	invalid := identity.InvalidInputError{Field: "reference_directory_sync"}
 	scope := *c.DirectorySync
+	if scope.RequireSCIMSourceForStart != (scope.ManagedSCIMStartSource != nil) {
+		return nil, invalid
+	}
 	if pool == nil || crypto == nil || sessions == nil || c.Session == nil || c.OTP == nil || c.PasswordSignin == nil || org == nil || c.Organization == nil ||
 		!validDirectorySelector(string(scope.TenantID)) || !validDirectorySelector(scope.OrganizationID) || !validDirectorySelector(scope.ConnectionID) ||
 		!validDirectorySelector(scope.PolicyID) || !validDirectorySelector(scope.KeyReference) || nilServerDependency(scope.Authorization) {
@@ -228,6 +240,9 @@ func directoryGeneration(g ssopg.DirectorySyncGeneration) ssohttp.DirectoryGener
 
 func (s *directorySyncState) StartDirectorySync(ctx context.Context, b ssohttp.DirectoryBrowser, r ssohttp.DirectoryStartRequest) (ssohttp.DirectoryGeneration, identity.CommandResult, error) {
 	service, err := s.browser(b)
+	if err == nil && s.scope.RequireSCIMSourceForStart {
+		service, err = service.WithManagedSCIMSource(s.scope.ManagedSCIMStartSource)
+	}
 	if err != nil {
 		return ssohttp.DirectoryGeneration{}, identity.CommandResult{}, err
 	}

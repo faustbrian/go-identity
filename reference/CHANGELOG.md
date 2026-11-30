@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt browser directory-sync Start into the managed SCIM source fence.
+  New starts require a live connection; exact authorized retries survive
+  deletion and a reconstructed server graph.
+
 - Compose opt-in managed SCIM connection deletion with the ordinary browser
   session and selected native PostgreSQL history. Return the pending cascade
   while immediately denying the original provisioning bearer.
