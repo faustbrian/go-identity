@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare opaque CAPTCHA use directly from exact committed issuance custody,
+  without calling the provider again or renewing the original expiry.
+
 - Classify reconciliation of an already committed SSO directory Group after
   managed SCIM deletion as a separate privileged counter operation.
 

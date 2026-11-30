@@ -322,6 +322,13 @@ remain unfinished; this contract alone is not a usable counter store.
 
 ### CAPTCHA evidence admission and custody
 
+`CaptchaEvidenceIssuer.PrepareUse(ctx, originalIntent, request)` resolves the
+exact committed original through the configured native executor, then prepares
+signed, opaque custody for a distinct consuming command. It does not send a
+provider request, restore an expired proof for use, or authorize a domain
+write. A native executor that only retains the legacy issue result can still
+recover it but cannot supply the original proof for use.
+
 `CaptchaEvidenceIssuer.PrecheckUse(ctx, originalIssue, request, nativeRecord)`
 authenticates the original signed issuance, presented reference and exact trusted
 flow, while binding a distinct consuming command and actor. It invokes only the
@@ -335,8 +342,8 @@ copies preserve original expiry and reject exact expiry. These methods prove
 local integrity only: durable issuance, current authorization, target versions,
 reservation, finalization and primary recovery remain the protected coordinator
 and adapter's responsibility. The consuming command fingerprint must cover this
-custody and its complete target/version fields. Protected CAPTCHA consumption
-is still unimplemented; this bridge must not be used as a stand-alone gate.
+custody and its complete target/version fields. The bridge is not a stand-alone
+gate; the workflow must enlist the native consuming participant.
 
 `NewCaptchaEvidenceCustody(config)` gives the owned native adapter the same
 immutable verifier/policy/key configuration without runtime wiring. It does not

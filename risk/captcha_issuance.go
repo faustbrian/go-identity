@@ -406,9 +406,10 @@ type CaptchaEvidenceExecution struct {
 	state *captchaEvidenceExecutionState
 }
 type captchaEvidenceExecutionState struct {
-	intent  CaptchaEvidenceIntent
-	outcome EvidenceOutcome
-	record  CaptchaEvidenceRecord
+	intent   CaptchaEvidenceIntent
+	outcome  EvidenceOutcome
+	record   CaptchaEvidenceRecord
+	original CaptchaEvidenceIssue
 }
 
 // NewCaptchaEvidenceExecution authenticates original records, including expired
