@@ -15,6 +15,7 @@
   "identity.organization.role.revoke": "privileged",
   "identity.passkey.list": "state_neutral_read",
   "identity.sso.directory-sync-cancel": "privileged",
+  "identity.sso.directory-sync-scim-deletion": "privileged",
   "identity.sso.directory-sync-start": "privileged",
   "identity.sso.discover": "authentication",
   "identity.sso.provider.credentials-rotate": "privileged",

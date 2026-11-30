@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Classify reconciliation of an already committed SSO directory Group after
+  managed SCIM deletion as a separate privileged counter operation.
+
 - Select privileged command counters for the exact SSO provider delete action.
   Bind the reservation to the original attempt and require current signals;
   provider authorization and deletion still belong to SSO.

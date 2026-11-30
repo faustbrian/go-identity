@@ -40,6 +40,43 @@ func TestDirectorySyncStartResourceIsCanonicalAndStable(t *testing.T) {
 	}
 }
 
+func TestDirectorySyncSCIMDeletionUsesExactPrivilegedCounters(t *testing.T) {
+	scope := testContext()
+	scope.Operation = "identity.sso.directory-sync-scim-deletion"
+	key, err := NewCounterDigestKey(7, bytes.Repeat([]byte{0x31}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counters, err := NewCommandCounterPolicy(CommandCounterPolicyConfig{Policy: testPolicy(t), Keys: []CounterDigestKey{key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := Subject{Actor: "directory-admin", Resource: "retained-generation", Network: "192.0.2.1"}
+	command, err := counters.Prepare(scope, subject, scope.Now)
+	if err != nil {
+		t.Fatal("SCIM deletion reconciliation cannot reserve privileged counters", err)
+	}
+	binding := command.Bindings()
+	want := []Dimension{TenantDimension, ActorDimension, ResourceDimension, NetworkDimension}
+	if binding.Operation != scope.Operation || binding.Phase != ReserveWithCommand || len(binding.Targets) != len(want) {
+		t.Fatal("reconciliation counter loses the exact protected operation or dimensions")
+	}
+	for i, d := range want {
+		if binding.Targets[i].Dimension != d {
+			t.Fatalf("counter target %d uses %q; want %q", i, binding.Targets[i].Dimension, d)
+		}
+	}
+	other := scope
+	other.Operation = "identity.sso.directory-sync-cancel"
+	if counters.Validate(command, other, subject, scope.Now) == nil {
+		t.Fatal("the cancellation operation borrowed reconciliation's counter custody")
+	}
+	other.Operation = "identity.sso.directory-sync-scim-deletion.extra"
+	if _, err := counters.Prepare(other, subject, scope.Now); err == nil {
+		t.Fatal("a similar unselected operation acquired protected counters")
+	}
+}
+
 func TestDirectorySyncStartRequiresExactPrivilegedAdmission(t *testing.T) {
 	policy := testPolicy(t)
 	scope := testContext()

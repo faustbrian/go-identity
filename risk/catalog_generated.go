@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: dc766c02baefab3b9ebd86b897891b9ea505518ea19363e2b1e083183375a514
-// risk/native_operations.json SHA-256: d18e24348636382f5b6134b6293fa8600890b6192bc2e09158dbd3499c3865fa
+// risk/native_operations.json SHA-256: 9955d91e0ee008bc1e38cc237790c23be13bac0ab4eb7983c7a56618cf2bb09a
 package risk
 
 import "time"
@@ -309,6 +309,7 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.sso.break-glass.issue":                    DefaultDeny,
 	"identity.sso.directory-sync-apply":                 DefaultDeny,
 	"identity.sso.directory-sync-cancel":                Privileged,
+	"identity.sso.directory-sync-scim-deletion":         Privileged,
 	"identity.sso.directory-sync-start":                 Privileged,
 	"identity.sso.directory-sync-status":                DefaultDeny,
 	"identity.sso.discover":                             Authentication,
