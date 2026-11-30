@@ -18,7 +18,8 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
@@ -295,7 +296,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			flowID, _ := identity.NewPreAuthTransactionID()
 			rawCookie := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{101}, 32))
 			token, _ := session.ParseToken(rawCookie)
-			cookie := auth.NewBearerCredential(rawCookie)
+			cookie := bearerauth.NewBearerCredential(rawCookie)
 			remember, _ := session.ResolveRememberPolicy(session.BrowserSession, session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: 5 * time.Minute, FreshFor: 15 * time.Minute})
 			now := time.Now().UTC().Truncate(time.Microsecond)
 			binding := session.PreAuthBinding{ID: flowID, Intent: session.PreAuthIntent{TenantID: requestTestTenant, Action: "identity.magic-link.consume", Origin: "https://app.test", CallbackURL: "https://app.test/login", Nonce: [32]byte{1}, Remember: remember, PolicyID: "login", PolicyVersion: 3}, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
@@ -311,7 +312,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				r.Email = "absent@example.test"
 			}
 			if mode == "foreign-cookie" {
-				r.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
+				r.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
 			}
 			if mode == "audit-failure" {
 				if _, e := pool.Raw().Exec(ctx, `ALTER TABLE audit.records ADD CONSTRAINT magic_test_reject CHECK(action<>'identity.magic-link.request') NOT VALID`); e != nil {
@@ -469,7 +470,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				}
 				for name, mutate := range map[string]func(*magiclink.ConsumeRequest){
 					"foreign-cookie": func(c *magiclink.ConsumeRequest) {
-						c.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{106}, 32)))
+						c.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{106}, 32)))
 					},
 					"foreign-callback": func(c *magiclink.ConsumeRequest) { c.Callback = "https://app.test/login?foreign=1" },
 					"foreign-origin":   func(c *magiclink.ConsumeRequest) { c.Origin = "https://foreign.test" },
@@ -660,7 +661,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				consumeCaller.CorrelationID = string(consumeID)
 				consume := magiclink.ConsumeRequest{TenantID: r.TenantID, CommandID: consumeID, Token: proof, Callback: r.Callback, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: consumeCaller, Origin: r.Origin, Network: r.Network, Device: r.Device}
 				foreign := consume
-				foreign.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
+				foreign.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
 				if denied, e := consumer.Consume(ctx, foreign); e == nil || denied.Challenge.Proof.ValidateBounds(32, 4096) == nil || denied.Session.Token != (session.Token{}) {
 					t.Fatal("foreign browser received MFA challenge")
 				}

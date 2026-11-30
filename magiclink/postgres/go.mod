@@ -6,24 +6,25 @@ require (
 	github.com/faustbrian/go-audit v1.0.0
 	github.com/faustbrian/go-audit/postgres v1.0.2-0.20261015062502-d62df280d85e
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
+	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261015105007-401a89a5f012
+	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261025074418-2d729ef11712
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-clock v1.2.0
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261015054516-5afeba0ac471
+	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907
-	github.com/faustbrian/go-identity/email v0.0.0-20261015110443-ed660e780fdc
+	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8
-	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261015110443-ed660e780fdc
-	github.com/faustbrian/go-identity/magiclink v0.0.0-20261015110443-ed660e780fdc
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261015110443-ed660e780fdc
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261015110443-ed660e780fdc
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261015060432-bdc73de10a74
-	github.com/faustbrian/go-identity/risk v0.0.0-20261015085833-f43df0429695
-	github.com/faustbrian/go-identity/session v0.0.0-20261015104034-f16881100907
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261015111007-7e7470a9e511
+	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb
+	github.com/faustbrian/go-identity/magiclink v0.0.0-20261130095311-3747b08ccf1d
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261130090601-1f3708a884d5
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261130085142-e9339d19092d
+	github.com/faustbrian/go-identity/risk v0.0.0-20261113005611-82309c273c6c
+	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-migrations/v3 v3.0.0-20261001014304-a461b18b6b24
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof identity and signin-state values while
+  retaining v2 browser bearer credentials. Original proof age, one-use policy,
+  expiry, transaction/recovery behavior and stored formats remain unchanged.
+
 - Compose supported envelope v2 custody and matching public native participants.
   Callers supplying envelope/keyring services must use `/v2` types; stored
   ciphertext, original authority lifetimes and transaction ownership stay intact.

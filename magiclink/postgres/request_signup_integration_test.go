@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identifier "github.com/faustbrian/go-identifier/v2"
@@ -95,7 +96,7 @@ func exerciseProspectiveRequestGeneration(t *testing.T, ctx context.Context, poo
 				t.Fatal(err)
 			}
 			key, _ := identity.NewIdempotencyKey([]byte("prospective-" + mode))
-			r := magiclink.RequestRequest{TenantID: requestTestTenant, CommandID: id, Email: email.AddressInput(canonical), Intent: magiclink.SignupIfAllowed, Callback: "https://app.test/login", IdempotencyKey: key, PreAuthID: flowID, Cookie: auth.NewBearerCredential(raw), Origin: "https://app.test", Network: "192.0.2.1", Device: "fixture", Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.magic-link.request", Subject: authorization.Subject{ID: "ingress", Kind: authorization.SubjectServiceAccount}}}}
+			r := magiclink.RequestRequest{TenantID: requestTestTenant, CommandID: id, Email: email.AddressInput(canonical), Intent: magiclink.SignupIfAllowed, Callback: "https://app.test/login", IdempotencyKey: key, PreAuthID: flowID, Cookie: bearerauth.NewBearerCredential(raw), Origin: "https://app.test", Network: "192.0.2.1", Device: "fixture", Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.magic-link.request", Subject: authorization.Subject{ID: "ingress", Kind: authorization.SubjectServiceAccount}}}}
 			b := identity.CommandBinding{CommandID: id, TenantID: r.TenantID, AnonymousFlowID: string(flowID), ActorID: "ingress", ActorKind: authorization.SubjectServiceAccount, OperationID: requestOperation().OperationID, SchemaID: requestOperation().SchemaID, SchemaVersion: 1, PolicyID: "login", PolicyVersion: 3, CorrelationID: string(id)}
 			original, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: requestOperation(), Fields: []identity.FeatureField{{Name: "request.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "native-prospective-test"}}}})
 			if err != nil {
