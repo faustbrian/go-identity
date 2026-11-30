@@ -1,0 +1,75 @@
+package risk
+
+import (
+	"context"
+	"slices"
+)
+
+// EvaluateSignupWithCaptcha evaluates only the canonical non-issuing password
+// signup using opaque, authenticated CAPTCHA use in the policy's mandatory
+// captcha source slot. The trusted reader must resolve use for Context.Attempt
+// as the consuming command, the exact tenant and operation, and an anonymous
+// pre-auth flow. It receives the existing source's bounded context and must be
+// safe for concurrent calls. Errors, panic, unavailable or late use never fall
+// back to the configured captcha reader. Other sources, counters and required
+// audit retain Evaluate's ordering and failure policy. Original signed evidence
+// dates are never renewed. This prepares a decision only: durable reservation,
+// current authority and protected command finalization remain separate.
+func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request EvaluateRequest, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	if e.state == nil {
+		return evaluationFailure(ErrInvalidPolicy)
+	}
+	if ctx == nil {
+		return evaluationFailure(ErrInvalidContext)
+	}
+	if err := ctx.Err(); err != nil {
+		return evaluationFailure(err)
+	}
+	if request.Phase != NonIssuing {
+		return evaluationFailure(ErrUnsupportedIssuance)
+	}
+	if request.Context.Operation != "identity.password.signup" {
+		return evaluationFailure(ErrInvalidAction)
+	}
+	admission, err := e.state.policy.Admit(request.Context.Operation)
+	if err != nil {
+		return evaluationFailure(err)
+	}
+	if admission.Preflight != "" || !slices.Contains(admission.Profile.RequiredSignals, "captcha") {
+		return evaluationFailure(ErrInvalidAction)
+	}
+	if read == nil {
+		return evaluationFailure(ErrInvalidContext)
+	}
+	return e.evaluateWithSignupCaptcha(ctx, request, false, read)
+}
+
+func readSignupCaptchaUse(ctx context.Context, c Context, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (use CaptchaEvidenceUse, err error) {
+	defer func() {
+		if recover() != nil {
+			use, err = CaptchaEvidenceUse{}, ErrEvidenceUnavailable
+		}
+	}()
+	return read(ctx, c)
+}
+
+func signupCaptchaSignal(use CaptchaEvidenceUse, c Context, policyVersion uint64) (Signal, error) {
+	if use.state == nil {
+		return Signal{}, ErrInvalidSignal
+	}
+	p := use.state.prepared
+	flow := p.Original.Binding.Replay.Flow
+	if flow.Tenant != c.Tenant || flow.Operation != c.Operation || p.ConsumerCommandID != c.Attempt || p.Original.Binding.PolicyVersion != policyVersion {
+		return Signal{}, ErrInvalidSignal
+	}
+	if flow.Kind != FlowPreAuth || flow.Subject != "" || flow.AnonymousFlow == "" {
+		return Signal{}, ErrInvalidSignal
+	}
+	// Only the core's authenticated opaque-use construction can supply this
+	// state. Recheck its exact retained request and exclusive original interval;
+	// a callback's newer observation must not renew signed issuance custody.
+	if use.Validate(use.state.request, c.Now) != nil {
+		return Signal{}, ErrInvalidSignal
+	}
+	return Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: "captcha", State: SignalClean, Trust: ServerVerified, ObservedAt: p.Original.PreparedAt, ExpiresAt: p.ExpiresAt}, nil
+}

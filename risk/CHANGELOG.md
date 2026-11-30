@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Evaluate selected email signup with its original signed CAPTCHA use at the
+  mandatory provider slot. Keep ordinary evaluation, HIBP, velocity, audit,
+  and original evidence expiry unchanged.
+
 - Keep acknowledgement of a managed SCIM deletion in its own privileged SSO
   counter bucket, distinct from directory reconciliation and cancellation.
 

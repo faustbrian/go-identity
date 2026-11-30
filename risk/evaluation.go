@@ -228,6 +228,10 @@ func (e Evaluator) Evaluate(ctx context.Context, request EvaluateRequest) (resul
 }
 
 func (e Evaluator) evaluate(ctx context.Context, request EvaluateRequest, protected bool) (result EvaluateResult, err error) {
+	return e.evaluateWithSignupCaptcha(ctx, request, protected, nil)
+}
+
+func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request EvaluateRequest, protected bool, signupCaptcha func(context.Context, Context) (CaptchaEvidenceUse, error)) (result EvaluateResult, err error) {
 	var counted *CounterEvaluation
 	defer func() { result.counter = counted }()
 	if e.state == nil {
@@ -361,7 +365,14 @@ func (e Evaluator) evaluate(ctx context.Context, request EvaluateRequest, protec
 		}
 		sourceStart := last
 		child, stop := context.WithTimeout(bounded, source.Timeout)
-		signal, readErr := source.Read(child, c)
+		var signal Signal
+		var use CaptchaEvidenceUse
+		var readErr error
+		if name == "captcha" && signupCaptcha != nil {
+			use, readErr = readSignupCaptchaUse(child, c, signupCaptcha)
+		} else {
+			signal, readErr = source.Read(child, c)
+		}
 		childErr := child.Err()
 		stop()
 		if err := bounded.Err(); err != nil {
@@ -387,6 +398,11 @@ func (e Evaluator) evaluate(ctx context.Context, request EvaluateRequest, protec
 				}
 			}
 			signal = Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: name, State: SignalUnavailable, Trust: ServerVerified, Failure: failure}
+		} else if name == "captcha" && signupCaptcha != nil {
+			signal, err = signupCaptchaSignal(use, c, e.state.policy.state.version)
+			if err != nil {
+				return evaluationFailure(err)
+			}
 		}
 		if signal.Name != name || !validSignal(signal, c, a.Profile, e.state.policy.state.limits, ttl) {
 			return evaluationFailure(ErrInvalidSignal)
