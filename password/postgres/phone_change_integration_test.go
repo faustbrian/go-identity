@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -156,7 +157,7 @@ func testNativePhoneChangeSend(t *testing.T, ctx context.Context, pool *database
 		t.Fatal(err)
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: authorization.TenantID(r.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.phone.send-verification", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
-	proof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: auth.NewBearerCredential(bearer), Password: registration.Password, Target: proofConfig.Targets[0], Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
+	proof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: bearerauth.NewBearerCredential(bearer), Password: registration.Password, Target: proofConfig.Targets[0], Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
 	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("replacement genuine sending proof", err)
 	}
@@ -263,12 +264,12 @@ func testNativePhoneChangeSend(t *testing.T, ctx context.Context, pool *database
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := phone.NewChangeRequest(phone.ChangeRequestSpec{Enrollment: phone.EnrollmentRequestSpec{TenantID: r.TenantID, UserID: user, Number: next, Session: auth.NewBearerCredential(bearer), Proof: proof.Proof, Caller: caller, CSRFToken: csrf, IdempotencyKey: key, Network: "192.0.2.10", Device: "phone-browser"}, PreviousNumber: old, IdentifierID: id, ExpectedIdentifierVersion: oldVersion, ExpectedVerificationVersion: verification})
+	request, err := phone.NewChangeRequest(phone.ChangeRequestSpec{Enrollment: phone.EnrollmentRequestSpec{TenantID: r.TenantID, UserID: user, Number: next, Session: bearerauth.NewBearerCredential(bearer), Proof: proof.Proof, Caller: caller, CSRFToken: csrf, IdempotencyKey: key, Network: "192.0.2.10", Device: "phone-browser"}, PreviousNumber: old, IdentifierID: id, ExpectedIdentifierVersion: oldVersion, ExpectedVerificationVersion: verification})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mode == "normal" {
-		flow, err := otp.NewSessionSendFlow(original.SessionID, auth.NewBearerCredential(bearer))
+		flow, err := otp.NewSessionSendFlow(original.SessionID, bearerauth.NewBearerCredential(bearer))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,11 +325,11 @@ func testNativePhoneChangeSend(t *testing.T, ctx context.Context, pool *database
 		t.Fatal("new-number SMS code missing")
 	}
 	caller.Request.Action = "identity.phone.update"
-	updateProof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: auth.NewBearerCredential(bearer), Password: registration.Password, Target: updateTarget, Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
+	updateProof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: bearerauth.NewBearerCredential(bearer), Password: registration.Password, Target: updateTarget, Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
 	if err != nil || updateProof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("distinct genuine replacement proof", err)
 	}
-	completionFlow, err := otp.NewSessionSendFlow(original.SessionID, auth.NewBearerCredential(bearer))
+	completionFlow, err := otp.NewSessionSendFlow(original.SessionID, bearerauth.NewBearerCredential(bearer))
 	if err != nil {
 		t.Fatal(err)
 	}

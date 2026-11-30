@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -156,7 +157,7 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 					}
 				}
 				if mode == "foreign-cookie" {
-					flow, err = otp.NewPreAuthSendFlow(id, auth.NewBearerCredential(strings.Repeat("A", 43)))
+					flow, err = otp.NewPreAuthSendFlow(id, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -238,7 +239,7 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 						case "action":
 							foreign.Caller.Request.Action = "identity.otp.signin"
 						case "cookie":
-							foreign.Flow, err = otp.NewPreAuthSendFlow(id, auth.NewBearerCredential(strings.Repeat("A", 43)))
+							foreign.Flow, err = otp.NewPreAuthSendFlow(id, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 							if err != nil {
 								t.Fatal(err)
 							}

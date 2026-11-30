@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -187,7 +188,7 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("password-free challenge restart recovery failed", err)
 	}
 	foreign := recovery
-	foreign.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{94}, 32)))
+	foreign.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{94}, 32)))
 	if denied, err := restarted.RecoverSignin(ctx, foreign); err == nil || denied.Challenge != (password.MFAChallengeResult{}) {
 		t.Fatal("foreign browser acquired challenge history")
 	}

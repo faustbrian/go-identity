@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
@@ -103,7 +104,7 @@ func nativeSigninFlow(t testing.TB) (password.SigninRequest, session.PreAuthTran
 		t.Fatal(err)
 	}
 	t.Cleanup(secret.Destroy)
-	r := password.SigninRequest{TenantID: "tenant", PreAuthID: b.ID, Cookie: auth.NewBearerCredential(cookie), Identifier: "person@example.test", Password: secret, Remember: remember, Origin: b.Intent.Origin, CallbackURL: b.Intent.CallbackURL, Network: "192.0.2.1", Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "ingress"}, Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}}
+	r := password.SigninRequest{TenantID: "tenant", PreAuthID: b.ID, Cookie: bearerauth.NewBearerCredential(cookie), Identifier: "person@example.test", Password: secret, Remember: remember, Origin: b.Intent.Origin, CallbackURL: b.Intent.CallbackURL, Network: "192.0.2.1", Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "ingress"}, Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}}
 	return r, flow, key, now
 }
 
@@ -116,7 +117,7 @@ func TestNativeSigninRequiresOriginalPreAuthIntent(t *testing.T) {
 		func(r *password.SigninRequest) { r.TenantID = "foreign" },
 		func(r *password.SigninRequest) { r.PreAuthID = "AgICAgICAgICAgICAgICAg" },
 		func(r *password.SigninRequest) {
-			r.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{45}, 32)))
+			r.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{45}, 32)))
 		},
 		func(r *password.SigninRequest) { r.Origin = "https://other.test" },
 		func(r *password.SigninRequest) { r.CallbackURL = "" },

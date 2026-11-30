@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, signed authority, signin-state, recovery-path
+  and opaque code contracts while retaining v2 bearer credentials. Password
+  verification, original proof age, CAS, reset/recovery, session invalidation
+  and stored formats remain unchanged.
+
 - Opt into request-selected email reset templates. The original keyed request
   binds its effective locale order; exact replay preserves the prepared
   delivery without rendering or sending again. SMS and default behavior stay unchanged.

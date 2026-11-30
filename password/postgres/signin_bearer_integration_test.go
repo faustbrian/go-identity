@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identifier "github.com/faustbrian/go-identifier/v2"
@@ -85,7 +86,7 @@ func TestNativeBearerSignupConsumerIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("committed registration flow withheld original cookie")
 		}
-		registration.PreAuthID, registration.Cookie = binding.Binding.ID, auth.NewBearerCredential(wire)
+		registration.PreAuthID, registration.Cookie = binding.Binding.ID, bearerauth.NewBearerCredential(wire)
 		registered, err := signup.Signup(ctx, registration)
 		if err != nil || registered.Outcome != identity.CommitOutcomeCommitted || !registered.VerificationRequired {
 			t.Fatal("genuine bearer registration", err)
@@ -115,7 +116,7 @@ func TestNativeBearerSignupConsumerIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("committed signin flow withheld original cookie")
 		}
-		request.PreAuthID, request.Cookie = binding.Binding.ID, auth.NewBearerCredential(wire)
+		request.PreAuthID, request.Cookie = binding.Binding.ID, bearerauth.NewBearerCredential(wire)
 		result, err := service.Signin(ctx, request)
 		if err != nil || result.Validate() != nil || result.State != auth.SignInStateAuthenticated || result.Transport != password.BearerSignin || result.CSRFToken != (session.CSRFToken{}) || !zeroSigninCookie(result.Issuance.Cookie) {
 			t.Fatal("verified genuine account cannot sign in as bearer", err)

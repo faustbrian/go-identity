@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identifier "github.com/faustbrian/go-identifier/v2"
@@ -169,7 +170,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 			case "invalid-email":
 				r.Identifier = "not-an-email"
 			case "foreign-cookie":
-				r.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{85}, 32)))
+				r.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{85}, 32)))
 			case "foreign-origin":
 				r.Origin = "https://foreign.test"
 			case "foreign-callback":
@@ -515,7 +516,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 			restarted = expired
 			checkHistory()
 			foreign := recovery
-			foreign.Cookie = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{85}, 32)))
+			foreign.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{85}, 32)))
 			if denied, e := restarted.RecoverSignin(ctx, foreign); e == nil || denied.SessionID != "" || denied.Issuance.Token != (session.Token{}) {
 				t.Fatal("foreign cookie disclosed signin history")
 			}

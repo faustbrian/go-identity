@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
@@ -538,7 +539,7 @@ func (f phoneResetGenerationFixture) input(t testing.TB, spec identity.FeatureCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{81}, 32)))
+	cookie := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{81}, 32)))
 	command, err = identity.BindPhonePasswordResetPreAuth(command, cookie)
 	if err != nil {
 		t.Fatal(err)

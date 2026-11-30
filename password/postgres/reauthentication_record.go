@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"io"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	password "github.com/faustbrian/go-identity/password"
 )
 

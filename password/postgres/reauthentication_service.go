@@ -18,7 +18,8 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
@@ -117,7 +118,7 @@ type ReauthenticationConfig struct {
 // request-selectable. Destroy Password after the call; it is never retained.
 type ReauthenticationRequest struct {
 	TenantID        identity.TenantID
-	Session         auth.BearerCredential
+	Session         bearerauth.BearerCredential
 	Password        primitive.Secret
 	Target          ReauthenticationTarget
 	Caller          authorization.DecisionContext
@@ -403,7 +404,7 @@ func (r *reauthenticationObservation) ReadPasswordCredential(ctx context.Context
 	return snapshot, err
 }
 
-func (s *ReauthenticationService) lookup(ctx context.Context, tenant identity.TenantID, bearer auth.BearerCredential) (session.Session, error) {
+func (s *ReauthenticationService) lookup(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential) (session.Session, error) {
 	token, err := session.ParseToken(bearer.Token())
 	if err != nil {
 		return session.Session{}, identity.ForbiddenError{}

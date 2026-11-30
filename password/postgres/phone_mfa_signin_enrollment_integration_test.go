@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -100,7 +101,7 @@ func testNativeEnrolledPhoneTOTP(t *testing.T, ctx context.Context, pool *databa
 		t.Fatal(err)
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: authorization.TenantID(registration.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.mfa.enable", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
-	proof, err := reauth.Verify(ctx, ReauthenticationRequest{TenantID: registration.TenantID, Session: auth.NewBearerCredential(wire), Password: registration.Password, Target: target, Caller: caller, Network: request.Network, Device: request.Device})
+	proof, err := reauth.Verify(ctx, ReauthenticationRequest{TenantID: registration.TenantID, Session: bearerauth.NewBearerCredential(wire), Password: registration.Password, Target: target, Caller: caller, Network: request.Network, Device: request.Device})
 	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine TOTP action proof", err)
 	}
@@ -132,7 +133,7 @@ func testNativeEnrolledPhoneTOTP(t *testing.T, ctx context.Context, pool *databa
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled, err := enroller.Enable(ctx, mfa.EnableRequest{TenantID: registration.TenantID, PrimaryProof: original.Authentication.Proof, Reauthentication: proof.Proof, Session: auth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken, IdempotencyKey: key, Caller: caller, Network: request.Network, FactorPolicy: mfa.FactorPolicy{Method: "totp", RecoveryCodes: 10}})
+	enabled, err := enroller.Enable(ctx, mfa.EnableRequest{TenantID: registration.TenantID, PrimaryProof: original.Authentication.Proof, Reauthentication: proof.Proof, Session: bearerauth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken, IdempotencyKey: key, Caller: caller, Network: request.Network, FactorPolicy: mfa.FactorPolicy{Method: "totp", RecoveryCodes: 10}})
 	for _, code := range enabled.RecoveryMaterial.Codes {
 		code.Destroy()
 	}
@@ -146,7 +147,7 @@ func testNativeEnrolledPhoneTOTP(t *testing.T, ctx context.Context, pool *databa
 	uriCaller := caller.Clone()
 	uriCaller.Request.Action = "identity.mfa.totp-uri"
 	command, _ := identity.NewCommandID()
-	revealed, err := uriOwner.TotpUri(ctx, mfa.TotpUriRequest{TenantID: registration.TenantID, CommandID: command, EnrollmentID: enabled.Enrollment.ID, Session: auth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken, Caller: uriCaller, Origin: request.Origin, Network: request.Network})
+	revealed, err := uriOwner.TotpUri(ctx, mfa.TotpUriRequest{TenantID: registration.TenantID, CommandID: command, EnrollmentID: enabled.Enrollment.ID, Session: bearerauth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken, Caller: uriCaller, Origin: request.Origin, Network: request.Network})
 	if err != nil || revealed.Outcome != identity.CommitOutcomeCommitted || revealed.URI.URI == "" {
 		t.Fatal("genuine TOTP URI", err)
 	}
@@ -168,7 +169,7 @@ func testNativeEnrolledPhoneTOTP(t *testing.T, ctx context.Context, pool *databa
 	}
 	caller.Request.Action = "identity.mfa.totp-verify"
 	command, _ = identity.NewCommandID()
-	confirmed, err := confirmer.TotpVerify(ctx, mfa.TotpVerifyRequest{TenantID: registration.TenantID, CommandID: command, FactorID: mfa.FactorID(enabled.Enrollment.ID), Code: testPhoneTOTPCode(t, secret, now), Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: auth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken}, Caller: caller, Origin: request.Origin, Network: request.Network})
+	confirmed, err := confirmer.TotpVerify(ctx, mfa.TotpVerifyRequest{TenantID: registration.TenantID, CommandID: command, FactorID: mfa.FactorID(enabled.Enrollment.ID), Code: testPhoneTOTPCode(t, secret, now), Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: bearerauth.NewBearerCredential(wire), CSRFToken: signedIn.CSRFToken}, Caller: caller, Origin: request.Origin, Network: request.Network})
 	if err != nil || confirmed.Outcome != identity.CommitOutcomeCommitted || confirmed.Enrollment.ID != enabled.Enrollment.ID {
 		clear(secret)
 		t.Fatal("genuine confirmed TOTP", err)

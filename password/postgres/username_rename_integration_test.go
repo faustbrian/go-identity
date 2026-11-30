@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -143,7 +144,7 @@ func testNativeUsernameRename(t *testing.T, ctx context.Context, pool *database.
 		t.Fatal("rename proof owner", err)
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: authorization.TenantID(original.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(bindings.UserID)}, Action: "identity.username.update", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(bindings.UserID)}}}
-	proofRequest := ReauthenticationRequest{TenantID: original.TenantID, Session: auth.NewBearerCredential(wire), Password: original.Password, Target: target, Caller: caller, Network: "192.0.2.10", Device: "rename-browser"}
+	proofRequest := ReauthenticationRequest{TenantID: original.TenantID, Session: bearerauth.NewBearerCredential(wire), Password: original.Password, Target: target, Caller: caller, Network: "192.0.2.10", Device: "rename-browser"}
 	issued, err := source.Verify(ctx, proofRequest)
 	if err != nil || issued.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("rename actual fresh proof", err)
@@ -199,7 +200,7 @@ func testNativeUsernameRename(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal("rename native startup", err)
 	}
-	request := username.RenameRequest{TenantID: original.TenantID, Username: "renamed-name", Session: auth.NewBearerCredential(wire), Proof: issued.Proof, Caller: caller, Network: "192.0.2.10"}
+	request := username.RenameRequest{TenantID: original.TenantID, Username: "renamed-name", Session: bearerauth.NewBearerCredential(wire), Proof: issued.Proof, Caller: caller, Network: "192.0.2.10"}
 	if err = pool.Raw().QueryRow(ctx, `SELECT identifier_id,version::bigint,verification_version::bigint FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='username'`, string(original.TenantID), string(bindings.UserID)).Scan(&request.IdentifierID, &request.ExpectedIdentifierVersion, &request.ExpectedVerificationVersion); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +364,7 @@ func testNativeUsernameRename(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal(err)
 	}
-	proofRequest.Session = auth.NewBearerCredential(wire)
+	proofRequest.Session = bearerauth.NewBearerCredential(wire)
 	issued, err = source.Verify(ctx, proofRequest)
 	if err != nil {
 		t.Fatal("fresh canonical rename proof", err)
@@ -468,7 +469,7 @@ func testNativeUsernameRename(t *testing.T, ctx context.Context, pool *database.
 		t.Fatal(err)
 	}
 	assertSession(wire, true)
-	proofRequest.Session = auth.NewBearerCredential(wire)
+	proofRequest.Session = bearerauth.NewBearerCredential(wire)
 	issued, err = source.Verify(ctx, proofRequest)
 	if err != nil {
 		t.Fatal(err)

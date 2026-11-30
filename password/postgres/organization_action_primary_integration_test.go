@@ -10,7 +10,8 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identifier "github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -183,7 +184,7 @@ func testNativeSelfActionPrimary(t *testing.T, actions []string, proofHistory mi
 						t.Fatal(err)
 					}
 					caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: authorization.TenantID(r.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: authorization.Action(action), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
-					proof, err := owner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: auth.NewBearerCredential(wire), Password: registration.Password, Target: target, Caller: caller, Network: "192.0.2.13", Device: "lifecycle-browser"})
+					proof, err := owner.Verify(ctx, ReauthenticationRequest{TenantID: r.TenantID, Session: bearerauth.NewBearerCredential(wire), Password: registration.Password, Target: target, Caller: caller, Network: "192.0.2.13", Device: "lifecycle-browser"})
 					if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 						t.Fatal("actual lifecycle action proof", err)
 					}
@@ -199,7 +200,7 @@ func testNativeSelfActionPrimary(t *testing.T, actions []string, proofHistory mi
 					for _, step := range []string{"rollback", "commit", "replay"} {
 						rollback := step == "rollback"
 						id, _ := identity.NewCommandID()
-						request := ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: "lifecycle-organization", Session: auth.NewBearerCredential(wire), Proof: proof.Proof, Caller: caller}
+						request := ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: "lifecycle-organization", Session: bearerauth.NewBearerCredential(wire), Proof: proof.Proof, Caller: caller}
 						a, err := primary.Prepare(ctx, request)
 						if err != nil {
 							if step == "replay" {

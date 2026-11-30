@@ -10,7 +10,8 @@ import (
 	"slices"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
@@ -38,7 +39,7 @@ type MFAEnablePrimaryRequest struct {
 	TenantID  identity.TenantID
 	CommandID identity.CommandID
 	FactorID  string
-	Session   auth.BearerCredential
+	Session   bearerauth.BearerCredential
 	Proof     auth.ReauthenticationProof
 	Caller    authorization.DecisionContext
 	CSRFToken session.CSRFToken

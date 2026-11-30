@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
@@ -105,7 +106,7 @@ func testPublicUsernamePasswordSignin(t *testing.T, ctx context.Context, pool *d
 				if err != nil {
 					t.Fatal(err)
 				}
-				request.Cookie = auth.NewBearerCredential(wire)
+				request.Cookie = bearerauth.NewBearerCredential(wire)
 			}
 			if mode != "foreign-operation" && mode != "foreign-cookie" {
 				expectedCanonical := "strasse"

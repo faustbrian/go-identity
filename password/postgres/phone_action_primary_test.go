@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -96,7 +97,7 @@ func phonePrimaryFixture(t *testing.T, action string) (*ActionPrimarySource, Act
 	record.Signature = ed25519.Sign(private, frame)
 	service := &ReauthenticationService{c: ReauthenticationConfig{Issuer: "issuer", Environment: "test", LookupKeys: []session.DigestKey{key}, VerificationKeys: map[string]ed25519.PublicKey{"evidence": private.Public().(ed25519.PublicKey)}}}
 	source := &ActionPrimarySource{primary: &EmailPrimarySource{source: service, action: true, config: EmailPrimaryConfig{Action: action, Audience: "phone-action", MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer, AdministrativeTargets: action == "identity.organization.owner-transfer"}}}
-	request := ActionPrimaryRequest{TenantID: "tenant", CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{44}, 16))), RecordID: "phone-record", Session: auth.NewBearerCredential(wire), Proof: record.Proof, Caller: authorization.DecisionContext{Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}}}}
+	request := ActionPrimaryRequest{TenantID: "tenant", CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{44}, 16))), RecordID: "phone-record", Session: bearerauth.NewBearerCredential(wire), Proof: record.Proof, Caller: authorization.DecisionContext{Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}}}}
 	fields, err := sessionpg.OriginalSessionFields(original)
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +222,7 @@ func TestPhoneActionPrimaryRejectsForeignOrTamperedOriginal(t *testing.T) {
 			s.primary.config.Audience = "foreign"
 		},
 		"foreign session": func(_ *ActionPrimarySource, r *ActionPrimaryRequest, _ *[]identity.FeatureField) {
-			r.Session = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{99}, 32)))
+			r.Session = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{99}, 32)))
 		},
 		"foreign proof action": func(_ *ActionPrimarySource, r *ActionPrimaryRequest, _ *[]identity.FeatureField) {
 			r.Proof.Action = "identity.phone.update"

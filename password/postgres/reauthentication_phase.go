@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -42,7 +43,7 @@ func reauthenticationOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.verify", SchemaID: "password-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
-func (p *reauthenticationPhase) command(b identity.CommandBinding, bearer auth.BearerCredential) (identity.Command, error) {
+func (p *reauthenticationPhase) command(b identity.CommandBinding, bearer bearerauth.BearerCredential) (identity.Command, error) {
 	fields, err := sessionpg.OriginalSessionFields(p.original)
 	if err != nil {
 		return identity.Command{}, err

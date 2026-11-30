@@ -14,7 +14,8 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -229,7 +230,7 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		t.Fatal(err)
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: authorization.TenantID(original.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(original.UserID)}, Action: authorization.Action(phonePrimaryAction), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(original.UserID)}}}
-	proof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: original.TenantID, Session: auth.NewBearerCredential(bearerWire), Password: registration.Password, Target: target, Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
+	proof, err := proofOwner.Verify(ctx, ReauthenticationRequest{TenantID: original.TenantID, Session: bearerauth.NewBearerCredential(bearerWire), Password: registration.Password, Target: target, Caller: caller, Network: "192.0.2.10", Device: "phone-browser"})
 	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("phone genuine action proof", err)
 	}
@@ -328,7 +329,7 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrollment, err := phone.NewEnrollmentRequest(phone.EnrollmentRequestSpec{TenantID: original.TenantID, UserID: original.UserID, Number: number, Session: auth.NewBearerCredential(bearerWire), Proof: proof.Proof, Caller: caller, CSRFToken: csrf, IdempotencyKey: idempotency, Network: "192.0.2.10", Device: "phone-browser"})
+	enrollment, err := phone.NewEnrollmentRequest(phone.EnrollmentRequestSpec{TenantID: original.TenantID, UserID: original.UserID, Number: number, Session: bearerauth.NewBearerCredential(bearerWire), Proof: proof.Proof, Caller: caller, CSRFToken: csrf, IdempotencyKey: idempotency, Network: "192.0.2.10", Device: "phone-browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +477,7 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	if err != nil || !processed.Claimed || calls != 1 || len(code) != 6 {
 		t.Fatal("actual encrypted SMS delivery", err)
 	}
-	completionFlow, err := otp.NewSessionSendFlow(original.SessionID, auth.NewBearerCredential(bearerWire))
+	completionFlow, err := otp.NewSessionSendFlow(original.SessionID, bearerauth.NewBearerCredential(bearerWire))
 	if err != nil {
 		t.Fatal(err)
 	}
