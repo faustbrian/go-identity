@@ -1,5 +1,31 @@
 # Identity reference composition
 
+## Opt-in CAPTCHA for password signup
+
+Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,
+and a dedicated PostgreSQL evidence schema and encryption keyring. For
+Turnstile, use `turnstile.Client.Observe` as `Issuer.Verify`; the caller owns
+the client lifetime. Select the expected hostname and signup action at
+startup. Leave `Replay.Policy`, `Issuer.Replay`, `Issuer.Executor`, and
+`Native.Captcha` unset: Reference binds the profile to its existing counted
+signup admission and native one-use evidence store. Keep HIBP screening
+selected, with the same risk-policy version as admission.
+
+Authorize the selected service actor for `identity.risk.captcha-issue`
+only for the exact tenant and current anonymous signup flow, including the
+original attempt and request bindings in the `identity.captcha.*` attributes.
+This rule is also used for authorized evidence recovery; a provider response
+alone is not admission.
+
+Plan and apply the selected native migrations with the Reference deployment
+workflow before serving. With `HTTPPasswordSignup` also selected, send
+`captchaToken` only as the write-only signup body field. Keep the exact input
+and original idempotency key when recovering an uncertain signup; do not
+replace the token under that key. Exact committed replay doesn't recontact
+the provider or send a second message. Do not log provider credentials,
+tokens, or request bodies. Unselected signup and signin do not gain a
+CAPTCHA requirement from this profile.
+
 ## Opt-in browser session refresh
 
 With the native cookie password-login profile selected, set

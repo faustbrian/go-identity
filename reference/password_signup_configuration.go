@@ -28,6 +28,9 @@ type PasswordSignupConfiguration struct {
 	Issuer      issuerpg.IssuerConfig
 	Preparation issuerpg.IssuancePreparationConfig
 	Counters    riskpg.Config
+	// Captcha opts email/password registration into native one-use CAPTCHA.
+	// Leave Native.Captcha unset; Reference builds it from this profile.
+	Captcha *PasswordSignupCaptchaConfiguration
 	// PreAuth selects fixed signup initiation using Native's keys and policy.
 	// Nil disables initiation, without disabling direct signup/confirmation.
 	PreAuth *PasswordPreAuthConfiguration
@@ -86,6 +89,9 @@ func composePasswordSignup(c StoreConfiguration, d ReferenceDependencies, evalua
 	}
 	p, o := c.PasswordSignup, c.OTP
 	n := p.Native
+	if n.Captcha != nil {
+		return nil, invalid
+	}
 	// The reference profile must produce the authority its existing login graph
 	// consumes. Registration-only native profiles remain available outside it.
 	if n.AuthorizationNamespace == "" || n.AuthorizationNamespace != o.Store.UserPolicyNamespace {
@@ -129,6 +135,11 @@ func composePasswordSignup(c StoreConfiguration, d ReferenceDependencies, evalua
 	n.Verification.Issuer, n.Verification.Codec, n.Verification.Counters = issuer, codec, counters
 	n.Delivery.Owner, n.Delivery.Renderer = owner, renderer
 	n.Risk.Evaluation = evaluation
+	if p.Captcha != nil {
+		if err := composePasswordSignupCaptcha(*p.Captcha, &n, c.Velocity.Native.Policy); err != nil {
+			return nil, err
+		}
+	}
 	return passwordpg.NewSignupService(d.PostgreSQL, n, keys)
 }
 

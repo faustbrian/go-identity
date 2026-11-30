@@ -87,3 +87,32 @@ func passwordSignupMigrationCatalog(ctx context.Context, catalog []migrationHist
 	}
 	return catalog, nil
 }
+
+func passwordSignupCaptchaMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
+	catalog, err := counterPreparationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	h := migrationHistory{namespace: "identity_signup_captcha", owners: make(map[migrations.Version]ModuleID), guards: []migrationGuard{
+		{version: 1, schema: schema},
+		{version: 2, schema: schema, tables: []string{"captcha_issued_evidence", "captcha_replay_winners"}},
+		{version: 3, schema: schema, tables: []string{"captcha_replay_scopes", "captcha_replay_scope_keys"}},
+		{version: 4, schema: schema, columns: []string{"captcha_issued_evidence.consumer_command_id"}},
+	}}
+	for _, source := range []migrations.Source{
+		riskpg.MigrationSource{Schema: schema, Version: 1},
+		riskpg.CaptchaMigrationSource{Schema: schema, Version: 2},
+		riskpg.CaptchaScopeMigrationSource{Schema: schema, Version: 3},
+		riskpg.CaptchaUseMigrationSource{Schema: schema, Version: 4},
+	} {
+		steps, err := source.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, step := range steps {
+			h.owners[step.Version()] = "identity/risk/postgres"
+			h.history = append(h.history, step)
+		}
+	}
+	return append(catalog, h), nil
+}

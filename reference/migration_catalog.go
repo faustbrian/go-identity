@@ -323,6 +323,12 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if err != nil {
 			return nil, err
 		}
+		if c.signupCaptchaSchema != "" {
+			catalog, err = passwordSignupCaptchaMigrationCatalog(ctx, catalog, c.signupCaptchaSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if c.otpSigninFactors {
 		catalog, err = emailOTPFactorMigrationCatalog(ctx, catalog)

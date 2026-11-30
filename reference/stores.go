@@ -441,6 +441,11 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if c.Organization != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPOrganization != nil && c.Organization == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_organization"}
 	}
+	var err error
+	c, err = selectPasswordSignupCaptchaRisk(c)
+	if err != nil {
+		return StoreSet{}, err
+	}
 	migrationPolicy, err := copyMigrationApplyPolicy(c.Migrations)
 	if err != nil {
 		return StoreSet{}, err

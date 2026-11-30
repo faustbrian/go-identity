@@ -396,6 +396,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return identity.InvalidInputError{Field: "reference_bootstrap_tenants"}
 	}
 	migrationConfig := featureMigrationConfig{otpSchema: o.Store.Schema, sessionSchema: o.Store.PreAuth.Schema, global: o.Store.GlobalAuthorityID, tenants: slices.Clone(o.BootstrapTenantIDs)}
+	if c.PasswordSignup != nil && c.PasswordSignup.Captcha != nil {
+		migrationConfig.signupCaptchaSchema = c.PasswordSignup.Captcha.Schema
+	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
 	migrationConfig.receipts = c.Delivery.Enqueue.Receipts != nil

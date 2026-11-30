@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose opt-in one-use CAPTCHA for email/password signup, using the existing
+  velocity graph, HIBP screening and native verification delivery.
+
 - Compose optional request-selected verification email languages in the public
   password signup graph, using its existing durable sender and confirmation.
 

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,12 +52,14 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 		name              string
 		finnishAvailable  bool
 		requestLocales    bool
+		captcha           bool
 		expectedSubject   string
 		expectedBodyStart string
 	}{
 		{name: "configured-finnish-priority", finnishAvailable: true, expectedSubject: "Vahvista sähköpostiosoitteesi", expectedBodyStart: "Vahvista osoitteesi: "},
 		{name: "missing-finnish-falls-back-to-english", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 		{name: "request-selected-finnish-and-english", finnishAvailable: true, requestLocales: true},
+		{name: "turnstile-signup-and-delivery", captcha: true, expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -83,7 +86,13 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 			}
 			c.HTTPPreAuth = &reference.HTTPPreAuthConfiguration{Lifetime: session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute}, Device: &session.BrowserDeviceConfig{Namespace: "reference-signup-delivery-locale", Keys: []session.BrowserDeviceKey{deviceKey}, ActiveVersion: 1, Lifetime: 24 * time.Hour, Cookie: deviceCookie}}
 			configureReferencePasswordReset(t, &c, origin, f.pool, true)
-			screens := configureReferenceRegistration(t, &c, origin)
+			var screens *atomic.Int32
+			var captchaChecks, captchaAllowed, captchaVerifies atomic.Int32
+			if profile.captcha {
+				screens = configureReferenceRegistration(t, &c, origin, referenceTurnstileRegistrationPolicy{checks: &captchaChecks, allowed: &captchaAllowed})
+			} else {
+				screens = configureReferenceRegistration(t, &c, origin)
+			}
 			c.PasswordSignup.Native.Delivery.Locales = []string{"fi", "en"}
 			c.PasswordSignup.Native.Delivery.RequestLocales = profile.requestLocales
 			for i := range c.Delivery.Templates {
@@ -103,6 +112,10 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 				break
 			}
 			selectDurableReferenceAdmission(&c)
+			var providerCalls func() int32
+			if profile.captcha {
+				providerCalls = selectReferenceSignupTurnstile(t, &c, &captchaVerifies)
+			}
 			messages := make(chan referenceSignupDeliveryMessage, 2)
 			deps.DeliverySender = referenceSignupDeliverySender{messages: messages}
 			if profile.requestLocales {
@@ -243,6 +256,14 @@ END $$`); err != nil {
 				address := "registered-" + attempt.name + "@example.invalid"
 				body := map[string]string{"flowID": string(flow.FlowID), "email": address, "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
 				key := "configured-locale-original-key-" + attempt.name
+				if profile.captcha {
+					missing, _ := invoke("/v1/password/signup", body, key, cookies, "")
+					if missing.StatusCode != http.StatusBadRequest || providerCalls() != 0 || screens.Load() != 0 {
+						t.Fatal("missing CAPTCHA reached native signup or provider", missing.StatusCode)
+					}
+					assertEffects(0, 0, 0)
+					body["captchaToken"] = referenceTurnstileToken
+				}
 				if profile.requestLocales {
 					var before, after [3]int
 					query := `SELECT (SELECT count(*) FROM identity.request_key_mappings),(SELECT count(*) FROM identity.identity_command_id_claims),(SELECT count(*) FROM identity.commands)`
@@ -262,9 +283,17 @@ END $$`); err != nil {
 				response, payload = invoke("/v1/password/signup", body, key, cookies, attempt.language)
 				var signup passwordhttp.SignupResponse
 				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &signup) != nil || !signup.VerificationRequired || signup.Replayed || signup.CommitOutcome != "committed" || signup.CommandID == "" || signup.Recovery == nil || signup.Error != "" || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
-					t.Fatal("configured locale signup did not commit its original account", response.StatusCode)
+					_ = json.Unmarshal(payload, &signup)
+					calls := int32(0)
+					if providerCalls != nil {
+						calls = providerCalls()
+					}
+					t.Fatalf("configured signup status=%d outcome=%q error=%q issuance checks=%d allowed=%d verifier=%d provider calls=%d screens=%d", response.StatusCode, signup.CommitOutcome, signup.Error, captchaChecks.Load(), captchaAllowed.Load(), captchaVerifies.Load(), calls, screens.Load())
 				}
 				assertEffects(index+1, index, index)
+				if profile.captcha {
+					assertReferenceSignupCaptchaUse(t, ctx, f, signup.CommandID, providerCalls())
+				}
 				select {
 				case <-messages:
 					t.Fatal("signup bypassed its durable delivery worker")
@@ -288,6 +317,9 @@ END $$`); err != nil {
 				if message.subject != attempt.expectedSubject || message.body != attempt.expectedBodyStart+link+"\n" || message.recipient != address || message.contentType != "text/plain" {
 					t.Fatal("sender received a different selected-locale subject, body or recipient")
 				}
+				if profile.captcha {
+					waitForReferenceSignupCaptchaExpiry(t, ctx, f)
+				}
 				response, payload = invoke("/v1/password/signup", body, key, cookies, attempt.equivalentLanguage)
 				var replay passwordhttp.SignupResponse
 				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &replay) != nil || !replay.Replayed || replay.CommandID != signup.CommandID || !replay.VerificationRequired || replay.CommitOutcome != "committed" || replay.Recovery == nil || *replay.Recovery != *signup.Recovery || replay.Error != "" || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
@@ -299,6 +331,14 @@ END $$`); err != nil {
 					if response.StatusCode != http.StatusConflict || json.Unmarshal(payload, &conflict) != nil || conflict.Error != "conflict" || conflict.CommandID != "" || conflict.Recovery != nil || conflict.VerificationRequired || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
 						t.Fatal("changed effective locale chain reused original signup key", response.StatusCode)
 					}
+				}
+				if profile.captcha {
+					body["captchaToken"] = "changed-reference-response"
+					changed, changedPayload := invoke("/v1/password/signup", body, key, cookies, "")
+					if changed.StatusCode != http.StatusConflict || providerCalls() != 1 || bytes.Contains(changedPayload, []byte("changed-reference-response")) {
+						t.Fatal("changed CAPTCHA retried provider or replaced original signup", changed.StatusCode)
+					}
+					assertReferenceSignupCaptchaUse(t, ctx, f, signup.CommandID, providerCalls())
 				}
 				assertEffects(index+1, index, index)
 				processed, err = workers.ProcessDeliveryOne(ctx, 0)
@@ -322,6 +362,25 @@ END $$`); err != nil {
 					t.Fatal("localized delivered URL did not complete native public confirmation", response.StatusCode)
 				}
 				assertEffects(index+1, index+1, index+1)
+			}
+			if profile.captcha {
+				response, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "", nil, "")
+				var flow sessionhttp.PreAuthResponse
+				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &flow) != nil || !flow.Issued {
+					t.Fatal("wrong-action signup did not establish an independent flow")
+				}
+				body := map[string]string{"flowID": string(flow.FlowID), "email": "wrong-action@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm", "captchaToken": referenceWrongActionToken}
+				for range 2 {
+					denied, payload := invoke("/v1/password/signup", body, "turnstile-wrong-action", response.Cookies(), "")
+					if denied.StatusCode < 400 || providerCalls() != 2 || screens.Load() != 1 || bytes.Contains(payload, []byte(referenceWrongActionToken)) || len(denied.Cookies()) != 0 {
+						t.Fatal("wrong-action CAPTCHA allowed signup, leaked custody or repeated provider work")
+					}
+					assertEffects(1, 1, 1)
+				}
+				var issued int
+				if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM signup_captcha.captcha_issued_evidence`).Scan(&issued); err != nil || issued != 1 {
+					t.Fatal("wrong-action CAPTCHA produced native evidence", err)
+				}
 			}
 		})
 	}

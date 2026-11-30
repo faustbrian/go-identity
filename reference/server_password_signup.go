@@ -44,6 +44,7 @@ type passwordSignupHTTPState struct {
 	policy          string
 	version         uint64
 	deliveryLocales *passwordhttp.SignupDeliveryLocaleConfig
+	requireCaptcha  bool
 }
 
 const passwordSignupLocalizationField = "reference_password_signup_localization"
@@ -73,7 +74,7 @@ func composePasswordSignupHTTP(c StoreConfiguration, original *preAuthHTTPState)
 	if err != nil || e != nil || flow.Name != "__Host-identity_flow" || flow.String() != base.String() {
 		return nil, invalid
 	}
-	state := &passwordSignupHTTPState{config: selection, preauth: p, fields: n.FieldSchema, policy: n.PolicyID, version: n.Coordinator.AdmissionPolicy.PolicyVersion}
+	state := &passwordSignupHTTPState{config: selection, preauth: p, fields: n.FieldSchema, policy: n.PolicyID, version: n.Coordinator.AdmissionPolicy.PolicyVersion, requireCaptcha: c.PasswordSignup.Captcha != nil}
 	if n.Delivery.RequestLocales {
 		if len(n.Delivery.Locales) == 0 || len(n.Delivery.Locales) > 8 {
 			return nil, invalid
@@ -98,6 +99,6 @@ func (s *Server) passwordSignupHTTPConfig(network identityhttp.NetworkConfig, f 
 	}
 	// FeatureSet alone constructs the lifetime-guarded native handle.
 	native := owner.(composedPasswordSignup)
-	c := passwordhttp.SignupConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, Device: *p.device, FieldSchema: h.fields, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.deliveryLocales}
+	c := passwordhttp.SignupConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, Device: *p.device, FieldSchema: h.fields, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.deliveryLocales, RequireCaptcha: h.requireCaptcha}
 	return &c, nil
 }
