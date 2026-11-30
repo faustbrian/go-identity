@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
@@ -44,8 +45,8 @@ func TestRPUnlinkOutputRestoresOnlyTheOriginalLiveGrant(t *testing.T) {
 			SessionID: "original-session", SessionVersion: 5, Action: "identity.account.unlink",
 		},
 	}
-	bearer := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32)))
-	preparation := func(spec identity.AccountUnlinkPreparationCommand, bearer auth.BearerCredential) identity.Command {
+	bearer := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32)))
+	preparation := func(spec identity.AccountUnlinkPreparationCommand, bearer bearerauth.BearerCredential) identity.Command {
 		t.Helper()
 		command, err := identity.NewAccountUnlinkPreparationCommand(spec, bearer)
 		if err != nil {
@@ -92,7 +93,7 @@ func TestRPUnlinkOutputRestoresOnlyTheOriginalLiveGrant(t *testing.T) {
 			}
 		})
 	}
-	otherBearer := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32)))
+	otherBearer := bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32)))
 	if _, _, err := s.restoreUnlinkOutput(t.Context(), preparation(spec, otherBearer), 3, wire); err == nil {
 		t.Fatal("changed session possession restored retained grant")
 	}

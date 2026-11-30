@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 proof, reauthentication and assurance values while
+  retaining stable v2 bearer and transport contracts. Original provider proof
+  age, OAuth callback and replay policy, stored formats and SQL remain unchanged.
+
 - Verify the exact frozen pair before dispatching an admitted disable to its
   local custody seal or drain.
 

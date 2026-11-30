@@ -7,7 +7,8 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	identity "github.com/faustbrian/go-identity"
@@ -28,7 +29,7 @@ const accountUnlinkOperation = "identity.account.unlink"
 type UnlinkRequest struct {
 	CommandID              identity.CommandID
 	Change                 identity.AccountUnlinkChange
-	Session                auth.BearerCredential
+	Session                bearerauth.BearerCredential
 	CSRF                   session.CSRFToken
 	Primary                auth.ReauthenticationProof
 	ActorScope             authorization.DecisionContext
