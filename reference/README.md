@@ -1870,6 +1870,18 @@ Opted-in JSON errors can include a translated `message` and `Content-Language`.
 The original error code, retry and recovery semantics, neutral signup
 acknowledgements, and all unselected routes remain unchanged.
 
+## Request-selected signup verification email
+
+On the configured email signup graph, set
+`PasswordSignup.Native.Delivery.RequestLocales = true`. List up to eight
+canonical supported locales in `PasswordSignup.Native.Delivery.Locales`,
+default first, and install an email template for every listed locale under
+the selected template ID and version. The existing HTTPS route then accepts
+`Accept-Language`; its durable worker sends the selected verification email.
+A keyed retry must keep the same effective locale order. Choosing this profile
+does not store a locale preference or opt into localized JSON errors. Keep the
+original disabled preparation profile for recovery of earlier admissions.
+
 ## Original-browser registration verification and signin
 
 Set `PasswordSignup.VerificationSignin` to a native

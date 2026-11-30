@@ -94,6 +94,9 @@ func composePasswordSignup(c StoreConfiguration, d ReferenceDependencies, evalua
 	if n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || n.Risk.Evaluation != (risk.Evaluator{}) || n.Verification.Issuer != nil || n.Verification.Codec != nil || n.Verification.Counters != nil || n.Delivery.Owner != nil || n.Delivery.Renderer != nil || n.Session.Schema != o.Store.PreAuth.Schema || n.Repository.MaximumDuration > o.Timeout || n.Session.MaximumDuration > o.Timeout || n.Coordinator.MaximumDuration > o.Timeout || n.Delivery.ProviderVersion != o.ProviderVersion || p.Counters.Schema != c.Velocity.Schema || p.Counters.CommandCounters == nil || p.Counters.PolicyVersion != o.RequestKeys.Policy.PolicyVersion {
 		return nil, invalid
 	}
+	if n.Delivery.RequestLocales && !hasSignupDeliveryLocaleTemplates(n.Delivery, c.Delivery.Templates) {
+		return nil, invalid
+	}
 	for _, policy := range []*kernel.CommandQueryPolicy{n.Coordinator.QueryPolicy, n.Coordinator.AdmissionPolicy, &n.RequestKeys.Policy} {
 		if policy.PolicyVersion != o.RequestKeys.Policy.PolicyVersion || !sameServerAuthorization(policy.Authorization, o.RequestKeys.Policy.Authorization) {
 			return nil, invalid
@@ -127,6 +130,28 @@ func composePasswordSignup(c StoreConfiguration, d ReferenceDependencies, evalua
 	n.Delivery.Owner, n.Delivery.Renderer = owner, renderer
 	n.Risk.Evaluation = evaluation
 	return passwordpg.NewSignupService(d.PostgreSQL, n, keys)
+}
+
+// With negotiation there may be only one eligible locale after exclusions.
+// A supported locale must therefore have a template for the selected delivery,
+// rather than requiring the renderer to ignore an exclusion to find content.
+func hasSignupDeliveryLocaleTemplates(c passwordpg.SignupDeliveryConfig, templates []delivery.Template) bool {
+	if len(c.Locales) == 0 || len(c.Locales) > 8 {
+		return false
+	}
+	for _, locale := range c.Locales {
+		found := false
+		for _, candidate := range templates {
+			if candidate.ID == c.TemplateID && candidate.Version == uint64(c.TemplateVersion) && candidate.Channel == delivery.ChannelEmail && candidate.Locale == locale {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // Format redacts native secret-bearing configuration.

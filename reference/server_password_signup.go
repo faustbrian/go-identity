@@ -3,6 +3,7 @@ package reference
 import (
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -37,11 +38,12 @@ func (HTTPPasswordSignupConfiguration) MarshalText() ([]byte, error) {
 }
 
 type passwordSignupHTTPState struct {
-	config  HTTPPasswordSignupConfiguration
-	preauth PasswordPreAuthConfiguration
-	fields  identity.AttributeSchema
-	policy  string
-	version uint64
+	config          HTTPPasswordSignupConfiguration
+	preauth         PasswordPreAuthConfiguration
+	fields          identity.AttributeSchema
+	policy          string
+	version         uint64
+	deliveryLocales *passwordhttp.SignupDeliveryLocaleConfig
 }
 
 const passwordSignupLocalizationField = "reference_password_signup_localization"
@@ -71,7 +73,14 @@ func composePasswordSignupHTTP(c StoreConfiguration, original *preAuthHTTPState)
 	if err != nil || e != nil || flow.Name != "__Host-identity_flow" || flow.String() != base.String() {
 		return nil, invalid
 	}
-	return &passwordSignupHTTPState{config: selection, preauth: p, fields: n.FieldSchema, policy: n.PolicyID, version: n.Coordinator.AdmissionPolicy.PolicyVersion}, nil
+	state := &passwordSignupHTTPState{config: selection, preauth: p, fields: n.FieldSchema, policy: n.PolicyID, version: n.Coordinator.AdmissionPolicy.PolicyVersion}
+	if n.Delivery.RequestLocales {
+		if len(n.Delivery.Locales) == 0 || len(n.Delivery.Locales) > 8 {
+			return nil, invalid
+		}
+		state.deliveryLocales = &passwordhttp.SignupDeliveryLocaleConfig{SupportedLocales: slices.Clone(n.Delivery.Locales), DefaultLocale: n.Delivery.Locales[0]}
+	}
+	return state, nil
 }
 
 func (s *Server) passwordSignupHTTPConfig(network identityhttp.NetworkConfig, f FeatureSet) (*passwordhttp.SignupConfig, error) {
@@ -89,6 +98,6 @@ func (s *Server) passwordSignupHTTPConfig(network identityhttp.NetworkConfig, f 
 	}
 	// FeatureSet alone constructs the lifetime-guarded native handle.
 	native := owner.(composedPasswordSignup)
-	c := passwordhttp.SignupConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, Device: *p.device, FieldSchema: h.fields, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout}
+	c := passwordhttp.SignupConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, Device: *p.device, FieldSchema: h.fields, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.deliveryLocales}
 	return &c, nil
 }

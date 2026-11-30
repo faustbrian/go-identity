@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,11 +50,13 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 	for _, profile := range []struct {
 		name              string
 		finnishAvailable  bool
+		requestLocales    bool
 		expectedSubject   string
 		expectedBodyStart string
 	}{
 		{name: "configured-finnish-priority", finnishAvailable: true, expectedSubject: "Vahvista sähköpostiosoitteesi", expectedBodyStart: "Vahvista osoitteesi: "},
 		{name: "missing-finnish-falls-back-to-english", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+		{name: "request-selected-finnish-and-english", finnishAvailable: true, requestLocales: true},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -82,6 +85,7 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 			configureReferencePasswordReset(t, &c, origin, f.pool, true)
 			screens := configureReferenceRegistration(t, &c, origin)
 			c.PasswordSignup.Native.Delivery.Locales = []string{"fi", "en"}
+			c.PasswordSignup.Native.Delivery.RequestLocales = profile.requestLocales
 			for i := range c.Delivery.Templates {
 				if c.Delivery.Templates[i].ID != "registration" {
 					continue
@@ -101,6 +105,9 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 			selectDurableReferenceAdmission(&c)
 			messages := make(chan referenceSignupDeliveryMessage, 2)
 			deps.DeliverySender = referenceSignupDeliverySender{messages: messages}
+			if profile.requestLocales {
+				assertReferenceSignupDeliveryLocaleTemplates(t, ctx, c, deps)
+			}
 			stores, err := reference.ComposeStores(c, deps)
 			if err != nil {
 				t.Fatal("configured delivery composition", err)
@@ -173,7 +180,7 @@ END $$`); err != nil {
 			if err := features.Initialize(ctx); err != nil {
 				t.Fatal(err)
 			}
-			invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
+			invoke := func(path string, body any, key string, cookies []*http.Cookie, language string) (*http.Response, []byte) {
 				t.Helper()
 				encoded, err := json.Marshal(body)
 				if err != nil {
@@ -185,6 +192,9 @@ END $$`); err != nil {
 				}
 				request.Header.Set("Content-Type", "application/json")
 				request.Header.Set("Origin", origin)
+				if language != "" {
+					request.Header.Set("Accept-Language", language)
+				}
 				if key != "" {
 					request.Header.Set("Idempotency-Key", key)
 				}
@@ -202,77 +212,162 @@ END $$`); err != nil {
 				}
 				return response, payload
 			}
-			response, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "", nil)
-			var flow sessionhttp.PreAuthResponse
-			if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &flow) != nil || !flow.Issued {
-				t.Fatal("configured delivery original signup flow", response.StatusCode)
-			}
-			cookies := response.Cookies()
-			body := map[string]string{"flowID": string(flow.FlowID), "email": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
-			response, payload = invoke("/v1/password/signup", body, "configured-locale-original-key", cookies)
-			var signup passwordhttp.SignupResponse
-			if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &signup) != nil || !signup.VerificationRequired || signup.Replayed || signup.CommitOutcome != "committed" || signup.CommandID == "" || signup.Recovery == nil || signup.Error != "" || len(response.Cookies()) != 0 || screens.Load() != 1 {
-				t.Fatal("configured locale signup did not commit its original account", response.StatusCode)
-			}
-			assertEffects := func(verified, consumed int) {
+			assertEffects := func(accounts, verified, consumed int) {
 				t.Helper()
 				var users, credentials, intents, grants, verifiedRows, uses int
 				err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity_password.credentials),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM capability_identity_one_use),(SELECT count(*) FROM identity.identifiers WHERE verified),(SELECT COALESCE(sum(uses),0) FROM capability_identity_one_use)`).Scan(&users, &credentials, &intents, &grants, &verifiedRows, &uses)
-				if err != nil || users != 1 || credentials != 1 || intents != 1 || grants != 1 || verifiedRows != verified || uses != consumed {
+				if err != nil || users != accounts || credentials != accounts || intents != accounts || grants != accounts || verifiedRows != verified || uses != consumed {
 					t.Fatal("configured delivery durable account, queue or confirmation effects", err)
 				}
 			}
-			assertEffects(0, 0)
-			select {
-			case <-messages:
-				t.Fatal("signup bypassed its durable delivery worker")
-			default:
+			type deliveryAttempt struct {
+				name, language, equivalentLanguage, changedLanguage string
+				expectedSubject, expectedBodyStart                  string
 			}
-			processed, err := workers.ProcessDeliveryOne(ctx, 0)
-			if err != nil || !processed.Claimed || processed.Completion.State != delivery.StateAccepted || processed.Completion.Commit != delivery.CommitCommitted {
-				t.Fatal("configured delivery worker did not persist sender acceptance", err)
+			attempts := []deliveryAttempt{
+				{name: "static", language: "en", equivalentLanguage: "fi", expectedSubject: profile.expectedSubject, expectedBodyStart: profile.expectedBodyStart},
 			}
-			var message referenceSignupDeliveryMessage
-			select {
-			case message = <-messages:
-			case <-ctx.Done():
-				t.Fatal("configured delivery sender was not invoked")
+			if profile.requestLocales {
+				attempts = []deliveryAttempt{
+					{name: "finnish", language: "fi-FI, en;q=0.5", equivalentLanguage: "fi, en;q=0.2", changedLanguage: "en, fi;q=0.5", expectedSubject: "Vahvista sähköpostiosoitteesi", expectedBodyStart: "Vahvista osoitteesi: "},
+					{name: "english", language: "en-US, fi;q=0.5", equivalentLanguage: "en, fi;q=0.2", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+				}
 			}
-			link := strings.TrimSuffix(strings.TrimPrefix(message.body, profile.expectedBodyStart), "\n")
-			parsed, err := url.Parse(link)
-			if err != nil || parsed.Scheme+"://"+parsed.Host != origin || parsed.Path != "/email/confirm" || parsed.User != nil || parsed.Fragment != "" || len(parsed.Query()) != 1 || parsed.Query().Get("token") == "" {
-				t.Fatal("configured delivery did not render the native confirmation URL")
+			for index, attempt := range attempts {
+				response, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "", nil, "")
+				var flow sessionhttp.PreAuthResponse
+				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &flow) != nil || !flow.Issued {
+					t.Fatal("configured delivery original signup flow", response.StatusCode)
+				}
+				cookies := response.Cookies()
+				address := "registered-" + attempt.name + "@example.invalid"
+				body := map[string]string{"flowID": string(flow.FlowID), "email": address, "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
+				key := "configured-locale-original-key-" + attempt.name
+				if profile.requestLocales {
+					var before, after [3]int
+					query := `SELECT (SELECT count(*) FROM identity.request_key_mappings),(SELECT count(*) FROM identity.identity_command_id_claims),(SELECT count(*) FROM identity.commands)`
+					if err := f.pool.Raw().QueryRow(ctx, query).Scan(&before[0], &before[1], &before[2]); err != nil {
+						t.Fatal("before locale rejection native work", err)
+					}
+					response, payload = invoke("/v1/password/signup", body, key, cookies, "*;q=0")
+					var denied passwordhttp.SignupResponse
+					if response.StatusCode != http.StatusBadRequest || json.Unmarshal(payload, &denied) != nil || denied.Error != "invalid_request" || denied.CommandID != "" || denied.Recovery != nil || denied.VerificationRequired || len(response.Cookies()) != 0 || screens.Load() != int32(index) {
+						t.Fatal("all-excluded locale request secretly defaulted or reached native signup", response.StatusCode)
+					}
+					if err := f.pool.Raw().QueryRow(ctx, query).Scan(&after[0], &after[1], &after[2]); err != nil || before != after {
+						t.Fatal("all-excluded locale request persisted native custody", err)
+					}
+					assertEffects(index, index, index)
+				}
+				response, payload = invoke("/v1/password/signup", body, key, cookies, attempt.language)
+				var signup passwordhttp.SignupResponse
+				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &signup) != nil || !signup.VerificationRequired || signup.Replayed || signup.CommitOutcome != "committed" || signup.CommandID == "" || signup.Recovery == nil || signup.Error != "" || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
+					t.Fatal("configured locale signup did not commit its original account", response.StatusCode)
+				}
+				assertEffects(index+1, index, index)
+				select {
+				case <-messages:
+					t.Fatal("signup bypassed its durable delivery worker")
+				default:
+				}
+				processed, err := workers.ProcessDeliveryOne(ctx, 0)
+				if err != nil || !processed.Claimed || processed.Completion.State != delivery.StateAccepted || processed.Completion.Commit != delivery.CommitCommitted {
+					t.Fatal("configured delivery worker did not persist sender acceptance", err)
+				}
+				var message referenceSignupDeliveryMessage
+				select {
+				case message = <-messages:
+				case <-ctx.Done():
+					t.Fatal("configured delivery sender was not invoked")
+				}
+				link := strings.TrimSuffix(strings.TrimPrefix(message.body, attempt.expectedBodyStart), "\n")
+				parsed, err := url.Parse(link)
+				if err != nil || parsed.Scheme+"://"+parsed.Host != origin || parsed.Path != "/email/confirm" || parsed.User != nil || parsed.Fragment != "" || len(parsed.Query()) != 1 || parsed.Query().Get("token") == "" {
+					t.Fatal("configured delivery did not render the native confirmation URL")
+				}
+				if message.subject != attempt.expectedSubject || message.body != attempt.expectedBodyStart+link+"\n" || message.recipient != address || message.contentType != "text/plain" {
+					t.Fatal("sender received a different selected-locale subject, body or recipient")
+				}
+				response, payload = invoke("/v1/password/signup", body, key, cookies, attempt.equivalentLanguage)
+				var replay passwordhttp.SignupResponse
+				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &replay) != nil || !replay.Replayed || replay.CommandID != signup.CommandID || !replay.VerificationRequired || replay.CommitOutcome != "committed" || replay.Recovery == nil || *replay.Recovery != *signup.Recovery || replay.Error != "" || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
+					t.Fatal("equivalent effective-locale signup replay changed its committed result", response.StatusCode)
+				}
+				if attempt.changedLanguage != "" {
+					response, payload = invoke("/v1/password/signup", body, key, cookies, attempt.changedLanguage)
+					var conflict passwordhttp.SignupResponse
+					if response.StatusCode != http.StatusConflict || json.Unmarshal(payload, &conflict) != nil || conflict.Error != "conflict" || conflict.CommandID != "" || conflict.Recovery != nil || conflict.VerificationRequired || len(response.Cookies()) != 0 || screens.Load() != int32(index+1) {
+						t.Fatal("changed effective locale chain reused original signup key", response.StatusCode)
+					}
+				}
+				assertEffects(index+1, index, index)
+				processed, err = workers.ProcessDeliveryOne(ctx, 0)
+				if err != nil || processed.Claimed {
+					t.Fatal("keyed locale replay or conflict queued a second delivery", err)
+				}
+				select {
+				case <-messages:
+					t.Fatal("keyed locale replay or conflict sent a second message")
+				default:
+				}
+				command, err := identity.NewCommandID()
+				if err != nil {
+					t.Fatal(err)
+				}
+				token := parsed.Query().Get("token")
+				confirmation := map[string]string{"token": token, "callback": origin + "/confirm", "commandID": string(command)}
+				response, payload = invoke("/v1/email/verification-confirm", confirmation, "", nil, "")
+				var confirmed emailhttp.ConfirmationResponse
+				if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &confirmed) != nil || !confirmed.Confirmed || confirmed.Address == nil || confirmed.Replayed || confirmed.CommandID != command || confirmed.CommitOutcome != "committed" || len(response.Cookies()) != 0 || bytes.Contains(payload, []byte(token)) {
+					t.Fatal("localized delivered URL did not complete native public confirmation", response.StatusCode)
+				}
+				assertEffects(index+1, index+1, index+1)
 			}
-			if message.subject != profile.expectedSubject || message.body != profile.expectedBodyStart+link+"\n" || message.recipient != "registered@example.invalid" || message.contentType != "text/plain" {
-				t.Fatal("sender received a different configured-locale subject, body or recipient")
+		})
+	}
+}
+
+func assertReferenceSignupDeliveryLocaleTemplates(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
+	t.Helper()
+	for _, missing := range []string{"locale", "version", "channel"} {
+		t.Run("requires-exact-template-"+missing, func(t *testing.T) {
+			invalid := c
+			selected := *c.Delivery
+			selected.Templates = slices.Clone(c.Delivery.Templates)
+			found := false
+			for index := range selected.Templates {
+				template := &selected.Templates[index]
+				if template.ID != c.PasswordSignup.Native.Delivery.TemplateID || template.Locale != "fi" {
+					continue
+				}
+				found = true
+				switch missing {
+				case "locale":
+					selected.Templates = slices.Delete(selected.Templates, index, index+1)
+				case "version":
+					template.Version++
+				case "channel":
+					template.Channel, template.Subject = delivery.ChannelSMS, ""
+				}
+				break
 			}
-			response, payload = invoke("/v1/password/signup", body, "configured-locale-original-key", cookies)
-			var replay passwordhttp.SignupResponse
-			if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &replay) != nil || !replay.Replayed || replay.CommandID != signup.CommandID || !replay.VerificationRequired || replay.CommitOutcome != "committed" || replay.Recovery == nil || *replay.Recovery != *signup.Recovery || replay.Error != "" || len(response.Cookies()) != 0 || screens.Load() != 1 {
-				t.Fatal("exact keyed signup replay changed its committed result", response.StatusCode)
+			if !found {
+				t.Fatal("missing configured Finnish template fixture")
 			}
-			assertEffects(0, 0)
-			processed, err = workers.ProcessDeliveryOne(ctx, 0)
-			if err != nil || processed.Claimed {
-				t.Fatal("exact keyed signup replay queued a second delivery", err)
+			// All catalog variants are valid renderer inputs: failure must come
+			// from advertising a selected email locale without its exact template.
+			if _, err := delivery.NewTemplateRenderer(selected.Templates); err != nil {
+				t.Fatal("invalid renderer fixture for exact-template admission", err)
 			}
-			select {
-			case <-messages:
-				t.Fatal("exact keyed signup replay sent a second message")
-			default:
+			invalid.Delivery = &selected
+			if graph, err := reference.ComposeStores(invalid, deps); err == nil {
+				bounded, stop := context.WithTimeout(ctx, time.Second)
+				defer stop()
+				if err := graph.Close(bounded); err != nil {
+					t.Error("unexpected accepted graph cleanup", err)
+				}
+				t.Fatal("request-selected signup advertised an unavailable exact email template")
 			}
-			command, err := identity.NewCommandID()
-			if err != nil {
-				t.Fatal(err)
-			}
-			token := parsed.Query().Get("token")
-			confirmation := map[string]string{"token": token, "callback": origin + "/confirm", "commandID": string(command)}
-			response, payload = invoke("/v1/email/verification-confirm", confirmation, "", nil)
-			var confirmed emailhttp.ConfirmationResponse
-			if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &confirmed) != nil || !confirmed.Confirmed || confirmed.Address == nil || confirmed.Replayed || confirmed.CommandID != command || confirmed.CommitOutcome != "committed" || len(response.Cookies()) != 0 || bytes.Contains(payload, []byte(token)) {
-				t.Fatal("localized delivered URL did not complete native public confirmation", response.StatusCode)
-			}
-			assertEffects(1, 1)
 		})
 	}
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose optional request-selected verification email languages in the public
+  password signup graph, using its existing durable sender and confirmation.
+
 - Opt browser directory-sync Start into the managed SCIM source fence.
   New starts require a live connection; exact authorized retries survive
   deletion and a reconstructed server graph.
