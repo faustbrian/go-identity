@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -24,7 +25,7 @@ import (
 // explicit fields or destroy/replace borrowed custody during a call.
 type RequestPrimary struct {
 	Session   auth.BearerCredential
-	Proof     auth.ReauthenticationProof
+	Proof     authv3.ReauthenticationProof
 	CSRFToken session.CSRFToken
 }
 
@@ -160,16 +161,16 @@ func validateTargetRequestPrimary(tenant identity.TenantID, p RequestPrimary, ca
 		return ErrInvalidVerification
 	}
 	proof := p.Proof
-	purpose := auth.Purpose("identity.password.verify")
-	passwordProfile := proof.Proof.Method == "password" && proof.Proof.Assurance == auth.AssuranceSingleFactor
+	purpose := authv3.Purpose("identity.password.verify")
+	passwordProfile := proof.Proof.Method == "password" && proof.Proof.Assurance == authv3.AssuranceSingleFactor
 	// Only change-request has an active-TOTP profile. This structural check
 	// grants no authority: the selected native owner authenticates and consumes
 	// original evidence; password-only owners still reject enrolled factors.
-	totpProfile := action == "identity.email.change-request" && proof.Proof.Method == "totp" && proof.Proof.Assurance == auth.AssuranceMultiFactor
+	totpProfile := action == "identity.email.change-request" && proof.Proof.Method == "totp" && proof.Proof.Assurance == authv3.AssuranceMultiFactor
 	if totpProfile {
 		purpose = "identity.email.change-request"
 	}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(tenant), Subject: string(caller.Request.Subject.ID), Purpose: purpose, Audience: proof.Proof.Audience, Now: proof.Proof.IssuedAt}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: string(action), MaximumAge: 5 * time.Minute}
+	use := authv3.ReauthenticationUse{ProofUse: authv3.ProofUse{Tenant: string(tenant), Subject: string(caller.Request.Subject.ID), Purpose: purpose, Audience: proof.Proof.Audience, Now: proof.Proof.IssuedAt}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: string(action), MaximumAge: 5 * time.Minute}
 	if proof.Validate(use) != nil || !passwordProfile && !totpProfile {
 		return ErrInvalidVerification
 	}

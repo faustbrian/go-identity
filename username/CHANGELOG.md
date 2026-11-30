@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use Authentication v3 reauthentication proofs for username rename; the
+  existing bearer credential and original freshness policy are unchanged.
+
 - Add the bounded self-rename request, service and transport rate-source
   contracts with exact original proof/session, comparison intent and version
   predecessors. Implicit serialization omits the candidate and credentials.

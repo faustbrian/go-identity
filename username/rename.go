@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -28,7 +29,7 @@ type RenameRequest struct {
 	Username                                               string
 	IdempotencyKey                                         identity.IdempotencyKey
 	Session                                                auth.BearerCredential
-	Proof                                                  auth.ReauthenticationProof
+	Proof                                                  authv3.ReauthenticationProof
 	CSRFToken                                              session.CSRFToken
 	Caller                                                 authorization.DecisionContext
 	Network                                                string
@@ -80,8 +81,8 @@ func (r RenameRequest) Validate() error {
 		return ErrInvalid
 	}
 	p := r.Proof
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(r.TenantID), Subject: string(c.Request.Subject.ID), Purpose: "identity.password.verify", Audience: p.Proof.Audience, Now: p.Proof.IssuedAt}, SessionID: p.SessionID, SessionVersion: p.SessionVersion, Action: "identity.username.update", MaximumAge: 15 * time.Minute}
-	if p.Validate(use) != nil || p.Proof.Method != "password" || p.Proof.Assurance != auth.AssuranceSingleFactor {
+	use := authv3.ReauthenticationUse{ProofUse: authv3.ProofUse{Tenant: string(r.TenantID), Subject: string(c.Request.Subject.ID), Purpose: "identity.password.verify", Audience: p.Proof.Audience, Now: p.Proof.IssuedAt}, SessionID: p.SessionID, SessionVersion: p.SessionVersion, Action: "identity.username.update", MaximumAge: 15 * time.Minute}
+	if p.Validate(use) != nil || p.Proof.Method != "password" || p.Proof.Assurance != authv3.AssuranceSingleFactor {
 		return ErrInvalid
 	}
 	return nil

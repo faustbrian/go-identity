@@ -6,14 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 )
 
 func TestEmailChangeRequestRequiresOriginalChangeAndSelfSession(t *testing.T) {
-	flow, _ := otp.NewSessionSendFlow("original-session", auth.NewBearerCredential(strings.Repeat("A", 43)))
+	flow, _ := otp.NewSessionSendFlow("original-session", bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	key, _ := identity.NewIdempotencyKey([]byte("original-change-code-request"))
 	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.otp.email-change-request", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}}
 	r := otp.EmailChangeRequest{TenantID: "tenant", UserID: "user", OriginCommandID: "AQEBAQEBAQEBAQEBAQEBAQ", AddressID: "pending-candidate", Caller: caller, Flow: flow, Network: "127.0.0.1", Device: "original-device", IdempotencyKey: key}

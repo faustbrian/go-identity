@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -17,7 +18,7 @@ import (
 
 func signinRequest(t *testing.T) otp.SigninRequest {
 	t.Helper()
-	flow, err := otp.NewPreAuthSendFlow(preAuthID(), auth.NewBearerCredential(strings.Repeat("A", 43)))
+	flow, err := otp.NewPreAuthSendFlow(preAuthID(), bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func TestSigninRequestRequiresOriginalPreAuthVariant(t *testing.T) {
 		"zero flow": func(r *otp.SigninRequest) { r.Flow = otp.SendFlow{} },
 		"session flow": func(r *otp.SigninRequest) {
 			var err error
-			r.Flow, err = otp.NewSessionSendFlow("session", auth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
+			r.Flow, err = otp.NewSessionSendFlow("session", bearerauth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,7 +124,7 @@ func TestSigninRecoveryImmutableBoundedAndDistinctFromSend(t *testing.T) {
 		t.Fatal("zero recovery request accepted")
 	}
 	recover.TenantID = request.TenantID
-	recover.Flow, err = otp.NewSessionSendFlow("session", auth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
+	recover.Flow, err = otp.NewSessionSendFlow("session", bearerauth.NewBearerCredential(strings.Repeat("B", 42)+"A"))
 	if err != nil {
 		t.Fatal(err)
 	}

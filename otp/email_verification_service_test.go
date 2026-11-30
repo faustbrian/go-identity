@@ -7,14 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 )
 
 func TestEmailVerificationRequestsPreserveSelfSessionScopeAndSecretCustody(t *testing.T) {
-	flow, _ := otp.NewSessionSendFlow("original-session", auth.NewBearerCredential(strings.Repeat("A", 43)))
+	flow, _ := otp.NewSessionSendFlow("original-session", bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	key, _ := identity.NewIdempotencyKey([]byte("original-email-request"))
 	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.otp.send", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}}
 	r := otp.EmailVerificationSendRequest{TenantID: "tenant", UserID: "user", AddressID: "pending", AddressVersion: 1, Caller: caller, Flow: flow, Network: "127.0.0.1", Device: "original-device", IdempotencyKey: key}
@@ -30,7 +31,7 @@ func TestEmailVerificationRequestsPreserveSelfSessionScopeAndSecretCustody(t *te
 		"foreign-user":     func(r *otp.EmailVerificationSendRequest) { r.UserID = "other" },
 		"missing-session":  func(r *otp.EmailVerificationSendRequest) { r.Flow = otp.SendFlow{} },
 		"preauth": func(r *otp.EmailVerificationSendRequest) {
-			r.Flow, _ = otp.NewPreAuthSendFlow("AQEBAQEBAQEBAQEBAQEBAQ", auth.NewBearerCredential(strings.Repeat("A", 43)))
+			r.Flow, _ = otp.NewPreAuthSendFlow("AQEBAQEBAQEBAQEBAQEBAQ", bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		},
 		"service-actor": func(r *otp.EmailVerificationSendRequest) {
 			r.Caller = r.Caller.Clone()

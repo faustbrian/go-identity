@@ -9,6 +9,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
@@ -22,7 +23,7 @@ func managedSendRequest(t *testing.T) email.VerificationSendRequest {
 	}
 	callback, _ := url.Parse("https://app.example.test/done")
 	now := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
-	proof := auth.ReauthenticationProof{Proof: auth.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Tenant: "tenant", Subject: "user", Purpose: "identity.password.verify", Audience: "email", Method: "password", Assurance: auth.AssuranceSingleFactor, IssuedAt: now, ExpiresAt: now.Add(time.Minute)}, SessionID: "session", SessionVersion: 1, Action: "identity.email.verification-send"}
+	proof := authv3.ReauthenticationProof{Proof: authv3.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Tenant: "tenant", Subject: "user", Purpose: "identity.password.verify", Audience: "email", Method: "password", Assurance: authv3.AssuranceSingleFactor, IssuedAt: now, ExpiresAt: now.Add(time.Minute)}, SessionID: "session", SessionVersion: 1, Action: "identity.email.verification-send"}
 	return email.VerificationSendRequest{TenantID: "tenant", Address: "New@example.test", Callback: *callback, IdempotencyKey: key, Primary: email.RequestPrimary{Session: auth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"), Proof: proof}, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.email.verification-send", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}}, Network: "192.0.2.1"}
 }
 
@@ -84,17 +85,17 @@ func TestEmailChangeRequestAcceptsOnlyExactTOTPProjection(t *testing.T) {
 	r.Primary.Proof.Action = "identity.email.change-request"
 	r.Primary.Proof.Proof.Purpose = "identity.email.change-request"
 	r.Primary.Proof.Proof.Method = "totp"
-	r.Primary.Proof.Proof.Assurance = auth.AssuranceMultiFactor
+	r.Primary.Proof.Proof.Assurance = authv3.AssuranceMultiFactor
 	r.Caller.Request.Action = "identity.email.change-request"
 	change := email.ChangeRequestRequest{TenantID: r.TenantID, NewAddress: r.Address, Callback: r.Callback, IdempotencyKey: r.IdempotencyKey, Primary: r.Primary, Caller: r.Caller.Clone(), Network: r.Network, CurrentAddressProofPolicy: email.NotifyCurrentAddress}
 	if err := change.Validate(); err != nil {
 		t.Fatal("exact action-bound TOTP projection rejected before native admission", err)
 	}
-	for name, mutate := range map[string]func(*auth.ReauthenticationProof){
-		"single-factor":    func(p *auth.ReauthenticationProof) { p.Proof.Assurance = auth.AssuranceSingleFactor },
-		"password-purpose": func(p *auth.ReauthenticationProof) { p.Proof.Purpose = "identity.password.verify" },
-		"other-action":     func(p *auth.ReauthenticationProof) { p.Action = "identity.mfa.disable" },
-		"password-method":  func(p *auth.ReauthenticationProof) { p.Proof.Method = "password" },
+	for name, mutate := range map[string]func(*authv3.ReauthenticationProof){
+		"single-factor":    func(p *authv3.ReauthenticationProof) { p.Proof.Assurance = authv3.AssuranceSingleFactor },
+		"password-purpose": func(p *authv3.ReauthenticationProof) { p.Proof.Purpose = "identity.password.verify" },
+		"other-action":     func(p *authv3.ReauthenticationProof) { p.Action = "identity.mfa.disable" },
+		"password-method":  func(p *authv3.ReauthenticationProof) { p.Proof.Method = "password" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := change

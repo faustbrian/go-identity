@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-identity/otp"
 )
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt authentication v3 opaque code and proof values while retaining v2
+  bearer credentials. Original challenge custody, proof age, purpose/attempt
+  policy, replay behavior and stored formats remain unchanged.
+
 - Bind completed password/MFA session provenance in distinct v7/v8 OTP
   authorization domains, preserving existing v3/v4 single-factor bytes and
   original authentication times. No proof or freshness is created by custody.

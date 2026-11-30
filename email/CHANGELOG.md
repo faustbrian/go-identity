@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use Authentication v3 reauthentication proofs for address operations; the
+  existing bearer credential and original freshness policy are unchanged.
+
 - Bind registration-verification grants to the exact username-signup origin
   without changing retained password-signup proof bytes. Mixed operation/schema
   pairs and cross-origin reuse deny; native issuance and confirmation still own

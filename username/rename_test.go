@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/username"
@@ -20,7 +21,7 @@ func renameRequest(t *testing.T) username.RenameRequest {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
-	return username.RenameRequest{TenantID: "tenant", IdentifierID: "username", ExpectedIdentifierVersion: 2, ExpectedVerificationVersion: 3, Username: "Straße", IdempotencyKey: key, Session: auth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"), Proof: auth.ReauthenticationProof{Proof: auth.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Tenant: "tenant", Subject: "user", Purpose: "identity.password.verify", Audience: "username-rename", Method: "password", Assurance: auth.AssuranceSingleFactor, IssuedAt: at, ExpiresAt: at.Add(time.Minute)}, SessionID: "session", SessionVersion: 1, Action: "identity.username.update"}, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.username.update", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}}, Network: "192.0.2.1"}
+	return username.RenameRequest{TenantID: "tenant", IdentifierID: "username", ExpectedIdentifierVersion: 2, ExpectedVerificationVersion: 3, Username: "Straße", IdempotencyKey: key, Session: auth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"), Proof: authv3.ReauthenticationProof{Proof: authv3.Proof{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Tenant: "tenant", Subject: "user", Purpose: "identity.password.verify", Audience: "username-rename", Method: "password", Assurance: authv3.AssuranceSingleFactor, IssuedAt: at, ExpiresAt: at.Add(time.Minute)}, SessionID: "session", SessionVersion: 1, Action: "identity.username.update"}, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: "tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Action: "identity.username.update", Resource: authorization.Resource{Type: "identity.user", ID: "user"}}}, Network: "192.0.2.1"}
 }
 
 func TestRenameRequestBindsOriginalSelfProofAndVersions(t *testing.T) {
@@ -41,7 +42,7 @@ func TestRenameRequestBindsOriginalSelfProofAndVersions(t *testing.T) {
 		"key":          func(r *username.RenameRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
 		"bearer":       func(r *username.RenameRequest) { r.Session = auth.BearerCredential{} },
 		"proof":        func(r *username.RenameRequest) { r.Proof.Action = "identity.password.change" },
-		"mfa":          func(r *username.RenameRequest) { r.Proof.Proof.Assurance = auth.AssuranceMultiFactor },
+		"mfa":          func(r *username.RenameRequest) { r.Proof.Proof.Assurance = authv3.AssuranceMultiFactor },
 		"network":      func(r *username.RenameRequest) { r.Network = "spoofed" },
 	} {
 		t.Run(name, func(t *testing.T) {

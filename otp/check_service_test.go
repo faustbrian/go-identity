@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
@@ -55,7 +56,7 @@ func (sendOnlyService) Send(context.Context, otp.SendRequest) (otp.SendResult, e
 var _ otp.Service = sendOnlyService{}
 
 func TestPublicCheckBoundsAndSecretRedaction(t *testing.T) {
-	flow, _ := otp.NewSessionSendFlow("original-session", auth.NewBearerCredential(strings.Repeat("A", 43)))
+	flow, _ := otp.NewSessionSendFlow("original-session", bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 	command, _ := identity.NewCommandID()
 	code, _ := auth.NewOneTimeCode("123456")
 	r := otp.CheckRequest{TenantID: "tenant", UserID: "user", Flow: flow, SendCommandID: command, Code: code,
