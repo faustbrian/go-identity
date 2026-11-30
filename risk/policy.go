@@ -144,15 +144,16 @@ type PolicyConfig struct {
 // invalid. It owns no store, clock or provider and never issues evidence.
 type Policy struct{ state *policyState }
 type policyState struct {
-	version           uint64
-	limits            VelocityLimits
-	profiles          map[ProfileClass]Profile
-	hibpTTL           time.Duration
-	hibpOperations    map[Action]bool
-	passkeyDiscovery  bool
-	oauthDiscovery    bool
-	ssoDiscovery      bool
-	oauthProxyForward bool
+	version               uint64
+	limits                VelocityLimits
+	profiles              map[ProfileClass]Profile
+	hibpTTL               time.Duration
+	hibpOperations        map[Action]bool
+	passkeyDiscovery      bool
+	oauthDiscovery        bool
+	ssoDiscovery          bool
+	oauthProxyForward     bool
+	passwordSignupCaptcha bool
 }
 
 type profileBounds struct {
@@ -177,7 +178,10 @@ func NewSSODiscoveryPolicy(c PolicyConfig) (Policy, error) {
 	return newPolicy(c, true)
 }
 
-const oauthProxyForwardAction Action = "identity.oauth.proxy-forward"
+const (
+	oauthProxyForwardAction     Action = "identity.oauth.proxy-forward"
+	passwordSignupCaptchaAction Action = "identity.password.signup"
+)
 
 // WithOAuthProxyForward selects the exact production proxy callback profile.
 // It requires tenant, trusted client network and the authenticated original
@@ -193,6 +197,28 @@ func (p Policy) WithOAuthProxyForward() (Policy, error) {
 	}
 	selected := *p.state
 	selected.oauthProxyForward = true
+	return Policy{state: &selected}, nil
+}
+
+// WithPasswordSignupCaptcha requires authenticated one-use CAPTCHA evidence
+// for password signup only. Use the returned policy for the existing velocity
+// and evaluation graph; it preserves the policy version and counter profile.
+// Signup must call EvaluateSignupWithCaptcha. Regular evaluation cannot
+// substitute a configured source for authenticated use on this action.
+func (p Policy) WithPasswordSignupCaptcha() (Policy, error) {
+	if p.state == nil {
+		return Policy{}, ErrInvalidPolicy
+	}
+	if p.state.passwordSignupCaptcha {
+		return p, nil
+	}
+	signup, err := p.Admit(passwordSignupCaptchaAction)
+	if err != nil || signup.Preflight != "" || signup.Profile.Class != Authentication ||
+		(len(signup.Profile.RequiredSignals) >= 32 && !slices.Contains(signup.Profile.RequiredSignals, "captcha")) {
+		return Policy{}, ErrInvalidPolicy
+	}
+	selected := *p.state
+	selected.passwordSignupCaptcha = true
 	return Policy{state: &selected}, nil
 }
 
@@ -306,6 +332,9 @@ func (p Policy) Admit(action Action) (Admission, error) {
 		a.Profile.Dimensions = slices.Clone(a.Profile.Dimensions)
 	}
 	a.Profile.RequiredSignals = slices.Clone(a.Profile.RequiredSignals)
+	if action == passwordSignupCaptchaAction && p.state.passwordSignupCaptcha && !slices.Contains(a.Profile.RequiredSignals, "captcha") {
+		a.Profile.RequiredSignals = append(a.Profile.RequiredSignals, "captcha")
+	}
 	if p.state.hibpOperations[action] {
 		a.Profile.RequiredSignals = append(a.Profile.RequiredSignals, "hibp")
 	}

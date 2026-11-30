@@ -28,7 +28,7 @@ func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request Evalua
 	if request.Phase != NonIssuing {
 		return evaluationFailure(ErrUnsupportedIssuance)
 	}
-	if request.Context.Operation != "identity.password.signup" {
+	if request.Context.Operation != passwordSignupCaptchaAction {
 		return evaluationFailure(ErrInvalidAction)
 	}
 	admission, err := e.state.policy.Admit(request.Context.Operation)

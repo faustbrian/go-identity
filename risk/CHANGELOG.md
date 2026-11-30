@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require authenticated one-use CAPTCHA evidence for password signup only,
+  without changing signin, other risk profiles, or velocity scopes.
+
 - Evaluate selected email signup with its original signed CAPTCHA use at the
   mandatory provider slot. Keep ordinary evaluation, HIBP, velocity, audit,
   and original evidence expiry unchanged.

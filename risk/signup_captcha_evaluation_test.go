@@ -12,6 +12,104 @@ import (
 
 const signupCaptchaConsumer = "AgICAgICAgICAgICAgICAg"
 
+func TestScopedPasswordSignupCaptchaUsesOnlyAuthenticatedEvidence(t *testing.T) {
+	ctx := context.Background()
+	now := testContext().Now.Add(time.Second)
+	cfg := testPolicyConfig()
+	for i := range cfg.Profiles {
+		cfg.Profiles[i].RequiredSignals = []string{"status"}
+	}
+	base, err := NewPolicy(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := base.WithPasswordSignupCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := NewEvaluator(EvaluatorConfig{Policy: selected, Clock: func() time.Time { return now }, Timeout: time.Second, Sources: []Source{cleanSource("status")}})
+	if err != nil {
+		t.Fatal("selected signup must not need a second CAPTCHA reader", err)
+	}
+	request := signupCaptchaRequest()
+	got, err := e.Evaluate(ctx, request)
+	if err != nil || got.Decision.Action != Deny {
+		t.Fatalf("selected signup without authenticated use did not deny: %v", err)
+	}
+	use := signupCaptchaUse(t, signupCaptchaFlow(), signupCaptchaConsumer, now)
+	got, err = e.EvaluateSignupWithCaptcha(ctx, request, func(call context.Context, c Context) (CaptchaEvidenceUse, error) {
+		if _, bounded := call.Deadline(); !bounded || c.Operation != request.Context.Operation {
+			t.Fatal("signed use lost bounds or scope")
+		}
+		return use, nil
+	})
+	if err != nil || got.Decision.Action != Allow {
+		t.Fatalf("selected signup with authentic use did not allow: %v", err)
+	}
+	signup, _ := selected.Admit(request.Context.Operation)
+	before, _ := base.Admit(request.Context.Operation)
+	if !slices.Equal(signup.Profile.RequiredSignals, []string{"status", "captcha"}) || !slices.Equal(signup.Profile.Dimensions, before.Profile.Dimensions) || signup.Profile.Phase != before.Profile.Phase || signup.PolicyVersion != before.PolicyVersion || slices.Contains(before.Profile.RequiredSignals, "captcha") {
+		t.Fatal("CAPTCHA selection changed original policy or counter identity")
+	}
+	material := [32]byte{0x31}
+	key, err := NewCounterDigestKey(7, material[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseline string
+	for i, policy := range []Policy{base, selected} {
+		counter, err := NewCounterCoordinator(CounterCoordinatorConfig{Policy: policy, Keys: []CounterDigestKey{key}, Store: counterStoreFunc(func(context.Context, CounterCommand) (CounterResult, error) {
+			t.Fatal("preparing a scope accessed the counter store")
+			return CounterResult{}, nil
+		}), Clock: func() time.Time { return now }, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command, err := counter.Prepare(request.Context, counterSubject(), BeforeCredential)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			baseline = command.Bindings().Fingerprint
+		} else if command.Bindings().Fingerprint != baseline {
+			t.Fatal("enabling CAPTCHA reset the existing signup counter identity")
+		}
+	}
+	request.Context.Operation = "identity.password.signin"
+	got, err = e.Evaluate(ctx, request)
+	if err != nil || got.Decision.Action != Allow {
+		t.Fatalf("signup-only CAPTCHA changed password signin admission: %v", err)
+	}
+}
+
+func TestScopedPasswordSignupCaptchaCannotFallBackToLegacyReader(t *testing.T) {
+	selected, err := testPolicy(t).WithPasswordSignupCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := 0
+	captcha := cleanSource("captcha")
+	read := captcha.Read
+	captcha.Read = func(ctx context.Context, c Context) (Signal, error) {
+		called++
+		return read(ctx, c)
+	}
+	e, err := NewEvaluator(EvaluatorConfig{Policy: selected, Clock: func() time.Time { return testContext().Now }, Timeout: time.Second, Sources: []Source{cleanSource("status"), captcha}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := signupCaptchaRequest()
+	got, err := e.Evaluate(context.Background(), request)
+	if err != nil || got.Decision.Action != Deny || called != 0 {
+		t.Fatal("signup used a legacy CAPTCHA source", err)
+	}
+	request.Context.Operation = "identity.password.signin"
+	got, err = e.Evaluate(context.Background(), request)
+	if err != nil || got.Decision.Action != Allow || called != 1 {
+		t.Fatal("signin lost its selected legacy CAPTCHA source", err)
+	}
+}
+
 func signupCaptchaFlow() FlowContextInput {
 	f := captchaFlowInput()
 	f.Operation = "identity.password.signup"

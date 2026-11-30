@@ -359,6 +359,12 @@ func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request Evalua
 			continue
 		}
 		source := e.state.sources[name]
+		scopedCaptcha := name == "captcha" && c.Operation == passwordSignupCaptchaAction && e.state.policy.state.passwordSignupCaptcha
+		if scopedCaptcha {
+			// The invocation and provider supply their own shorter deadlines.
+			// A generic reader is never authoritative for this selected slot.
+			source = Source{Timeout: e.state.timeout, Expensive: true}
+		}
 		if denied && source.Expensive {
 			signals = append(signals, Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: name, State: SignalSkipped, Trust: ServerVerified})
 			continue
@@ -370,6 +376,8 @@ func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request Evalua
 		var readErr error
 		if name == "captcha" && signupCaptcha != nil {
 			use, readErr = readSignupCaptchaUse(child, c, signupCaptcha)
+		} else if scopedCaptcha {
+			readErr = ErrEvidenceUnavailable
 		} else {
 			signal, readErr = source.Read(child, c)
 		}
