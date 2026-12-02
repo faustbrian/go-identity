@@ -462,11 +462,14 @@ func resetAuthenticationPreparation(p CommandPlan) bool {
 	return phoneResetConsumptionPlan(p) || p.Feature != nil && p.Feature.Operation == credentialResetOperation() && p.Capability != nil && p.CommandCounters == nil
 }
 
-// The consuming magic-link declaration already contains the original verified
-// one-use grant and charged counters. Preparation may generate the prospective
-// session, never introduce or replace its authentication input. The ordinary
-// closed plan codec and native owner still validate the complete envelope.
+// Consuming declarations already contain their original verified one-use grant
+// and admission. Preparation may generate prospective session or access-token
+// material, never introduce or replace its authentication input. The closed
+// plan codec and native owner still validate the complete envelope.
 func consumptionAuthenticationPreparation(p CommandPlan) bool {
+	if p.Feature != nil && p.Feature.Operation == oauthSessionTokenOperation() {
+		return p.Capability != nil && p.Capability.Purpose == "identity.oauth-server.session-token" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
+	}
 	return providerSigninPreparation(p) || resetAuthenticationPreparation(p) || p.Feature != nil && p.Feature.Operation == magicLinkConsumeOperation() && p.Capability != nil && p.Capability.Purpose == "identity.magic-link.consume" && p.Capability.MaxUses == 1 || p.MFACompletion != nil && p.Feature != nil && mfaCompletionOperation(p.Feature.Operation) && p.Capability != nil && p.Capability.Purpose == "identity.mfa.complete" && p.Capability.MaxUses == 1
 }
 

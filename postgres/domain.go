@@ -524,7 +524,7 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 			return err
 		}
 	}
-	if plan.feature != nil && oauthCallbackDenialSelected(plan.feature.Operation) {
+	if plan.feature != nil && (oauthCallbackDenialSelected(plan.feature.Operation) || plan.feature.Operation == oauthSessionTokenOperation()) {
 		if w.state.featureReceipt == nil || w.state.featureReceipt.Operation != plan.feature.Operation {
 			return invalidWork()
 		}

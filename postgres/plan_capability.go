@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 )
@@ -51,6 +52,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case "identity.oauth-server.session-token":
+		if !validOAuthSessionTokenBinding(binding) {
+			return invalidPlan()
+		}
 	case oauthProxyForwardPurpose:
 		if !validOAuthProxyForwardBinding(binding) {
 			return invalidPlan()
@@ -97,6 +102,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	return nil
+}
+
+func validOAuthSessionTokenBinding(b identity.CommandBinding) bool {
+	return b.ValidateFor(oauthSessionTokenOperation()) == nil && b.ActorKind == authorization.SubjectUser && string(b.ActorID) == string(b.UserID)
 }
 
 func encodeCapabilityPlan(p *CapabilityPlan) []byte {

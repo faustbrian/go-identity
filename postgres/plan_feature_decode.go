@@ -15,6 +15,9 @@ func decodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, en
 }
 
 func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte, proofBase bool) (CommandPlan, error) {
+	if !proofBase && binding.OperationID == oauthSessionTokenOperation().OperationID && binding.SchemaID == oauthSessionTokenOperation().SchemaID {
+		return decodeOAuthSessionTokenPlan(binding, fingerprint, encoded)
+	}
 	if !proofBase && binding.OperationID == ssoBreakGlassConsumeID {
 		return decodeSSOBreakGlassConsumePlan(binding, fingerprint, encoded)
 	}

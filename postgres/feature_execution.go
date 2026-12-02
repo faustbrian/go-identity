@@ -65,6 +65,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if plan.Feature != nil && plan.Feature.Operation == oauthSessionTokenOperation() {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || spec.Operation != oauthSessionTokenOperation() || !validOAuthSessionTokenPlan(spec.Binding, plan) {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if oauthProxyRetirementSelected(plan) {
 		if _, ok := decodeOAuthProxyRetirement(command); !ok {
 			return invalidPlan()
@@ -265,7 +273,7 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 // Feature operations with a fixed one-use profile. MFA selects one-use by its
 // validated plan, rather than by operation alone.
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
-	return oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
+	return op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation()
@@ -303,6 +311,12 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if _, ok := feature.contributor.(FeatureExecutionContributor); !ok {
 		return nil, invalidPlan()
+	}
+	if p.Feature.Operation == oauthSessionTokenOperation() {
+		_, final := feature.contributor.(FeatureCommitContributor)
+		if !final || !validOAuthSessionTokenPlan(b, p) {
+			return nil, invalidPlan()
+		}
 	}
 	if p.SignupCaptchaRequired {
 		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
@@ -525,7 +539,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
-		} else if oauthCallbackDenialSelected(p.Feature.Operation) {
+		} else if oauthCallbackDenialSelected(p.Feature.Operation) || p.Feature.Operation == oauthSessionTokenOperation() {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
 				return nil, invalidPlan()
 			}
@@ -933,7 +947,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			if e := c.applySSOBreakGlassConsumption(ctx, w); e != nil {
 				return result, e
 			}
-		} else if oauthCallbackDenialSelected(p.feature.Operation) {
+		} else if oauthCallbackDenialSelected(p.feature.Operation) || p.feature.Operation == oauthSessionTokenOperation() {
 			if e := c.runCapabilityExecution(ctx, w, false); e != nil {
 				return result, e
 			}
