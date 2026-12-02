@@ -34,6 +34,12 @@ func TestReferencePostgresOAuthWorkloadExchangeHTTPS(t *testing.T) {
 }
 
 func proveReferenceOAuthWorkloadExchange(t *testing.T, populated bool) {
+	const (
+		standardGrant       = "urn:ietf:params:oauth:grant-type:token-exchange"
+		standardAccessType  = "urn:ietf:params:oauth:token-type:access_token"
+		privateSessionGrant = "urn:golib:params:oauth:grant-type:session-jwt"
+	)
+
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -198,7 +204,7 @@ func proveReferenceOAuthWorkloadExchange(t *testing.T, populated bool) {
 		return wire
 	}
 	exchangeForm := func(source, scopes string) url.Values {
-		return url.Values{"grant_type": {string(oauth.TokenExchangeGrant)}, "subject_token": {source}, "subject_token_type": {oauth.AccessTokenType}, "requested_token_type": {oauth.AccessTokenType}, "resource": {"https://resource.example"}, "scope": {scopes}}
+		return url.Values{"grant_type": {standardGrant}, "subject_token": {source}, "subject_token_type": {standardAccessType}, "requested_token_type": {standardAccessType}, "resource": {"https://resource.example"}, "scope": {scopes}}
 	}
 	introspect := func(clientID, token string) map[string]json.RawMessage {
 		return call(clientID, "introspect", url.Values{"token": {token}, "token_type_hint": {"access_token"}})
@@ -299,10 +305,14 @@ func proveReferenceOAuthWorkloadExchange(t *testing.T, populated bool) {
 	if err := features.Initialize(ctx); err != nil || !server.Readiness(ctx).Ready {
 		t.Fatal("selected exchange graph not ready after explicit bootstrap", err)
 	}
-	for _, field := range []string{"subject_token", "subject_token_type", "issued_token_type"} {
-		if !bytes.Contains(server.OpenAPI().JSON(), []byte(field)) {
+	selectedDocument := server.OpenAPI().JSON()
+	for _, field := range []string{standardGrant, "subject_token", "subject_token_type", "issued_token_type"} {
+		if !bytes.Contains(selectedDocument, []byte(field)) {
 			t.Fatal("selected exchange omitted its public wire contract", field)
 		}
+	}
+	if bytes.Contains(selectedDocument, []byte(privateSessionGrant)) {
+		t.Fatal("standard exchange advertised the unselected private session grant")
 	}
 	if populated {
 		before = counts()
@@ -317,10 +327,37 @@ func proveReferenceOAuthWorkloadExchange(t *testing.T, populated bool) {
 		serving.Store(server)
 	}
 	root := issue("reference-machine")
+	before = counts()
+	if out := call("reference-machine", "token", url.Values{"grant_type": {privateSessionGrant}}, http.StatusBadRequest); string(out["error"]) != `"unsupported_grant_type"` {
+		t.Fatal("private session grant was not rejected as a distinct unselected grant")
+	}
+	for _, tc := range []struct {
+		name   string
+		field  string
+		values []string
+	}{
+		{"unsupported subject type", "subject_token_type", []string{"urn:ietf:params:oauth:token-type:id_token"}},
+		{"unsupported requested type", "requested_token_type", []string{"urn:ietf:params:oauth:token-type:refresh_token"}},
+		{"duplicate grant selector", "grant_type", []string{standardGrant, "client_credentials"}},
+		{"conflicting target selectors", "audience", []string{"https://resource.example"}},
+		{"unselected actor", "actor_token", []string{"unselected"}},
+	} {
+		form := exchangeForm(root, "workload:read")
+		form[tc.field] = tc.values
+		if out := call("reference-machine", "token", form, http.StatusBadRequest); string(out["error"]) != `"invalid_request"` {
+			t.Fatal("invalid standard exchange did not return the closed request error", tc.name)
+		}
+	}
+	unregistered := exchangeForm(root, "workload:read")
+	unregistered.Set("resource", "https://unregistered.example")
+	call("reference-machine", "token", unregistered, http.StatusBadRequest)
+	if counts() != before {
+		t.Fatal("denied exchange input created a grant, artifact or effect")
+	}
 	childResult := call("reference-machine", "token", exchangeForm(root, "workload:read"))
 	var child string
 	var expires int
-	if len(childResult) != 5 || json.Unmarshal(childResult["access_token"], &child) != nil || child == "" || child == root || string(childResult["token_type"]) != `"Bearer"` || string(childResult["issued_token_type"]) != `"`+oauth.AccessTokenType+`"` || string(childResult["scope"]) != `"workload:read"` || json.Unmarshal(childResult["expires_in"], &expires) != nil || expires < 1 || expires > 30 {
+	if len(childResult) != 5 || json.Unmarshal(childResult["access_token"], &child) != nil || child == "" || child == root || string(childResult["token_type"]) != `"Bearer"` || string(childResult["issued_token_type"]) != `"`+standardAccessType+`"` || string(childResult["scope"]) != `"workload:read"` || json.Unmarshal(childResult["expires_in"], &expires) != nil || expires < 1 || expires > 30 {
 		t.Fatal("RFC8693 result lost narrowed access-only semantics")
 	}
 	active := introspect("reference-machine", child)
@@ -362,11 +399,15 @@ WHERE c.workload_exchange AND NOT p.workload_exchange
 	if err := disabledFeatures.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(disabledServer.OpenAPI().JSON(), []byte(oauth.TokenExchangeGrant)) || bytes.Contains(disabledServer.OpenAPI().JSON(), []byte("subject_token")) || bytes.Contains(disabledServer.OpenAPI().JSON(), []byte("issued_token_type")) {
-		t.Fatal("unselected HTTP exchange advertised the grant")
+	for _, field := range []string{standardGrant, privateSessionGrant, "subject_token", "issued_token_type"} {
+		if bytes.Contains(disabledServer.OpenAPI().JSON(), []byte(field)) {
+			t.Fatal("unselected HTTP exchange advertised the grant", field)
+		}
 	}
 	serving.Store(disabledServer)
-	call("reference-machine", "token", exchangeForm(root, "workload:read"), http.StatusBadRequest)
+	if out := call("reference-machine", "token", exchangeForm(root, "workload:read"), http.StatusBadRequest); string(out["error"]) != `"unsupported_grant_type"` {
+		t.Fatal("disabled standard exchange was not rejected as an unselected grant")
+	}
 	if counts() != before {
 		t.Fatal("unselected HTTP exchange reached native success")
 	}
