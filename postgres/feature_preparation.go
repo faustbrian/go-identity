@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
 )
@@ -367,6 +368,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || p.Feature == nil || p.Feature.Operation != s.Operation || p.Delivery != nil || preparationProtected(p) || p.SubjectType == "" || validateOrganizationInvitationOriginCommand(original, p) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
+	if s.Operation == oauthSessionTokenPrepareOperation() && !validOAuthSessionTokenPreparationPlan(s.Binding, p) {
+		return q, nil, nil, invalidPreparation()
+	}
 	if ssoEnterpriseStartSelected(p) && !validSSOEnterpriseStart(s.Binding, p) {
 		return q, nil, nil, invalidPreparation()
 	}
@@ -455,6 +459,26 @@ func preparationProtected(p CommandPlan) bool {
 	return p.IdentifierAdmission != nil || p.Capability != nil && !consumptionAuthenticationPreparation(p) || p.CapabilityIssuance != nil || p.OTP != nil && p.MFACompletion == nil && !otpFactorPreparation(p) && !phone || p.RiskEvidence != nil && !phone && !phoneResetRequestPreparation(p) || p.CaptchaEvidence != nil || p.CaptchaReplayReservation
 }
 
+// SI-10 prepares only the anti-replay proof for the distinct consuming exchange.
+// It retains privileged admission without consuming another proof, selecting a
+// recipient or introducing a second authentication/generation workflow.
+func validOAuthSessionTokenPreparationPlan(b identity.CommandBinding, p CommandPlan) bool {
+	if p.Feature == nil || p.Feature.Operation != oauthSessionTokenPrepareOperation() ||
+		p.Feature.Contributor != (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) ||
+		b.ValidateFor(oauthSessionTokenPrepareOperation()) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) ||
+		p.SubjectType == "" || p.Lifecycle == nil || p.CommandCounters == nil || p.CommandCounters.PolicyVersion == 0 || p.CommandCounters.Fingerprint == ([32]byte{}) {
+		return false
+	}
+	if p.Capability != nil || p.AccountLinkState != nil || p.IdentifierAdmission != nil || p.OTP != nil || p.RiskEvidence != nil || p.CaptchaEvidence != nil || p.CaptchaReplayReservation ||
+		p.SignupAcceptance || p.SignupCaptchaRequired || p.MagicLinkRequestAcceptance || p.MagicLinkRegistration != nil || p.PasskeyRegistration != nil || p.MFACompletion != nil || p.MFAContinuation != nil ||
+		p.Delivery != nil || p.OrganizationInvitationOrigin != nil || p.SCIMUserUpdate != nil || p.SCIMBulkDenial != 0 || p.APIKeyVerification != nil || p.SSOBreakGlassPolicyVersion != 0 || p.SSOBreakGlassConsumption != nil {
+		return false
+	}
+	i := p.CapabilityIssuance
+	return i == nil || validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && i.Grants[0].Purpose == "identity.oauth-server.session-token" &&
+		i.RegistrationUserID == "" && i.ResetRecipientUserID == "" && i.MagicLinkRecipientUserID == "" && i.MFAContinuationUserID == ""
+}
+
 // Only the original closed reset consumption plan may precede hash generation.
 // It cannot add, replace or renew capability consumption in the final output.
 // The plan codec and registry independently require the exact native owners.
@@ -484,6 +508,10 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if original.Feature != nil && original.Feature.Operation == oauthSessionTokenPrepareOperation() &&
+		(!validOAuthSessionTokenPreparationPlan(b, original) || !validOAuthSessionTokenPreparationPlan(b, final) || final.CapabilityIssuance == nil) {
+		return false
+	}
 	if oauthProxyStartSelected(original) && (!validOAuthProxyStartPlan(b, original) || !validOAuthProxyStartPlan(b, final) || final.CapabilityIssuance == nil) {
 		return false
 	}
@@ -544,7 +572,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		selectedIssuance := final.MFAContinuation != nil || i.RegistrationUserID != "" || i.ResetRecipientUserID != "" || i.MagicLinkRecipientUserID != "" ||
 			validManagedEmailIssuance(b, final) || validOrganizationInvitationIssuance(b, final) || phoneResetRequestPreparation(final) ||
 			validAnonymousUpgradePreparation(b, final) || validOAuthRPInitiation(b, final) || validOAuthProxyStartPlan(b, final) || validOneTapStartPlan(b, final) ||
-			validSSOEnterpriseStart(b, final) || validSSOSAMLLogoutRelayIssuePlan(b, final)
+			validSSOEnterpriseStart(b, final) || validSSOSAMLLogoutRelayIssuePlan(b, final) || validOAuthSessionTokenPreparationPlan(b, final)
 		if !selectedIssuance || !validRegistrationIssuance(b, final) || !validResetRecipientIssuance(b, final) || !validMagicLinkRecipientIssuance(b, final) || !validMFAContinuationIssuance(b, final) {
 			return false
 		}

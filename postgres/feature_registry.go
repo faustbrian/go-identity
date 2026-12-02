@@ -107,6 +107,10 @@ func oauthSessionTokenOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.session-token", SchemaID: "identity.oauth-server.session-token.native-session-access-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+func oauthSessionTokenPrepareOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.session-token-prepare", SchemaID: "identity.oauth-server.session-token-prepare.native-session-access-proof-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
 // Username and phone own their workflows, not another password proof engine. Keep
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
@@ -201,6 +205,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	// only the existing OAuth native participant may compose this OIDC tuple.
 	if op.OperationID == "identity.oauth-server.session-token" {
 		return op == oauthSessionTokenOperation() && d == (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1})
+	}
+	if op.OperationID == "identity.oauth-server.session-token-prepare" {
+		return op == oauthSessionTokenPrepareOperation() && d == (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1})
 	}
 	// Anonymous creation can mutate kernel rows only through the closed owning
 	// seam. A schema alias must not bypass its creation/commit/recovery guards.

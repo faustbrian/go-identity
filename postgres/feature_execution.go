@@ -73,6 +73,13 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return nil
 	}
+	if plan.Feature != nil && plan.Feature.Operation == oauthSessionTokenPrepareOperation() {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || spec.Operation != oauthSessionTokenPrepareOperation() || !validOAuthSessionTokenPreparationPlan(spec.Binding, plan) || plan.CapabilityIssuance == nil {
+			return invalidPlan()
+		}
+	}
 	if oauthProxyRetirementSelected(plan) {
 		if _, ok := decodeOAuthProxyRetirement(command); !ok {
 			return invalidPlan()
@@ -315,6 +322,12 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	if p.Feature.Operation == oauthSessionTokenOperation() {
 		_, final := feature.contributor.(FeatureCommitContributor)
 		if !final || !validOAuthSessionTokenPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if p.Feature.Operation == oauthSessionTokenPrepareOperation() {
+		_, final := feature.contributor.(FeatureCommitContributor)
+		if !final || !validOAuthSessionTokenPreparationPlan(b, p) || preparation && p.CapabilityIssuance != nil || !preparation && p.CapabilityIssuance == nil {
 			return nil, invalidPlan()
 		}
 	}

@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: dc766c02baefab3b9ebd86b897891b9ea505518ea19363e2b1e083183375a514
-// risk/native_operations.json SHA-256: 687b0d255cc0f475124030650cc96a03b5bd3ac6381bee62a569f0ab9a418cd4
+// risk/native_operations.json SHA-256: d0fa66bc005286261c9757bbcd506da059dcd372c461c40410d1a7a8193d666f
 package risk
 
 import "time"
@@ -139,6 +139,7 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.oauth-server.resource-verify":                 DefaultDeny,
 	"identity.oauth-server.revoke":                          Privileged,
 	"identity.oauth-server.session-token":                   Privileged,
+	"identity.oauth-server.session-token-prepare":           Privileged,
 	"identity.oauth-server.token":                           Privileged,
 	"identity.oauth-server.userinfo":                        DefaultDeny,
 	"identity.oauth.callback":                               Authentication,

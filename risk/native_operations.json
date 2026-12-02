@@ -5,6 +5,7 @@
   "identity.apikey.import": "credential_mutation",
   "identity.email.verification-signin": "authentication",
   "identity.oauth-server.continue": "privileged",
+  "identity.oauth-server.session-token-prepare": "privileged",
   "identity.organization.active-set": "privileged",
   "identity.organization.directory-import": "privileged",
   "identity.organization.domain.evidence.apply": "privileged",
