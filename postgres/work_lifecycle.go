@@ -80,7 +80,7 @@ func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan)
 		return nil
 	}
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
-	creating := binding.OperationID == "identity.user.create" || binding.OperationID == "identity.identifier.attach"
+	creating := binding.OperationID == "identity.user.create" || binding.OperationID == "identity.identifier.attach" || binding.OperationID == identity.DirectoryUserImportOperation
 	wrongInitialVersion := creating && plan.BeforeVersion != 0 || !creating && binding.OperationID != "identity.account.link-token" && plan.BeforeVersion == 0
 	if probe.Validate() != nil || plan.EventType == "" || plan.EventType != kernelLifecycleEvent(binding.OperationID) || plan.BeforeVersion == ^uint64(0) || plan.AfterVersion != plan.BeforeVersion+1 || wrongInitialVersion {
 		return invalidLifecycle()
@@ -134,7 +134,7 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 				return w.fail(w.state.ctx, err)
 			}
 		}
-	} else if b.RecordID != "" {
+	} else if b.RecordID != "" && b.OperationID != identity.DirectoryUserImportOperation {
 		target = b.RecordID
 		switch kernelCommandAudit(b.OperationID) {
 		case "identity.account.link", "identity.account.unlink":
@@ -306,6 +306,8 @@ func lifecycleAuditSubjectMatches(w Work, event *StagedLifecycle, record audit.R
 
 func kernelLifecycleEvent(operation string) string {
 	switch kernelCommandAudit(operation) {
+	case identity.DirectoryUserImportOperation:
+		return "identity.directory-user-imported.v1"
 	case "identity.user.create":
 		return "identity.created.v1"
 	case "identity.user.update":

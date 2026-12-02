@@ -25,7 +25,7 @@ type journalResultWire struct {
 }
 
 func encodeJournalResultFailure(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) ([]byte, error) {
-	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
+	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !matchesDirectoryUserImportResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
 		return nil, identity.InvalidInputError{Field: "command_result"}
 	}
 	if !validFeatureFailureResult(q, r, code, class) {
@@ -59,6 +59,18 @@ func matchesResultFeature(q claimRequest, r identity.CommandResult) bool {
 		return r.Feature == nil
 	}
 	return r.Feature != nil && r.Feature.Operation == *q.feature
+}
+
+func matchesDirectoryUserImportResultIntent(q claimRequest, r identity.CommandResult) bool {
+	if r.DirectoryUserImport == nil || q.source == nil {
+		return true
+	}
+	c, ok := q.source.ImportDirectoryUser()
+	if !ok {
+		return false
+	}
+	return r.ExpectedVersion == c.ExpectedUserVersion && r.DirectoryUserImport.SourceVersion == c.Snapshot.SourceVersion &&
+		r.DirectoryUserImport.State == c.Snapshot.State
 }
 
 // Request-bearing admission/replay retains the exact intent, not just its

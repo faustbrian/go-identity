@@ -44,6 +44,24 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 		if err != nil {
 			return claimRequest{}, err
 		}
+	case isDirectoryUserImport(c):
+		s, _ := c.ImportDirectoryUser()
+		binding = s.Binding
+		digest, err := commandSecret(key, "directory-user-import.external-id", []byte(s.Snapshot.ExternalID), 128)
+		if err != nil {
+			return claimRequest{}, err
+		}
+		// The closed constructor binds tenant, canonical user and configured
+		// source exactly to the public scope. Only the external ID is private.
+		payload["external_id"] = cborBytes(digest)
+		payload["source_version"] = cborUint(s.Snapshot.SourceVersion)
+		payload["source_state"] = cborUint(uint64(s.Snapshot.State))
+		payload["expected_user_version"] = cborUint(s.ExpectedUserVersion)
+		payload["global_authority_id"] = cborText(s.Authority.GlobalID)
+		payload["global_authority_version"] = cborUint(s.Authority.GlobalVersion)
+		payload["tenant_authority_version"] = cborUint(s.Authority.TenantVersion)
+		payload["actor_authority_version"] = cborUint(s.Authority.ActorVersion)
+		payload["actor_policy_namespace"] = cborText(s.Authority.ActorPolicyNamespace)
 	case isCreation(c):
 		s, _ := c.CreateUser()
 		binding = s.Binding
@@ -330,6 +348,10 @@ func isUnlink(c identity.Command) bool     { _, ok := c.UnlinkAccount(); return 
 func isIdentifier(c identity.Command) bool { _, ok := c.ChangeIdentifier(); return ok }
 func isPrivacy(c identity.Command) bool    { _, ok := c.RequestPrivacyExport(); return ok }
 func isFeature(c identity.Command) bool    { _, ok := commandFeature(c); return ok }
+func isDirectoryUserImport(c identity.Command) bool {
+	_, ok := c.ImportDirectoryUser()
+	return ok
+}
 
 // Explicit native selection is necessary: the legacy Feature accessor denies
 // password custody so older coordinators cannot silently omit its fingerprint.

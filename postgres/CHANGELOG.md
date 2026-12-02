@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Enable the configured native directory-user importer. It uses the existing
+  PostgreSQL coordinator for current deployment, tenant and actor authority,
+  source ordering, audit, initial lifecycle notification and exact receipt
+  recovery. Mapping updates never reactivate a user or change its version.
+
 - Add opt-in forward-only storage for canonical user directory mappings. The
   mapping keeps exact tenant, source and user ownership; installing it does not
   change existing users, versions, or migration checksums. This schema does

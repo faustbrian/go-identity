@@ -61,7 +61,7 @@ func securityAuditLimits() audit.Limits {
 // feature profiles and typed event construction remain under development.
 func AuditBindingDigest(binding identity.CommandBinding, record audit.Record) ([32]byte, error) {
 	target, kind := string(binding.UserID), "user"
-	if binding.RecordID != "" {
+	if binding.RecordID != "" && binding.OperationID != identity.DirectoryUserImportOperation {
 		target = binding.RecordID
 		if strings.HasPrefix(binding.OperationID, "identity.account.") {
 			kind = "account"
@@ -409,6 +409,8 @@ func auditOutcomeReason(outcome audit.Outcome, reason string) bool {
 
 func kernelAuditAction(s string) bool {
 	switch s {
+	case identity.DirectoryUserImportOperation:
+		return true
 	case "identity.user.create", "identity.user.update", "identity.user.suspend", "identity.user.restore", "identity.user.anonymize", "identity.user.delete", "identity.account.link", "identity.account.unlink", "identity.identifier.add", "identity.identifier.request_verification", "identity.identifier.verify", "identity.identifier.change", "identity.identifier.remove":
 		return true
 	}

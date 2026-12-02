@@ -1,5 +1,27 @@
 # Identity PostgreSQL
 
+## Import a canonical directory user
+
+Install the opt-in directory authority and user import migrations, then
+compose `NewDirectoryUserImportService` with the existing coordinator and
+its native identity, audit and lifecycle owners. Configure one tenant,
+directory source, authenticated service account and canonical user-ID
+validator. The admission and query policies must each explicitly allow
+`identity.directory.user-import` on the exact `identity.user` resource.
+
+Pass the independently verified source snapshot and the original primary
+global, tenant and service-account epochs to `Import`. Use a zero expected
+local version for a new canonical user and the exact local version for an
+existing mapping. This is a trusted native API, not an HTTP endpoint. It
+does not validate source assertions or issue credentials. An existing
+unmapped user is not adopted; an existing live user must be retired through
+its lifecycle owner before the source may be marked tombstoned.
+
+Preserve the exact request for retry. `Recover` reads the original
+scope-authorized receipt; it does not rerun an import or infer success from
+the current mapping. A source-only advance records an audit but does not
+change the local user version or emit another initial lifecycle event.
+
 ## Original SSO Group receipt during SCIM deletion
 
 `Work.SSODirectoryDeletionCommittedGroupChild` is a native adapter seam for
