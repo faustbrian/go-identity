@@ -2,6 +2,7 @@ package sessionhttp
 
 import (
 	"encoding/json"
+	"strconv"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/session"
@@ -20,9 +21,25 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "origin_denied", "denied", "conflict", "in_progress"}}})
 	principal := object([]string{"tenantID", "userID"}, map[string]any{"tenantID": text(256), "userID": text(256)})
 	state := object([]string{"id", "issuedAt", "lastActivityAt", "expiresAt", "absoluteExpiresAt"}, map[string]any{"id": text(256), "issuedAt": date, "lastActivityAt": date, "expiresAt": date, "absoluteExpiresAt": date})
+	verified := map[string]any{"authenticated": map[string]any{"const": true}, "needsRefresh": boolean, "principal": principal, "session": state, "refreshEligibleAt": date}
+	verifiedRequired := []string{"authenticated", "needsRefresh", "principal", "session", "refreshEligibleAt"}
+	if !logout && c.Enrichment != nil {
+		schema := c.Enrichment.Config.Schema
+		fields := make(map[string]any, len(schema.FieldNames))
+		for _, name := range schema.FieldNames {
+			fields[name] = map[string]any{"type": "string", "maxLength": schema.MaxBytes}
+		}
+		verified["enrichment"] = object([]string{"schemaVersion", "values"}, map[string]any{
+			"schemaVersion": map[string]any{"type": "string", "const": strconv.FormatUint(schema.Version, 10)},
+			"values":        object(schema.FieldNames, fields),
+		})
+		if c.Enrichment.Config.FailurePolicy == session.EnrichmentFail {
+			verifiedRequired = append(verifiedRequired, "enrichment")
+		}
+	}
 	readShapes := []any{
 		object([]string{"authenticated", "needsRefresh"}, map[string]any{"authenticated": map[string]any{"const": false}, "needsRefresh": map[string]any{"const": false}}),
-		object([]string{"authenticated", "needsRefresh", "principal", "session", "refreshEligibleAt"}, map[string]any{"authenticated": map[string]any{"const": true}, "needsRefresh": boolean, "principal": principal, "session": state, "refreshEligibleAt": date}),
+		object(verifiedRequired, verified),
 	}
 	if !logout && c.Anonymous != nil {
 		guest := object([]string{"recognized", "principal", "session"}, map[string]any{"recognized": map[string]any{"const": true}, "principal": principal, "session": state})
@@ -34,6 +51,9 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 	}
 	id := "identity.session.get"
 	description := "Exact GET; no body, query, trailers or Idempotency-Key. Credentials are optional: absent/inactive returns unauthenticated metadata. No mutation, cookie emission or authority renewal."
+	if !logout && c.Enrichment != nil {
+		description += " Optional enrichment is display-only, never principal or authorization data, and can be omitted by the selected failure policy."
+	}
 	if !logout && c.Anonymous != nil {
 		description += " Explicit optional guest cookie is recognized only when the permanent cookie is absent. Both selected cookies are singleton. A present permanent credential never falls back to a guest, including inactivity or failure. Guest metadata is distinct, unprivileged and never authenticated-user or refresh authority."
 	}

@@ -1,5 +1,31 @@
 # Session HTTP integration
 
+## Opt-in session display enrichment
+
+Set `GetConfig.Enrichment` to a `GetEnrichmentConfig` containing your
+`session.SessionEnricher` and its `session.EnrichmentConfig`. Only a
+successfully authenticated and rate-admitted `GET /v1/session/get` invokes
+the callback. With schema version 7 and a configured field named
+`label`, the selected response includes:
+
+```json
+{"enrichment":{"schemaVersion":"7","values":{"label":"Member since 2024"}}}
+```
+
+Keep values safe for that session's owner; never project authentication proofs,
+credential material, private policy inputs or fields the caller cannot see.
+Values are untrusted display text, not markup or reusable permission. The
+adapter freezes the schema at construction and caps names and values at 1 KiB
+each. The callback runs synchronously under its configured budget and the
+original session evidence deadline. The handler rechecks that evidence before
+delivery and never caches the display values.
+
+`session.EnrichmentOmit` leaves the field out on ordinary provider errors;
+`session.EnrichmentFail` returns the existing redacted unavailable response.
+Expired authority, cancellation and malformed results never return partial
+enrichment. Disabled, unauthenticated and guest responses omit it, and
+sign-out and refresh do not run the callback.
+
 ## Opt-in cookie refresh
 
 `NewRefreshOperation` adds only `POST /v1/session/refresh`. Use the

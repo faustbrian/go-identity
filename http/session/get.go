@@ -42,6 +42,9 @@ type GetConfig struct {
 	// Anonymous optionally selects the distinct guest cookie/read profile for
 	// GET only. It never grants verified-user admission or changes signout.
 	Anonymous *AnonymousGetConfig
+	// Enrichment optionally projects bounded display data after active session
+	// and rate admission. It never enriches a guest or changes authority.
+	Enrichment *GetEnrichmentConfig
 }
 
 // SessionGetter is the ordinary-read projection seam, not primary authority.
@@ -58,12 +61,13 @@ type SessionGetter interface {
 // appears only in Anonymous, never the verified Principal/Session fields.
 // Sensitive extension/enrichment data is not implicit.
 type GetResponse struct {
-	Authenticated     bool               `json:"authenticated"`
-	Principal         *Principal         `json:"principal,omitempty"`
-	Session           *Session           `json:"session,omitempty"`
-	NeedsRefresh      bool               `json:"needsRefresh"`
-	RefreshEligibleAt *time.Time         `json:"refreshEligibleAt,omitempty"`
-	Anonymous         *AnonymousResponse `json:"anonymous,omitempty"`
+	Authenticated     bool                   `json:"authenticated"`
+	Principal         *Principal             `json:"principal,omitempty"`
+	Session           *Session               `json:"session,omitempty"`
+	NeedsRefresh      bool                   `json:"needsRefresh"`
+	RefreshEligibleAt *time.Time             `json:"refreshEligibleAt,omitempty"`
+	Anonymous         *AnonymousResponse     `json:"anonymous,omitempty"`
+	Enrichment        *GetEnrichmentResponse `json:"enrichment,omitempty"`
 }
 
 // Principal identifies only the admitted owner and exact host-mapped tenant.
@@ -186,6 +190,11 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 	if err != nil {
 		return nil, err
 	}
+	enricher, err := newGetEnricher(c.Enrichment)
+	if err != nil {
+		return nil, err
+	}
+	c.Enrichment = nil // The handler only retains the frozen schema and callback.
 	reject := func(w http.ResponseWriter, _ *http.Request, err error) {
 		failure := getFailure{status: 503, code: "unavailable"}
 		if errors.Is(err, identityhttp.ErrInvalidInput) {
@@ -246,10 +255,17 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
-				state.delivery.sessionVersion = strconv.FormatUint(spec.Version, 10)
 				eligible := state.result.RefreshEligibleAt.UTC()
 				principal := state.principal
 				out = GetResponse{Authenticated: true, Principal: &principal, Session: &Session{ID: spec.SessionID, IssuedAt: spec.IssuedAt.UTC(), LastActivityAt: spec.LastActivityAt.UTC(), ExpiresAt: lifetime.ExpiresAt.UTC(), AbsoluteExpiresAt: lifetime.AbsoluteExpiresAt.UTC()}, NeedsRefresh: state.result.NeedsRefresh, RefreshEligibleAt: &eligible}
+				if enricher != nil {
+					out.Enrichment, err = enricher.project(r.Context(), state.result, c.Now())
+					if err != nil || r.Context().Err() != nil || state.result.ValidateAt(c.Now()) != nil {
+						reject(w, r, identityhttp.ErrUnavailable)
+						return
+					}
+				}
+				state.delivery.sessionVersion = strconv.FormatUint(spec.Version, 10)
 			} else if state.anonymous.Recognized {
 				guest, err := anonymousResponse(state.anonymous, state.anonymousPrincipal, c.Now())
 				if err != nil {
@@ -259,7 +275,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 				out.Anonymous = &guest
 			}
 			body, err := json.Marshal(out)
-			if err != nil {
+			if err != nil || len(body) > maximumSessionGetResponseBytes {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}

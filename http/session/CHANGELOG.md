@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let authenticated session reads opt into an explicitly configured display
+  projection. Keep it separate from principal, session and authority data;
+  leave unselected reads, sign-out and refresh unchanged.
+
 - Add explicit cookie-only session refresh with a current-version
   precondition, exact origin and synchronizer validation, and
   commit-gated replacement cookies. Authenticated session reads include

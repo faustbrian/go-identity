@@ -5,6 +5,8 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
+const maximumSessionGetResponseBytes = 16384
+
 // NewFeature constructs the currently implemented session get/self-signout
 // contribution from real typed owner services, without IO or registration.
 // It requires one consistent explicit GetConfig/SignOutConfig; nil/zero/closed
@@ -44,7 +46,7 @@ func NewFeatureWithMiddleware(c SignOutConfig, middleware []identityhttp.Middlew
 	if c.Transport == session.CredentialCookie {
 		csrf = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 	}
-	read, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/session", OperationID: "identity.session.get", Handler: get, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384})
+	read, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/session", OperationID: "identity.session.get", Handler: get, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: maximumSessionGetResponseBytes})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}

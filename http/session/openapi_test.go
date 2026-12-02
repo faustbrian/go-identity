@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -19,6 +20,63 @@ import (
 	"github.com/faustbrian/go-openapi/v2/parse"
 	"github.com/faustbrian/go-openapi/v2/validate"
 )
+
+type enrichmentDocumentProvider struct{}
+
+func (enrichmentDocumentProvider) Enrich(context.Context, session.Session, session.EnrichmentSchema) (session.Enrichment, error) {
+	return session.Enrichment{Values: []string{"<display>"}}, nil
+}
+
+func TestSessionDocumentDescribesSelectedEnrichment(t *testing.T) {
+	for _, selected := range []bool{false, true} {
+		f := newLogout(t, session.CredentialCookie)
+		if selected {
+			f.config.Enrichment = &sessionhttp.GetEnrichmentConfig{
+				Provider: enrichmentDocumentProvider{},
+				Config: session.EnrichmentConfig{
+					Schema:          session.EnrichmentSchema{Version: 7, FieldNames: []string{"label"}, MaxBytes: 32},
+					MaximumDuration: time.Second, FailurePolicy: session.EnrichmentFail,
+				},
+			}
+		}
+		feature, err := sessionhttp.NewFeature(f.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler, doc, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(doc.JSON()), `"enrichment"`) != selected {
+			t.Fatal("wire document advertised the wrong enrichment selection")
+		}
+		parsed, err := openapi.ParseJSON(t.Context(), bytes.NewReader(doc.JSON()), parse.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := parsed.Raw()
+		for _, key := range []string{"paths", "/v1/session/get", "get", "responses", "200", "content", "application/json", "schema"} {
+			var ok bool
+			node, ok = node.Lookup(key)
+			if !ok {
+				t.Fatal("missing session read success schema")
+			}
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, request(f.fixture, true))
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"enrichment"`) != selected {
+			t.Fatal("session read did not return the selected shape", w.Code)
+		}
+		instance, err := parse.JSON(t.Context(), bytes.NewReader(w.Body.Bytes()), parse.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := validate.SchemaInstance(t.Context(), parsed, node, instance, validate.InstanceOptions{Direction: validate.DirectionResponse})
+		if err != nil || !report.Valid() {
+			t.Fatalf("document rejected actual session read: %v %+v", err, report.Diagnostics())
+		}
+	}
+}
 
 func TestSessionDocumentMatchesActualSelectedWire(t *testing.T) {
 	for _, mode := range []session.CredentialKind{session.CredentialCookie, session.CredentialBearer} {
