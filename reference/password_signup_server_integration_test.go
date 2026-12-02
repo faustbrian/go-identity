@@ -339,6 +339,7 @@ type signupGraphExtensions struct {
 	directoryUserApply          bool
 	directoryMixedApply         bool
 	sessionCache                *referenceSessionCacheProof
+	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionRefresh              bool
 	oauthDevice                 bool
 	oauthDeviceConfidential     bool
@@ -1633,6 +1634,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionCache != nil {
 		extensions.sessionCache.configure(t, &c)
+	}
+	if extensions.sessionEnrichment != nil {
+		extensions.sessionEnrichment.configure(t, &c)
 	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
@@ -3459,6 +3463,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if proof := extensions.sessionCache; proof != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, deps, stores, features, client, network.URL, origin, user, cookies, csrf, fresh)
+		}
+	}
+	if proof := extensions.sessionEnrichment; proof != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proof.prove(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
 	if extensions.sessionRefresh {

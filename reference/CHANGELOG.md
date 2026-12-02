@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into display-only enrichment on authenticated session reads. Preserve
+  the native principal, session validity, refresh and sign-out behavior.
+
 - Select optional native device storage from `go-oauth-server/postgres/device`.
   Use that package's `Config` for `OAuthDeviceConfiguration.Device`; the
   existing device schema and HTTP routes remain unchanged.

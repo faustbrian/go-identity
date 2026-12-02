@@ -29,6 +29,9 @@ type HTTPSessionConfiguration struct {
 	// Refresh explicitly enables the primary-backed browser refresh profile.
 	// Omit it to leave the operation and native rotation history unselected.
 	Refresh *HTTPSessionRefreshConfiguration
+	// Enrichment optionally renders display-only fields on an authenticated
+	// GET. It is not a native session owner, authority source or store.
+	Enrichment *sessionhttp.GetEnrichmentConfig
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -72,6 +75,11 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, invalid
 	}
 	h.TrustedOrigins = slices.Clone(h.TrustedOrigins)
+	if h.Enrichment != nil {
+		display := *h.Enrichment
+		display.Config.Schema.FieldNames = slices.Clone(display.Config.Schema.FieldNames)
+		h.Enrichment = &display
+	}
 	limiter, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{Shared: rate.backend, Namespace: h.RateNamespace, Now: time.Now, Degraded: h.Degraded, MaximumDuration: c.HTTPRate.MaximumDuration, EmergencyMaximumKeys: h.EmergencyMaximumKeys})
 	if err != nil {
 		return nil, invalid
@@ -115,7 +123,11 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	if owner == nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_session"}
 	}
-	c := sessionhttp.SignOutConfig{GetConfig: sessionhttp.GetConfig{Network: network, Sessions: owner.reader, Rate: h.rate, Transport: h.config.Transport, Cookie: owner.config.Cookie, Now: time.Now, MaximumDuration: owner.config.MaximumDuration}, TrustedOrigins: h.config.TrustedOrigins}
+	c := sessionhttp.SignOutConfig{GetConfig: sessionhttp.GetConfig{
+		Network: network, Sessions: owner.reader, Rate: h.rate, Transport: h.config.Transport,
+		Cookie: owner.config.Cookie, Now: time.Now, MaximumDuration: owner.config.MaximumDuration,
+		Enrichment: h.config.Enrichment,
+	}, TrustedOrigins: h.config.TrustedOrigins}
 	if owner.cache != nil {
 		c.ReadOnly, err = f.Sessions()
 		if err != nil {
@@ -186,6 +198,7 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig
 		get.Anonymous = nil
+		get.Enrichment = nil
 		refresh, err := sessionhttp.NewRefreshOperation(sessionhttp.RefreshConfig{
 			GetConfig: get, Executor: selected.executor, Rotation: selected.rotation,
 			CSRFKey: selected.csrfKey, CSRFKeys: selected.csrfKeys, CSRFCookie: selected.csrfCookie,

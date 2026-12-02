@@ -44,6 +44,19 @@ the provider or send a second message. Do not log provider credentials,
 tokens, or request bodies. Unselected signup and signin do not gain a
 CAPTCHA requirement from this profile.
 
+## Opt-in session display enrichment
+
+Set `StoreConfiguration.HTTPSession.Enrichment` to a
+`sessionhttp.GetEnrichmentConfig` to expose selected, versioned display
+fields on authenticated `GET /v1/session/get` responses. Supply a bounded
+`session.SessionEnricher` and its display schema. The callback never replaces
+the native session reader or authorization, and it runs only for an active,
+rate-admitted read. Omitted configuration leaves responses unchanged.
+
+See the [session HTTP contract](../http/session/README.md#opt-in-session-display-enrichment)
+for the response shape, deadlines and omission policy. The callback must obey
+its context and must not return credential or private authorization material.
+
 ## Opt-in browser session refresh
 
 With the native cookie password-login profile selected, set
