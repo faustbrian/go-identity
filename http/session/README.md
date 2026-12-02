@@ -1,5 +1,23 @@
 # Session HTTP integration
 
+## Host-only last-login method hint
+
+Explicitly select `NewLastLoginMethodFeature` with the same notice-gated cookie
+codec used by direct email/password signin. Combine its operations with other
+selected `identity/session` operations as one feature. The feature adds:
+
+- `GET /v1/session/last-method-get`: `{ "method": "password" }` or `{}`.
+- `GET /v1/session/last-method-check?method=password`: `{ "matches": true }`
+  or false. Both reads work before login and describe only the display cookie.
+- `POST /v1/session/last-method-clear`: JSON `{}` with the current primary
+  session cookie, exact Origin, and `X-CSRF-Token`. A successful repeat
+  also returns `{ "cleared": true }` and deletes only the hint cookie.
+
+All three use the shared safe rate policy and return `no-store`. Invalid or
+expired hints do not authenticate and never renew. Clear does not change the
+session, server-side state, or a separately copied hint. The routes and their
+OpenAPI operations do not exist when the feature is not selected.
+
 ## Opt-in session display enrichment
 
 Set `GetConfig.Enrichment` to a `GetEnrichmentConfig` containing your

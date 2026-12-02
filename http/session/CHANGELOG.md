@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select host-local last-login hint read, check and clear routes. Clear uses
+  the current primary session and stored synchronizer, without signing out.
+
 - Let authenticated session reads opt into an explicitly configured display
   projection. Keep it separate from principal, session and authority data;
   leave unselected reads, sign-out and refresh unchanged.
