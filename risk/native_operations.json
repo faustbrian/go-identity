@@ -6,6 +6,7 @@
   "identity.email.verification-signin": "authentication",
   "identity.oauth-server.continue": "privileged",
   "identity.organization.active-set": "privileged",
+  "identity.organization.directory-import": "privileged",
   "identity.organization.domain.evidence.apply": "privileged",
   "identity.organization.domain.evidence.revoke": "privileged",
   "identity.organization.domain.reserve": "privileged",

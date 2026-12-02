@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Give native organization directory import its own privileged counter
+  admission, distinct from ordinary organization creation.
+
 - Require authenticated one-use CAPTCHA evidence for password signup only,
   without changing signin, other risk profiles, or velocity scopes.
 
