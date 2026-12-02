@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind transfer target pre-authentication to its exact HTTPS action and
+  original cookie without accepting a new session lifetime or login intent.
+
 - Prepare a bounded transfer source from original browser password admission
   and bind child lookup digests to the exact target origin and audience.
 
