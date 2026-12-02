@@ -44,6 +44,22 @@ the provider or send a second message. Do not log provider credentials,
 tokens, or request bodies. Unselected signup and signin do not gain a
 CAPTCHA requirement from this profile.
 
+## Opt-in last-login method hint
+
+Select `HTTPSessionConfiguration.LastLoginMethod` with a
+`session.LastLoginMethodCookieCodec` that allows `password`. Use the same
+origin and native cookie policy on the selected email/password signin and
+the primary session HTTP configuration. Select and present the codec's
+versioned notice in your application before enabling collection. This is a
+backend feature; Reference does not render a notice or capture explicit consent.
+
+A newly committed direct signin writes one separate host-local display cookie.
+It can be read or compared before login; an active primary session and its
+original synchronizer can clear it without logging out. See the
+[session HTTP contract](../http/session/README.md#host-only-last-login-method-hint)
+for the three requests. No database or cross-domain profile is selected. Omit
+the codec to leave these routes and cookie unselected.
+
 ## Opt-in session display enrichment
 
 Set `StoreConfiguration.HTTPSession.Enrichment` to a

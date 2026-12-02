@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to a host-only last-login method hint for direct email/password
+  signin. Advisory read/check and authenticated clear share the session graph.
+
 - Opt into display-only enrichment on authenticated session reads. Preserve
   the native principal, session validity, refresh and sign-out behavior.
 

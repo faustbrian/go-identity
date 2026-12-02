@@ -99,6 +99,9 @@ func (s *Server) passwordSigninHTTPConfig(network identityhttp.NetworkConfig, f 
 	native := owner.(composedPasswordSignin)
 	config := passwordhttp.SigninConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
 	config.MFAContinuation = h.mfaContinuation
+	if sessionHTTP := s.state.features.httpSession; sessionHTTP != nil {
+		config.LastLoginMethod = sessionHTTP.config.LastLoginMethod
+	}
 	return &config, nil
 }
 

@@ -340,6 +340,7 @@ type signupGraphExtensions struct {
 	directoryMixedApply         bool
 	sessionCache                *referenceSessionCacheProof
 	sessionEnrichment           *referenceSessionEnrichmentProof
+	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionRefresh              bool
 	oauthDevice                 bool
 	oauthDeviceConfidential     bool
@@ -1638,6 +1639,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionEnrichment != nil {
 		extensions.sessionEnrichment.configure(t, &c)
 	}
+	if extensions.sessionLastLoginMethod != nil {
+		extensions.sessionLastLoginMethod.configure(t, &c)
+	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *directorySCIMStartSource, origin)
@@ -1968,6 +1972,12 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if proof := extensions.sessionLastLoginMethod; proof != nil {
+		proof.document(t, server.OpenAPI().JSON())
+		if proof.enabled {
+			wantOperations += 3
+		}
+	}
 	if seen["identity.session.refresh"] != extensions.sessionRefresh {
 		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
 	}
@@ -3470,6 +3480,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proof.prove(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
+	if proof := extensions.sessionLastLoginMethod; proof != nil {
+		f.config = c
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proof.prove(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf)
+		}
+	}
 	if extensions.sessionRefresh {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, cookies, csrf)
@@ -3610,6 +3626,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 
 func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, recoveryLogin ...bool) {
 	t.Helper()
+	wantSigninCookies := 1
+	if f.config.HTTPSession != nil && f.config.HTTPSession.LastLoginMethod != nil {
+		wantSigninCookies++
+	}
 	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		data, err := json.Marshal(body)
@@ -3792,7 +3812,7 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	loginBody["flowID"] = string(login.FlowID)
 	r, p = invoke("/v1/password/signin", loginBody, "", loginCookies)
 	var signed passwordhttp.SigninResponse
-	if r.StatusCode != 200 || json.Unmarshal(p, &signed) != nil || signed.CommitOutcome != "committed" || signed.SessionID == "" || len(r.Cookies()) != 1 {
+	if r.StatusCode != 200 || json.Unmarshal(p, &signed) != nil || signed.CommitOutcome != "committed" || signed.SessionID == "" || len(r.Cookies()) != wantSigninCookies {
 		t.Fatal("verified registration did not produce usable login", r.StatusCode, signed.CommitOutcome, signed.Error, signed.CommandID != "", signed.SessionID != "")
 	}
 	if f.passwordSigninLocalization {
@@ -3827,7 +3847,7 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 			}
 			response, payload := invoke("/v1/password/signin", body, "", deviceCookies)
 			var login passwordhttp.SigninResponse
-			if response.StatusCode != 200 || json.Unmarshal(payload, &login) != nil || !login.SignedIn || len(response.Cookies()) != 1 {
+			if response.StatusCode != 200 || json.Unmarshal(payload, &login) != nil || !login.SignedIn || len(response.Cookies()) != wantSigninCookies {
 				t.Fatal("fresh genuine login after email authority change", response.StatusCode, login.Error)
 			}
 			return response.Cookies(), response.Header.Get("X-CSRF-Token")

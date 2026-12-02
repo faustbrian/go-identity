@@ -32,6 +32,10 @@ type HTTPSessionConfiguration struct {
 	// Enrichment optionally renders display-only fields on an authenticated
 	// GET. It is not a native session owner, authority source or store.
 	Enrichment *sessionhttp.GetEnrichmentConfig
+	// LastLoginMethod selects the host-only display hint and its read, check
+	// and clear routes. It requires the matching browser email/password
+	// signin and an application that presents the configured notice.
+	LastLoginMethod *session.LastLoginMethodCookieCodec
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -45,8 +49,9 @@ type HTTPSessionRefreshConfiguration struct {
 }
 
 type sessionHTTPState struct {
-	config HTTPSessionConfiguration
-	rate   *identityhttp.SafeRateLimiter
+	config         HTTPSessionConfiguration
+	rate           *identityhttp.SafeRateLimiter
+	lastMethodKeys []session.CSRFKey
 }
 
 func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRateState) (*sessionHTTPState, error) {
@@ -80,11 +85,22 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		display.Config.Schema.FieldNames = slices.Clone(display.Config.Schema.FieldNames)
 		h.Enrichment = &display
 	}
+	var lastMethodKeys []session.CSRFKey
+	if h.LastLoginMethod != nil {
+		if h.Transport != session.CredentialCookie || !h.LastLoginMethod.Allows("password") ||
+			c.HTTPPasswordSignin == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil ||
+			c.PasswordSignin.Native.Issuance.Cookie != owner.config.Cookie ||
+			!slices.Contains(h.TrustedOrigins, identityhttp.Origin(c.PasswordSignin.PreAuth.Origin)) ||
+			len(c.Session.CSRFKeys) == 0 || len(c.Session.CSRFKeys) > 16 {
+			return nil, identity.InvalidInputError{Field: "reference_http_session_last_method"}
+		}
+		lastMethodKeys = slices.Clone(c.Session.CSRFKeys)
+	}
 	limiter, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{Shared: rate.backend, Namespace: h.RateNamespace, Now: time.Now, Degraded: h.Degraded, MaximumDuration: c.HTTPRate.MaximumDuration, EmergencyMaximumKeys: h.EmergencyMaximumKeys})
 	if err != nil {
 		return nil, invalid
 	}
-	return &sessionHTTPState{config: h, rate: limiter}, nil
+	return &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys}, nil
 }
 
 // sessionFeature combines independent native contributions under the one
@@ -208,6 +224,17 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 			return nil, identity.InvalidInputError{Field: "reference_http_session_refresh"}
 		}
 		ops = append(ops, refresh)
+	}
+	if h.config.LastLoginMethod != nil {
+		methods, err := sessionhttp.NewLastLoginMethodFeature(sessionhttp.LastLoginMethodConfig{
+			Network: network, Sessions: owner.reader, Rate: h.rate, Cookie: owner.config.Cookie,
+			Codec: h.config.LastLoginMethod, TrustedOrigins: h.config.TrustedOrigins, CSRFKeys: h.lastMethodKeys,
+			Now: time.Now, MaximumDuration: owner.config.MaximumDuration,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_session_last_method"}
+		}
+		ops = append(ops, methods.Operations()...)
 	}
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)
