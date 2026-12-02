@@ -103,7 +103,7 @@ func composeAPIKey(c StoreConfiguration, pool *postgres.Pool, sessions *sessionS
 	}
 	native := selfOnly
 	if n.OrganizationOwned {
-		native, err = apikeypg.NewOrganizationService(pool, nativeConfig, organizations.repository)
+		native, err = apikeypg.NewOrganizationService(pool, nativeConfig, organizations.repository.CredentialAuthority())
 		if err != nil {
 			return nil, invalid
 		}
