@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select primary-only, origin-bound reads of a transfer child after installing
+  its optional source-link migration. Existing session admission is unchanged.
+
 - Use Authentication v3 proof and assurance types for native issuance and
   admission. Keep v2 bearer handling, stored proof fields and freshness
   decisions unchanged.

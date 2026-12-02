@@ -140,7 +140,11 @@ type primaryStoredRow struct {
 }
 
 func (r *primaryStoredRow) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&r.payload, &r.state, &r.familyState, &r.familyCurrent, &r.expiry, &r.storedTenant, &r.storedID, &r.user, &r.family, &r.version, &r.familyVersion, &r.digestVersion, &r.storedDigest)
+	return row.Scan(r.destinations()...)
+}
+
+func (r *primaryStoredRow) destinations() []any {
+	return []any{&r.payload, &r.state, &r.familyState, &r.familyCurrent, &r.expiry, &r.storedTenant, &r.storedID, &r.user, &r.family, &r.version, &r.familyVersion, &r.digestVersion, &r.storedDigest}
 }
 
 func (r primaryStoredRow) decode(tenant identity.TenantID, id string, digest *session.TokenDigest) (StoredSession, error) {

@@ -119,6 +119,9 @@ func testNativeSessionAuthentication(t *testing.T, ctx context.Context, pool *da
 	if err != nil || !positive.Authenticated || positive.ValidateAt(now) != nil || !positive.ValidUntil().Equal(now.Add(20*time.Second-time.Millisecond)) {
 		t.Fatal("native primary authority denied", err)
 	}
+	t.Run("transferred sibling primary read", func(t *testing.T) {
+		testNativeTransferredSessionRead(t, ctx, pool, config, positive.Session, now)
+	})
 	selected, err := NewSelectedSessionService(pool, SelectedSessionServiceConfig{
 		Repository: config.Repository, Validation: config.Validation,
 		Admission: SelectedSessionAdmissionConfig{

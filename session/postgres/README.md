@@ -1,5 +1,19 @@
 # PostgreSQL session storage
 
+## Origin-bound transfer reader
+
+Install the opt-in `TransferMigrationSource` after the selected session schema
+and before enabling `NewTransferredSessionService`. The forward-only suffix
+creates an empty link table and bounds its foreign-key lock wait to five
+seconds. It neither rewrites nor backfills existing sessions. Disabling the
+reader leaves the additive schema in place; ordinary session lookup is unchanged.
+
+The selected response-only reader checks the child, its exact stored target,
+and the original source/family versions on primary. It reuses the native
+password authority read and never renews the earliest validity. A source change
+or withdrawal denies the child; revoking the child has no effect on the source.
+This module's read selection does not generate or consume transfer proofs.
+
 ## Single-session administrator revocation
 
 Install `AdminRevokeMigrationSource` after the single-session revocation
