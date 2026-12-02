@@ -5,6 +5,16 @@ Go 1.27. Base `identity/http` does not import this optional module.
 
 ## Adoption and API
 
+### Last-login method hint for direct email/password signin
+
+Set `SigninConfig.LastLoginMethod` to an explicitly configured session hint
+codec that allows `password`, after selecting and presenting its notice. A
+fresh successful direct signin sends the hint as a separate host-only
+`Set-Cookie` alongside the original session cookie and synchronizer. Failed,
+challenge-only, replayed and unselected responses never write a hint. It is
+advisory display state, not a credential, and shares the original login's
+admission. The hint is never returned in signin JSON.
+
 ### Localized browser email password-signup errors
 
 Select `NewSignupFeatureWithLocalization(signupConfig, localization)` for

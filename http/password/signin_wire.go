@@ -86,6 +86,10 @@ func signinWireProfileLocalized(c SigninConfig, profile signinProfile, localized
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission; no native work.", "content": map[string]any{"text/plain": plain}}
 	responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Original fresh session, Secure/HttpOnly/host-only/Path=/ and explicit Lax or Strict; never replay or error.", "schema": text(4096)}, "X-CSRF-Token": map[string]any{"description": "Original session-bound synchronizer; never log or place in JSON.", "schema": text(256)}}
+	if profile == emailSigninProfile && c.LastLoginMethod != nil {
+		cookies := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+		cookies["description"] = "Original session cookie and a separate optional host-only last-login method cookie for a fresh direct password commit. The display hint never accompanies a failed, partial or replayed signin. Do not combine the two Set-Cookie fields."
+	}
 	if c.MFAContinuation {
 		responses["200"].(map[string]any)["headers"].(map[string]any)["X-MFA-Token"] = map[string]any{"description": "Reveal-once original continuation proof only for fresh challenge-only commitment; never with session cookie/CSRF.", "schema": text(4096)}
 	}

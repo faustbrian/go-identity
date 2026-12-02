@@ -58,6 +58,10 @@ type SigninConfig struct {
 	// MFAContinuation explicitly permits challenge-only native results. It
 	// does not authenticate a factor or enable a TOTP completion route.
 	MFAContinuation bool
+	// LastLoginMethod optionally records the advisory password hint after a new
+	// direct email-password signin commits and delivers its original cookies.
+	// A selected notice must already have been presented. It is not auth state.
+	LastLoginMethod *session.LastLoginMethodCookieCodec
 }
 
 // Format redacts runtime composition.
@@ -187,6 +191,12 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 	if err != nil || cookie.Name == flowCookie.Name || cookie.Name == "__Host-identity_device" {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if c.LastLoginMethod != nil {
+		hint, err := c.LastLoginMethod.ClearAttributes()
+		if profile != emailSigninProfile || err != nil || hint.Name == cookie.Name || !c.LastLoginMethod.Allows("password") {
+			return nil, identityhttp.ErrInvalidInput
+		}
+	}
 	devices, err := session.NewBrowserDeviceCodec(c.Device)
 	if err != nil {
 		return nil, identityhttp.ErrInvalidInput
@@ -202,7 +212,7 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := signinAttemptFor(r)
-		a.cookie, a.csrf = "", ""
+		a.cookie, a.csrf, a.lastLoginMethod = "", "", ""
 		a.challenge, a.deliveryFresh = "", nil
 		a.out.ChallengeRequired = false
 		a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
@@ -431,12 +441,20 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			cookie, csrf, e := signinDelivery(c, s.request, result, c.Now())
+			now := c.Now()
+			cookie, csrf, e := signinDelivery(c, s.request, result, now)
 			if e != nil || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
 			a.cookie, a.csrf = cookie, csrf
+			if c.LastLoginMethod != nil {
+				// The optional display hint must never undo a committed signin.
+				// Its cookie joins the same protected, cancellation-aware delivery.
+				if hint, err := c.LastLoginMethod.Issue(r.Context(), now, s.facts.TenantID(), s.facts.Origin(), "password"); err == nil {
+					a.lastLoginMethod = hint.String()
+				}
+			}
 			a.out.SignedIn = true
 			writeSigninResponse(w, 200, &a.out)
 		},

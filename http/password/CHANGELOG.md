@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to a host-only last-login method cookie on fresh committed direct
+  email/password signin. Session and synchronizer delivery are unchanged.
+
 - Adopt authentication v3 proof, verification and signin-state contracts while
   retaining v2 bearer credentials. Routes, opt-in composition, wire responses,
   error mapping, original proof age and policy remain unchanged.

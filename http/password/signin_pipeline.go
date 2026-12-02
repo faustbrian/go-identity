@@ -18,14 +18,15 @@ import (
 )
 
 type signinAttempt struct {
-	secret        primitive.Secret
-	out           SigninResponse
-	attempted     bool
-	cookie, csrf  string
-	ctx           context.Context
-	child         capability.Proof
-	challenge     string
-	deliveryFresh func() bool
+	secret          primitive.Secret
+	out             SigninResponse
+	attempted       bool
+	cookie, csrf    string
+	lastLoginMethod string
+	ctx             context.Context
+	child           capability.Proof
+	challenge       string
+	deliveryFresh   func() bool
 }
 type signinAttemptKey struct{}
 
@@ -136,14 +137,14 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.challenge = ""
 	}()
 	r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
-	servePasswordPipelineWithCustody(w, r, p.pipeline, func() (string, string, string) {
+	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody {
 		if a.out.SignedIn && a.ctx != nil && a.ctx.Err() == nil {
-			return a.cookie, a.csrf, ""
+			return passwordResponseCustody{cookie: a.cookie, csrf: a.csrf, lastLoginMethod: a.lastLoginMethod}
 		}
 		if a.out.ChallengeRequired && a.ctx != nil && a.ctx.Err() == nil {
-			return "", "", a.challenge
+			return passwordResponseCustody{challenge: a.challenge}
 		}
-		return "", "", ""
+		return passwordResponseCustody{}
 	}, func(status int) int {
 		if a.out.ChallengeRequired && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
 			a.challenge = ""

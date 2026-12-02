@@ -528,16 +528,20 @@ func servePasswordPipeline(w http.ResponseWriter, r *http.Request, pipeline http
 // commit, their original tuple is frozen; middleware unwind cannot add or replace
 // it. Other password operations retain their unconditional output denial.
 func servePasswordPipelineWithDelivery(w http.ResponseWriter, r *http.Request, pipeline http.Handler, delivery func() (string, string)) {
-	servePasswordPipelineWithCustody(w, r, pipeline, func() (string, string, string) { cookie, csrf := delivery(); return cookie, csrf, "" }, nil)
+	servePasswordPipelineWithCustody(w, r, pipeline, func() passwordResponseCustody {
+		cookie, csrf := delivery()
+		return passwordResponseCustody{cookie: cookie, csrf: csrf}
+	}, nil)
 }
+
+type passwordResponseCustody struct{ cookie, csrf, challenge, lastLoginMethod string }
 
 // Password credential output has one commitment owner. Challenge custody is
 // disjoint from session/CSRF custody; informational output and middleware
 // unwinding cannot inject or replace either frozen tuple.
-func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pipeline http.Handler, delivery func() (string, string, string), beforeCommit func(int) int) {
+func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pipeline http.Handler, delivery func() passwordResponseCustody, beforeCommit func(int) int) {
 	var committed bool
-	var committing bool
-	var deliveredCookie, deliveredCSRF, deliveredChallenge string
+	var delivered passwordResponseCustody
 	protect := func() {
 		for name := range w.Header() {
 			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
@@ -547,13 +551,12 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		cookie, csrf := deliveredCookie, deliveredCSRF
-		challenge := deliveredChallenge
-		if !committed && committing {
-			cookie, csrf, challenge = delivery()
-		}
+		cookie, csrf, challenge := delivered.cookie, delivered.csrf, delivered.challenge
 		if cookie != "" && csrf != "" && challenge == "" {
 			w.Header().Set("Set-Cookie", cookie)
+			if delivered.lastLoginMethod != "" {
+				w.Header().Add("Set-Cookie", delivered.lastLoginMethod)
+			}
 			w.Header().Set("X-CSRF-Token", csrf)
 		}
 		if challenge != "" && cookie == "" && csrf == "" {
@@ -561,17 +564,17 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		}
 	}
 	commit := func(status int) int {
-		if !committed && beforeCommit != nil {
-			status = beforeCommit(status)
-		}
-		committing = true
-		protect()
-		committing = false
 		if !committed {
-			deliveredCookie, deliveredCSRF = w.Header().Get("Set-Cookie"), w.Header().Get("X-CSRF-Token")
-			deliveredChallenge = w.Header().Get("X-MFA-Token")
+			if beforeCommit != nil {
+				status = beforeCommit(status)
+			}
+			delivered = delivery()
+			if status != http.StatusOK {
+				delivered.lastLoginMethod = ""
+			}
 			committed = true
 		}
+		protect()
 		return status
 	}
 	protect()
