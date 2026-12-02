@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the canonical directory-user mapping transition. It preserves the
+  supplied user ID, detects conflicting or stale source snapshots, and never
+  reactivates a terminal mapping. Its result is not user or credential authority.
+
 - Use Authentication v3 for Identity command codes and reauthentication
   proofs, without changing the Authentication v2 bearer inputs or any
   retained command encoding.

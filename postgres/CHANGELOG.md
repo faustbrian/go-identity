@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in forward-only storage for canonical user directory mappings. The
+  mapping keeps exact tenant, source and user ownership; installing it does not
+  change existing users, versions, or migration checksums. This schema does
+  not enable a directory import command by itself.
+
 - Add opt-in storage and protected Work for one terminal managed SCIM User
   PATCH preparation. Erasure leaves the original request identity, command and
   result intact and cannot restore erased input on a retry.
