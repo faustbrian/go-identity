@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the closed directory-user import command and receipt. They bind the
+  configured source and authority expectations, preserve the canonical user
+  ID, and keep source ordering separate from local lifecycle versions.
+
 - Define the canonical directory-user mapping transition. It preserves the
   supplied user ID, detects conflicting or stale source snapshots, and never
   reactivates a terminal mapping. Its result is not user or credential authority.

@@ -166,7 +166,7 @@ func (c Command) validFeatureVariant() bool {
 	if c.feature != nil && c.feature.passwordReset != nil && (c.feature.code != nil || c.feature.preAuthCookie != nil || c.feature.sessionToken != nil || c.feature.passwordHash != nil || c.feature.passwordChange != nil || c.feature.passwordSignin != nil || c.feature.passwordSignup != nil || c.feature.passwordSignupInput != nil) {
 		return false
 	}
-	return c.feature != nil && c.create == nil && c.update == nil && c.profile == nil && c.status == nil && c.unlink == nil && c.link == nil && c.identifier == nil && c.privacy == nil && !(c.feature.preAuthCookie != nil && c.feature.sessionToken != nil) && (c.feature.passwordSignupInput == nil || c.feature.code == nil && c.feature.preAuthCookie == nil && c.feature.sessionToken == nil && c.feature.passwordHash == nil && c.feature.passwordChange == nil && c.feature.passwordSignin == nil && c.feature.passwordSignup == nil)
+	return c.feature != nil && c.directoryUserImport == nil && c.create == nil && c.update == nil && c.profile == nil && c.status == nil && c.unlink == nil && c.link == nil && c.identifier == nil && c.privacy == nil && !(c.feature.preAuthCookie != nil && c.feature.sessionToken != nil) && (c.feature.passwordSignupInput == nil || c.feature.code == nil && c.feature.preAuthCookie == nil && c.feature.sessionToken == nil && c.feature.passwordHash == nil && c.feature.passwordChange == nil && c.feature.passwordSignin == nil && c.feature.passwordSignup == nil)
 }
 
 func cloneFeatureSpec(s FeatureCommandSpec) FeatureCommandSpec {

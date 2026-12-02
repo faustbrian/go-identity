@@ -72,8 +72,9 @@ type CommandBinding struct {
 	SchemaID        string
 	SchemaVersion   uint32
 	CorrelationID   string
-	// RecordID is the exact account/identifier target for kernel record commands,
-	// including every noncommitted receipt; other kernel operations omit it.
+	// RecordID is the exact account/identifier target or directory source for
+	// kernel record commands, including every noncommitted receipt; other kernel
+	// operations omit it. Directory imports never use the external key here.
 	// Feature bindings follow their FeatureOperation.RecordRequirement instead.
 	RecordID string
 	// LinkMode is required only for account-link commands, for every outcome.
@@ -99,20 +100,21 @@ type CreateUserCommand struct {
 // bounded named typed input for exhaustive feature-adapter schema mapping. It
 // grants no generic callback, transaction, receipt or execution authority.
 type Command struct {
-	create            *CreateUserCommand
-	update            *UpdateUserCommand
-	profile           *ProfileUpdateCommand
-	status            *UserStatusCommand
-	unlink            *AccountUnlinkCommand
-	link              *AccountLinkCommand
-	accountCounters   *AccountLinkCounterContext
-	linkPreparation   *accountLinkPreparationState
-	unlinkPreparation *accountUnlinkPreparationState
-	identifier        *IdentifierCommand
-	identifierProof   *capability.Proof
-	feature           *featureCommandState
-	privacy           *PrivacyExportRequestCommand
-	privacyProof      *capability.Proof
+	create              *CreateUserCommand
+	update              *UpdateUserCommand
+	profile             *ProfileUpdateCommand
+	status              *UserStatusCommand
+	unlink              *AccountUnlinkCommand
+	link                *AccountLinkCommand
+	accountCounters     *AccountLinkCounterContext
+	linkPreparation     *accountLinkPreparationState
+	unlinkPreparation   *accountUnlinkPreparationState
+	identifier          *IdentifierCommand
+	identifierProof     *capability.Proof
+	feature             *featureCommandState
+	privacy             *PrivacyExportRequestCommand
+	privacyProof        *capability.Proof
+	directoryUserImport *DirectoryUserImportCommand
 }
 
 // NewUserCreationCommand validates and snapshots a creation's structural input.
@@ -145,7 +147,7 @@ func NewUserCreationCommand(spec CreateUserCommand) (Command, error) {
 // CreateUser returns a private copy and false for an invalid/zero command.
 // Returned contents are for trusted adapters, never diagnostics or snapshots.
 func (c Command) CreateUser() (CreateUserCommand, bool) {
-	if c.create == nil || c.linkPreparation != nil || c.unlinkPreparation != nil || c.update != nil || c.profile != nil || c.status != nil || c.unlink != nil || c.link != nil || c.identifier != nil || c.feature != nil || c.privacy != nil {
+	if c.create == nil || c.linkPreparation != nil || c.unlinkPreparation != nil || c.update != nil || c.profile != nil || c.status != nil || c.unlink != nil || c.link != nil || c.identifier != nil || c.feature != nil || c.privacy != nil || c.directoryUserImport != nil {
 		return CreateUserCommand{}, false
 	}
 	spec := *c.create
@@ -175,6 +177,8 @@ type CommandResult struct {
 	RetryAfter   time.Duration
 	// ExpectedVersion is present only on a committed update receipt; the
 	// immutable result must be exactly one greater. Creation keeps it zero.
+	// Directory import is distinct: existing users retain this exact positive
+	// local version, while first local insertion keeps it zero and returns one.
 	ExpectedVersion uint64
 	// Profile exists only for a committed self-service profile command. Adapters
 	// retain immutable copies; callers must never mutate a receipt concurrently.
@@ -200,6 +204,9 @@ type CommandResult struct {
 	// Cascade is the committed feature owner's pending lifecycle admission.
 	// Nil omission preserves historical receipts. It is not consumer completion.
 	Cascade *LifecycleCascadeAdmission `json:",omitempty"`
+	// DirectoryUserImport is exclusive committed source-mapping metadata, not
+	// authority or a lifecycle transition. Nil preserves historical JSON bytes.
+	DirectoryUserImport *DirectoryUserImportReceipt `json:",omitempty"`
 }
 
 // Validate checks the closed receipt shape, immutable operation binding,
@@ -245,7 +252,7 @@ func validCommandRecordBinding(b CommandBinding) bool {
 	if b.OperationID == "identity.account.link-token" {
 		return validDirectoryID(b.RecordID) && b.LinkMode >= AccountLinkExplicit && b.LinkMode <= AccountLinkAdministrative
 	}
-	if b.OperationID == "identity.account.unlink" || identifierAction(b.OperationID) != 0 {
+	if b.OperationID == "identity.account.unlink" || b.OperationID == DirectoryUserImportOperation || identifierAction(b.OperationID) != 0 {
 		return validDirectoryID(b.RecordID) && b.LinkMode == 0
 	}
 	return b.RecordID == "" && b.LinkMode == 0
@@ -260,6 +267,9 @@ func cloneUpdates(updates []AttributeUpdate) []AttributeUpdate {
 }
 
 func (r CommandResult) valid() bool {
+	if r.DirectoryUserImport != nil || r.Binding.OperationID == DirectoryUserImportOperation {
+		return validDirectoryUserImportResult(r)
+	}
 	if r.Cascade != nil && (r.Feature == nil || r.PrivacyExport != nil) {
 		return false
 	}
