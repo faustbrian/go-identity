@@ -1,4 +1,4 @@
-# Opt-in workload and device OAuth HTTP
+# Opt-in workload, session token, and device OAuth HTTP
 
 Go 1.27 development profile. This optional module connects the public native
 OAuth service to the existing identity HTTP router. It owns transport and
@@ -48,6 +48,24 @@ resource or audience. The native issuer owns scope, lineage and expiry. Only
 exchange responses include `issued_token_type`. The default constructor does
 not accept or advertise the grant. This constructor does not select human,
 API-key, private exchange or device flows.
+
+## First-party session access
+
+Select `base.NewSessionTokenFeature` independently to expose
+`POST /v1/oauth-server/session-token`. Pass the configured session service,
+keyed secret-rate limiter, trusted HTTPS network and exact origin, session
+cookie, clock, and typed callback to the native first-party issuer. Configure
+the route for session-state CSRF with `X-CSRF-Token`, no Referer fallback,
+and no separate CSRF age override.
+
+The browser sends its session cookie, original CSRF token, and one
+`Idempotency-Key`. Its JSON body contains the prepared `proof`,
+`proof_command_id`, and `grant_id`. The native issuer derives tenant, actor,
+audience, and scopes from current server-owned state. A fresh acknowledged
+commit returns the signed bearer; retrying the same committed operation
+returns completion metadata only. An unknown outcome returns no credential.
+This private endpoint is not a grant on `/oauth2/token` and does not enable
+device authorization or mount a UI.
 
 ## Device authorization
 

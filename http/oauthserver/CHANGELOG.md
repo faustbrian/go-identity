@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in first-party session-token issuance over HTTPS. Require the
+  original cookie-bound CSRF token and a keyed request; return the JWT only
+  after a fresh acknowledged native commit.
+
 - Add `http/oauthserver/base` for applications that need the selected workload
   routes without compiling the device implementation. The existing import and
   device constructors remain supported.
