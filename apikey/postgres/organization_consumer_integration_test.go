@@ -240,7 +240,7 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bo
 	if result, err := org.Execute(f.ctx, add); err != nil || result.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine second owner admission", err)
 	}
-	service, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	service, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bo
 			t.Error("organization fault pool cleanup", err)
 		}
 	})
-	faultService, err := apikeypg.NewOrganizationService(faultPool, config, repository)
+	faultService, err := apikeypg.NewOrganizationService(faultPool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bo
 	staleQuery, staleAdmission := *config.Coordinator.QueryPolicy, *config.Coordinator.AdmissionPolicy
 	staleQuery.Authorization, staleAdmission.Authorization = staleConfig.Authorization, staleConfig.Authorization
 	staleConfig.Coordinator.QueryPolicy, staleConfig.Coordinator.AdmissionPolicy = &staleQuery, &staleAdmission
-	staleService, err := apikeypg.NewOrganizationService(f.pool, staleConfig, repository)
+	staleService, err := apikeypg.NewOrganizationService(f.pool, staleConfig, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +557,7 @@ func TestOrganizationKeyNarrowIsAtomicAndCannotExpand(t *testing.T) {
 	if out, err := org.Execute(f.ctx, create); err != nil || out.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine organization creation", err)
 	}
-	service, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	service, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}

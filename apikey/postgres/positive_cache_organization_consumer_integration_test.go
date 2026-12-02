@@ -130,7 +130,7 @@ func setupOrganizationCache(t *testing.T, capacity uint64) organizationCacheFixt
 	query, admission := *config.Coordinator.QueryPolicy, *config.Coordinator.AdmissionPolicy
 	query.Authorization, admission.Authorization = config.Authorization, config.Authorization
 	config.Coordinator.QueryPolicy, config.Coordinator.AdmissionPolicy = &query, &admission
-	primary, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	primary, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestNativeOrganizationPositiveCacheLostCommitAndRequiredEffectRollback(t *t
 			t.Error("exact owned organization fault-pool cleanup", err)
 		}
 	})
-	faultSource, err := apikeypg.NewOrganizationService(pool, f.configuration, f.repository)
+	faultSource, err := apikeypg.NewOrganizationService(pool, f.configuration, f.repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}

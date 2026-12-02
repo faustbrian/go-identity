@@ -11,20 +11,21 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	organization "github.com/faustbrian/go-organization"
-	organizationpg "github.com/faustbrian/go-organization/postgres"
+	"github.com/faustbrian/go-organization/postgres/credentialauthority"
 	database "github.com/faustbrian/go-postgres"
 )
 
 type organizationComposition struct {
-	repository  *organizationpg.Repository
+	repository  *credentialauthority.Repository
 	observation *organization.CredentialAuthorityObservation
 }
 
 // NewOrganizationService explicitly selects the actual native organization
-// authority owner in addition to the existing session/key owners. Install both
-// owners' optional organization-credential migrations before use. The repository
-// and pool remain caller-owned; no domain-store callbacks or worker are created.
-func NewOrganizationService(pool *database.Pool, config ServiceConfig, repository *organizationpg.Repository) (*Service, error) {
+// credential authority in addition to the existing session/key owners. Install
+// both owners' optional organization-credential migrations before use. The
+// repository and pool remain caller-owned; no domain-store callbacks or worker
+// are created.
+func NewOrganizationService(pool *database.Pool, config ServiceConfig, repository *credentialauthority.Repository) (*Service, error) {
 	if repository == nil {
 		return nil, apikey.ErrInvalid
 	}

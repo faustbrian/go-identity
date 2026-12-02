@@ -346,7 +346,7 @@ func TestNativeQuotaOrganizationOwnerIsIndependentOfCreator(t *testing.T) {
 	if out, err := org.Execute(f.ctx, add); err != nil || out.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("real quota owner admission", err)
 	}
-	s, err := apikeypg.NewOrganizationService(f.pool, c, repository)
+	s, err := apikeypg.NewOrganizationService(f.pool, c, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}

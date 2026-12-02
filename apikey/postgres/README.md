@@ -378,11 +378,14 @@ one user or organization owner, with a tenant-scoped organization foreign key.
 The runner must bound DDL lock waits; removing the extension after organization
 issuance is not a safe downgrade.
 
-Select `NewOrganizationService(pool, config, organizationRepository)` using
-the actual native organization repository. Ordinary `NewService` still denies
-organization management and authentication, including original-attempt replay
-and reconciliation. Keep both owners and their pool alive; no worker or
-application domain store is introduced.
+Select `NewOrganizationService(pool, config, authority)` using the actual
+`postgres/credentialauthority.Repository` from `go-organization`. If you already
+have the full organization repository, pass `organizationRepository.CredentialAuthority()`
+instead of the parent repository. Otherwise, construct the narrower repository
+with `credentialauthority.NewRepository` using the current primary pool. Ordinary
+`NewService` still denies organization management and authentication, including
+original-attempt replay and reconciliation. Keep both owners and their pool
+alive; no worker or application domain store is introduced.
 
 Call `CreateOrganization` with an `OrganizationCreateRequest`, a genuine fresh
 human bearer and the exact organization ID. Policy receives the real human and

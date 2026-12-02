@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pass the concrete organization credential authority to `NewOrganizationService`.
+  Existing organization repository callers pass `repository.CredentialAuthority()`.
+  Base consumers no longer compile the full organization PostgreSQL adapter.
+  Authority, freshness, migrations and Work fences are unchanged.
+
 - Compare session proof assurance through Auth v3 while preserving v2 bearer custody.
 
 - Add a fixed-organization/service-actor permission-reduction Store using the

@@ -121,7 +121,7 @@ func authenticatedOrganizationSource(t *testing.T, policies ...func(authorizatio
 	if result, err := org.Execute(f.ctx, add); err != nil || result.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("admit actual second owner", err)
 	}
-	service, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	service, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}

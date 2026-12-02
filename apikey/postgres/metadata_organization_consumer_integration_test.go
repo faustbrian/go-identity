@@ -50,7 +50,7 @@ func TestGenuineMetadataSeparatesOrganizationAndLegacyOwners(t *testing.T) {
 		return nil
 	}
 	config = metadataPolicy(t, config, metadataConsumerPolicy{base: organizationKeyConsumerPolicy{base: &baselineEvaluator{}, org: organization.ID(orgID)}})
-	service, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	service, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestGenuineMetadataSeparatesOrganizationAndLegacyOwners(t *testing.T) {
 	var seen []apikey.KeyID
 	var firstCursor string
 	for page := 0; page < 4; page++ {
-		restarted, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+		restarted, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 		if err != nil {
 			t.Fatal(err)
 		}

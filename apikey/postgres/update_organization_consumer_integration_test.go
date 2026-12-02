@@ -37,7 +37,7 @@ func TestGenuineKeyUpdateOrganizationAndLegacySurviveCreatorRemoval(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := apikeypg.NewOrganizationService(f.pool, config, repository)
+	service, err := apikeypg.NewOrganizationService(f.pool, config, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}
