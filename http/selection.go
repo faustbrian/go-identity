@@ -548,6 +548,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// Private session JWT issuance uses the original stored synchronizer
+		// under the native source-session fences. It has no bearer, origin-only
+		// or independently aged transport token variant.
+		if r.OperationID == "identity.oauth-server.session-token" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Native cookie-only MFA enrollment authenticates the synchronizer
 		// against original session state under mutation fences. It never issues
 		// a separately aged CSRF token or admits an origin-only/bearer fallback.

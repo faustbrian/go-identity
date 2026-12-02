@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require the original stored-session synchronizer for private session JWT
+  route selection. This does not register or enable that HTTP route.
+
 - Admit the exact stored-session synchronizer for opt-in managed SCIM deletion
   without changing its administrator permission, quota, or keyless repeat policy.
 

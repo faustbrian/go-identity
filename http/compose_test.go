@@ -131,6 +131,32 @@ func TestPhoneRemovalStoredSynchronizerContract(t *testing.T) {
 	}
 }
 
+func TestPrivateSessionTokenRequiresStoredSynchronizer(t *testing.T) {
+	c := identityhttp.CanonicalOperationConfig{
+		Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.session-token",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), MaximumSerializedBytes: 16384,
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+	}
+	op, err := identityhttp.NewCanonicalOperation(c)
+	if err != nil || op.Route.Method != http.MethodPost || op.Route.Path != "/v1/oauth-server/session-token" ||
+		op.Route.CSRF != c.CSRF || op.Record.Idempotency != "keyed" || op.Route.RatePolicy != "rate.secret" {
+		t.Fatal("private session JWT route lost the original keyed cookie profile", err)
+	}
+	for _, policy := range []identityhttp.CSRFPolicy{
+		{Mode: identityhttp.CSRFNone},
+		{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-Other-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+		{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: 1, RefererFallback: identityhttp.RefererFallbackDeny},
+	} {
+		bad := c
+		bad.CSRF = policy
+		if _, err := identityhttp.NewCanonicalOperation(bad); err == nil {
+			t.Fatal("alternate synchronizer or origin profile selected private session exchange")
+		}
+	}
+}
+
 func TestAPIKeyManagementSelectsOnlyExplicitBearerKeyedProfile(t *testing.T) {
 	for _, action := range []string{"create", "rotate", "delete", "update"} {
 		t.Run(action, func(t *testing.T) {
