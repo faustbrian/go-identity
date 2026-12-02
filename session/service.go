@@ -416,6 +416,10 @@ func (r GetResult) ValidateAt(now time.Time) error {
 // failure are redacted. Cancellation/deadline preserve identity classifications.
 // No stale fallback, principal elevation, token reveal or refresh occurs.
 func (s *SessionService) Get(ctx context.Context, request GetRequest) (out GetResult, err error) {
+	return s.get(ctx, request, nil)
+}
+
+func (s *SessionService) get(ctx context.Context, request GetRequest, transferred *TransferredSessionService) (out GetResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = GetResult{}, ErrUnavailable
@@ -435,14 +439,24 @@ func (s *SessionService) Get(ctx context.Context, request GetRequest) (out GetRe
 	}
 	lookup := SessionLookup{TenantID: request.TenantID, Digests: make([]TokenDigest, len(s.config.LookupKeys))}
 	for i, key := range s.config.LookupKeys {
-		lookup.Digests[i], err = request.Credential.token.Digest(key, string(request.TenantID))
+		if transferred == nil {
+			lookup.Digests[i], err = request.Credential.token.Digest(key, string(request.TenantID))
+		} else {
+			lookup.Digests[i], err = request.Credential.token.DigestForTransfer(key, string(request.TenantID), transferred.target)
+		}
 		if err != nil {
 			return GetResult{}, ErrInvalidInput
 		}
 	}
 	// Preserve input identity even if the reader mutates its caller-owned slice.
 	expected := append([]TokenDigest(nil), lookup.Digests...)
-	observed, err := s.reader.ObserveSession(bounded, lookup)
+	var observed, source SessionObservation
+	if transferred == nil {
+		observed, err = s.reader.ObserveSession(bounded, lookup)
+	} else {
+		pair, readErr := transferred.reader.ObserveTransferredSession(bounded, TransferredSessionLookup{TenantID: lookup.TenantID, Digests: lookup.Digests, Target: transferred.target})
+		observed, source, err = pair.Child, pair.Source, readErr
+	}
 	if bounded.Err() != nil {
 		return GetResult{}, sessionReadFailure(bounded)
 	}
@@ -485,8 +499,32 @@ func (s *SessionService) Get(ctx context.Context, request GetRequest) (out GetRe
 		return GetResult{}, nil
 	}
 	start, until := observed.ReadStartedAt, observed.ValidUntil
-	if !validTime(start) || !validTime(until) || !until.After(start) || until.After(start.Add(20*time.Second)) || start.After(now.Add(s.config.ClockUncertainty)) {
+	if !validSessionObservationWindow(start, until, now, s.config.ClockUncertainty) {
 		return GetResult{}, ErrUnavailable
+	}
+	if transferred != nil {
+		if !source.Active || ValidateTransferredSession(source.Session, observed.Session, transferred.target, now) != nil {
+			return GetResult{}, nil
+		}
+		parent, _ := source.Session.Bindings() // The exact source and child projections were just validated.
+		if _, err := source.Current.Bindings(); err != nil {
+			return GetResult{}, ErrUnavailable
+		}
+		if parent.Authority.CompareCurrent(source.Current) != nil {
+			return GetResult{}, nil
+		}
+		if !validSessionObservationWindow(source.ReadStartedAt, source.ValidUntil, now, s.config.ClockUncertainty) {
+			return GetResult{}, ErrUnavailable
+		}
+		if source.ValidUntil.Before(until) {
+			until = source.ValidUntil
+		}
+		if source.ReadStartedAt.Before(start) {
+			start = source.ReadStartedAt
+		}
+		if ceiling := start.Add(20 * time.Second); ceiling.Before(until) {
+			until = ceiling
+		}
 	}
 	lifetime, err := observed.Session.Lifetime(now)
 	if err != nil {
@@ -509,6 +547,10 @@ func (s *SessionService) Get(ctx context.Context, request GetRequest) (out GetRe
 	}
 	out = GetResult{Authenticated: true, Session: observed.Session, NeedsRefresh: lifetime.RefreshDue, RefreshEligibleAt: eligible, validity: &sessionAdmission{owner: s, transport: request.Credential.kind, session: observed.Session, refresh: lifetime.RefreshDue, eligible: eligible, acceptedAt: now.UTC(), until: until.UTC()}}
 	return out, nil
+}
+
+func validSessionObservationWindow(start, until, now time.Time, uncertainty time.Duration) bool {
+	return validTime(start) && validTime(until) && until.After(start) && !until.After(start.Add(20*time.Second)) && !start.After(now.Add(uncertainty))
 }
 
 func sessionReadFailure(ctx context.Context) error {

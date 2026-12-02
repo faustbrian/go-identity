@@ -8,6 +8,9 @@
 - Plan and validate a response-only transfer sibling without renewing the
   source's authentication, activity, lifetime or remember policy.
 
+- Admit a transferred response bearer through a separate exact-origin reader
+  while retaining the earliest original source and child validity windows.
+
 - Sign an optional host-only last-login method hint with bounded retention,
   an explicitly selected notice and dedicated keys. It is not authentication.
 

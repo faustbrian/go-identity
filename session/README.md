@@ -17,9 +17,13 @@ cannot be found by the ordinary session service. `PlanTransferredSession`
 builds the same-family sibling record with separate lookup and row authority,
 preserving the source's authentication, timestamps and remember policy.
 `ValidateTransferredSession` checks that preserved record shape at read time.
-These APIs issue no proof and persist no child. Only the native transfer owner may consume
-the proof with the child write, and only the target-specific primary reader may
-admit that child. No target cookie or HTTP route is enabled by these APIs.
+`NewTransferredSessionService` selects a response-bearer reader for one exact
+origin. The native reader must observe both the child and its linked source
+at the same primary boundary. The result retains their earliest original
+validity and cannot be promoted to an ordinary session or cache credential.
+These APIs issue no proof and persist no child. Only the native transfer owner
+may consume the proof with the child write. No target cookie or HTTP route is
+enabled by these APIs.
 
 ## Host-only last-login method hint
 
