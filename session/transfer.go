@@ -141,27 +141,14 @@ func (s *SessionService) PrepareTransferSource(caller GetResult, target SessionT
 	if caller.ValidateAt(now) != nil {
 		return out, ErrUnauthenticated
 	}
-	record, err := caller.Session.Bindings()
+	deadline, err := transferSourceDeadline(caller.Session, target, now)
 	if err != nil {
-		return out, ErrUnauthenticated
-	}
-	authority, err := record.Authority.Bindings()
-	_, continued := caller.Session.CredentialContinuation()
-	proof := record.Authentication.Proof
-	if err != nil || authority.Organization.Present || authority.Passkey.Present || authority.Factor.Present || continued ||
-		record.Authentication.Kind != AuthenticationVerified || proof.Method != "password" || proof.Purpose != "session-issue" || proof.Assurance != authentication.AssuranceSingleFactor {
-		return out, ErrUnauthenticated
-	}
-	lifetime, err := caller.Session.Lifetime(now)
-	if err != nil || !lifetime.Fresh {
-		return out, ErrUnauthenticated
+		return out, err
 	}
 	issued := now.UTC().Truncate(time.Second)
 	expires := issued.Add(transferProofLifetime)
-	for _, limit := range []time.Time{lifetime.ExpiresAt, proof.IssuedAt.Add(transferSourceFresh), proof.IssuedAt.Add(record.Remember.fresh)} {
-		if limit.Before(expires) {
-			expires = limit.UTC().Truncate(time.Second)
-		}
+	if deadline.Before(expires) {
+		expires = deadline.UTC().Truncate(time.Second)
 	}
 	if !now.Before(expires) {
 		return out, ErrUnauthenticated
@@ -169,6 +156,40 @@ func (s *SessionService) PrepareTransferSource(caller GetResult, target SessionT
 	return SessionTransferSource{&sessionTransferSourceState{
 		spec: SessionTransferSourceSpec{Session: caller.Session, Target: target, IssuedAt: issued, ExpiresAt: expires}, source: caller,
 	}}, nil
+}
+
+func transferSourceRecord(source Session, target SessionTransferTarget) (SessionSpec, AuthoritySnapshotSpec, error) {
+	r, err := source.Bindings()
+	if err != nil || target.delivery != TransferResponseOnly || target.audience != r.Audience {
+		return SessionSpec{}, AuthoritySnapshotSpec{}, ErrUnauthenticated
+	}
+	a, err := r.Authority.Bindings()
+	_, continued := source.CredentialContinuation()
+	m := r.Authentication
+	if err != nil || a.Organization.Present || a.Passkey.Present || a.Factor.Present || continued ||
+		m.Kind != AuthenticationVerified || m.Proof.Method != "password" || m.Proof.Purpose != "session-issue" || m.Proof.Assurance != authentication.AssuranceSingleFactor {
+		return SessionSpec{}, AuthoritySnapshotSpec{}, ErrUnauthenticated
+	}
+	return r, a, nil
+}
+
+func transferSourceDeadline(source Session, target SessionTransferTarget, now time.Time) (time.Time, error) {
+	r, _, err := transferSourceRecord(source, target)
+	if err != nil {
+		return time.Time{}, err
+	}
+	lifetime, err := source.Lifetime(now)
+	if err != nil || !lifetime.Fresh {
+		return time.Time{}, ErrUnauthenticated
+	}
+	freshUntil := r.Authentication.Proof.IssuedAt.Add(min(transferSourceFresh, r.Remember.fresh))
+	if !now.Before(freshUntil) {
+		return time.Time{}, ErrUnauthenticated
+	}
+	if lifetime.ExpiresAt.Before(freshUntil) {
+		return lifetime.ExpiresAt, nil
+	}
+	return freshUntil, nil
 }
 
 // Bindings returns an immutable original issuance projection, not a lease.

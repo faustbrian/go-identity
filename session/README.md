@@ -13,8 +13,11 @@ owning transaction.
 
 A child lookup uses `Token.DigestForTransfer`; it binds the tenant, target
 origin, audience and delivery mode under a separate lookup domain. That digest
-cannot be found by the ordinary session service. These APIs do not issue a
-transfer proof or create a child. Only the native transfer owner may consume
+cannot be found by the ordinary session service. `PlanTransferredSession`
+builds the same-family sibling record with separate lookup and row authority,
+preserving the source's authentication, timestamps and remember policy.
+`ValidateTransferredSession` checks that preserved record shape at read time.
+These APIs issue no proof and persist no child. Only the native transfer owner may consume
 the proof with the child write, and only the target-specific primary reader may
 admit that child. No target cookie or HTTP route is enabled by these APIs.
 

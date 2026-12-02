@@ -5,6 +5,9 @@
 - Prepare a bounded transfer source from original browser password admission
   and bind child lookup digests to the exact target origin and audience.
 
+- Plan and validate a response-only transfer sibling without renewing the
+  source's authentication, activity, lifetime or remember policy.
+
 - Sign an optional host-only last-login method hint with bounded retention,
   an explicitly selected notice and dedicated keys. It is not authentication.
 
