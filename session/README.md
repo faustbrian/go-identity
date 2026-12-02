@@ -1,5 +1,19 @@
 # Session
 
+## Host-only last-login method hint
+
+`NewLastLoginMethodCookieCodec` is optional and requires a selected notice,
+dedicated versioned keys and allowed method identifiers. It signs only a
+bounded display hint and its original validity times, bound to the exact HTTPS
+origin, tenant and notice revision. Issue only after the signin owner confirms
+a new successful commit; never issue on a failed attempt, a challenge, a
+refresh or a replay. Reading does not renew retention or authenticate anyone.
+
+The host-only HttpOnly cookie defaults to 90 days. `ClearAttributes` deletes
+that cookie in the current browser without changing the session. This profile
+stores nothing server-side and does not revoke a copied hint. It does not
+implement consent, cross-domain sharing, or the database profile.
+
 ## Browser-readable synchronizer delivery
 
 `NewCSRFCookiePolicy` is separate from the HttpOnly authentication-cookie policy.

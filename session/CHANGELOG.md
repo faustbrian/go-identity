@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sign an optional host-only last-login method hint with bounded retention,
+  an explicitly selected notice and dedicated keys. It is not authentication.
+
 - Construct session proofs, assurance values and issuance authorities with
   `go-authentication/v3`. Existing v2 bearer credentials keep their type;
   stored proof fields and session encodings are unchanged.
