@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the active-session stored synchronizer for browser-local last-method
+  clear. This does not select the route or change the read profiles.
+
 - Require the original stored-session synchronizer for private session JWT
   route selection. This does not register or enable that HTTP route.
 

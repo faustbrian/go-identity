@@ -477,6 +477,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Browser-local last-method clear may use the current primary session's
+		// stored synchronizer, without a separate age bound or an origin-only
+		// fallback. Its read and middleware operations keep canonical policy.
+		if r.OperationID == "identity.session.last-method-clear" && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		// Only stop uses the distinct child grant. These native impersonation
 		// operations validate a stored synchronizer without header-age fallback.
 		if (r.OperationID == "identity.impersonation.start" || r.OperationID == "identity.impersonation.stop" ||
