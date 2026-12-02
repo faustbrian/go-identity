@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare a bounded transfer source from original browser password admission
+  and bind child lookup digests to the exact target origin and audience.
+
 - Sign an optional host-only last-login method hint with bounded retention,
   an explicitly selected notice and dedicated keys. It is not authentication.
 

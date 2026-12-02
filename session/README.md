@@ -1,5 +1,23 @@
 # Session
 
+## Origin-bound transfer preparation
+
+Select an exact HTTPS origin, service audience and delivery mode with
+`NewSessionTransferTarget`. `SessionService.PrepareTransferSource` accepts the
+original admission for a fresh, directly authenticated browser password
+session in the same service audience. It caps the one-use transfer proof at
+three minutes, the source session expiry, or the end of the source's original
+authentication freshness, whichever comes first. The original authority read
+still has its own earlier validity deadline and must be checked again in the
+owning transaction.
+
+A child lookup uses `Token.DigestForTransfer`; it binds the tenant, target
+origin, audience and delivery mode under a separate lookup domain. That digest
+cannot be found by the ordinary session service. These APIs do not issue a
+transfer proof or create a child. Only the native transfer owner may consume
+the proof with the child write, and only the target-specific primary reader may
+admit that child. No target cookie or HTTP route is enabled by these APIs.
+
 ## Host-only last-login method hint
 
 `NewLastLoginMethodCookieCodec` is optional and requires a selected notice,
