@@ -28,13 +28,15 @@ import (
 	"github.com/faustbrian/go-oauth-server/device"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
 	devicepg "github.com/faustbrian/go-oauth-server/postgres/device"
+	password "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
 const referenceDeviceClient = "reference-device"
+const referenceConfidentialDeviceClient = "reference-confidential-device"
 
-// Only this registered client and the authenticated user's own mutation are
+// Only these registered clients and the authenticated user's own mutation are
 // admitted. The native service still owns current client and human authority.
 type referenceDevicePolicy struct{}
 
@@ -47,7 +49,7 @@ func (referenceDevicePolicy) Decide(ctx context.Context, c authorization.Decisio
 		switch r.Action {
 		case "identity.oauth-server.device-authorize", "identity.oauth-server.device-authorize.recover", "identity.oauth-server.device-token", "identity.oauth-server.device-token.recover":
 			_, err := identity.ParseCommandID(string(r.Resource.ID))
-			if r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == referenceDeviceClient && r.Resource.Type == "identity.anonymous-flow" && err == nil {
+			if r.Subject.Kind == authorization.SubjectServiceAccount && (r.Subject.ID == referenceDeviceClient || r.Subject.ID == referenceConfidentialDeviceClient) && r.Resource.Type == "identity.anonymous-flow" && err == nil {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		case "identity.oauth-server.device-approve", "identity.oauth-server.device-approve.recover", "identity.oauth-server.device-deny", "identity.oauth-server.device-deny.recover":
@@ -116,6 +118,38 @@ func configureReferenceDevice(t *testing.T, c *reference.StoreConfiguration, ori
 
 func TestReferencePostgresOAuthDeviceHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthDevice: true})
+}
+
+func TestReferencePostgresOAuthDeviceConfidentialHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthDevice: true, oauthDeviceConfidential: true})
+}
+
+func configureReferenceConfidentialDevice(t *testing.T, c *reference.StoreConfiguration) string {
+	t.Helper()
+	client := c.OAuthDevice.Protocol.Clients[0]
+	client.ID = referenceConfidentialDeviceClient
+	client.Public = false
+	client.AuthenticationMethod = "client_secret_basic"
+	token, err := oauth.NewToken()
+	if err != nil {
+		t.Fatal("confidential device fixture entropy unavailable")
+	}
+	wire, err := token.Reveal()
+	if err != nil {
+		t.Fatal("confidential device fixture secret unavailable")
+	}
+	secret, err := password.NewSecret([]byte(wire))
+	if err != nil {
+		t.Fatal("confidential device fixture secret rejected")
+	}
+	verifier, err := oauth.NewClientSecretVerifier(client.ID, client.Version, secret)
+	secret.Destroy()
+	if err != nil {
+		t.Fatal("confidential device fixture verifier rejected")
+	}
+	c.OAuthDevice.Protocol.Clients = append(c.OAuthDevice.Protocol.Clients, client)
+	c.OAuthDevice.Protocol.ClientSecrets = append(c.OAuthDevice.Protocol.ClientSecrets, verifier)
+	return wire
 }
 
 func TestReferencePostgresOAuthDeviceResumesInstalledBase(t *testing.T) {
@@ -364,4 +398,135 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		}
 	}
 	requireError(poll(approved, 400), "access_denied")
+}
+
+func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string) {
+	t.Helper()
+	if len(cookies) != 1 || len(csrf) != 43 || len(clientSecret) != 43 {
+		t.Fatal("confidential device requires genuine browser and configured secret custody")
+	}
+	call := func(method, path, contentType, body, secret string, browserCookies []*http.Cookie, status int) map[string]json.RawMessage {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != "" {
+			r.Header.Set("Content-Type", contentType)
+		}
+		if secret != "" {
+			r.SetBasicAuth(url.QueryEscape(referenceConfidentialDeviceClient), url.QueryEscape(secret))
+		}
+		if len(browserCookies) != 0 {
+			if method == http.MethodPost {
+				r.Header.Set("Origin", origin)
+				r.Header.Set("X-CSRF-Token", csrf)
+			}
+			for _, cookie := range browserCookies {
+				r.AddCookie(cookie)
+			}
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("actual confidential device HTTPS request failed")
+		}
+		defer response.Body.Close()
+		wire, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if err != nil || len(wire) > 16384 || response.StatusCode != status {
+			t.Fatal("confidential device HTTPS status or bounded body", method, strings.Split(path, "?")[0], response.StatusCode, "expected", status)
+		}
+		if response.Header.Get("Cache-Control") != "no-store" || len(response.Cookies()) != 0 || strings.Contains(string(wire), clientSecret) {
+			t.Fatal("confidential device changed browser custody, cache policy or secret redaction")
+		}
+		if status == http.StatusUnauthorized && response.Header.Get("WWW-Authenticate") != `Basic realm="oauth2"` {
+			t.Fatal("confidential device authentication denial lost Basic challenge")
+		}
+		var out map[string]json.RawMessage
+		if json.Unmarshal(wire, &out) != nil {
+			t.Fatal("invalid confidential device JSON response")
+		}
+		if status != http.StatusOK && (len(out) != 1 || out["error"] == nil) {
+			t.Fatal("confidential device denial disclosed a bearer or private metadata")
+		}
+		return out
+	}
+	text := func(out map[string]json.RawMessage, key string) string {
+		t.Helper()
+		var value string
+		if json.Unmarshal(out[key], &value) != nil || value == "" {
+			t.Fatal("confidential device response missing text field", key)
+		}
+		return value
+	}
+	requireError := func(out map[string]json.RawMessage, want string) {
+		t.Helper()
+		if text(out, "error") != want {
+			t.Fatal("unexpected confidential device protocol error", "expected", want)
+		}
+	}
+	wrongSecret := "A" + clientSecret[1:]
+	if wrongSecret == clientSecret {
+		wrongSecret = "B" + clientSecret[1:]
+	}
+	formType := "application/x-www-form-urlencoded"
+	authorization := url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}
+	missingAuthorization := url.Values{"client_id": {referenceConfidentialDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
+	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, missingAuthorization.Encode(), "", nil, 401), "invalid_client")
+	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), wrongSecret, nil, 401), "invalid_client")
+	issued := call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), clientSecret, nil, 200)
+	deviceCode, userCode := text(issued, "device_code"), text(issued, "user_code")
+	decoded, err := base64.RawURLEncoding.DecodeString(deviceCode)
+	var interval, lifetime int
+	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != deviceCode || len(issued) != 6 || len(userCode) != 9 || userCode[4] != '-' {
+		t.Fatal("confidential device issuance lost canonical codes or closed response shape")
+	}
+	if text(issued, "verification_uri") != origin+"/device" || text(issued, "verification_uri_complete") != origin+"/device?"+(url.Values{"user_code": {userCode}}).Encode() || json.Unmarshal(issued["interval"], &interval) != nil || interval != 5 || json.Unmarshal(issued["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
+		t.Fatal("confidential device issuance changed URI, lifetime or poll interval")
+	}
+	pollAt := time.Now().Add(time.Duration(interval) * time.Second)
+	poll := url.Values{"grant_type": {device.GrantType}, "device_code": {deviceCode}}
+	missingPoll := url.Values{"client_id": {referenceConfidentialDeviceClient}, "grant_type": {device.GrantType}, "device_code": {deviceCode}}
+	requireError(call(http.MethodPost, "/oauth2/token", formType, missingPoll.Encode(), "", nil, 401), "invalid_client")
+	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), wrongSecret, nil, 401), "invalid_client")
+	inspectPath := "/v1/oauth-server/device-inspect?" + (url.Values{"user_code": {strings.ToLower(userCode)}}).Encode()
+	prompt := call(http.MethodGet, inspectPath, "", "", "", cookies, 200)
+	var scopes, resources []string
+	var expires time.Time
+	if len(prompt) != 5 || text(prompt, "canonical_user_code") != userCode || text(prompt, "client_display_name") != referenceConfidentialDeviceClient || json.Unmarshal(prompt["scopes"], &scopes) != nil || !slices.Equal(scopes, []string{"identity:read"}) || json.Unmarshal(prompt["resources"], &resources) != nil || !slices.Equal(resources, []string{"https://resource.example"}) || json.Unmarshal(prompt["expires_at"], &expires) != nil || !expires.After(pollAt) {
+		t.Fatal("genuine browser inspection lost confidential client or grant binding")
+	}
+	approval, err := json.Marshal(map[string]string{"user_code": userCode, "confirmed_user_code": userCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := call(http.MethodPost, "/v1/oauth-server/device-approve", "application/json", string(approval), "", cookies, 200)
+	if len(approved) != 2 || text(approved, "state") != "approved" {
+		t.Fatal("genuine browser did not approve the confidential device")
+	}
+	timer := time.NewTimer(time.Until(pollAt))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		t.Fatal("confidential device journey expired before advertised poll interval")
+	case <-timer.C:
+	}
+	// Invalid credentials must still deny after approval, without consuming
+	// the grant the correctly authenticated device is about to exchange.
+	requireError(call(http.MethodPost, "/oauth2/token", formType, missingPoll.Encode(), "", nil, 401), "invalid_client")
+	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), wrongSecret, nil, 401), "invalid_client")
+	tokens := call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), clientSecret, nil, 200)
+	if len(tokens) != 5 || text(tokens, "token_type") != "Bearer" || text(tokens, "scope") != "identity:read" || json.Unmarshal(tokens["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
+		t.Fatal("approved confidential device did not issue bounded native tokens")
+	}
+	accessToken, refreshToken := text(tokens, "access_token"), text(tokens, "refresh_token")
+	for _, bearer := range []string{accessToken, refreshToken} {
+		decoded, err := base64.RawURLEncoding.DecodeString(bearer)
+		if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != bearer || bearer == deviceCode || bearer == csrf || bearer == clientSecret {
+			t.Fatal("confidential device token lost canonical or separate custody")
+		}
+	}
+	if accessToken == refreshToken {
+		t.Fatal("confidential device access and refresh custody were not distinct")
+	}
+	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), clientSecret, nil, 400), "access_denied")
 }

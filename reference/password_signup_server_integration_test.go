@@ -341,6 +341,7 @@ type signupGraphExtensions struct {
 	sessionCache                *referenceSessionCacheProof
 	sessionRefresh              bool
 	oauthDevice                 bool
+	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
 	enterpriseOIDC              bool
 	enterpriseOIDCRoles         bool
@@ -909,8 +910,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
 	}
+	var oauthDeviceSecret string
 	if extensions.oauthDevice {
 		configureReferenceDevice(t, &c, origin)
+		if extensions.oauthDeviceConfidential {
+			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
+		}
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
 	var enterpriseLogoutRequests *atomic.Int32
@@ -3466,7 +3471,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if !readSession(cookies) {
 				t.Fatal("device browser lacks a genuine active password session")
 			}
-			proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf)
+			if extensions.oauthDeviceConfidential {
+				proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
+			} else {
+				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf)
+			}
 		}
 	}
 	if extensions.adminSessionListHTTP {
