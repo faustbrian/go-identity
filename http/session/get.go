@@ -45,6 +45,10 @@ type GetConfig struct {
 	// Enrichment optionally projects bounded display data after active session
 	// and rate admission. It never enriches a guest or changes authority.
 	Enrichment *GetEnrichmentConfig
+	// Transferred optionally reserves one exact HTTPS target for transfer-only
+	// bearer admission. Other hosts retain the original ordinary read profile.
+	// Target reads never use its ordinary reader, cache, guest or enrichment.
+	Transferred *TransferredGetSelection
 }
 
 // SessionGetter is the ordinary-read projection seam, not primary authority.
@@ -182,6 +186,11 @@ func (e getFailure) Error() string { return "sessionhttp: " + e.code }
 // JSON media type and no Set-Cookie. Hooks own their bounded JSON denial body.
 // Constructor validation performs no owner reads or rate admission.
 func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	transfer := c.Transferred
+	c.Transferred = nil
+	if transfer != nil && (len(middleware) != 0 || c.Transport != session.CredentialCookie) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	if c.Anonymous != nil {
 		selected := *c.Anonymous
 		c.Anonymous = &selected
@@ -288,11 +297,15 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 	if err != nil {
 		return nil, err
 	}
-	return &protectedPipeline{pipeline: handler, serve: func(handler http.Handler, w http.ResponseWriter, r *http.Request) {
+	ordinary := &protectedPipeline{pipeline: handler, serve: func(handler http.Handler, w http.ResponseWriter, r *http.Request) {
 		delivery := &readDelivery{}
 		r = r.WithContext(context.WithValue(r.Context(), readDeliveryKey{}, delivery))
 		serveSessionCookiesChecked(handler, w, r, func() []string { return nil }, delivery)
-	}}, nil
+	}}
+	if transfer != nil {
+		return withTransferredTarget(ordinary, c, *transfer)
+	}
+	return ordinary, nil
 }
 
 // Session reads and protected metadata acquire exactly the same original

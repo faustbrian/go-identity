@@ -131,6 +131,41 @@ func TestPreAuthHTTPTransferTargetRequiresExactOrigin(t *testing.T) {
 	}
 }
 
+func TestPreAuthHTTPTransferTargetOnDistinctHost(t *testing.T) {
+	c, _, _ := preAuthHTTPFixture(t)
+	target := c
+	target.Origin = "https://transfer-target.example"
+	c.Network.TenantHosts = append(c.Network.TenantHosts, identityhttp.TenantHost{Host: "transfer-target.example", TenantID: "tenant-a"})
+	method, owner, executor := transferTargetPreAuthHTTPMethod(t, target)
+	method.Origin = target.Origin
+	c.Methods = []sessionhttp.PreAuthMethod{method}
+	h, err := sessionhttp.NewPreAuthHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		host, origin, body string
+		want               int
+	}{
+		{"transfer-target.example", string(target.Origin), `{"method":"transfer-target"}`, 200},
+		{"tenant.example", string(c.Origin), `{"method":"transfer-target"}`, 403},
+		{"transfer-target.example", string(target.Origin), `{}`, 403},
+		{"transfer-target.example", string(c.Origin), `{"method":"transfer-target"}`, 403},
+	} {
+		r := preAuthHTTPRequest(tc.body)
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want || tc.want != 200 && len(w.Result().Cookies()) != 0 {
+			t.Fatal("target profile did not stay on its host", tc.want, w.Code)
+		}
+	}
+	if owner.prepares.Load() != 1 || executor.calls.Load() != 1 {
+		t.Fatal("wrong host, origin or purpose reached native issuance")
+	}
+}
+
 func TestPreAuthHTTPTransferTargetDisabledSelectionIsNotAdvertised(t *testing.T) {
 	c, owner, executor := preAuthHTTPFixture(t)
 	feature, err := sessionhttp.NewPreAuthFeature(c)

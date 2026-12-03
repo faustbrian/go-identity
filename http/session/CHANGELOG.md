@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt in to a fixed source and target HTTPS session transfer. Generate a
+  proof from the current browser session and synchronizer; redeem it at the
+  original target with its flow cookie. Only the first acknowledged commit
+  discloses a response-only bearer. A separate target read never falls back
+  to ordinary session, guest or cached admission.
+
 - Opt in to opening a transfer target browser flow through the existing
   pre-auth route. Login options are rejected by both HTTP and OpenAPI for
   this profile; opening the flow does not transfer a session.

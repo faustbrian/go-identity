@@ -45,6 +45,9 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 		guest := object([]string{"recognized", "principal", "session"}, map[string]any{"recognized": map[string]any{"const": true}, "principal": principal, "session": state})
 		readShapes = append(readShapes, object([]string{"authenticated", "needsRefresh", "anonymous"}, map[string]any{"authenticated": map[string]any{"const": false}, "needsRefresh": map[string]any{"const": false}, "anonymous": guest}))
 	}
+	if !logout && c.Transferred != nil {
+		readShapes = append(readShapes, object([]string{"authenticated", "needsRefresh", "principal", "session"}, map[string]any{"authenticated": map[string]any{"const": true}, "needsRefresh": map[string]any{"const": false}, "principal": principal, "session": state}))
+	}
 	success := any(map[string]any{"oneOf": readShapes})
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "Credential-free JSON. Cache-Control: no-store; X-Content-Type-Options: nosniff.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
@@ -56,6 +59,9 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 	}
 	if !logout && c.Anonymous != nil {
 		description += " Explicit optional guest cookie is recognized only when the permanent cookie is absent. Both selected cookies are singleton. A present permanent credential never falls back to a guest, including inactivity or failure. Guest metadata is distinct, unprivileged and never authenticated-user or refresh authority."
+	}
+	if !logout && c.Transferred != nil {
+		description += " At the configured transfer target, only a transferred bearer may authenticate; ordinary, guest and cached reads are not fallback. This read never advertises refresh or enrichment."
 	}
 	statuses := []string{"400", "404", "405", "421", "429", "503"}
 	if logout {
@@ -131,8 +137,13 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 			data, _ = json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": guest.Name, "description": "Explicit optional unprivileged guest cookie, used only if the permanent cookie is absent. Never verified-user admission or fallback after permanent validation."})
 			wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: "AnonymousSessionCookie", Definition: data})
 			definition["security"] = []any{map[string]any{}, map[string]any{schemeName: []string{}}, map[string]any{"AnonymousSessionCookie": []string{}}}
-			wire.Definition, _ = json.Marshal(definition)
 		}
+		if c.Transferred != nil {
+			data, _ = json.Marshal(map[string]any{"type": "http", "scheme": "bearer", "description": "Transfer-only bearer, admitted only at its configured target HTTPS origin."})
+			wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: "TransferredSessionBearer", Definition: data})
+			definition["security"] = append(definition["security"].([]any), map[string]any{"TransferredSessionBearer": []string{}})
+		}
+		wire.Definition, _ = json.Marshal(definition)
 	}
 	return wire
 }

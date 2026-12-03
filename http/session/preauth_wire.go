@@ -123,6 +123,12 @@ func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuth
 	}
 	if transferSelected {
 		definition["description"] = definition["description"].(string) + " A selected transfer target opens only its original HTTPS browser flow, with no identifier or remember input. It neither consumes a transfer proof nor issues a user session."
+		for _, method := range methods {
+			if method.Origin != "" && method.Purpose == session.PreAuthSessionTransfer {
+				definition["description"] = definition["description"].(string) + " The configured distinct target host accepts only the transfer-target method; it emits no login or device cookie."
+				break
+			}
+		}
 	}
 	data, _ := json.Marshal(definition)
 	return &identityhttp.WireOperation{Definition: data}

@@ -87,6 +87,10 @@ type PreAuthMethod struct {
 	// option. Phone recovery requires a target binder. A transfer target has no
 	// target binder or redirect. Both carry zero Remember.
 	Purpose session.PreAuthPurpose
+	// Origin may select a distinct configured HTTPS host only for the one
+	// named transfer-target profile. That host accepts only this profile; its
+	// flow cookie is never issued at or borrowed from the login host.
+	Origin identityhttp.Origin
 	// IdentifierBinder requires identifier only when this exact method is
 	// selected. Phone/password initiation requires this owner; other methods
 	// retain their explicitly unbound compatibility profile when it is nil.
@@ -263,12 +267,12 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	base := PreAuthMethod{Service: c.Service, Purpose: c.Purpose, Action: c.Action, CallbackURL: c.CallbackURL, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinder: c.IdentifierBinder}
+	base := PreAuthMethod{Service: c.Service, Purpose: c.Purpose, Origin: c.Origin, Action: c.Action, CallbackURL: c.CallbackURL, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinder: c.IdentifierBinder}
 	validProfile := func(p PreAuthMethod) bool {
 		if p.IdentifierBinder != nil && preAuthNil(p.IdentifierBinder) || (p.Action == "identity.phone.password-signin" || p.Action == "identity.phone.signin" || p.Purpose == session.PreAuthPhonePasswordRecovery) && preAuthNil(p.IdentifierBinder) {
 			return false
 		}
-		intent := session.PreAuthIntent{TenantID: "configuration", Purpose: p.Purpose, Action: p.Action, Origin: string(c.Origin), CallbackURL: p.CallbackURL, PolicyID: p.PolicyID, PolicyVersion: p.PolicyVersion, Nonce: [32]byte{1}}
+		intent := session.PreAuthIntent{TenantID: "configuration", Purpose: p.Purpose, Action: p.Action, Origin: string(p.Origin), CallbackURL: p.CallbackURL, PolicyID: p.PolicyID, PolicyVersion: p.PolicyVersion, Nonce: [32]byte{1}}
 		if !preAuthNil(p.IdentifierBinder) {
 			intent.IdentifierBinding = [32]byte{1}
 		}
@@ -282,7 +286,21 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		return nil, identityhttp.ErrInvalidInput
 	}
 	profiles := make(map[string]PreAuthMethod, len(c.Methods))
+	var targetOrigin identityhttp.Origin
+	var targetGuard *identityhttp.OriginGuard
 	for _, p := range c.Methods {
+		if p.Origin == "" {
+			p.Origin = c.Origin
+		} else {
+			if p.Name != "transfer-target" || p.Purpose != session.PreAuthSessionTransfer || p.Origin == c.Origin || targetGuard != nil {
+				return nil, identityhttp.ErrInvalidInput
+			}
+			targetOrigin = p.Origin
+			targetGuard, err = identityhttp.NewOriginGuard(identityhttp.OriginGuardConfig{Network: network, TrustedOrigins: []identityhttp.Origin{targetOrigin}, RefererFallback: identityhttp.RefererFallbackDeny})
+			if err != nil {
+				return nil, err
+			}
+		}
 		if len(p.Name) < 1 || len(p.Name) > 32 || !validProfile(p) {
 			return nil, identityhttp.ErrInvalidInput
 		}
@@ -347,7 +365,12 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			if facts.Scheme() != "https" {
 				return s, identityhttp.ErrInvalidInput
 			}
-			if _, err := origin.Check(r); err != nil {
+			guard := origin
+			target := targetGuard != nil && facts.Origin() == string(targetOrigin)
+			if target {
+				guard = targetGuard
+			}
+			if _, err := guard.Check(r); err != nil {
 				return s, getFailure{status: 403, code: "origin_denied"}
 			}
 			input, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
@@ -370,6 +393,9 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 					return s, identityhttp.ErrInvalidInput
 				}
 				s.profile = profile
+			}
+			if target != (s.profile.Origin != c.Origin) || s.profile.Purpose == session.PreAuthSessionTransfer && facts.Origin() != string(s.profile.Origin) {
+				return s, getFailure{status: http.StatusForbidden, code: "origin_denied"}
 			}
 			for name, raw := range input {
 				if name == "method" {
@@ -402,7 +428,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 				s.remember, err = session.ResolveRememberPolicy(choice, c.Lifetime)
 			}
 			s.facts = facts
-			if err == nil && devices != nil {
+			if err == nil && devices != nil && !target {
 				bearer, found, e := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderOptional)
 				if e != nil {
 					return s, identityhttp.ErrInvalidInput
@@ -446,7 +472,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 					return
 				}
 			}
-			if devices != nil {
+			if devices != nil && profile.Origin == c.Origin {
 				if s.device.DeviceID() == "" {
 					device, err := devices.Issue(r.Context(), c.Now(), s.facts.TenantID(), string(c.Origin))
 					if err != nil {
@@ -473,7 +499,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			command, ok := p.Command()
 			spec, e := command.Record.Bindings()
 			i := spec.Binding.Intent
-			if !ok || e != nil || command.CommandID != id || command.CorrelationID != string(id) || i.TenantID != s.facts.TenantID() || i.Purpose != profile.Purpose || i.Action != profile.Action || i.Origin != string(c.Origin) || i.CallbackURL != profile.CallbackURL || i.PolicyID != profile.PolicyID || i.PolicyVersion != profile.PolicyVersion || i.Remember != s.remember || i.IdentifierBinding != identifierBinding || spec.Version != 1 || spec.Binding.ExpiresAt.Sub(spec.Binding.IssuedAt) != 5*time.Minute || command.Record.Check(c.Now(), spec.Binding, spec.Cookie) != nil {
+			if !ok || e != nil || command.CommandID != id || command.CorrelationID != string(id) || i.TenantID != s.facts.TenantID() || i.Purpose != profile.Purpose || i.Action != profile.Action || i.Origin != string(profile.Origin) || i.CallbackURL != profile.CallbackURL || i.PolicyID != profile.PolicyID || i.PolicyVersion != profile.PolicyVersion || i.Remember != s.remember || i.IdentifierBinding != identifierBinding || spec.Version != 1 || spec.Binding.ExpiresAt.Sub(spec.Binding.IssuedAt) != 5*time.Minute || command.Record.Check(c.Now(), spec.Binding, spec.Cookie) != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
