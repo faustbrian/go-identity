@@ -28,10 +28,11 @@ func TestNativePrivacyExportPrimaryIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-primary")
 }
 
-func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, request passwordpg.ReauthenticationRequest, original session.SessionSpec, queue bool) {
+func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, request passwordpg.ReauthenticationRequest, original session.SessionSpec, profile string) {
 	t.Helper()
+	queue := profile == "privacy-export-queue" || nativePrivacyWorkerProfile(profile)
 	if queue {
-		installNativePrivacyQueueHistory(t, ctx, pool)
+		installNativePrivacyQueueHistory(t, ctx, pool, profile)
 		config.Coordinator.TrackLifecyclePositions = true
 	}
 	migrations := capabilitypg.Migrations()
@@ -138,7 +139,7 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("recovery altered the original outcome or revealed proof", err)
 	}
 	if queue {
-		proveNativePrivacyQueueFromPassword(t, ctx, pool, config, issuer, crypto, intent, issued.Proof, request.Caller)
+		proveNativePrivacyQueueFromPassword(t, ctx, pool, config, issuer, crypto, intent, issued.Proof, request.Caller, profile)
 		return
 	}
 	t.Run("late-rollback", func(t *testing.T) {

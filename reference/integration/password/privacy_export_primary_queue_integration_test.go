@@ -27,7 +27,7 @@ func TestNativePrivacyExportQueueFromPasswordIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-queue")
 }
 
-func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *database.Pool) {
+func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *database.Pool, profile string) {
 	t.Helper()
 	const first = 410
 	var source migrations.Source = kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
@@ -35,6 +35,9 @@ func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *d
 	source = kernel.PrivacyExportJobMigrationSource{Base: source, Version: first + 1}
 	source = kernel.LifecyclePositionMigrationSource{Base: source, Version: first + 2}
 	source = kernel.PrivacyExportFragmentMigrationSource{Base: source, Version: first + 3}
+	if nativePrivacyWorkerProfile(profile) {
+		source = kernel.PrivacyExportWorkerMigrationSource{Base: source, Version: first + 4, ValidationVersion: first + 5}
+	}
 	history, err := source.Load(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +53,7 @@ func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *d
 
 // Test projection owners provide a fixed cut. The password, session,
 // capability, queue, audit and export receipt all use real native owners.
-func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, issuer *capabilitypg.Issuer, crypto capability.ServiceConfig, intent identity.PrivacyExportRequestCommand, proof capability.Proof, caller authorization.DecisionContext) {
+func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, issuer *capabilitypg.Issuer, crypto capability.ServiceConfig, intent identity.PrivacyExportRequestCommand, proof capability.Proof, caller authorization.DecisionContext, profile string) {
 	t.Helper()
 	domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: config.Repository.MaximumDuration})
 	if err != nil {
@@ -189,6 +192,12 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		t.Fatal("revoked native session recovered export metadata")
 	}
 	readEffects(1, 1, 2, 2)
+	switch profile {
+	case nativePrivacyWorkerRaceProfile:
+		proveNativePrivacyWorkerLease(t, ctx, pool, key, intent, queued.ExportID)
+	case nativePrivacyWorkerLostAckProfile:
+		proveNativePrivacyWorkerLeaseLostAck(t, ctx, pool, key, intent, queued.ExportID)
+	}
 }
 
 type freshPrivacyQueueTestCut struct {

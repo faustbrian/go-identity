@@ -136,7 +136,7 @@ func testNativeReauthenticationService(t *testing.T, ctx context.Context, pool *
 	}
 	// Isolated email databases borrow only the cluster-wide roles already
 	// reserved by their enclosing fixture; all tables and authority are fresh.
-	if len(emailProfile) == 0 || emailProfile[0] == "action-primary" || emailProfile[0] == "unlink-primary" || emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" {
+	if len(emailProfile) == 0 || emailProfile[0] == "action-primary" || emailProfile[0] == "unlink-primary" || emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" || nativePrivacyWorkerProfile(emailProfile[0]) {
 		if _, err = pool.Raw().Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
 			t.Fatal("audit installation failed", err)
 		}
@@ -229,8 +229,8 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			testNativeActionPrimary(t, ctx, pool, configuration, request)
 		} else if emailProfile[0] == "unlink-primary" {
 			testNativeUnlinkPrimary(t, ctx, pool, configuration, request)
-		} else if emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" {
-			testNativePrivacyExportPrimary(t, ctx, pool, configuration, request, s, emailProfile[0] == "privacy-export-queue")
+		} else if emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" || nativePrivacyWorkerProfile(emailProfile[0]) {
+			testNativePrivacyExportPrimary(t, ctx, pool, configuration, request, s, emailProfile[0])
 		} else if emailProfile[0] == "primary" {
 			testNativeEmailPrimary(t, ctx, pool, configuration, request)
 		} else {
