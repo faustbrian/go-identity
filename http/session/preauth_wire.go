@@ -59,13 +59,19 @@ func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuth
 		definition["description"] = definition["description"].(string) + " Selected non-authenticating browser-device profile: validate existing __Host-identity_device custody before preparation; absent custody is issued after IP admission and delivered only with successful original flow. Existing device expiry is never renewed. Malformed, duplicate, expired or scope-mismatched device cookies deny."
 		responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)["description"] = "Separate Set-Cookie fields: original __Host-identity_flow, plus __Host-identity_device only when absent. Both Secure, HttpOnly, host-only, Path=/, Lax or Strict; device is bounded non-authenticating correlation, never session/MFA authority. Fresh error-free flow commitment only; no replay, error or recovery delivery. Existing device is not redelivered or renewed."
 	}
+	transferSelected := purpose == session.PreAuthSessionTransfer
 	if len(methods) != 0 {
 		names := make([]string, len(methods))
 		for i, method := range methods {
 			names[i] = method.Name
+			transferSelected = transferSelected || method.Purpose == session.PreAuthSessionTransfer
 		}
 		schema := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-		schema["properties"].(map[string]any)["method"] = map[string]any{"type": "string", "enum": names, "description": "Exact selected login-method name. Absent retains the default deployment profile. Selects a fixed issuer; cannot override action, callback, origin or policy."}
+		name := "Exact selected login-method name."
+		if transferSelected {
+			name = "Exact selected flow-profile name."
+		}
+		schema["properties"].(map[string]any)["method"] = map[string]any{"type": "string", "enum": names, "description": name + " Absent retains the default deployment profile. Selects a fixed issuer; cannot override action, callback, origin or policy."}
 		definition["description"] = definition["description"].(string) + " Optional method selects only an explicitly configured fixed profile; unknown, null or empty method denies before preparation."
 	}
 	var boundMethods []string
@@ -87,25 +93,36 @@ func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuth
 		schema["allOf"] = []any{map[string]any{"if": map[string]any{"anyOf": selected}, "then": map[string]any{"required": []string{"identifier"}}, "else": map[string]any{"not": map[string]any{"required": []string{"identifier"}}}}}
 		definition["description"] = definition["description"].(string) + " Only selected target-bound profiles require identifier. Their trusted owner canonicalizes and binds that original target after IP admission, before preparation; a client-supplied binding is forbidden. Unbound profiles reject identifier."
 	}
-	var recovery []any
-	if purpose == session.PreAuthPhonePasswordRecovery {
-		recovery = append(recovery, map[string]any{"not": map[string]any{"required": []string{"method"}}})
+	var withoutRemember []any
+	recoverySelected := purpose == session.PreAuthPhonePasswordRecovery
+	if purpose != session.PreAuthSessionIssuance {
+		withoutRemember = append(withoutRemember, map[string]any{"not": map[string]any{"required": []string{"method"}}})
 	}
-	var recoveryMethods []string
+	var withoutRememberMethods []string
 	for _, method := range methods {
-		if method.Purpose == session.PreAuthPhonePasswordRecovery {
-			recoveryMethods = append(recoveryMethods, method.Name)
+		recoverySelected = recoverySelected || method.Purpose == session.PreAuthPhonePasswordRecovery
+		if method.Purpose != session.PreAuthSessionIssuance {
+			withoutRememberMethods = append(withoutRememberMethods, method.Name)
 		}
 	}
-	if len(recoveryMethods) != 0 {
-		recovery = append(recovery, map[string]any{"required": []string{"method"}, "properties": map[string]any{"method": map[string]any{"enum": recoveryMethods}}})
+	if len(withoutRememberMethods) != 0 {
+		withoutRemember = append(withoutRemember, map[string]any{"required": []string{"method"}, "properties": map[string]any{"method": map[string]any{"enum": withoutRememberMethods}}})
 	}
-	if len(recovery) != 0 {
+	if len(withoutRemember) != 0 {
 		schema := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 		conditions, _ := schema["allOf"].([]any)
-		schema["allOf"] = append(conditions, map[string]any{"if": map[string]any{"anyOf": recovery}, "then": map[string]any{"not": map[string]any{"required": []string{"remember"}}}})
-		schema["properties"].(map[string]any)["remember"].(map[string]any)["description"] = "Session-issuing profiles only: absent selects configured default; null is invalid. Recovery profiles forbid this member, including false, and never carry session policy. Flow TTL remains five minutes."
+		schema["allOf"] = append(conditions, map[string]any{"if": map[string]any{"anyOf": withoutRemember}, "then": map[string]any{"not": map[string]any{"required": []string{"remember"}}}})
+		rememberDescription := "Session-issuing profiles only: absent selects configured default; null is invalid. Recovery profiles forbid this member, including false, and never carry session policy. Flow TTL remains five minutes."
+		if transferSelected {
+			rememberDescription = "Ordinary login profiles only: absent selects configured default; null is invalid. Transfer targets and recovery profiles forbid this member, including false. Flow TTL remains five minutes."
+		}
+		schema["properties"].(map[string]any)["remember"].(map[string]any)["description"] = rememberDescription
+	}
+	if recoverySelected {
 		definition["description"] = definition["description"].(string) + " Selected phone-password recovery is a distinct target-bound original purpose, not login; remember is forbidden and no session policy is resolved or issued."
+	}
+	if transferSelected {
+		definition["description"] = definition["description"].(string) + " A selected transfer target opens only its original HTTPS browser flow, with no identifier or remember input. It neither consumes a transfer proof nor issues a user session."
 	}
 	data, _ := json.Marshal(definition)
 	return &identityhttp.WireOperation{Definition: data}

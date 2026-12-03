@@ -59,13 +59,13 @@ type PreAuthConfig struct {
 	Now                           func() time.Time
 	MaximumDuration               time.Duration
 	// Purpose zero retains session-issuing login. Phone-password recovery
-	// requires IdentifierBinder and forbids remember input entirely. Recovery
-	// alone needs no Lifetime configuration and never resolves session policy.
+	// requires IdentifierBinder; transfer target forbids it and CallbackURL.
+	// Neither accepts remember or requires Lifetime when selected alone.
 	Purpose session.PreAuthPurpose
 	// IdentifierBinder optionally requires a target for the base profile.
 	// Omission preserves the closed remember-only legacy request contract.
 	IdentifierBinder PreAuthIdentifierBinder
-	// Methods optionally enables exact named login-method selection. Omission
+	// Methods optionally enables exact named flow-profile selection. Omission
 	// keeps the original profile and closed remember-only request contract.
 	// Profiles share Network, Origin, Rate, Cookie, Lifetime and device custody;
 	// each borrowed owner must enforce its own fixed original intent. The slice
@@ -84,7 +84,8 @@ type PreAuthMethod struct {
 	Action, CallbackURL, PolicyID string
 	PolicyVersion                 uint64
 	// Purpose selects the trusted issuer's exact original profile, not a body
-	// option. Recovery requires a target binder and carries zero Remember.
+	// option. Phone recovery requires a target binder. A transfer target has no
+	// target binder or redirect. Both carry zero Remember.
 	Purpose session.PreAuthPurpose
 	// IdentifierBinder requires identifier only when this exact method is
 	// selected. Phone/password initiation requires this owner; other methods
@@ -267,12 +268,12 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		if p.IdentifierBinder != nil && preAuthNil(p.IdentifierBinder) || (p.Action == "identity.phone.password-signin" || p.Action == "identity.phone.signin" || p.Purpose == session.PreAuthPhonePasswordRecovery) && preAuthNil(p.IdentifierBinder) {
 			return false
 		}
-		intent := session.PreAuthIntent{TenantID: "configuration", Purpose: p.Purpose, Action: p.Action, Origin: string(c.Origin), CallbackURL: p.CallbackURL, PolicyID: p.PolicyID, PolicyVersion: p.PolicyVersion, Nonce: [32]byte{1}, Remember: remember}
+		intent := session.PreAuthIntent{TenantID: "configuration", Purpose: p.Purpose, Action: p.Action, Origin: string(c.Origin), CallbackURL: p.CallbackURL, PolicyID: p.PolicyID, PolicyVersion: p.PolicyVersion, Nonce: [32]byte{1}}
 		if !preAuthNil(p.IdentifierBinder) {
 			intent.IdentifierBinding = [32]byte{1}
 		}
-		if p.Purpose == session.PreAuthPhonePasswordRecovery {
-			intent.Remember = session.RememberPolicy{}
+		if p.Purpose == session.PreAuthSessionIssuance {
+			intent.Remember = remember
 		}
 		_, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: "AQEBAQEBAQEBAQEBAQEBAQ", Intent: intent, IssuedAt: stamp, ExpiresAt: stamp.Add(5 * time.Minute)}, Cookie: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, Version: 1})
 		return err == nil && !preAuthNil(p.Service) && (p.CallbackURL == "" || strings.HasPrefix(p.CallbackURL, "https://"))
@@ -382,7 +383,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 					s.identifier = func() string { return identifier }
 					continue
 				}
-				if name != "remember" || s.profile.Purpose == session.PreAuthPhonePasswordRecovery {
+				if name != "remember" || s.profile.Purpose != session.PreAuthSessionIssuance {
 					return s, identityhttp.ErrInvalidInput
 				}
 				switch string(raw) {

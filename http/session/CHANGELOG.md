@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to opening a transfer target browser flow through the existing
+  pre-auth route. Login options are rejected by both HTTP and OpenAPI for
+  this profile; opening the flow does not transfer a session.
+
 - Select host-local last-login hint read, check and clear routes. Clear uses
   the current primary session and stored synchronizer, without signing out.
 
