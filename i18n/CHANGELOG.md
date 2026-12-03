@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Capture the locale journal's V1 position in the original native privacy
+  Work. Preserve existing checkpoint bytes and reconstruct earlier locale
+  fragments from their exact retained updates. Export-worker wiring is pending.
+
 - Add an opt-in authenticated PostgreSQL locale-preference profile using the
   existing kernel Work/journal, native password session/CSRF and current policy.
   Require explicit exact-notice acceptance, canonical supported locales and CAS;

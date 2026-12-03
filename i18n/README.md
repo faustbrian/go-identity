@@ -335,8 +335,14 @@ These are committed effect records, not a second pending-command journal.
 The closed fence prevents reads, new writes and historical result disclosure.
 Locale payloads and retained results remain personal data: exact export and
 anonymization/deletion must erase both under the existing lifecycle cascade and
-coordinate kernel retry retention. No contributor acknowledgement, retention
-worker, privacy-export manifest binding or completed deletion is claimed here.
+coordinate kernel retry retention. For a selected native export graph,
+`postgres.NewPreferenceExportCutContributor` registers the `identity/i18n`
+subject journal. It borrows the exact locked subject from the privacy Work;
+registration alone cannot read locale data or run an export. V1 position 1
+is the empty journal; later positions are the committed local checkpoint plus
+one, with no rewrite of existing history. Historical fragments use the exact
+retained update or fail, never the current locale. Worker and destructive
+cascade integration remain pending.
 
 An exact **committed** retry is historical disclosure, not another acceptance or
 write. The native store reads the kernel's immutable original scope/receipt and

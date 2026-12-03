@@ -15,6 +15,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	authentication "github.com/faustbrian/go-authentication/v2"
+	authenticationv3 "github.com/faustbrian/go-authentication/v3"
 	authorization "github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-authorization/v3/rbac"
@@ -391,6 +392,12 @@ func TestPreferenceRepresentativeAccessPaths(t *testing.T) {
 		{"retained result", preferenceRetainSQL, []any{"perf-new-command", "locale-tenant", "synthetic-12000", "fi", "9", "7", "9", "1", "1", "1", make([]byte, 32)}},
 		{"recovery hit", preferenceRecoverySQL, []any{"perf-locale-tenant-synthetic-12000-1"}},
 		{"recovery miss", preferenceRecoverySQL, []any{"absent"}},
+		{"export capture dense", preferenceExportPositionSQL, []any{"locale-tenant", "synthetic-12000", ""}},
+		{"export capture empty", preferenceExportPositionSQL, []any{"locale-tenant", "locale-user", ""}},
+		{"export historical dense", preferenceExportPositionSQL, []any{"locale-tenant", "synthetic-12000", "1"}},
+		{"export historical sparse", preferenceExportPositionSQL, []any{"sparse", "synthetic-128", "1"}},
+		{"export missing retained cut", preferenceExportPositionSQL, []any{"locale-tenant", "synthetic-12000", "9"}},
+		{"export missing identity", preferenceExportPositionSQL, []any{"absent", "synthetic-12000", "0"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			start := time.Now()
@@ -549,7 +556,7 @@ func preferenceFixture(t *testing.T, ctx context.Context) (*database.Pool, Prefe
 	b := func(k string) session.AuthorityBinding { return session.AuthorityBinding{ScopeKey: k, Version: 1} }
 	vector, _ := session.NewAuthoritySnapshot(session.AuthoritySnapshotSpec{Global: b(keys.Global), Tenant: b(keys.Tenant), User: b(keys.User), Identifier: b(keys.Identifier), Credential: b(keys.Credential), SessionFamily: b(sk.Family), Session: b(sk.Session), Authorization: b(pk)})
 	digest, _ := token.Digest(lookup, "locale-tenant")
-	spec := session.SessionSpec{TenantID: "locale-tenant", UserID: "locale-user", SessionID: "locale-session", FamilyID: "locale-family", Audience: "locale-app", Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, IssuedAt: now, LastActivityAt: now, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authentication.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "locale-tenant", Subject: "locale-user", Purpose: "session-issue", Audience: "locale-app", Method: "password", Assurance: authentication.AssuranceSingleFactor, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}}
+	spec := session.SessionSpec{TenantID: "locale-tenant", UserID: "locale-user", SessionID: "locale-session", FamilyID: "locale-family", Audience: "locale-app", Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, IssuedAt: now, LastActivityAt: now, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authenticationv3.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "locale-tenant", Subject: "locale-user", Purpose: "session-issue", Audience: "locale-app", Method: "password", Assurance: authenticationv3.AssuranceSingleFactor, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}}
 	record, err := session.NewSessionWithCSRF(spec, csrf)
 	if err != nil {
 		t.Fatal(err)
