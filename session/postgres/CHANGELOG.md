@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let an explicitly named original account select its own retained slot
+  after another account signs out, without authenticating that account.
+
 - Bind a transport's named original caller to the authenticated session
   before keyed account selection or historical receipt disclosure.
 

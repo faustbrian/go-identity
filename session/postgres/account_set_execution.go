@@ -122,6 +122,8 @@ type SelectAccountSetRequest struct {
 	Selection       session.SelectActiveRequest
 	// ExpectedCurrentSessionID optionally binds Current to the adapter's named
 	// original session slot, including on replay after the active pointer moves.
+	// Naming the target itself allows that live original to select only its own
+	// retained slot even when another member remains the active locator.
 	// Empty preserves native callers; otherwise use 1..128 visible ASCII bytes.
 	ExpectedCurrentSessionID string
 }
@@ -271,6 +273,8 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 		}
 		active = session.SessionSetAuthorization{}
 	}
+	namedSelfSelection := !input.enrollment && input.expectedCurrentID != "" && input.expectedCurrentID == input.targetID &&
+		activeSpec.SessionID == input.targetID && targetSpec.SessionID == input.targetID
 	if input.enrollment {
 		previous, err := p.prior.set.Bindings()
 		if err != nil || previous.Version != input.expected {
@@ -281,8 +285,13 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 			return out, err
 		}
 	} else {
-		p.plan, err = e.selector.PrepareSelection(p.prior.set, scope.Origin, session.SelectActiveRequest{ContainerID: scope.ContainerID,
-			TargetSessionID: input.targetID, ExpectedSetVersion: input.expected, IdempotencyKey: input.key}, active, target)
+		request := session.SelectActiveRequest{ContainerID: scope.ContainerID, TargetSessionID: input.targetID,
+			ExpectedSetVersion: input.expected, IdempotencyKey: input.key}
+		if namedSelfSelection {
+			p.plan, err = e.selector.PrepareSelfSelection(p.prior.set, scope.Origin, request, active, target)
+		} else {
+			p.plan, err = e.selector.PrepareSelection(p.prior.set, scope.Origin, request, active, target)
+		}
 		if err != nil {
 			return out, err
 		}
@@ -295,6 +304,8 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 	p.lifecycle = kernel.LifecyclePlan{EventType: "session.account-set.selected.v1", BeforeVersion: input.expected, AfterVersion: next.Version}
 	if input.enrollment {
 		p.lifecycle.EventType = "session.account-set.enrolled.v1"
+	} else if namedSelfSelection && next.Version > input.expected {
+		p.lifecycle.EventType = "session.account-set.self-selected.v1"
 	}
 	cmd, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: p.binding, Operation: op, Fields: fields})
 	if err != nil {

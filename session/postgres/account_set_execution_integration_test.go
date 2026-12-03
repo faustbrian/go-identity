@@ -43,7 +43,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := func(name string) identity.IdempotencyKey {
+	key := func(t *testing.T, name string) identity.IdempotencyKey {
 		t.Helper()
 		value, err := identity.NewIdempotencyKey([]byte("m38-native-account-set-" + name))
 		if err != nil {
@@ -54,7 +54,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	browser := AccountSetBrowser{Scope: session.SessionSetScope{ContainerID: "m38-test-container-01", TenantID: get.TenantID, Origin: origin, Audience: service.Validation.Audience},
 		Credential: custody, Network: netip.MustParseAddr("192.0.2.86")}
 	joining := AccountSetMemberRequest{Session: get, CSRF: csrf}
-	req := EnrollAccountSetRequest{Browser: browser, Joining: joining, IdempotencyKey: key("enrollment-1")}
+	req := EnrollAccountSetRequest{Browser: browser, Joining: joining, IdempotencyKey: key(t, "enrollment-1")}
 	bad := req
 	bad.Joining.CSRF = session.CSRFToken{}
 	if out, err := serviceOwner.Enroll(ctx, bad); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
@@ -82,7 +82,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 		t.Fatal("second original is not an independent account", specErr)
 	}
 	secondInput := AccountSetMemberRequest{Session: secondGet, CSRF: secondCSRF}
-	add := EnrollAccountSetRequest{Browser: browser, Current: joining, Joining: secondInput, ExpectedSetVersion: 1, IdempotencyKey: key("enrollment-2")}
+	add := EnrollAccountSetRequest{Browser: browser, Current: joining, Joining: secondInput, ExpectedSetVersion: 1, IdempotencyKey: key(t, "enrollment-2")}
 	added, err := serviceOwner.Enroll(ctx, add)
 	if err != nil || added.Receipt.Outcome != identity.CommitOutcomeCommitted || added.Receipt.Feature == nil || added.Receipt.Feature.AfterVersion != 2 {
 		t.Fatal("second original did not commit enrollment", added.Receipt.Outcome, err)
@@ -92,7 +92,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 		t.Fatal("adding another member changed the active account or original deadline", err)
 	}
 	choose := SelectAccountSetRequest{Browser: browser, Current: joining, Target: secondInput, ExpectedCurrentSessionID: originalSpec.SessionID,
-		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("selection-1")}}
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key(t, "selection-1")}}
 	assertBoundCallerDenied := func(t *testing.T, request SelectAccountSetRequest, want error) {
 		t.Helper()
 		type durableState struct {
@@ -124,7 +124,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	t.Run("bound caller mismatch denies fresh selection without admission", func(t *testing.T) {
 		mismatch := choose
 		mismatch.ExpectedCurrentSessionID = second.SessionID
-		mismatch.Selection.IdempotencyKey = key("caller-mismatch-fresh")
+		mismatch.Selection.IdempotencyKey = key(t, "caller-mismatch-fresh")
 		assertBoundCallerDenied(t, mismatch, session.ErrSessionSetForbidden)
 	})
 	t.Run("bound caller identifier must be canonical", func(t *testing.T) {
@@ -134,7 +134,7 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 			t.Run(tc.name, func(t *testing.T) {
 				invalid := choose
 				invalid.ExpectedCurrentSessionID = tc.id
-				invalid.Selection.IdempotencyKey = key("caller-invalid-" + tc.name)
+				invalid.Selection.IdempotencyKey = key(t, "caller-invalid-"+tc.name)
 				assertBoundCallerDenied(t, invalid, session.ErrInvalidInput)
 			})
 		}
@@ -163,12 +163,12 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 		assertBoundCallerDenied(t, mismatch, session.ErrSessionSetForbidden)
 	})
 	stale := SelectAccountSetRequest{Browser: browser, Current: secondInput, Target: joining,
-		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: originalSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("stale-selection")}}
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: originalSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key(t, "stale-selection")}}
 	if out, err := restart.SelectActive(ctx, stale); !errors.Is(err, session.ErrSessionSetConflict) || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("a stale set version displaced the current account", err)
 	}
 	noOp := SelectAccountSetRequest{Browser: browser, Current: secondInput, Target: secondInput,
-		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 3, IdempotencyKey: key("selection-noop")}}
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 3, IdempotencyKey: key(t, "selection-noop")}}
 	unchanged, err := restart.SelectActive(ctx, noOp)
 	if err != nil || unchanged.Receipt.Outcome != identity.CommitOutcomeCommitted || unchanged.Receipt.Feature == nil ||
 		unchanged.Receipt.Feature.BeforeVersion != 3 || unchanged.Receipt.Feature.AfterVersion != 3 || !unchanged.ExpiresAt.Equal(got.ExpiresAt) {
@@ -176,11 +176,11 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	}
 	back := stale
 	back.Selection.ExpectedSetVersion = 3
-	back.Selection.IdempotencyKey = key("late-rollback")
+	back.Selection.IdempotencyKey = key(t, "late-rollback")
 	t.Run("late effect failure rolls back the active pointer", func(t *testing.T) {
 		testAccountSetWriteRollback(t, ctx, pool, serviceOwner, back, second.SessionID)
 	})
-	back.Selection.IdempotencyKey = key("lost-commit-ack")
+	back.Selection.IdempotencyKey = key(t, "lost-commit-ack")
 	t.Run("acknowledgement loss cannot return session material", func(t *testing.T) {
 		faultPool, fault := newSessionMutationAckFaultPool(t, ctx, pool, `INSERT INTO "session_store".session_account_set_effects(`)
 		faulted, err := NewAccountSetExecutor(faultPool, config)
@@ -219,6 +219,124 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 		string(get.TenantID), string(got.Receipt.Binding.CommandID), string(added.Receipt.Binding.CommandID), string(selected.Receipt.Binding.CommandID), string(unchanged.Receipt.Binding.CommandID)).Scan(&count); err != nil || count != 4 {
 		t.Fatal("not exactly one protected native effect per original command", count, err)
 	}
+	t.Run("surviving original selects its own slot after the active original signs out", func(t *testing.T) {
+		other := choose
+		other.Selection.ExpectedSetVersion = 4
+		other.Selection.IdempotencyKey = key(t, "before-active-signout")
+		if out, err := restart.SelectActive(ctx, other); err != nil || out.Receipt.Feature == nil || out.Receipt.Feature.AfterVersion != 5 {
+			t.Fatal("could not select the independent original before signout", err)
+		}
+
+		revokeConfig := execution
+		revokeConfig.Coordinator.FinalAuthentication = nil
+		revoker, err := NewCookieRevokeOneExecutor(pool, RevokeOneExecutorConfig{Execution: revokeConfig, Sessions: restart.reader}, []session.CSRFKey{csrfKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		admission, err := restart.reader.Get(ctx, secondGet)
+		if err != nil || !admission.Authenticated {
+			t.Fatal("active original did not authenticate before native signout", err)
+		}
+		binding := revokeBinding()
+		op := session.RevokeOneOperation()
+		binding.TenantID, binding.UserID, binding.ActorID = second.TenantID, second.UserID, identity.ActorID(second.UserID)
+		binding.OperationID, binding.SchemaID, binding.RecordID = op.OperationID, op.SchemaID, second.SessionID
+		binding.CommandID, err = identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command, err := session.NewRevokeOneCommand(binding, admission.Session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signout, err := restart.reader.PrepareRevokeOneWithCSRF(admission, command, secondCSRF, csrfKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receipt, err := revoker.ExecuteRevokeOneWithCSRF(ctx, signout); err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("active original did not commit native signout", err)
+		}
+		if out, err := restart.reader.Get(ctx, secondGet); err != nil || out.Authenticated {
+			t.Fatal("signed-out original still authenticates", err)
+		}
+
+		self := SelectAccountSetRequest{Browser: browser, Current: joining, Target: joining, ExpectedCurrentSessionID: originalSpec.SessionID,
+			Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: originalSpec.SessionID, ExpectedSetVersion: 5, IdempotencyKey: key(t, "surviving-original")}}
+		for _, tc := range []struct {
+			name   string
+			change func(*SelectAccountSetRequest)
+			want   error
+		}{
+			{"unnamed caller", func(r *SelectAccountSetRequest) { r.ExpectedCurrentSessionID = "" }, session.ErrSessionSetForbidden},
+			{"missing caller synchronizer", func(r *SelectAccountSetRequest) { r.Current.CSRF = session.CSRFToken{} }, session.ErrSessionSetForbidden},
+			{"missing target synchronizer", func(r *SelectAccountSetRequest) { r.Target.CSRF = session.CSRFToken{} }, session.ErrSessionSetForbidden},
+			{"stale set version", func(r *SelectAccountSetRequest) { r.Selection.ExpectedSetVersion = 4 }, session.ErrSessionSetConflict},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				denied := self
+				denied.Selection.IdempotencyKey = key(t, "survivor-denied-"+strings.ReplaceAll(tc.name, " ", "-"))
+				tc.change(&denied)
+				if out, err := restart.SelectActive(ctx, denied); !errors.Is(err, tc.want) || !reflect.DeepEqual(out, AccountSetResult{}) {
+					t.Fatal("invalid self-selection returned authority or changed its denial", err)
+				}
+			})
+		}
+		reselected, err := restart.SelectActive(ctx, self)
+		if err != nil || reselected.Replayed || reselected.Receipt.Outcome != identity.CommitOutcomeCommitted || reselected.Receipt.Feature == nil ||
+			reselected.Receipt.Feature.BeforeVersion != 5 || reselected.Receipt.Feature.AfterVersion != 6 || !reselected.ExpiresAt.Equal(got.ExpiresAt) {
+			t.Fatal("surviving original could not select its own retained slot", err)
+		}
+		projection, err := reselected.Set.Bindings()
+		if err != nil || projection.ActiveSessionID != originalSpec.SessionID || projection.Version != 6 || !reflect.DeepEqual(projection.Members, members.Members) || !reflect.DeepEqual(reselected.Session, current.Session) {
+			t.Fatal("self-selection replaced an original or changed retained membership", err)
+		}
+		survivor, err := restart.reader.Get(ctx, get)
+		if err != nil || !survivor.Authenticated || !reflect.DeepEqual(survivor.Session, current.Session) {
+			t.Fatal("independent signout or self-selection altered the surviving original", err)
+		}
+		again, err := restart.SelectActive(ctx, self)
+		if err != nil || !again.Replayed || !reflect.DeepEqual(again.Receipt, reselected.Receipt) || again.Set != (session.SessionSet{}) || again.Session != (session.Session{}) || !again.ExpiresAt.IsZero() {
+			t.Fatal("self-selection retry did not retain only the original receipt", err)
+		}
+		self.Selection.ExpectedSetVersion = 6
+		self.Selection.IdempotencyKey = key(t, "surviving-original-noop")
+		selfNoOp, err := restart.SelectActive(ctx, self)
+		if err != nil || selfNoOp.Replayed || selfNoOp.Receipt.Outcome != identity.CommitOutcomeCommitted || selfNoOp.Receipt.Feature == nil ||
+			selfNoOp.Receipt.Feature.BeforeVersion != 6 || selfNoOp.Receipt.Feature.AfterVersion != 6 || !selfNoOp.ExpiresAt.Equal(got.ExpiresAt) {
+			t.Fatal("explicit current-account selection changed the set version or deadline", err)
+		}
+		for _, event := range []struct {
+			name          string
+			receipt       identity.CommandResult
+			topic         string
+			before, after string
+		}{
+			{"cross-account", selected.Receipt, "session.account-set.selected.v1", "2", "3"},
+			{"ordinary no-op", unchanged.Receipt, "session.account-set.selected.v1", "3", "3"},
+			{"explicit own-slot change", reselected.Receipt, "session.account-set.self-selected.v1", "5", "6"},
+			{"explicit no-op", selfNoOp.Receipt, "session.account-set.selected.v1", "6", "6"},
+		} {
+			var topic, payloadEvent, before, after string
+			if err := pool.Raw().QueryRow(ctx, `SELECT m.topic,
+ convert_from(m.payload,'UTF8')::jsonb->>'event_type',
+ convert_from(m.payload,'UTF8')::jsonb->>'before_version',
+ convert_from(m.payload,'UTF8')::jsonb->>'after_version'
+ FROM public.identity_outbox_bindings b JOIN public.outbox_messages m ON m.id=b.effect_id
+ WHERE b.tenant_id=$1 AND b.command_id=$2 AND b.event_index=0`,
+				string(get.TenantID), mustCommandBytes(t, event.receipt.Binding.CommandID)).Scan(&topic, &payloadEvent, &before, &after); err != nil ||
+				topic != event.topic || payloadEvent != event.topic || before != event.before || after != event.after {
+				t.Fatal(event.name, "selection retained the wrong durable lifecycle event", err)
+			}
+		}
+		var active, version string
+		var effects int
+		if err := pool.Raw().QueryRow(ctx, `SELECT active_session_id,set_version::text,
+ (SELECT count(*) FROM session_store.session_account_set_effects WHERE tenant_id=$1 AND command_id=$3)
+ FROM session_store.session_account_sets WHERE tenant_id=$1 AND container_id=$2`,
+			string(get.TenantID), browser.Scope.ContainerID, string(reselected.Receipt.Binding.CommandID)).Scan(&active, &version, &effects); err != nil || active != originalSpec.SessionID || version != "6" || effects != 1 {
+			t.Fatal("self-selection retry changed the durable pointer or duplicated its effect", err)
+		}
+	})
 }
 
 func testAccountSetWriteRollback(t *testing.T, ctx context.Context, pool *database.Pool, service *AccountSetExecutor, req SelectAccountSetRequest, originalActive string) {
