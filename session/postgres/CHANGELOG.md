@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add optional PostgreSQL history for browser account sets. Original session
+  records are unchanged, and the active locator must refer to an exact member.
+
 - Redeem an exact target-bound transfer proof for one response-only child in
   the original session family. Commit capability, target flow, child and link
   together; retries and uncertain acknowledgements never disclose a bearer.
