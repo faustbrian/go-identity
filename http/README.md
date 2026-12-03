@@ -500,6 +500,11 @@ requires the stored original-session synchronizer and the shared secret IP
 budget before the native account-set owner admits the keyed enrollment. Its
 catalog row does not select or enable a route by itself.
 
+Original slot recovery uses `http/session_account_set_rebind_contracts.json`.
+It is a fresh, unkeyed possession check: charge the shared secret IP budget
+before container verification, then the shared subject budget for the original
+user admitted by the primary owner. An enrollment receipt is not a credential.
+
 The generator accepts an optional fifth `NATIVE_CONTRACTS.json` input for
 new native-owned operation/semantics/type definitions not yet present in the
 preserved planning snapshot. Duplicate operation/type authority is rejected

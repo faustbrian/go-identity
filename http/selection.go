@@ -477,9 +477,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
-		// Account switching and enrollment validate original session
-		// synchronizers in native Work, without an origin-only fallback.
-		if r.OperationID == "identity.session.select-active" || r.OperationID == "identity.session.container-enroll" {
+		// Account switching, enrollment and slot rebind validate original
+		// session synchronizers in native owners without an origin-only fallback.
+		if r.OperationID == "identity.session.select-active" || r.OperationID == "identity.session.container-enroll" || r.OperationID == "identity.session.container-rebind" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Transfer generation checks the original stored synchronizer in the

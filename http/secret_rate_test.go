@@ -185,6 +185,38 @@ func TestAccountSetEnrollmentChargesSharedIPBeforeNativeSessionAdmission(t *test
 	}
 }
 
+func TestAccountSetRebindUsesSharedIPAndOnlyVerifiedSubject(t *testing.T) {
+	l, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	control := secretRequest(t)
+	if _, err := l.Admit(t.Context(), facts, control); err != nil {
+		t.Fatal(err)
+	}
+	shared := backend.last
+	const rebind = "identity.session.container-rebind"
+	for i := 0; i < 2; i++ {
+		prior := backend.last.CommandID
+		if out, err := l.AdmitInspectionIP(t.Context(), facts, rebind); err != nil || !out.Allowed || len(backend.last.Requests) != 1 ||
+			backend.last.Requests[0].Key != shared.Requests[0].Key || backend.last.CommandID == prior {
+			t.Fatal("each rebind ingress must consume the shared IP budget", err)
+		}
+		prior = backend.last.CommandID
+		if out, err := l.AdmitSessionAccountRebindSubject(t.Context(), facts, control.UserID); err != nil || !out.Allowed || len(backend.last.Requests) != 1 ||
+			backend.last.Requests[0].Key != shared.Requests[1].Key || backend.last.CommandID == prior {
+			t.Fatal("rebind did not charge only the shared verified-subject bucket", err)
+		}
+	}
+	before := backend.calls
+	control.OperationID = rebind
+	if _, err := l.Admit(t.Context(), facts, control); !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != before {
+		t.Fatal("rebind accepted caller-keyed admission", err)
+	}
+	backend.mode = 2
+	if out, err := l.AdmitSessionAccountRebindSubject(t.Context(), facts, control.UserID); out.Allowed || !errors.Is(err, identityhttp.ErrRateUnavailable) {
+		t.Fatal("unknown subject debit admitted rebind", err)
+	}
+}
+
 func TestPasskeyRemovalRepeatProfileRetainsOriginalKeyRateCustody(t *testing.T) {
 	l, b := secretLimiter(t)
 	r := secretRequest(t)

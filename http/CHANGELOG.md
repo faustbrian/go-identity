@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Register browser slot rebind as an unkeyed stored-CSRF operation, with
+  fresh shared IP and authenticated-subject admission.
+
 - Register the opt-in browser account enrollment route with original-session
   CSRF and a fresh shared secret IP debit. Native enrollment owns the
   authenticated participants and the command's authoritative outcome.

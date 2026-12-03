@@ -1,0 +1,144 @@
+{
+  "operations": [
+    {
+      "id": "identity.session.container-rebind",
+      "owner": "identity/session",
+      "declared_owners": ["identity/session"],
+      "method": {
+        "interface": "go:identity/session/postgres:AccountSetExecutor",
+        "name": "ReadMemberCustody",
+        "signature": "ReadMemberCustody(context.Context, AccountSetBrowser, string, AccountSetMemberRequest) (AccountSetMemberCustody, error)"
+      },
+      "request_type": "identity.session.container-rebind.request",
+      "result_type": "identity.session.container-rebind.result",
+      "error_types": ["identity.session.container-rebind.errors"],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/session/container/rebind",
+        "openapi_operation_id": "identity.session.container-rebind"
+      }
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.session.container-rebind",
+      "owners": ["identity/session"],
+      "access": "session-set",
+      "authorization": "authenticated subject policy: session-set; exact original sealed browser-container custody plus the explicitly named original ordinary session cookie and that original session's matching stored synchronizer",
+      "csrf_origin": "CSRF",
+      "event_semantics": "The identity/session native account-set owner, implemented by identity/session/postgres.AccountSetExecutor.ReadMemberCustody, reads credential-free custody metadata for one explicitly named original member after lost slot-cookie delivery. The HTTP request body contains only sessionID; browser scope, container ID, slot, set version, credentials and admission metadata are not body-selected. Trusted HTTPS ingress, the exact configured Origin, tenant and audience, the original sealed HttpOnly container marker, the original ordinary host-only session cookie and that session's own matching stored CSRF synchronizer are mandatory. The marker resolves exact native browser custody, never member authentication. The explicit sessionID binds the independently authenticated original cookie; the active selector, another member, a retained selected-slot cookie or historical command metadata cannot substitute for that original. HTTP charges a fresh shared rate.secret IP debit through AdmitInspectionIP before cryptographic or primary-source custody reads, then a fresh shared native subject debit after the native lookup verifies the original user; no challenge, client retry key, free replay, cache or local fallback is allowed. Each repeat performs fresh primary authentication and admission. Only a wholly successful fresh authenticated request may place the exact ordinary original cookie presented on that request in the same immutable native-assigned slot, retaining its original synchronizer and unchanged session lifetime and admission cutoff. HTTP checks the original AdmissionExpiresAt and unchanged container ExpiresAt after subject rate admission and again at cookie commit; neither cutoff may be renewed. All denied, unavailable, cancelled, expired or otherwise failed outcomes deliver no cookies and no metadata. The closed HTTP result contains only containerID, sessionID, setVersion and cookieSlot from the native lookup, never other members, a receipt, admission grant or bearer. Rebind creates or mutates no session, family, container membership, set version or active selector and emits no lifecycle transition. It does not execute or replay a command, create a secondary session or mint a new bearer. Native result metadata is not reusable authentication or authority; there is no command receipt or recovery replay in this operation.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/session/container/rebind",
+      "openapi_operation_id": "identity.session.container-rebind",
+      "idempotency": "repeat",
+      "idempotency_transport": "Idempotency-Key header and request key forbidden; each repeat independently proves current original possession",
+      "rate_policy": "rate.secret",
+      "risk_class": "secret"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.session.container-rebind.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "ReadMemberCustody arguments",
+        "schema_id": "identity.session.container-rebind.request",
+        "representation": "The actual three non-context native method arguments, in signature order; not a Go request struct or a command request. context.Context supplies the existing bounded request lifetime.",
+        "fields": [
+          {
+            "name": "browser",
+            "type": "postgres.AccountSetBrowser",
+            "required": true,
+            "semantics": "Trusted server-resolved Scope (session.SessionSetScope), original Credential (session.SessionSetCredential), and Network (netip.Addr). HTTP resolves the original sealed HttpOnly marker under the exact configured HTTPS origin, tenant and audience. No browser-supplied scope, container ID or slot is accepted, and neither locator nor marker authenticates a member."
+          },
+          {
+            "name": "expectedSessionID",
+            "type": "string",
+            "required": true,
+            "bounds": "1..128 visible ASCII bytes.",
+            "semantics": "The explicit original sessionID from the closed HTTP body, checked against the independently authenticated original ordinary cookie. It is not inferred from the active selector or another member and confers no authority by itself."
+          },
+          {
+            "name": "original",
+            "type": "postgres.AccountSetMemberRequest",
+            "required": true,
+            "semantics": "The same request's original ordinary host-only session cookie in session.GetRequest with CredentialCookie and its own stored session.CSRFToken. The native owner independently reads the original primary session, checks exact session/user/family membership and the matching stored synchronizer, and rejects credential continuation. No selected-slot fallback or reused admission is permitted."
+          }
+        ],
+        "http": "Closed JSON body: sessionID only, required nonempty string. No command, key, Idempotency-Key header, expected set version, browser scope, container selector, cookie slot, credential or receipt is accepted as operation input. Original cookies and synchronizer travel only through their configured secure browser transports."
+      }
+    },
+    {
+      "id": "identity.session.container-rebind.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "AccountSetMemberCustody",
+        "schema_id": "identity.session.container-rebind.result",
+        "representation": "Credential-free native metadata only, never a reusable admission or authentication grant. Every native error returns zero metadata. The native shape is not the public HTTP projection.",
+        "fields": [
+          {
+            "name": "Set",
+            "type": "session.SessionSet",
+            "required": true,
+            "semantics": "Current native routing projection for the authenticated original container. HTTP uses only its containerID and setVersion; it does not disclose other members or change the active selector, membership or version."
+          },
+          {
+            "name": "Session",
+            "type": "session.Session",
+            "required": true,
+            "semantics": "The independently authenticated original primary session record. HTTP projects its exact sessionID only; it receives no bearer or CSRF credential from the result and may deliver only the same ordinary original cookie already presented in this request."
+          },
+          {
+            "name": "Slot",
+            "type": "uint8",
+            "required": true,
+            "semantics": "The original member's immutable native-assigned nonzero cookie slot, established by exact session/user/family membership. HTTP projects cookieSlot and may restore that same slot only; it never chooses a replacement slot or falls back to the active member."
+          },
+          {
+            "name": "ExpiresAt",
+            "type": "time.Time",
+            "required": true,
+            "semantics": "The container's unchanged original absolute expiry, not a renewed lifetime. HTTP checks it after subject admission and at cookie commit; it is not exposed as an authority grant or extended by rebind."
+          },
+          {
+            "name": "AdmissionExpiresAt",
+            "type": "time.Time",
+            "required": true,
+            "semantics": "Copied unchanged from the original primary admission's private ValidUntil cutoff. This timestamp is metadata, not a reusable admission or grant. HTTP checks it after subject admission and at cookie commit and preserves the original session lifetime and cutoff without renewal."
+          }
+        ],
+        "http": "Closed success JSON contains only containerID (string), sessionID (string), setVersion (uint64) and cookieSlot (uint8). No other members, receipt, bearer, synchronizer, grant, native admission or expiry metadata is serialized. Cookie delivery is allowed only after fresh authentication, both fresh rate debits and final unchanged-cutoff checks succeed."
+      }
+    },
+    {
+      "id": "identity.session.container-rebind.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "ReadMemberCustody errors",
+        "schema_id": "identity.session.container-rebind.errors",
+        "variants": [
+          {
+            "identity": "invalid",
+            "type": "session.ErrInvalidInput",
+            "semantics": "Malformed native arguments, invalid named original, invalid trusted scope or unavailable executor configuration. HTTP separately rejects malformed or extra wire inputs and unsupported key/command transports before native work. No metadata or cookie delivery."
+          },
+          {
+            "identity": "denied",
+            "type": "session.ErrSessionSetForbidden or session.ErrUnauthenticated or session.ErrCSRFDenied",
+            "semantics": "Missing, mismatched, expired or revoked original container/member custody; wrong session name, tenant, origin, audience, session/user/family membership or stored synchronizer; credential continuation or expired original admission. No metadata, fallback, selector change or cookie delivery."
+          },
+          {
+            "identity": "unavailable",
+            "type": "session.ErrUnavailable or error",
+            "semantics": "Bounded primary-source, clock, infrastructure, cancellation or deadline failure. HTTP rate denial or unknown/unavailable debit results also fail closed. No result or cookie delivery and no inference about an earlier enrollment's durability; this operation has no command receipt or replay outcome."
+          }
+        ]
+      }
+    }
+  ]
+}

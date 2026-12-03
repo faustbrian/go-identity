@@ -196,7 +196,7 @@ func (l *KeyedSecretRateLimiter) AdmitSCIMConnectionRotate(ctx context.Context, 
 // Each invocation gets a fresh native debit identity; client retry keys are not
 // accepted. Earlier deadlines win, unknown/closed/cancelled results deny, and no
 // authority or ownership is established. Follow successful admission with
-// AdmitInspectionSubject using the authenticated original source, not body IDs.
+// the operation's subject admission using the authenticated original, not body IDs.
 func (l *KeyedSecretRateLimiter) AdmitInspectionIP(ctx context.Context, facts NetworkFacts, operation string) (AuthRateResult, error) {
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.inspectionOperations[operation] {
 		return AuthRateResult{}, ErrInvalidInput
@@ -233,6 +233,22 @@ func (l *KeyedSecretRateLimiter) AdmitSessionAccountSetIP(ctx context.Context, f
 // from its submitted key; native enrollment separately owns subject admission.
 func (l *KeyedSecretRateLimiter) AdmitSessionAccountEnrollIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
 	return l.admitSessionSecretIP(ctx, facts, "identity.session.container-enroll", "session-account-set-ip")
+}
+
+// AdmitSessionAccountRebindSubject spends the shared subject budget after
+// inspection IP admission and the native primary custody read. This repeatable
+// read has no challenge or client request key. Use the verified original user.
+func (l *KeyedSecretRateLimiter) AdmitSessionAccountRebindSubject(ctx context.Context, facts NetworkFacts, user identity.UserID) (AuthRateResult, error) {
+	const operation = "identity.session.container-rebind"
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.inspectionOperations[operation] || !ascii(string(user), 128, false) {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return AuthRateResult{}, ErrRateUnavailable
+	}
+	correlation := l.digest("inspection-subject", l.config.Namespace, string(facts.TenantID()), operation, string(command))
+	return l.admitSecretBuckets(ctx, facts, user, "", 0, correlation, false, true)
 }
 
 func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {

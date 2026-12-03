@@ -64,6 +64,23 @@ func TestCanonicalAccountEnrollmentRequiresStoredSessionCSRF(t *testing.T) {
 	}
 }
 
+func TestCanonicalAccountRebindRequiresStoredSessionCSRF(t *testing.T) {
+	policy := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	config := identityhttp.CanonicalOperationConfig{
+		Owner: "identity/session", OperationID: "identity.session.container-rebind",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: policy, MaximumSerializedBytes: 4096,
+	}
+	op, err := identityhttp.NewCanonicalOperation(config)
+	if err != nil || op.Route.Method != http.MethodPost || op.Route.Path != "/v1/session/container/rebind" || op.Route.CSRF != policy ||
+		op.Record.Idempotency != "repeat" || op.Record.RatePolicy != "rate.secret" {
+		t.Fatal("rebind did not require the exact unkeyed stored-CSRF route", err)
+	}
+	config.CSRF = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}
+	if _, err := identityhttp.NewCanonicalOperation(config); err == nil {
+		t.Fatal("rebind accepted origin without the original synchronizer")
+	}
+}
+
 func TestCanonicalOAuthProxyCallbackSelectsOnlyExactProviderGET(t *testing.T) {
 	const endpoint = "/oauth2/callback/proxy"
 	const owner = "identity/oauth/proxy"
