@@ -29,6 +29,12 @@ proof. A retry of the original request can observe its outcome, never the
 proof. Keep the source cookie and synchronizer on the source origin. Generation
 does not consume the target flow or issue a target session.
 
+`TransferIssuanceMigrationSource` prepares the optional redemption issuance
+history. Use the exact validated purpose constraint from the selected session
+history and two later permanent versions. The first step adds the redemption
+purpose without scanning retained rows under its exclusive lock; the second
+validates those rows. This schema does not enable a redemption service.
+
 ## Single-session administrator revocation
 
 Install `AdminRevokeMigrationSource` after the single-session revocation

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in transfer redemption issuance history. Widen only the named
+  validated purpose constraint and validate retained rows in a separate step.
+
 - Generate one-use proofs from a fresh native password session for an exact
   pre-opened transfer target. Persist issuance with audit and outbox, and
   return only the original command outcome on retry.
