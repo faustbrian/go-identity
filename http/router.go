@@ -311,7 +311,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			maximum = scimBulkStreamBytes
 		}
 		body = &routerBody{ReadCloser: http.MaxBytesReader(w, owned.Body, maximum), ctx: ctx}
-		if scimSearch {
+		if scimSearch || owned.Method == http.MethodPost && owned.URL.Path == "/v1/session/update" {
 			// net/http may populate trailers only when the original body reaches
 			// EOF. Request.Clone does not preserve that late assignment.
 			body.trailers = &r.Trailer

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject session-label POST trailers revealed while consuming the original
+  request body, including across the router's request copy.
+
 - Require the exact stored original-session synchronizer profile for selected
   browser label updates; the canonical keyed POST and safe rate policy remain.
 
