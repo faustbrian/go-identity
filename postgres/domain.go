@@ -163,6 +163,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result := CommandPlan{Contributors: descriptors, Audits: append([]AuditPlan(nil), p.audits...), Digest: p.digest, CaptchaReplayReservation: p.captchaReplay, SignupAcceptance: p.signupAcceptance}
 	result.SignupCaptchaRequired = p.signupCaptchaRequired
 	result.PrivacyExportDownloadGeneration = p.privacyDownloadGeneration
+	result.PrivacyExportCancellationVersion = p.privacyExportCancellationVersion
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
@@ -375,6 +376,8 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 			before, after = w.state.directoryUserImport.expectedVersion, w.state.directoryUserImport.user.Version
 		} else if privacyDownloadAuditOnlySelected(plan.feature) && w.state.lifecycle == nil {
 			before, after = plan.privacyDownloadGeneration, plan.privacyDownloadGeneration
+		} else if privacyExportCancellationSelected(plan.feature) && w.state.lifecycle == nil {
+			before, after = plan.privacyExportCancellationVersion, plan.privacyExportCancellationVersion
 		} else if !breakGlassAuditOnlySelected(plan.feature) || w.state.lifecycle != nil {
 			return invalidPlan()
 		} else if breakGlassConsumeSelected(plan.feature) {
@@ -638,7 +641,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
 		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
-			!privacyDownloadAuditOnlySelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

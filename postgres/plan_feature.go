@@ -48,9 +48,13 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	denialOnly := p.SCIMBulkDenial != 0
 	privacyDownloadIssue := binding.OperationID == privacyDownloadIssuanceID || binding.SchemaID == PrivacyExportDownloadIssuanceOperation().SchemaID
 	privacyDownloadConsume := binding.OperationID == privacyDownloadPurpose || binding.SchemaID == PrivacyExportDownloadOperation().SchemaID
+	cancelRegistration := PrivacyExportCancellationRegistration()
+	privacyCancellation := binding.OperationID == privacyExportCancellationID || binding.SchemaID == cancelRegistration.Operation.SchemaID
 	if privacyDownloadIssue && (proofBase || !validPrivacyDownloadIssuanceBase(binding, p)) ||
 		privacyDownloadConsume && (!proofBase || !validPrivacyDownloadConsumptionBase(binding, p)) ||
-		!privacyDownloadIssue && !privacyDownloadConsume && p.PrivacyExportDownloadGeneration != 0 {
+		!privacyDownloadIssue && !privacyDownloadConsume && p.PrivacyExportDownloadGeneration != 0 ||
+		privacyCancellation && (proofBase || !validPrivacyExportCancellationPlan(binding, p)) ||
+		!privacyCancellation && p.PrivacyExportCancellationVersion != 0 {
 		return nil, invalidPlan()
 	}
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
@@ -157,7 +161,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -235,6 +239,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if privacyCancellation {
+		fields["profile"] = cborText(privacyExportCancellationProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["cancel_version"] = cborUint(p.PrivacyExportCancellationVersion)
+		return cborMap(fields), nil
+	}
 	if privacyDownloadIssue || privacyDownloadConsume {
 		fields["profile"] = cborText(privacyDownloadIssuanceProfile)
 		if privacyDownloadConsume {
@@ -354,6 +364,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot := CommandPlan{Contributors: append([]ContributorDescriptor(nil), p.Contributors...), Audits: append([]AuditPlan(nil), p.Audits...), Capability: p.Capability, SubjectType: p.SubjectType, CaptchaReplayReservation: p.CaptchaReplayReservation, SignupAcceptance: p.SignupAcceptance}
 	snapshot.SignupCaptchaRequired = p.SignupCaptchaRequired
 	snapshot.PrivacyExportDownloadGeneration = p.PrivacyExportDownloadGeneration
+	snapshot.PrivacyExportCancellationVersion = p.PrivacyExportCancellationVersion
 	snapshot.APIKeyVerification = cloneAPIKeyVerificationPlan(p.APIKeyVerification)
 	snapshot.SSOBreakGlassPolicyVersion = p.SSOBreakGlassPolicyVersion
 	snapshot.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption)

@@ -120,6 +120,15 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return nil
 	}
+	if privacyExportCancellationSelected(plan.Feature) {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || !validPrivacyExportCancellationPlan(spec.Binding, plan) ||
+			!privacyExportCancellationCommand(command, plan.PrivacyExportCancellationVersion) {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOOIDCExplicitLinkStartOperation() {
 		_, admission := phase.(FeatureAdmissionPreparationContributor)
 		_, final := phase.(FeatureCommitContributor)
@@ -425,6 +434,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if privacyDownloadConsumptionSelected(p.Feature) {
 		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validPrivacyDownloadConsumptionPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if privacyExportCancellationSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validPrivacyExportCancellationPlan(b, p) {
 			return nil, invalidPlan()
 		}
 	}
@@ -840,7 +854,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		copy := *p.Capability
 		proof = &copy
 	}
-	return &admittedKernelPlan{privacyDownloadGeneration: p.PrivacyExportDownloadGeneration,
+	return &admittedKernelPlan{privacyDownloadGeneration: p.PrivacyExportDownloadGeneration, privacyExportCancellationVersion: p.PrivacyExportCancellationVersion,
 		ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
 }
 
@@ -1067,6 +1081,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, w.fail(ctx, invalidWork())
 		}
 		before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
+	} else if privacyExportCancellationSelected(p.feature) {
+		if !w.state.privacyExportCancellationApplied || p.privacyExportCancellationVersion == 0 {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = p.privacyExportCancellationVersion, p.privacyExportCancellationVersion
 	} else if breakGlassIssueSelected(p.feature) {
 		intent, ok := decodeSSOBreakGlassIssue(command)
 		if !ok || intent.PolicyVersion != p.ssoBreakGlassPolicyVersion {
@@ -1328,11 +1347,13 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
 		} else if privacyDownloadAuditOnlySelected(p.feature) && class == "committed" {
 			before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
+		} else if privacyExportCancellationSelected(p.feature) && class == "committed" {
+			before, after = p.privacyExportCancellationVersion, p.privacyExportCancellationVersion
 		} else if breakGlassConsumeSelected(p.feature) && class == "committed" {
 			// Successful use proves the bound policy revision without changing it.
 			// A denial does not establish that the expected revision is current.
 			before, after = p.ssoBreakGlassPolicyVersion, p.ssoBreakGlassPolicyVersion
-		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadAuditOnlySelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
+		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadAuditOnlySelected(p.feature) && !privacyExportCancellationSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
 		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)

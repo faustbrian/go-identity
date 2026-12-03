@@ -20,6 +20,7 @@ func provePrivacyObjectPublication(t *testing.T, ctx context.Context, pool *data
 		t.Fatal("publication fixture requires an actual committed seal")
 	}
 	job := sealed.Reservation.Job
+	provePrivacyExportCancellation(t, ctx, pool, store, seal)
 	publicReceipts := make([]identity.ContributorReceipt, 0, len(manifestRecord.Fragments))
 	for _, fragment := range manifestRecord.Fragments {
 		receipt := identity.ContributorReceipt{Owner: fragment.ContributorID, Digest: fragment.ContentDigest, Status: identity.ContributorCompleted}

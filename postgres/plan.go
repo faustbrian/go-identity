@@ -25,6 +25,9 @@ type CommandPlan struct {
 	// PrivacyExportDownloadGeneration is the unchanged publication version
 	// selected by an exact audit-only download issuance or consumption profile.
 	PrivacyExportDownloadGeneration uint64
+	// PrivacyExportCancellationVersion is the status-derived incarnation
+	// fence of the closed owner cancellation command, not a phase counter.
+	PrivacyExportCancellationVersion uint64
 	// SSOBreakGlassPolicyVersion is the unchanged enforcement revision of an
 	// audit-only recovery operation. PrepareCommandPlan derives it from the
 	// bound command. Other operations must leave it zero.
@@ -164,7 +167,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	if binding.OperationID == privacyExportRequestOperation {
 		return encodePrivacyExportRequestPlan(binding, fingerprint, plan)
 	}
-	if plan.PrivacyExportDownloadGeneration != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
+	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
 		return nil, invalidPlan()
 	}
 	if plan.AccountLinkState != nil {
@@ -258,41 +261,42 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // admittedKernelPlan never escapes the coordinator boundary. It freezes only
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
-	privacyDownloadGeneration  uint64
-	ssoBreakGlassPolicyVersion uint64
-	ssoBreakGlassConsumption   *SSOBreakGlassConsumeIntent
-	scimBulkDenial             FeatureFailureCode
-	scimUserUpdate             *SCIMUserUpdatePlan
-	accountLink                *registeredContributor
-	accountUnlink              *registeredContributor
-	apiKeyVerification         *APIKeyVerificationPlan
-	invitationOrigin           *OrganizationInvitationOriginPlan
-	mfaCompletion              *MFACompletionPlan
-	mfaContinuation            *MFAContinuationPlan
-	magicLinkRegistration      *MagicLinkRegistrationPlan
-	passkeyRegistration        *PasskeyRegistrationPlan
-	signupAcceptance           bool
-	signupCaptchaRequired      bool
-	magicLinkRequestAcceptance bool
-	identifierAdmission        *registeredContributor
-	registry                   *contributorRegistryState
-	binding                    identity.CommandBinding
-	digest                     [32]byte
-	contributors               []registeredContributor
-	audits                     []AuditPlan
-	lifecycle                  *LifecyclePlan
-	capability                 *CapabilityPlan
-	accountLinkState           *CapabilityPlan
-	risk                       *RiskEvidencePlan
-	counters                   *CommandCounterPlan
-	captchaReplay              bool
-	captchaUse                 *CaptchaEvidencePlan
-	otp                        *OTPAttemptPlan
-	fingerprint                [32]byte
-	feature                    *FeatureRegistration
-	subjectType                string
-	delivery                   *DeliveryPlan
-	issuance                   *CapabilityIssuancePlan
+	privacyDownloadGeneration        uint64
+	privacyExportCancellationVersion uint64
+	ssoBreakGlassPolicyVersion       uint64
+	ssoBreakGlassConsumption         *SSOBreakGlassConsumeIntent
+	scimBulkDenial                   FeatureFailureCode
+	scimUserUpdate                   *SCIMUserUpdatePlan
+	accountLink                      *registeredContributor
+	accountUnlink                    *registeredContributor
+	apiKeyVerification               *APIKeyVerificationPlan
+	invitationOrigin                 *OrganizationInvitationOriginPlan
+	mfaCompletion                    *MFACompletionPlan
+	mfaContinuation                  *MFAContinuationPlan
+	magicLinkRegistration            *MagicLinkRegistrationPlan
+	passkeyRegistration              *PasskeyRegistrationPlan
+	signupAcceptance                 bool
+	signupCaptchaRequired            bool
+	magicLinkRequestAcceptance       bool
+	identifierAdmission              *registeredContributor
+	registry                         *contributorRegistryState
+	binding                          identity.CommandBinding
+	digest                           [32]byte
+	contributors                     []registeredContributor
+	audits                           []AuditPlan
+	lifecycle                        *LifecyclePlan
+	capability                       *CapabilityPlan
+	accountLinkState                 *CapabilityPlan
+	risk                             *RiskEvidencePlan
+	counters                         *CommandCounterPlan
+	captchaReplay                    bool
+	captchaUse                       *CaptchaEvidencePlan
+	otp                              *OTPAttemptPlan
+	fingerprint                      [32]byte
+	feature                          *FeatureRegistration
+	subjectType                      string
+	delivery                         *DeliveryPlan
+	issuance                         *CapabilityIssuancePlan
 }
 
 func (r *ContributorRegistry) admitKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan) (*admittedKernelPlan, error) {

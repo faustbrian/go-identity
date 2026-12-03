@@ -330,6 +330,12 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 					result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}
 				}
+			} else if privacyExportCancellationSelected(plan.Feature) {
+				version := plan.PrivacyExportCancellationVersion
+				if version == 0 || !validPrivacyExportCancellationPlan(binding, plan) ||
+					result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
 			} else if breakGlassAuditOnlySelected(plan.Feature) {
 				version := plan.SSOBreakGlassPolicyVersion
 				if version == 0 || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {

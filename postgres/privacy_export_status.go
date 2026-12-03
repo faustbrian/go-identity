@@ -55,15 +55,43 @@ func validPrivacyWorkerJobKey(key PrivacyExportWorkerJobKey) bool {
 
 func (s *PrivacyExportWorkerStore) readPrivacyExportStatus(ctx context.Context, tx pgx.Tx, key PrivacyExportWorkerJobKey) (identity.PrivacyExportStatusResult, error) {
 	var zero identity.PrivacyExportStatusResult
-	tenant, subject, export := string(key.TenantID), string(key.UserID), string(key.ExportID)
 	// Use the worker's existing user-then-job lock order. Current user versions
 	// may differ after lawful denial; they do not replace the original receipt.
+	if _, err := lockPrivacyExportOwner(ctx, tx, key); err != nil {
+		return zero, err
+	}
+	job, err := readRetainedPrivacyExportJob(ctx, tx, s.config.EvidenceKeys, key)
+	if err != nil {
+		return zero, err
+	}
+	result := identity.PrivacyExportStatusResult{
+		ExportID: key.ExportID, Version: max(1, job.record.Generation), Status: job.status,
+		Contributors: []identity.ContributorReceipt{}, ErasureStatus: identity.PrivacyExportErasureNotRequired,
+	}
+	if job.record.Generation > 0 {
+		if err := readPrivacyExportStatusObject(ctx, tx, job, job.record.Generation, &result); err != nil {
+			return zero, err
+		}
+	}
+	if result.Validate() != nil {
+		return zero, identity.UnavailableError{}
+	}
+	return result, nil
+}
+
+func lockPrivacyExportOwner(ctx context.Context, tx pgx.Tx, key PrivacyExportWorkerJobKey) (privacyPublicationIdentity, error) {
 	var current privacyPublicationIdentity
-	if err := tx.QueryRow(ctx, lockPrivacyPublicationUserSQL, tenant, subject).Scan(
+	if err := tx.QueryRow(ctx, lockPrivacyPublicationUserSQL, string(key.TenantID), string(key.UserID)).Scan(
 		&current.status, &current.disposition, &current.version, &current.authority, &current.epoch, &current.hold, &current.holdVersion,
 	); err != nil {
-		return zero, readPrivacyWorkerFailure(ctx, err)
+		return privacyPublicationIdentity{}, readPrivacyWorkerFailure(ctx, err)
 	}
+	return current, nil
+}
+
+func readRetainedPrivacyExportJob(ctx context.Context, tx pgx.Tx, keys []identity.PrivacyExportEvidenceKey, key PrivacyExportWorkerJobKey) (privacyWorkerJob, error) {
+	var zero privacyWorkerJob
+	tenant, subject, export := string(key.TenantID), string(key.UserID), string(key.ExportID)
 	var job privacyWorkerJob
 	var command, epoch string
 	var snapshotDigest, receiptWire []byte
@@ -95,33 +123,17 @@ func (s *PrivacyExportWorkerStore) readPrivacyExportStatus(ctx context.Context, 
 	if admission.Snapshot.ExportID != key.ExportID || epoch != strconv.FormatUint(admission.Snapshot.PrivacyEpoch, 10) {
 		return zero, identity.UnavailableError{}
 	}
-	job, err = s.authenticatePrivacyWorkerAdmission(job, admission, receiptWire, snapshotDigest)
-	if err != nil {
-		return zero, err
-	}
-	result := identity.PrivacyExportStatusResult{
-		ExportID: key.ExportID, Version: max(1, job.record.Generation), Status: job.status,
-		Contributors: []identity.ContributorReceipt{}, ErasureStatus: identity.PrivacyExportErasureNotRequired,
-	}
-	if job.record.Generation > 0 {
-		if err := s.readPrivacyExportStatusObject(ctx, tx, job, &result); err != nil {
-			return zero, err
-		}
-	}
-	if result.Validate() != nil {
-		return zero, identity.UnavailableError{}
-	}
-	return result, nil
+	return authenticatePrivacyWorkerAdmission(keys, job, admission, receiptWire, snapshotDigest)
 }
 
-func (s *PrivacyExportWorkerStore) readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWorkerJob, result *identity.PrivacyExportStatusResult) error {
+func readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWorkerJob, objectGeneration uint64, result *identity.PrivacyExportStatusResult) error {
 	var id, claim, epoch, state string
 	var objectDigest, snapshotDigest, manifestWire, manifestDigest, ciphertextDigest []byte
 	var ciphertextBytes *int64
 	var reservedAt time.Time
 	var sealedAt, requestedAt, deadline *time.Time
 	var operation, generation, reason, holdVersion *string
-	key, workerGeneration := job.record.Job, strconv.FormatUint(job.record.Generation, 10)
+	key, workerGeneration := job.record.Job, strconv.FormatUint(objectGeneration, 10)
 	row := tx.QueryRow(ctx, lockScheduledExportErasureSQL, string(key.ExportID), workerGeneration, string(key.TenantID), string(key.UserID))
 	if err := row.Scan(&id, &objectDigest, &snapshotDigest, &epoch, &claim, &state, &reservedAt, &manifestWire, &manifestDigest,
 		&ciphertextBytes, &ciphertextDigest, &sealedAt, &operation, &generation, &reason, &requestedAt, &deadline, &holdVersion); err != nil {
@@ -132,7 +144,9 @@ func (s *PrivacyExportWorkerStore) readPrivacyExportStatusObject(ctx context.Con
 	}
 	snapshot := job.admission.Snapshot
 	referenceDigest := sha256.Sum256([]byte(id))
-	if _, err := identity.ParseCommandID(id); err != nil || !bytes.Equal(referenceDigest[:], objectDigest) || claim != string(job.record.ClaimID) ||
+	_, claimErr := identity.ParseCommandID(claim)
+	if _, err := identity.ParseCommandID(id); err != nil || !bytes.Equal(referenceDigest[:], objectDigest) || claimErr != nil ||
+		(objectGeneration == job.record.Generation && claim != string(job.record.ClaimID)) ||
 		epoch != strconv.FormatUint(snapshot.PrivacyEpoch, 10) || !bytes.Equal(snapshotDigest, snapshot.Digest[:]) ||
 		!postgresExactTime(reservedAt) || reservedAt.UnixMicro() < snapshot.RequestedAtMicroseconds {
 		return identity.UnavailableError{}
@@ -174,7 +188,7 @@ func (s *PrivacyExportWorkerStore) readPrivacyExportStatusObject(ctx context.Con
 			return identity.UnavailableError{}
 		}
 		if _, err := readPrivacyErasureAttemptEvidence(ctx, tx, privacyErasureAttemptFence{
-			operation: operationID, export: key.ExportID, objectGeneration: job.record.Generation, generation: eraseGeneration, hold: hold,
+			operation: operationID, export: key.ExportID, objectGeneration: objectGeneration, generation: eraseGeneration, hold: hold,
 			manifestDigest: sealedDigest, referenceDigest: referenceDigest, deadline: *deadline,
 		}, result.ErasureStatus == identity.PrivacyExportErasureErased); err != nil {
 			return err

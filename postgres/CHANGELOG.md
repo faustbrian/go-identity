@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Cancel an exact retained privacy-export incarnation in its existing audited
+  transaction. Deny downloads and schedule every retained object without
+  touching storage or falsely reporting erasure; the optional migration bounds
+  the object generations per job.
+
 - Read the redacted status of the exact privacy-export job and its current
   object generation from the original authenticated primary records. The read
   reports a retained erasure operation without touching archive storage.

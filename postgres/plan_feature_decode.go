@@ -105,6 +105,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	breakGlassConsume := fields == 8 && proofBase && validSSOBreakGlassConsumeBinding(binding)
 	privacyDownloadIssue := fields == 8 && !proofBase && privacyDownloadIssuanceBinding(binding)
 	privacyDownloadConsume := fields == 8 && proofBase && validPrivacyDownloadConsumptionBinding(binding)
+	privacyCancellation := fields == 8 && !proofBase && privacyExportCancellationBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -198,6 +199,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		r.consume(cborText(privacyDownloadIssuanceProfile))
 	} else if privacyDownloadConsume {
 		r.consume(cborText(privacyDownloadConsumptionBaseProfile))
+	} else if privacyCancellation {
+		r.consume(cborText(privacyExportCancellationProfile))
 	} else if breakGlassConsume {
 		r.consume(cborText(ssoBreakGlassConsumeBaseProfile))
 	} else if breakGlassIssue {
@@ -218,7 +221,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -240,7 +243,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation {
 		contributors = 3
 	}
 	if otpProfile {
@@ -271,6 +274,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if privacyDownloadIssue || privacyDownloadConsume {
 		r.key("publication_generation")
 		p.PrivacyExportDownloadGeneration = r.number(math.MaxUint64)
+	}
+	if privacyCancellation {
+		r.key("cancel_version")
+		p.PrivacyExportCancellationVersion = r.number(math.MaxUint64)
 	}
 	if captchaUseProfile || otpProfile {
 		tail := fields - 8

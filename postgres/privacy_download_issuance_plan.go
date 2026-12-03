@@ -57,8 +57,11 @@ func validPrivacyDownloadIssuanceBase(b identity.CommandBinding, p CommandPlan) 
 }
 
 func validPrivacyDownloadAuditOnlyShape(p CommandPlan, action string) bool {
-	return p.PrivacyExportDownloadGeneration != 0 &&
-		p.SubjectType == "privacy_export" && p.Lifecycle == nil && len(p.Audits) == 1 &&
+	return p.PrivacyExportDownloadGeneration != 0 && validPrivacyExportProtectedAudit(p, action)
+}
+
+func validPrivacyExportProtectedAudit(p CommandPlan, action string) bool {
+	return p.SubjectType == "privacy_export" && p.Lifecycle == nil && len(p.Audits) == 1 &&
 		p.Audits[0].EventType == action && p.Audits[0].RetentionClass == "protected" && p.Audits[0].EventIndex == 0 &&
 		p.Audits[0].Required && p.SCIMBulkDenial == 0 && p.SCIMUserUpdate == nil && p.APIKeyVerification == nil &&
 		p.OrganizationInvitationOrigin == nil && p.MFACompletion == nil && p.MFAContinuation == nil && p.MagicLinkRegistration == nil &&
