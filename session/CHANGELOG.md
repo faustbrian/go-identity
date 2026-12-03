@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow a live retained browser member to explicitly select its own
+  original slot without borrowing another account's admission.
+
 - Add immutable browser account sets and preparation for original-session
   enrollment and versioned active selection. Plans require both independent
   cookie admissions and synchronizers, preserve their original deadlines,

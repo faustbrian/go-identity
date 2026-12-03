@@ -199,7 +199,19 @@ func (s *ActiveSessionSelector) PrepareEnrollment(set SessionSet, origin string,
 // account and the exact named target member. It compares membership before
 // reporting a stale version and changes only the active locator. Selecting the
 // current account is a no-op; it still requires original current custody.
-func (s *ActiveSessionSelector) PrepareSelection(set SessionSet, origin string, request SelectActiveRequest, active, target SessionSetAuthorization) (out SessionSetTransition, err error) {
+func (s *ActiveSessionSelector) PrepareSelection(set SessionSet, origin string, request SelectActiveRequest, active, target SessionSetAuthorization) (SessionSetTransition, error) {
+	return s.prepareSelection(set, origin, request, active, target, false)
+}
+
+// PrepareSelfSelection prepares an explicit choice of the caller's own
+// retained session, including after a different active member signed out.
+// Both admissions must name the same exact current original. This never
+// authenticates the previous member, chooses a sibling or replaces a session.
+func (s *ActiveSessionSelector) PrepareSelfSelection(set SessionSet, origin string, request SelectActiveRequest, caller, target SessionSetAuthorization) (SessionSetTransition, error) {
+	return s.prepareSelection(set, origin, request, caller, target, true)
+}
+
+func (s *ActiveSessionSelector) prepareSelection(set SessionSet, origin string, request SelectActiveRequest, active, target SessionSetAuthorization, requireSameMember bool) (out SessionSetTransition, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = SessionSetTransition{}, ErrUnavailable
@@ -223,13 +235,20 @@ func (s *ActiveSessionSelector) PrepareSelection(set SessionSet, origin string, 
 	if err != nil {
 		return out, err
 	}
-	if before.ActiveSessionID != current.SessionID || chosen.SessionID != request.TargetSessionID || !set.includes(current) || !set.includes(chosen) {
+	if chosen.SessionID != request.TargetSessionID || !set.includes(current) || !set.includes(chosen) {
+		return out, ErrSessionSetForbidden
+	}
+	if requireSameMember {
+		if current.SessionID != chosen.SessionID || current.Version != chosen.Version || current.FamilyVersion != chosen.FamilyVersion {
+			return out, ErrSessionSetForbidden
+		}
+	} else if before.ActiveSessionID != current.SessionID {
 		return out, ErrSessionSetForbidden
 	}
 	if before.Version != request.ExpectedSetVersion {
 		return out, ErrSessionSetConflict
 	}
-	if chosen.SessionID == current.SessionID {
+	if before.ActiveSessionID == chosen.SessionID {
 		return SessionSetTransition{state: &sessionSetTransitionState{set, set, active.Admission, target.Admission}}, nil
 	}
 	if before.Version == ^uint64(0) {

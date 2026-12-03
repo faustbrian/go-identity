@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -169,6 +170,32 @@ func TestSessionSetSelectionFailsClosedOnWrongScopeMembershipAndVersion(t *testi
 	f.clock.now = f.proofs[1].Admission.ValidUntil()
 	if transition, err := f.selector.PrepareSelection(set, testSetOrigin, testSelectActiveRequest(t, 2), f.proofs[0], f.proofs[1]); !errors.Is(err, session.ErrUnauthenticated) || transition.Next() != (session.SessionSet{}) {
 		t.Fatal("expired member admission gained a new write plan", err)
+	}
+}
+
+func TestSessionSetExplicitSelfSelectionDoesNotBorrowPreviousAccount(t *testing.T) {
+	f := openSetFixture(t, 2)
+	set := f.twoAccounts(t)
+	before, _ := set.Bindings()
+	request := testSelectActiveRequest(t, before.Version)
+	if _, err := f.selector.PrepareSelection(set, testSetOrigin, request, f.proofs[1], f.proofs[1]); !errors.Is(err, session.ErrSessionSetForbidden) {
+		t.Fatal("ordinary cross-account policy no longer requires its active caller", err)
+	}
+	transition, err := f.selector.PrepareSelfSelection(set, testSetOrigin, request, f.proofs[1], f.proofs[1])
+	if err != nil {
+		t.Fatal("live retained member cannot explicitly select their own slot", err)
+	}
+	after, err := transition.Next().Bindings()
+	if err != nil || after.ActiveSessionID != request.TargetSessionID || after.Version != before.Version+1 || !slices.Equal(after.Members, before.Members) ||
+		transition.Caller() != f.proofs[1].Admission.Session || transition.Target() != f.proofs[1].Admission.Session || !transition.ValidUntil().Equal(f.proofs[1].Admission.ValidUntil()) {
+		t.Fatal("self-selection substituted or renewed a member", err)
+	}
+	if out, err := f.selector.PrepareSelfSelection(set, testSetOrigin, request, f.proofs[0], f.proofs[1]); !errors.Is(err, session.ErrSessionSetForbidden) || out.Next() != (session.SessionSet{}) {
+		t.Fatal("self selection let one account act as another", err)
+	}
+	request.ExpectedSetVersion--
+	if out, err := f.selector.PrepareSelfSelection(set, testSetOrigin, request, f.proofs[1], f.proofs[1]); !errors.Is(err, session.ErrSessionSetConflict) || out.Next() != (session.SessionSet{}) {
+		t.Fatal("self selection bypassed set version", err)
 	}
 }
 
