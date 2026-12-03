@@ -13,7 +13,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-func exerciseReferencePasswordReset(t *testing.T, ctx context.Context, browser *http.Client, origin *url.URL, capture identitytest.VerificationMailCapture, recipient, oldPassword string, user identity.UserID, tenant identity.TenantID, original *http.Response, policy session.CookiePolicy) *http.Response {
+func exerciseReferencePasswordReplacement(t *testing.T, ctx context.Context, browser *http.Client, origin *url.URL, recipient, oldPassword string, user identity.UserID, tenant identity.TenantID, original *http.Response, policy session.CookiePolicy, complete func(newPassword, synchronizer string)) *http.Response {
 	t.Helper()
 	login := func(password string) *http.Response {
 		t.Helper()
@@ -61,7 +61,8 @@ func exerciseReferencePasswordReset(t *testing.T, ctx context.Context, browser *
 		return current
 	}
 	first, firstID := retain(original)
-	second, secondID := retain(login(oldPassword))
+	recent := login(oldPassword)
+	second, secondID := retain(recent)
 	if firstID == secondID {
 		t.Fatal("expected two independently issued original sessions")
 	}
@@ -79,6 +80,22 @@ func exerciseReferencePasswordReset(t *testing.T, ctx context.Context, browser *
 		t.Fatal("could not generate a disposable replacement password")
 	}
 	newPassword := hex.EncodeToString(replacement[:])
+	complete(newPassword, recent.Header.Get("X-CSRF-Token"))
+	for _, predecessor := range []*http.Client{first, second} {
+		if current := read(predecessor); current.Authenticated || current.Session != nil || current.Principal != nil {
+			t.Fatal("committed password replacement left an original session active")
+		}
+	}
+	rejected := login(oldPassword)
+	var failed referenceSigninProjection
+	if readReferenceConsumerJSON(rejected, &failed) != nil || rejected.StatusCode == http.StatusOK || failed.SignedIn || len(rejected.Cookies()) != 0 {
+		t.Fatal("committed password replacement did not reject the original password")
+	}
+	return login(newPassword)
+}
+
+func completeReferencePasswordReset(t *testing.T, ctx context.Context, browser *http.Client, origin *url.URL, capture identitytest.VerificationMailCapture, recipient, newPassword string) {
+	t.Helper()
 	requestID, err := identity.NewCommandID()
 	if err != nil {
 		t.Fatal("could not generate native reset-request command")
@@ -104,15 +121,4 @@ func exerciseReferencePasswordReset(t *testing.T, ctx context.Context, browser *
 	if readReferenceConsumerJSON(response, &complete) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || !complete.Completed || complete.CommitOutcome != "committed" || complete.CommandID != completionID || complete.CredentialVersion != 2 || !complete.SessionsRevoked || len(response.Cookies()) != 0 {
 		t.Fatalf("native reset did not commit and revoke with the original command (HTTP %d)", response.StatusCode)
 	}
-	for _, predecessor := range []*http.Client{first, second} {
-		if current := read(predecessor); current.Authenticated || current.Session != nil || current.Principal != nil {
-			t.Fatal("committed reset left an original session active")
-		}
-	}
-	rejected := login(oldPassword)
-	var failed referenceSigninProjection
-	if readReferenceConsumerJSON(rejected, &failed) != nil || rejected.StatusCode == http.StatusOK || failed.SignedIn || len(rejected.Cookies()) != 0 {
-		t.Fatal("committed reset did not reject the original password")
-	}
-	return login(newPassword)
 }

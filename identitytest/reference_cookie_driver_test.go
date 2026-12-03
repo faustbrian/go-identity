@@ -85,14 +85,18 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	mailPath := os.Getenv("IDENTITYTEST_REFERENCE_MAIL")
 	selection := os.Getenv("IDENTITYTEST_REFERENCE_EMAIL_OTP")
 	reset := os.Getenv("IDENTITYTEST_REFERENCE_PASSWORD_RESET")
+	change := os.Getenv("IDENTITYTEST_REFERENCE_PASSWORD_CHANGE")
 	profile, err := selectReferenceDriverSigninProfile(selection)
 	if err != nil {
 		t.Fatal("Reference email OTP selection must be unset or exactly 1")
 	}
-	if reset != "" && (reset != "1" || profile != referenceDriverPasswordSignin) {
-		t.Fatal("Reference password reset requires exactly 1 and ordinary password signin")
+	invalidReplacement := reset != "" && reset != "1" || change != "" && change != "1"
+	bothReplacements := reset != "" && change != ""
+	wrongSignin := (reset != "" || change != "") && profile != referenceDriverPasswordSignin
+	if invalidReplacement || bothReplacements || wrongSignin {
+		t.Fatal("select at most one password replacement profile, set to exactly 1, with ordinary password signin")
 	}
-	if originText == "" && trustPath == "" && mailPath == "" && selection == "" && reset == "" {
+	if originText == "" && trustPath == "" && mailPath == "" && selection == "" && reset == "" && change == "" {
 		t.Skip("no task-owned Reference loopback fixture configured")
 	}
 	if originText == "" || trustPath == "" || mailPath == "" {
@@ -183,8 +187,15 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	// This is the trusted fixture tenant in cmd/identity-baseline/policy.go,
 	// not a tenant selected from a response or supplied by a runtime caller.
 	const baselineTenant identity.TenantID = "AAAAAAAAAAAAAAAAAAAAAQ"
-	if reset == "1" {
-		original = exerciseReferencePasswordReset(t, ctx, client, origin, mail, address, password, verified.UserID, baselineTenant, original, policy)
+	switch {
+	case reset == "1":
+		original = exerciseReferencePasswordReplacement(t, ctx, client, origin, address, password, verified.UserID, baselineTenant, original, policy, func(newPassword, _ string) {
+			completeReferencePasswordReset(t, ctx, client, origin, mail, address, newPassword)
+		})
+	case change == "1":
+		original = exerciseReferencePasswordReplacement(t, ctx, client, origin, address, password, verified.UserID, baselineTenant, original, policy, func(newPassword, synchronizer string) {
+			completeReferencePasswordChange(t, ctx, client, origin, password, newPassword, synchronizer)
+		})
 	}
 	assertReferenceCookieConsumer(t, ctx, referenceCookieConsumerInput{
 		Signin: original, Client: client, CookiePolicy: policy,

@@ -242,6 +242,29 @@ or leave pending deliveries for it: the mailbox does not attest which command
 sent a link. The server verifies the proof, and the caller owns the untouched
 completion response. Do not log its request or any fixture passwords.
 
+## Drive a real password change
+
+Use the isolated HTTPS browser that holds the native authenticated session and
+device cookies, and take the synchronizer from that sign-in response:
+
+```go
+response, err := identitytest.IdentitytestPasswordChange(t, ctx, identitytest.PasswordChangeRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin,
+    CurrentPassword: disposablePassword, NewPassword: replacementPassword,
+    Synchronizer: originalSynchronizer, RequestKey: uniqueChangeKey,
+})
+if err != nil {
+    t.Fatal("password change did not reach completion")
+}
+defer response.Body.Close()
+// Assert the native change outcome before checking revocation or sign-in.
+```
+
+The helper verifies the current password for the baseline's exact change
+target. It sends a replacement only after committed verification, using the
+original session, synchronizer and change key. Keep the final native response
+and do not log its request. A nil error does not mean the change committed.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external
@@ -304,3 +327,9 @@ and `serve` with a disposable database. Run the same external test with
 `IDENTITYTEST_REFERENCE_PASSWORD_RESET=1` and `IDENTITYTEST_REFERENCE_EMAIL_OTP`
 unset. It checks that reset revokes two existing sessions, rejects the old
 password, and permits sign-in, session read and logout with the replacement.
+
+For password change, enable `--password-change` on both `identity-baseline
+migrate` and `serve`. Set `IDENTITYTEST_REFERENCE_PASSWORD_CHANGE=1` for the
+external test, with reset and email OTP selections unset. The test checks
+wrong-password verification denial and the required credential and session
+effects after a committed change.

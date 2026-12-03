@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive real password verification and keyed replacement with the original
+  authenticated browser and synchronizer. Return the native change response
+  so consumers can assert commitment and predecessor revocation.
+
 - Drive real email-confirmed password reset using the original fixture browser,
   private captured delivery, and exact request and completion commands. Return
   the untouched native response so consumers can assert commitment and revocation.
