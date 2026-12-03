@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enroll an original browser session into an opted-in account set over HTTPS.
+  Only fresh committed enrollment delivers its assigned original slot cookie;
+  same-key command replay returns metadata only.
+
 - Use one primary-selected original slot for both session reads and logout.
   Missing, inactive or expired selected custody never falls back to another
   account. Confirmed logout revokes and clears only that slot.

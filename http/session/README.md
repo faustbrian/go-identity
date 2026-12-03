@@ -1,5 +1,23 @@
 # Session HTTP integration
 
+## Browser account enrollment
+
+`NewAccountSetEnrollmentOperation` selects `POST /v1/session/container/enroll`
+at one exact HTTPS origin. Present the sealed browser container and the
+ordinary joining session cookie with its `X-CSRF-Token`, name the joining
+session in `joiningSessionID`, and include an explicit `expectedSetVersion`
+and `Idempotency-Key`. Start at version zero with no caller headers. To add
+an account to an existing set, also send the original caller's assigned slot
+cookie, `X-Account-Set-Caller-Slot`, and `X-Account-Set-Current-CSRF`.
+
+On a fresh committed enrollment, the server sets only the native-assigned
+host-only slot cookie with the original joining credential and returns
+the container ID, session ID, set version, and slot. The ordinary original
+cookie is not replaced or cleared. A same-key retry returns only the original
+command ID and outcome; discard neither the original cookie nor synchronizer
+on a timeout or unknown outcome. Enroll the current ordinary session before
+another sign-in can replace that ordinary cookie.
+
 ## Pending account-set browser custody
 
 `NewPreAuthFeatureWithAccountSet` opts the named `password` method at the
