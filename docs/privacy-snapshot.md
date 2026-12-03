@@ -130,6 +130,33 @@ not be logged. Verification does not read archive bytes or establish current
 primary authority, committed publication, erasure or permission to download.
 The durable worker/download owner must check those boundaries separately.
 
+## Portable JSON rendering
+
+`WritePrivacyExportPortableV1` writes one compact `identity-portable-json-v1`
+document to trusted private staging. It writes the `format` and
+`schema_version` fields, then `identity`, `accounts`, `identifiers`, `sessions`,
+`devices`, `organizations`, `memberships` and `consents` in that order, then a
+manifest of the exact snapshot and all contributor digests. Empty sections
+are explicitly omitted in the manifest; provider-held and legal-hold
+limitations are closed reason codes, not provider payloads or legal authority.
+The returned byte count and SHA-256 describe the complete plaintext document.
+
+V1 source rows are compact canonical JSON objects in category, contributor
+and opaque-ID order. For each data contributor the renderer independently
+rebuilds that owner's canonical JSON array and checks its byte length and
+SHA-256, so dropping even one source row or substituting a later value fails.
+The existing locale journal is a canonical singleton: the exact source
+object contributes to the digest, but only the locale and original subject
+ID are rendered. Each category uses a closed field and owner allowlist; a
+digest does not make an unknown key or credential owner portable.
+
+The renderer holds only a bounded row, fixed-size digests and manifest
+metadata. It checks the admitted ceiling before each write. It owns neither
+the iterator nor the sink and cannot cancel dependencies that ignore their
+contexts; the worker must supply a bounded, cancellable private staging sink
+and discard all partial bytes on any error. This API does not activate the
+other contributors, encrypt or publish an object, or reserve download rights.
+
 ## Adoption
 
 Trusted secret composition supplies `NewPrivacyExportEvidenceKey(version,

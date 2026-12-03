@@ -125,15 +125,22 @@ func validPrivacyManifestArtifact(a PrivacyExportRequestReceipt, spec PrivacyExp
 	const lastUnixMicrosecond = 253402300799999999 // 9999-12-31T23:59:59.999999Z
 	emptyDigest := sha256.Sum256(nil)
 	ttl := a.ArtifactTTL.Microseconds()
-	if len(spec.Fragments) != len(a.Snapshot.Contributors) || spec.ArchiveByteLength == 0 || spec.ArchiveByteLength > a.MaximumBytes ||
+	if spec.ArchiveByteLength == 0 || spec.ArchiveByteLength > a.MaximumBytes ||
 		spec.ArchiveDigest == ([32]byte{}) || spec.ArchiveDigest == emptyDigest || spec.EncryptionEnvelopeVersion != 1 || spec.EncryptionKeyVersion == 0 ||
 		spec.ObjectReferenceDigest == ([32]byte{}) || spec.ObjectReferenceDigest == emptyDigest || spec.CreatedAtMicroseconds < a.Snapshot.RequestedAtMicroseconds ||
 		spec.CreatedAtMicroseconds > lastUnixMicrosecond-ttl || spec.ExpiresAtMicroseconds != spec.CreatedAtMicroseconds+ttl {
 		return false
 	}
-	remaining := a.MaximumBytes
-	for i, f := range spec.Fragments {
-		if !matchesPrivacyFragmentV1(&a.Snapshot, a.Snapshot.Contributors[i], f) || f.ContentLength > remaining {
+	return validPrivacyExportFragmentMetadata(&a.Snapshot, spec.Fragments, a.MaximumBytes)
+}
+
+func validPrivacyExportFragmentMetadata(snapshot *PrivacyExportSnapshotRecordV1, fragments []PrivacyExportFragmentV1, remaining uint64) bool {
+	if len(fragments) != len(snapshot.Contributors) {
+		return false
+	}
+	emptyDigest := sha256.Sum256(nil)
+	for i, f := range fragments {
+		if !matchesPrivacyFragmentV1(snapshot, snapshot.Contributors[i], f) || f.ContentLength > remaining {
 			return false
 		}
 		switch f.Classification {

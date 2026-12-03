@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Render the fixed eight-section portable privacy JSON with closed field
+  profiles, exact source-fragment digests and a bounded plaintext result.
+
 - Authenticate complete privacy export artifact metadata against the original
   queued receipt and all ordered fragments. The sealed record does not grant
   publication or download rights.
