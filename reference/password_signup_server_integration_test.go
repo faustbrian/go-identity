@@ -3627,7 +3627,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("companion cache changed Reference readiness", ready.Failures)
 			}
 			if extensions.deploymentAuthority {
-				proveReferenceDeploymentAuthority(t, ctx, f.pool, c, features, client, network.URL, origin, cookies, proof.primary.reads.Load)
+				remember := session.BrowserSession
+				if proof.persistent {
+					remember = session.PersistentSession
+				}
+				proveReferenceDeploymentAuthority(t, ctx, f.pool, c, features, client, network.URL, origin, user, cookies, remember, proof.primary.reads.Load)
 				return
 			}
 			proof.prove(t, ctx, c, client, network.URL, origin, user, cookies, csrf)

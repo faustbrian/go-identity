@@ -23,6 +23,32 @@ admission; an already issued cache entry keeps only its original, unextended
 validity bound. Cleanup is pending until its owners acknowledge it. This
 operation does not retire signing keys or enable the stateless profile.
 
+## Opt-in stateless compatibility issuance
+
+Select `Session.Stateless` only for a separate, read-only compatibility
+consumer. Set `session.StatelessCompatibilityRead`, issuer, environment, a
+dedicated cookie policy, expiry/size limits, and independent signing and
+wrapping keys. Leave `Source`, `Clock` and `Audience` unset: Reference derives
+them from its native cookie-session reader. The offline cookie must not share
+the name of any other application cookie, including the primary, companion,
+flow, device or CSRF cookies. Bearer-only and account-selection profiles
+cannot select this issuer.
+
+After initialization, obtain the issuer from `FeatureSet.StatelessSessions`,
+then call `IssueCookie` with the original browser session credential and
+configured tenant. It reads
+primary authority even if a companion or separate cache could admit an
+ordinary read. Reference installs no migration, route or fallback for this
+profile. The consuming application owns issuance transport and origin/CSRF
+checks, and uses a separate verifier-only `session.StatelessSessionCodec`
+with the same scope/key configuration and preloaded local authority snapshots.
+
+After a committed deployment advance, new issuance against the old session
+fails immediately. An offline verifier denies old versions when its local
+snapshot advances. Until then, a disconnected verifier can rely only on the
+original, unextended cookie expiry. Do not use compatibility credentials for
+live bans, immediate revocation, protected mutations or shared-issuer authority.
+
 ## Opt-in native browser account sets
 
 Select `Session.AccountSetHistory` to install the native membership and effect

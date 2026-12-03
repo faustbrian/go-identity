@@ -38,6 +38,10 @@ type SessionConfiguration struct {
 	// Cache selects only ordinary reads; native protected operations retain
 	// primary authority. Construction validates without connecting to Valkey.
 	Cache *SessionCacheConfiguration
+	// Stateless opts into native issuance for read-only offline compatibility.
+	// Leave Source, Clock and Audience unset: the graph supplies them from its
+	// primary cookie-session owner. No HTTPS route or fallback is selected.
+	Stateless *session.StatelessSessionConfig
 	// Passkey admits the explicitly configured native passkey issuer into common
 	// reads and signout. False retains the separate Passkeys handle only.
 	Passkey bool
@@ -60,6 +64,7 @@ type sessionState struct {
 	reader              *session.SessionService
 	cache               *sessionCacheState
 	cookieCompanion     *sessionhttp.GetCookieCacheConfig
+	stateless           *session.StatelessSessionCodec
 	bearer              *session.SignOutService
 	cookie              *session.CookieSignOutService
 	revoke              *sessionpg.RevokeOneExecutor
@@ -226,6 +231,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	state.stateless, err = composeStatelessSession(c, reader)
+	if err != nil {
+		return nil, err
+	}
 	if predecessor := c.Session.TransferIssuancePredecessor; predecessor != "" {
 		state.transferHistory = &sessionTransferHistory{schema: e.Repository.Schema, predecessor: predecessor}
 	}
