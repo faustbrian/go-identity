@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt ordinary browser sessions into an encrypted companion cache for GET.
+  Keep the original credential and validity bound; native signout clears both
+  selected cookie scopes only after success.
+
 - Opt in to keyed browser session labels. A fresh edit or clear supplies the
   next synchronizer without changing the original cookie or its lifetime.
 

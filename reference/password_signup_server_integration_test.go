@@ -344,6 +344,7 @@ type signupGraphExtensions struct {
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
+	sessionCookieCompanion      *referenceCookieCompanionProof
 	sessionTransfer             bool
 	sessionAccountSets          bool
 	oauthDevice                 bool
@@ -512,7 +513,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPOnly = extensions.usernameTOTPOnly
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
-	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh
+	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
 	f.disable, f.disableAll = extensions.disable, extensions.disableAll
 	f.disablePending = extensions.disablePending
 	f.disableHTTP = extensions.disableHTTP
@@ -541,6 +542,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	deps.PostgreSQL = f.pool
 	if extensions.sessionCache != nil {
 		deps.PostgreSQL = extensions.sessionCache.tracePrimary(t, ctx, f.pool)
+	}
+	if proof := extensions.sessionCookieCompanion; proof != nil {
+		deps.PostgreSQL = proof.primary.tracePrimary(t, ctx, f.pool)
 	}
 	var socialRollbackClock *referenceSocialRollbackClock
 	if extensions.socialOIDCFailure == socialExpiredCleanup {
@@ -943,6 +947,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.HTTPSession.LabelUpdate = &reference.HTTPSessionLabelUpdateConfiguration{
 			RequestKeys: c.OTP.RequestKeys, IssueKey: c.PasswordSignin.Native.CSRFKey,
 		}
+	}
+	if proof := extensions.sessionCookieCompanion; proof != nil {
+		proof.configure(t, &c)
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -2033,6 +2040,12 @@ END $$`); err != nil {
 	}
 	if extensions.sessionCookieLabel {
 		wantOperations++
+	}
+	if extensions.postgresBaseline {
+		advertised := bytes.Contains(server.OpenAPI().JSON(), []byte(referenceCompanionCookieName))
+		if advertised != (extensions.sessionCookieCompanion != nil) {
+			t.Fatal("companion cookie OpenAPI selection differs from configured HTTP")
+		}
 	}
 	if extensions.sessionAccountSets {
 		wantOperations++
@@ -3588,6 +3601,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("selected cookie label history not ready", ready.Failures)
 			}
 			proveReferenceCookieLabelKeyed(t, ctx, client, network.URL, origin, user, cookies, proof)
+		}
+	}
+	if proof := extensions.sessionCookieCompanion; proof != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if ready := server.Readiness(ctx); !ready.Ready {
+				t.Fatal("companion cache changed Reference readiness", ready.Failures)
+			}
+			proof.prove(t, ctx, c, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
 	if extensions.sessionTransfer {

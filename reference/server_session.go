@@ -60,6 +60,9 @@ type HTTPSessionConfiguration struct {
 	// LabelUpdate selects keyed label edits on the ordinary password cookie
 	// profile, using the same retained DeviceHistory as inventory.
 	LabelUpdate *HTTPSessionLabelUpdateConfiguration
+	// CompanionCache explicitly opts in to a host-only encrypted companion
+	// for ordinary cookie GET. Native signout keeps primary authority.
+	CompanionCache *HTTPSessionCookieCacheConfiguration
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -94,6 +97,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if (h.LabelUpdate != nil) != (owner.labelUpdate != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_label_update"}
 	}
+	if (h.CompanionCache != nil) != (owner.cookieCompanion != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_session_cookie_cache"}
+	}
 	if h.AccountSessions && (!h.AccountSelection || owner.refresh != nil) {
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
@@ -109,6 +115,7 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	h.Refresh = nil  // The native owner holds the validated immutable selection.
 	h.Transfer = nil // Native transfer owners retain their frozen selection.
 	h.LabelUpdate = nil
+	h.CompanionCache = nil
 	switch h.Transport {
 	case session.CredentialCookie:
 		if owner.cookie == nil || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 128 {
@@ -196,7 +203,7 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	c := sessionhttp.SignOutConfig{GetConfig: sessionhttp.GetConfig{
 		Network: network, Sessions: owner.reader, Rate: h.rate, Transport: h.config.Transport,
 		Cookie: owner.config.Cookie, Now: time.Now, MaximumDuration: owner.config.MaximumDuration,
-		Enrichment: h.config.Enrichment,
+		Enrichment: h.config.Enrichment, CompanionCache: owner.cookieCompanion,
 	}, TrustedOrigins: h.config.TrustedOrigins}
 	if h.config.AccountSessions {
 		selected := h.accountSelection.readSelection(owner.accountSets)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -58,6 +59,7 @@ type SessionConfiguration struct {
 type sessionState struct {
 	reader              *session.SessionService
 	cache               *sessionCacheState
+	cookieCompanion     *sessionhttp.GetCookieCacheConfig
 	bearer              *session.SignOutService
 	cookie              *session.CookieSignOutService
 	revoke              *sessionpg.RevokeOneExecutor
@@ -291,6 +293,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	// duration needed by transport, never another caller-owned key/policy graph.
 	state.config = sessionpg.SignOutServiceConfig{Cookie: n.Cookie, MaximumDuration: n.MaximumDuration}
 	state.cache, err = composeSessionCache(c.Session.Cache, n, reader, d.EnvelopeKeys)
+	if err != nil {
+		return nil, err
+	}
+	state.cookieCompanion, err = composeHTTPCookieCache(c, d, reader, n.Cookie)
 	if err != nil {
 		return nil, err
 	}

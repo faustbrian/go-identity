@@ -2745,6 +2745,20 @@ activity, issue cookies, or select an account slot. It cannot coexist with
 and retain that selection after disabling the HTTP route. It reuses the same
 installed device history as the administrative session-list profile.
 
+`HTTPSession.CompanionCache` opts ordinary password-cookie sessions into a
+bounded encrypted companion on `GET /v1/session/get`. Set the native `Codec`,
+distinct host-only `Cookie` policy with the same `SameSite` as the original,
+and `MaximumCookieBytes` (512–3800). The codec uses the existing
+`ReferenceDependencies.EnvelopeKeys` and the existing primary service. A
+missing or invalid companion falls back to primary; the companion alone
+cannot authenticate. An authenticated GET may set only the companion without
+changing the original cookie or its authoritative deadline. Use the original
+cookie and stored synchronizer to sign out; successful native signout then
+clears the original and companion scopes. Omit the option for the original
+behavior. Do not combine this profile with Valkey reads, refresh, account
+selection, transfer, enrichment, or the guest read profile. No migrations
+or separate runtime services are required.
+
 `HTTPSession.LabelUpdate` independently opts the ordinary password-cookie
 profile into `POST /v1/session/update`. Retain `Session.DeviceHistory` and
 configure the existing durable request-key namespace and one of the retained
