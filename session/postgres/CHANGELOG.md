@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind a transport's named joining and current originals before processing
+  browser enrollment or returning its historical receipt.
+
 - Let an explicitly named original account select its own retained slot
   after another account signs out, without authenticating that account.
 

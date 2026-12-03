@@ -114,6 +114,12 @@ type EnrollAccountSetRequest struct {
 	Current, Joining   AccountSetMemberRequest
 	ExpectedSetVersion uint64
 	IdempotencyKey     identity.IdempotencyKey
+	// ExpectedJoiningSessionID optionally binds Joining to the adapter's named
+	// original session. ExpectedCurrentSessionID similarly binds Current
+	// for later enrollment; first enrollment must leave it empty.
+	// Empty preserves native callers; otherwise use 1..128 visible ASCII bytes.
+	ExpectedJoiningSessionID string
+	ExpectedCurrentSessionID string
 }
 
 type SelectAccountSetRequest struct {
@@ -148,7 +154,8 @@ func (AccountSetResult) Format(f fmt.State, _ rune) {
 // independently authenticated Joining account while preserving Current.
 func (e *AccountSetExecutor) Enroll(ctx context.Context, req EnrollAccountSetRequest) (AccountSetResult, error) {
 	return e.execute(ctx, accountSetInput{browser: req.Browser, active: req.Current, target: req.Joining,
-		expected: req.ExpectedSetVersion, key: req.IdempotencyKey, enrollment: true})
+		expected: req.ExpectedSetVersion, key: req.IdempotencyKey, enrollment: true,
+		targetID: req.ExpectedJoiningSessionID, expectedCurrentID: req.ExpectedCurrentSessionID})
 }
 
 // SelectActive changes only the authorized set's active locator and version.
@@ -189,12 +196,13 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 	}()
 	if e == nil || e.selector == nil || ctx == nil || input.browser.Scope.Origin != e.config.Origin || input.browser.Scope.Audience != e.config.Sessions.Validation.Audience ||
 		!input.browser.Network.IsValid() || input.browser.Network.Zone() != "" || input.key == (identity.IdempotencyKey{}) ||
+		input.enrollment && input.targetID != "" && !scopeID(input.targetID) ||
 		input.expectedCurrentID != "" && !scopeID(input.expectedCurrentID) {
 		return out, session.ErrInvalidInput
 	}
 	scope := input.browser.Scope
 	first := input.enrollment && input.expected == 0
-	if first && input.active != (AccountSetMemberRequest{}) {
+	if first && (input.active != (AccountSetMemberRequest{}) || input.expectedCurrentID != "") {
 		return out, session.ErrInvalidInput
 	}
 	x := e.config.Execution
@@ -204,7 +212,7 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 	if err != nil {
 		return out, err
 	}
-	if !input.enrollment && targetSpec.SessionID != input.targetID {
+	if input.targetID != "" && targetSpec.SessionID != input.targetID {
 		return out, session.ErrSessionSetForbidden
 	}
 	active, activeSpec := target, targetSpec

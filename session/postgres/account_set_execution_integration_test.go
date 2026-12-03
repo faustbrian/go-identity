@@ -54,7 +54,25 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	browser := AccountSetBrowser{Scope: session.SessionSetScope{ContainerID: "m38-test-container-01", TenantID: get.TenantID, Origin: origin, Audience: service.Validation.Audience},
 		Credential: custody, Network: netip.MustParseAddr("192.0.2.86")}
 	joining := AccountSetMemberRequest{Session: get, CSRF: csrf}
-	req := EnrollAccountSetRequest{Browser: browser, Joining: joining, IdempotencyKey: key(t, "enrollment-1")}
+	assertBoundEnrollmentDenied := func(t *testing.T, request EnrollAccountSetRequest, want error) {
+		t.Helper()
+		out, err := serviceOwner.Enroll(ctx, request)
+		if !errors.Is(err, want) || !reflect.DeepEqual(out, AccountSetResult{}) {
+			t.Fatal("bound enrollment denial returned authority or historical metadata", err)
+		}
+	}
+	req := EnrollAccountSetRequest{Browser: browser, Joining: joining, ExpectedJoiningSessionID: originalSpec.SessionID,
+		IdempotencyKey: key(t, "enrollment-1")}
+	t.Run("first enrollment cannot name a current original", func(t *testing.T) {
+		invalid := req
+		invalid.ExpectedCurrentSessionID = originalSpec.SessionID
+		assertBoundEnrollmentDenied(t, invalid, session.ErrInvalidInput)
+	})
+	t.Run("named joining original still requires its cookie", func(t *testing.T) {
+		missing := req
+		missing.Joining.Session = session.GetRequest{}
+		assertBoundEnrollmentDenied(t, missing, session.ErrSessionSetForbidden)
+	})
 	bad := req
 	bad.Joining.CSRF = session.CSRFToken{}
 	if out, err := serviceOwner.Enroll(ctx, bad); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
@@ -76,13 +94,59 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil || !replay.Replayed || replay.Receipt.Binding != got.Receipt.Binding || replay.Set != (session.SessionSet{}) || replay.Session != (session.Session{}) || !replay.ExpiresAt.IsZero() {
 		t.Fatal("restart failed to recover original metadata or returned session material", err)
 	}
+	t.Run("unnamed first enrollment preserves the original receipt", func(t *testing.T) {
+		unnamed := req
+		unnamed.ExpectedJoiningSessionID = ""
+		out, err := restart.Enroll(ctx, unnamed)
+		if err != nil || !out.Replayed || !reflect.DeepEqual(out.Receipt, got.Receipt) || out.Set != (session.SessionSet{}) ||
+			out.Session != (session.Session{}) || !out.ExpiresAt.IsZero() {
+			t.Fatal("omitting the optional joining locator changed the original enrollment", err)
+		}
+	})
 	secondGet, secondOriginal, secondCSRF := makeSecond(t)
 	second, specErr := secondOriginal.Session.Bindings()
 	if specErr != nil || second.UserID == originalSpec.UserID || second.FamilyID == originalSpec.FamilyID {
 		t.Fatal("second original is not an independent account", specErr)
 	}
 	secondInput := AccountSetMemberRequest{Session: secondGet, CSRF: secondCSRF}
-	add := EnrollAccountSetRequest{Browser: browser, Current: joining, Joining: secondInput, ExpectedSetVersion: 1, IdempotencyKey: key(t, "enrollment-2")}
+	add := EnrollAccountSetRequest{Browser: browser, Current: joining, Joining: secondInput, ExpectedSetVersion: 1,
+		ExpectedJoiningSessionID: second.SessionID, ExpectedCurrentSessionID: originalSpec.SessionID, IdempotencyKey: key(t, "enrollment-2")}
+	t.Run("named enrollment requires each matching authenticated original", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			change func(*EnrollAccountSetRequest)
+		}{
+			{"joining mismatch", func(r *EnrollAccountSetRequest) { r.ExpectedJoiningSessionID = originalSpec.SessionID }},
+			{"current mismatch", func(r *EnrollAccountSetRequest) { r.ExpectedCurrentSessionID = second.SessionID }},
+			{"missing joining cookie", func(r *EnrollAccountSetRequest) { r.Joining.Session = session.GetRequest{} }},
+			{"missing current cookie", func(r *EnrollAccountSetRequest) { r.Current.Session = session.GetRequest{} }},
+			{"missing joining synchronizer", func(r *EnrollAccountSetRequest) { r.Joining.CSRF = session.CSRFToken{} }},
+			{"missing current synchronizer", func(r *EnrollAccountSetRequest) { r.Current.CSRF = session.CSRFToken{} }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				denied := add
+				denied.IdempotencyKey = key(t, "enrollment-denied-"+strings.ReplaceAll(tc.name, " ", "-"))
+				tc.change(&denied)
+				assertBoundEnrollmentDenied(t, denied, session.ErrSessionSetForbidden)
+			})
+		}
+	})
+	t.Run("enrollment locators must be canonical", func(t *testing.T) {
+		for _, tc := range []struct{ name, id string }{
+			{"space", " "}, {"control", "session\n"}, {"non-ASCII", "session-\u00e4"}, {"overlong", strings.Repeat("a", 129)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				joiningID := add
+				joiningID.ExpectedJoiningSessionID = tc.id
+				joiningID.IdempotencyKey = key(t, "enrollment-invalid-joining-"+tc.name)
+				assertBoundEnrollmentDenied(t, joiningID, session.ErrInvalidInput)
+				currentID := add
+				currentID.ExpectedCurrentSessionID = tc.id
+				currentID.IdempotencyKey = key(t, "enrollment-invalid-current-"+tc.name)
+				assertBoundEnrollmentDenied(t, currentID, session.ErrInvalidInput)
+			})
+		}
+	})
 	added, err := serviceOwner.Enroll(ctx, add)
 	if err != nil || added.Receipt.Outcome != identity.CommitOutcomeCommitted || added.Receipt.Feature == nil || added.Receipt.Feature.AfterVersion != 2 {
 		t.Fatal("second original did not commit enrollment", added.Receipt.Outcome, err)
@@ -91,6 +155,26 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil || len(members.Members) != 2 || members.ActiveSessionID != originalSpec.SessionID || !added.ExpiresAt.Equal(got.ExpiresAt) {
 		t.Fatal("adding another member changed the active account or original deadline", err)
 	}
+	t.Run("enrollment locator mismatch suppresses historical receipts", func(t *testing.T) {
+		wrongFirst := req
+		wrongFirst.ExpectedJoiningSessionID = second.SessionID
+		assertBoundEnrollmentDenied(t, wrongFirst, session.ErrSessionSetForbidden)
+		wrongJoining := add
+		wrongJoining.ExpectedJoiningSessionID = originalSpec.SessionID
+		assertBoundEnrollmentDenied(t, wrongJoining, session.ErrSessionSetForbidden)
+		wrongCurrent := add
+		wrongCurrent.ExpectedCurrentSessionID = second.SessionID
+		assertBoundEnrollmentDenied(t, wrongCurrent, session.ErrSessionSetForbidden)
+	})
+	t.Run("unnamed later enrollment preserves the original receipt", func(t *testing.T) {
+		unnamed := add
+		unnamed.ExpectedJoiningSessionID, unnamed.ExpectedCurrentSessionID = "", ""
+		out, err := restart.Enroll(ctx, unnamed)
+		if err != nil || !out.Replayed || !reflect.DeepEqual(out.Receipt, added.Receipt) || out.Set != (session.SessionSet{}) ||
+			out.Session != (session.Session{}) || !out.ExpiresAt.IsZero() {
+			t.Fatal("omitting the optional locators changed the original enrollment", err)
+		}
+	})
 	choose := SelectAccountSetRequest{Browser: browser, Current: joining, Target: secondInput, ExpectedCurrentSessionID: originalSpec.SessionID,
 		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key(t, "selection-1")}}
 	assertBoundCallerDenied := func(t *testing.T, request SelectAccountSetRequest, want error) {
