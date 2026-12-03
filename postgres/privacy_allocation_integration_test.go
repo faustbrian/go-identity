@@ -191,7 +191,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	publication := PrivacyExportObjectPublicationMigrationSource{Base: seals, Version: 20, ValidationVersion: 21}
 	accounts := AccountMigrationSource{Base: CredentialMigrationSource{Base: publication, Version: 22}, Version: 23}
 	oauthIndex := OAuthAccountPrivacyExportMigrationSource{Base: accounts, Version: 24}
-	next, err := migrations.NewRunner(oauthIndex, backend)
+	erasure := PrivacyExportErasureAttemptMigrationSource{Base: oauthIndex, Version: 25}
+	next, err := migrations.NewRunner(erasure, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +309,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return snapshot, key
 	}
-	t.Run("actual staged identity and identifier rows preserve scoped original values", func(t *testing.T) {
+	runScopedStagedExport := func(t *testing.T, cancelUnsealed bool) {
 		reset()
 		const email = "owner@example.test"
 		const phone = "+15550001111"
@@ -457,6 +458,10 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		reservation := provePrivacyObjectReservation(t, ctx, pool, store, lease)
 		wantStatus.ObjectState = "staging"
 		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
+		if cancelUnsealed {
+			proveCommittedUnsealedExportErasure(t, ctx, pool, store, reservation)
+			return
+		}
 		retainedKey := bytes.Repeat([]byte{86}, 32)
 		reader, err := NewPrivacyExportWorkerFragmentReader(store, PrivacyExportWorkerFragmentReaderConfig{
 			WrappingKeyReference: "rotated-fixture",
@@ -533,6 +538,12 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			t.Fatal("restore fixture identity fence before publication", err)
 		}
 		provePrivacyObjectPublication(t, ctx, pool, store, lease, sealed, sealedManifest)
+	}
+	t.Run("actual staged identity and identifier rows preserve scoped original values", func(t *testing.T) {
+		runScopedStagedExport(t, false)
+	})
+	t.Run("committed unsealed cancellation retains original erasure custody", func(t *testing.T) {
+		runScopedStagedExport(t, true)
 	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`

@@ -20,6 +20,7 @@ func provePrivacyObjectPublication(t *testing.T, ctx context.Context, pool *data
 		t.Fatal("publication fixture requires an actual committed seal")
 	}
 	job := sealed.Reservation.Job
+	proveLosingPrivacyExportGenerationErasure(t, ctx, pool, store, lease, seal)
 	provePrivacyExportCancellation(t, ctx, pool, store, seal)
 	publicReceipts := make([]identity.ContributorReceipt, 0, len(manifestRecord.Fragments))
 	for _, fragment := range manifestRecord.Fragments {
@@ -154,9 +155,11 @@ WHERE tenant_id=$1 AND user_id=$2`, string(job.TenantID), string(job.UserID)); e
 		if err != nil || !ok || copy != first {
 			t.Fatal("retry resurrected an object or changed its erasure operation", err)
 		}
+		checkScheduledExportErasureStatus(t, ctx, store, lease, sealed, first)
 		pending := status
 		pending.Status, pending.ObjectState, pending.ErasureStatus = identity.PrivacyExportCancelled, "erasure-pending", identity.PrivacyExportErasurePending
 		pending.ErasureOperation = &identity.PrivacyExportErasureOperation{OperationID: first.ErasureOperationID, Generation: first.ErasureGeneration, ReconciliationRequired: true}
 		checkNativePrivacyExportStatus(t, ctx, store, sealed.Reservation.Job, pending)
+		checkNativeExportErasureReconciliation(t, ctx, store, sealed.Reservation.Job, sealed.Reservation.Generation, sealed.Reservation.ObjectID)
 	})
 }

@@ -144,7 +144,7 @@ func readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWo
 	}
 	snapshot := job.admission.Snapshot
 	referenceDigest := sha256.Sum256([]byte(id))
-	_, claimErr := identity.ParseCommandID(claim)
+	claimID, claimErr := identity.ParseCommandID(claim)
 	if _, err := identity.ParseCommandID(id); err != nil || !bytes.Equal(referenceDigest[:], objectDigest) || claimErr != nil ||
 		(objectGeneration == job.record.Generation && claim != string(job.record.ClaimID)) ||
 		epoch != strconv.FormatUint(snapshot.PrivacyEpoch, 10) || !bytes.Equal(snapshotDigest, snapshot.Digest[:]) ||
@@ -154,11 +154,13 @@ func readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWo
 	result.ObjectState = state
 	var sealedDigest [32]byte
 	if sealedAt != nil {
-		var err error
-		sealedDigest, err = readPrivacyExportStatusSeal(job, result, referenceDigest, reservedAt, *sealedAt, manifestWire, manifestDigest, ciphertextBytes, ciphertextDigest)
+		manifest, err := readRetainedPrivacyExportSeal(job, referenceDigest, reservedAt, *sealedAt, manifestWire, manifestDigest, ciphertextBytes, ciphertextDigest)
 		if err != nil || state == "staging" {
 			return identity.UnavailableError{}
 		}
+		sealedDigest = manifest.Digest
+		result.ExpiresAt = time.UnixMicro(manifest.ExpiresAtMicroseconds).UTC()
+		result.Contributors = projectPrivacyExportContributorReceipts(manifest.Fragments)
 	} else if len(manifestWire) != 0 || len(manifestDigest) != 0 || len(ciphertextDigest) != 0 || ciphertextBytes != nil || state == "sealed" || state == "published" {
 		return identity.UnavailableError{}
 	}
@@ -182,14 +184,10 @@ func readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWo
 	result.ErasureStatus = identity.PrivacyExportErasureStatus(state)
 	reconcile := result.ErasureStatus == identity.PrivacyExportErasurePending || result.ErasureStatus == identity.PrivacyExportErasureOutcomeUnknown
 	if result.ErasureStatus == identity.PrivacyExportErasureErased || result.ErasureStatus == identity.PrivacyExportErasureOutcomeUnknown {
-		if sealedDigest == ([32]byte{}) {
-			// The current external-effect attempt history binds only sealed
-			// manifests. Unsealed objects cannot fabricate completion evidence.
-			return identity.UnavailableError{}
-		}
 		if _, err := readPrivacyErasureAttemptEvidence(ctx, tx, privacyErasureAttemptFence{
 			operation: operationID, export: key.ExportID, objectGeneration: objectGeneration, generation: eraseGeneration, hold: hold,
 			manifestDigest: sealedDigest, referenceDigest: referenceDigest, deadline: *deadline,
+			claim: claimID, reservedAt: reservedAt, snapshotDigest: snapshot.Digest, privacyEpoch: snapshot.PrivacyEpoch,
 		}, result.ErasureStatus == identity.PrivacyExportErasureErased); err != nil {
 			return err
 		}
@@ -198,8 +196,8 @@ func readPrivacyExportStatusObject(ctx context.Context, tx pgx.Tx, job privacyWo
 	return nil
 }
 
-func readPrivacyExportStatusSeal(job privacyWorkerJob, result *identity.PrivacyExportStatusResult, referenceDigest [32]byte, reservedAt, sealedAt time.Time, manifestWire, manifestDigest []byte, ciphertextBytes *int64, ciphertextDigest []byte) ([32]byte, error) {
-	var zero [32]byte
+func readRetainedPrivacyExportSeal(job privacyWorkerJob, referenceDigest [32]byte, reservedAt, sealedAt time.Time, manifestWire, manifestDigest []byte, ciphertextBytes *int64, ciphertextDigest []byte) (identity.PrivacyExportSealedManifestRecordV1, error) {
+	var zero identity.PrivacyExportSealedManifestRecordV1
 	var manifest identity.PrivacyExportSealedManifestRecordV1
 	if len(manifestWire) == 0 || len(manifestWire) > 65536 || json.Unmarshal(manifestWire, &manifest) != nil ||
 		!bytes.Equal(manifestDigest, manifest.Digest[:]) || ciphertextBytes == nil || *ciphertextBytes < 1 || len(ciphertextDigest) != 32 ||
@@ -217,9 +215,7 @@ func readPrivacyExportStatusSeal(job privacyWorkerJob, result *identity.PrivacyE
 	if err != nil || !verified.Valid() {
 		return zero, identity.UnavailableError{}
 	}
-	result.ExpiresAt = time.UnixMicro(manifest.ExpiresAtMicroseconds).UTC()
-	result.Contributors = projectPrivacyExportContributorReceipts(manifest.Fragments)
-	return manifest.Digest, nil
+	return manifest, nil
 }
 
 func projectPrivacyExportContributorReceipts(fragments []identity.PrivacyExportFragmentV1) []identity.ContributorReceipt {

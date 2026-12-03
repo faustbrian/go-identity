@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover exact scheduled erasure for both abandoned staging reservations and
+  sealed archives. Retain the original generation, snapshot and claim before
+  contacting trusted storage; a lost acknowledgement is not proof of erasure.
+
 - Advance the source guest's lifecycle position when a native anonymous
   upgrade disposes it. Keep the permanent target's event and original replay
   binding unchanged; both positions commit with the upgrade.

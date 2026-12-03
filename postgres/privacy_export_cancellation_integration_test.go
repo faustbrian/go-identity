@@ -22,7 +22,7 @@ import (
 func provePrivacyExportCancellation(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, seal PrivacyExportWorkerObjectSeal) {
 	t.Helper()
 	sealed, ok := seal.Record()
-	if !ok || sealed.Reservation.Generation != 1 {
+	if !ok || sealed.Reservation.Generation != 1 || sealed.ManifestDigest == ([32]byte{}) {
 		t.Fatal("cancellation fixture requires the original native generation-one seal")
 	}
 	key := sealed.Reservation.Job
@@ -202,6 +202,59 @@ FROM identity.privacy_export_jobs WHERE tenant_id=$1 AND user_id=$2 AND export_i
 		}
 		if len(current.manifest) != 0 || len(current.manifestDigest) != 0 {
 			t.Fatal("cancellation fabricated an archive manifest for unsealed staging custody")
+		}
+		for _, retained := range []struct {
+			name           string
+			generation     uint64
+			pending        pendingObject
+			objectID       PrivacyExportWorkerObjectID
+			reference      [32]byte
+			manifestDigest [32]byte
+		}{
+			{"older sealed cancellation custody remains readable", version, older, sealed.Reservation.ObjectID, sealed.Reservation.ObjectReferenceDigest, sealed.ManifestDigest},
+			{"current unsealed cancellation custody remains readable", currentVersion, current, objectID, digest, [32]byte{}},
+		} {
+			t.Run(retained.name, func(t *testing.T) {
+				observed, err := store.readScheduledExportErasure(ctx, tx, key, retained.generation)
+				if err != nil {
+					t.Fatal("exact cancelled generation did not recover its retained pending custody")
+				}
+				request := observed.request
+				if request.Version != 1 || request.TenantID != key.TenantID || request.SubjectID != key.UserID || request.ExportID != key.ExportID ||
+					request.PrivacyEpoch == 0 || request.ObjectGeneration != retained.generation || request.ManifestDigest != retained.manifestDigest ||
+					request.ObjectReferenceDigest != retained.reference || string(request.OperationID) != retained.pending.operation || request.Generation != 1 ||
+					request.Reason != identity.ExportErasureJobTerminated || !request.Deadline.Equal(retained.pending.deadline) || request.LegalHoldVersion == 0 ||
+					observed.objectID != retained.objectID {
+					t.Error("cancelled reader substituted the exact object's retained request custody")
+				}
+				wantResult := identity.ExportErasureResult{OperationID: identity.CommandID(retained.pending.operation), Generation: 1, State: identity.ExportErasurePending}
+				if observed.result != wantResult {
+					t.Error("cancelled reader lost the original pending operation or implied completed erasure")
+				}
+			})
+		}
+		for _, denied := range []struct {
+			name       string
+			key        PrivacyExportWorkerJobKey
+			generation uint64
+		}{
+			{"malformed scope", PrivacyExportWorkerJobKey{TenantID: key.TenantID, UserID: key.UserID}, currentVersion},
+			{"zero generation", key, 0},
+			{"missing generation", key, currentVersion + 1},
+			{"foreign tenant", PrivacyExportWorkerJobKey{TenantID: identity.TenantID(other), UserID: key.UserID, ExportID: key.ExportID}, currentVersion},
+			{"foreign subject", PrivacyExportWorkerJobKey{TenantID: key.TenantID, UserID: identity.UserID(other), ExportID: key.ExportID}, currentVersion},
+			{"foreign export", PrivacyExportWorkerJobKey{TenantID: key.TenantID, UserID: key.UserID, ExportID: identity.PrivacyExportJobID(other)}, currentVersion},
+		} {
+			t.Run("cancelled reader denies "+denied.name+" without custody", func(t *testing.T) {
+				before := readCustody(t, tx)
+				observed, err := store.readScheduledExportErasure(ctx, tx, denied.key, denied.generation)
+				if err == nil || !reflect.DeepEqual(observed, scheduledExportErasure{}) {
+					t.Error("denied cancelled read disclosed retained request or object custody")
+				}
+				if readCustody(t, tx) != before {
+					t.Error("denied cancelled read changed the original object's custody")
+				}
+			})
 		}
 		first := readCustody(t, tx)
 		for range 3 {

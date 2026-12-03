@@ -2473,6 +2473,17 @@ instead retains an erasure request or an encrypted legal hold. Recover an
 unknown acknowledgement with the same lease and seal. This result is private
 metadata, not a download capability or proof of physical erasure.
 
+After the optional `PrivacyExportErasureAttemptMigrationSource` is installed,
+`ReadScheduledExportErasure` reads the original operation for one exact object
+generation. The request keeps the original reservation binding for both
+staging and sealed objects; only sealed objects have a manifest digest.
+The erasure consumer journals the attempt before calling trusted storage and
+never resends a delete after an unknown outcome. `ReconcileExportErasure`
+requires authoritative absence of that same object to settle an unknown
+outcome. Leave physical erasure disabled unless the deployment has a storage
+provider sharing the subject hold fence and excluding all writes to the exact
+reservation. The migration itself authorizes no deletion.
+
 `PrivacyExportDownloadIssuanceOperation` opts into the closed native issuance
 plan. It requires the exact session participant and one protected audit; it
 does not advance the publication generation or emit a lifecycle event. During

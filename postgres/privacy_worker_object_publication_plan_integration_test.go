@@ -40,6 +40,8 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 	hotObject := []any{hotExport, "1", "tenant-hot", "user-4"}
 	sparseObject := []any{sparseExport, "1", "tenant-2", "user-16002"}
 	missingObject := []any{missingExport, "1", "tenant-hot", "user-4"}
+	wrongTenantObject := []any{hotExport, "1", "tenant-absent", "user-4"}
+	wrongGenerationObject := []any{hotExport, "2", "tenant-hot", "user-4"}
 
 	// This is only a shape-valid query fixture, not a seal or publication grant.
 	tag, err := conn.Exec(ctx, `UPDATE identity.privacy_export_objects SET status='sealed',manifest_record=$5,
@@ -88,6 +90,7 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 	assertCorpus(1)
 	t.Logf("publication columns:\n%s", columns)
 	t.Log("Publication is a new operation; these samples measure incremental statement cost, not a speedup or an invented predecessor. Existing worker/seal reads remain measured by the parent. Reuse the analyzed native 20,512-job/9,999-object corpus, normal planner and reserved pgx connection. One hot staging object is temporarily shape-valid sealed; the sparse object remains staging. One discarded warmup and three warm client samples; all measured writes and plans roll back. No authority, production, cold-cache, contention, whole PublishObject, commit/durability or churn-equilibrium claim; unchanged job-lock/journal/clock statements already measured by the parent are not duplicated.")
+	t.Log("Erasure-status object reads compare only the new read/lock projection with the existing publication-object lock, using identical hot, sparse, missing, wrong-tenant and wrong-generation native string bindings. This does not measure the whole authenticated status reader or production pressure. The pending-row projection is checked after the existing rolled-back erasure schedule; the synthetic seal is not authenticated export evidence.")
 
 	publishArgs := func(key []any, lower, upper time.Time) []any {
 		selectedObject := objectID
@@ -118,8 +121,13 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 		{"publication-object-hot", lockPrivacyPublicationObjectSQL, "privacy_export_objects", hotObject, 1, false},
 		{"publication-object-sparse", lockPrivacyPublicationObjectSQL, "privacy_export_objects", sparseObject, 1, false},
 		{"publication-object-missing", lockPrivacyPublicationObjectSQL, "privacy_export_objects", missingObject, 0, false},
-		{"publication-object-wrong-tenant", lockPrivacyPublicationObjectSQL, "privacy_export_objects", []any{hotExport, "1", "tenant-absent", "user-4"}, 0, false},
-		{"publication-object-wrong-generation", lockPrivacyPublicationObjectSQL, "privacy_export_objects", []any{hotExport, "2", "tenant-hot", "user-4"}, 0, false},
+		{"publication-object-wrong-tenant", lockPrivacyPublicationObjectSQL, "privacy_export_objects", wrongTenantObject, 0, false},
+		{"publication-object-wrong-generation", lockPrivacyPublicationObjectSQL, "privacy_export_objects", wrongGenerationObject, 0, false},
+		{"erasure-status-object-hot", lockScheduledExportErasureSQL, "privacy_export_objects", hotObject, 1, false},
+		{"erasure-status-object-sparse", lockScheduledExportErasureSQL, "privacy_export_objects", sparseObject, 1, false},
+		{"erasure-status-object-missing", lockScheduledExportErasureSQL, "privacy_export_objects", missingObject, 0, false},
+		{"erasure-status-object-wrong-tenant", lockScheduledExportErasureSQL, "privacy_export_objects", wrongTenantObject, 0, false},
+		{"erasure-status-object-wrong-generation", lockScheduledExportErasureSQL, "privacy_export_objects", wrongGenerationObject, 0, false},
 		{"publication-write-hot", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(hotObject, now.Add(-time.Minute), now.Add(time.Minute)), 1, false},
 		{"publication-write-sparse-staging", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(sparseObject, now.Add(-time.Minute), now.Add(time.Minute)), 0, false},
 		{"publication-write-missing", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(missingObject, now.Add(-time.Minute), now.Add(time.Minute)), 0, false},
@@ -177,6 +185,24 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 						if sample != 0 {
 							t.Logf("sample=%d; statement client elapsed=%s; affected=%d; excludes transaction setup, plan collection and rollback", sample, elapsed, tag.RowsAffected())
 						}
+						if query.name == "publication-erasure-hot" {
+							rows, err := tx.Query(ctx, lockScheduledExportErasureSQL, hotObject...)
+							if err != nil {
+								t.Fatal("read scheduled pending-erasure projection", err)
+							}
+							values, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) ([]any, error) { return row.Values() })
+							if err != nil || len(values) != 1 || len(values[0]) != 18 {
+								t.Fatal("pending-erasure projection row mismatch", values, err)
+							}
+							row := values[0]
+							requestedAt, requestedOK := row[15].(time.Time)
+							deadline, deadlineOK := row[16].(time.Time)
+							if row[0] != objectID || row[5] != "erasure-pending" || row[12] != "AgICAgICAgICAgICAgICAg" ||
+								row[13] != "1" || row[14] != "authority-changed" || row[17] != "1" ||
+								!requestedOK || !requestedAt.Equal(now) || !deadlineOK || !deadline.Equal(now.Add(24*time.Hour)) {
+								t.Fatal("pending-erasure projection changed scheduled metadata", row)
+							}
+						}
 					}()
 				}
 				func() {
@@ -209,6 +235,14 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 					}
 					if err != nil || !pointIndex || !strings.Contains(plan, "Index Cond:") || strings.Contains(plan, "Seq Scan") {
 						t.Fatal("publication query lost its unique point-access path", plan, err)
+					}
+					if query.sql == lockScheduledExportErasureSQL || query.sql == lockPrivacyPublicationObjectSQL {
+						// PostgreSQL 18 prints actual row counts with two decimal places.
+						actualRows := fmt.Sprintf("rows=%d loops=1", query.want)
+						actualRowsDecimal := fmt.Sprintf("rows=%d.00 loops=1", query.want)
+						if len(lines) == 0 || !strings.Contains(lines[0], actualRows) && !strings.Contains(lines[0], actualRowsDecimal) {
+							t.Fatal("object read/lock plan returned unexpected actual rows", query.want, plan)
+						}
 					}
 					if sample != 0 {
 						t.Logf("sample=%d; instrumented server execution, actual rows, examined work and buffers:\n%s", sample, plan)
