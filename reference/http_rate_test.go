@@ -72,6 +72,38 @@ func TestAPIKeyOnlyHTTPIncludesAtomicRateHistory(t *testing.T) {
 	t.Fatal("API-key-only HTTP rate history absent")
 }
 
+func TestAccountSelectionAloneIncludesAtomicRateHistory(t *testing.T) {
+	native := ratepg.AtomicSchemaMigration()
+	for _, variant := range []struct{ selected, retained bool }{{true, false}, {false, true}, {false, false}} {
+		state := &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, httpRate: &httpRateState{atomicAdmission: variant.retained},
+			features: &featureState{migrations: featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", signinSchema: "session_store", global: "deployment"}}}
+		if variant.selected {
+			state.features.httpSession = &sessionHTTPState{accountSelection: &accountSelectionHTTPState{}}
+		}
+		catalog, err := (StoreSet{state: state}).migrationCatalog(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, history := range catalog {
+			if history.namespace != "identity_http_rate" {
+				continue
+			}
+			found = true
+			if variant.selected || variant.retained {
+				if len(history.history) != 2 || history.history[1].UpSQL() != native.Up || history.owners[history.history[1].Version()] != "rate-limit/postgres" {
+					t.Fatal("selected or retained account routing lacks its native atomic rate migration")
+				}
+			} else if len(history.history) != 1 {
+				t.Fatal("unselected account routing changed the ordinary rate prefix")
+			}
+		}
+		if !found {
+			t.Fatal("HTTP rate history absent")
+		}
+	}
+}
+
 func TestReferenceHTTPRateValidatesBeforeResourcesAndRetainsOneOwner(t *testing.T) {
 	pool, err := database.Connect(t.Context(), database.Config{DSN: "host=127.0.0.1 port=1 user=postgres dbname=identity_test sslmode=disable search_path=public", StartupPolicy: database.StartupLazy})
 	if err != nil {

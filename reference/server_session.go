@@ -39,6 +39,10 @@ type HTTPSessionConfiguration struct {
 	// Transfer selects the same-audience cross-origin browser transfer profile.
 	// Nil leaves the two transfer routes and target-only bearer read unselected.
 	Transfer *HTTPSessionTransferConfiguration
+	// AccountSelection selects only HTTPS switching among retained browser
+	// accounts. It requires the native account-set owner and password bootstrap;
+	// it does not change ordinary signin, session reads, refresh or signout.
+	AccountSelection bool
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -52,9 +56,10 @@ type HTTPSessionRefreshConfiguration struct {
 }
 
 type sessionHTTPState struct {
-	config         HTTPSessionConfiguration
-	rate           *identityhttp.SafeRateLimiter
-	lastMethodKeys []session.CSRFKey
+	config           HTTPSessionConfiguration
+	rate             *identityhttp.SafeRateLimiter
+	lastMethodKeys   []session.CSRFKey
+	accountSelection *accountSelectionHTTPState
 }
 
 func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRateState) (*sessionHTTPState, error) {
@@ -104,7 +109,19 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if err != nil {
 		return nil, invalid
 	}
-	return &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys}, nil
+	selection, err := composeAccountSelectionHTTP(c, h, owner, rate)
+	if err != nil {
+		_ = limiter.Close()
+		return nil, err
+	}
+	return &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys, accountSelection: selection}, nil
+}
+
+func (s *sessionHTTPState) close() {
+	_ = s.rate.Close()
+	if s.accountSelection != nil {
+		_ = s.accountSelection.rate.Close()
+	}
 }
 
 // sessionFeature combines independent native contributions under the one
@@ -249,6 +266,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		return nil, err
 	}
 	ops = append(ops, transfer...)
+	if h.accountSelection != nil {
+		op, err := h.accountSelection.operation(network, owner.accountSets)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)
 	}

@@ -974,7 +974,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	defer func() {
 		if httpSession != nil && !retainedResetHTTP {
-			httpSession.rate.Close()
+			httpSession.close()
 		}
 	}()
 	httpMFAList, err := composeMFAListHTTP(c, mfaListingOwner, sessionOwner, httpSession, s.httpRate)

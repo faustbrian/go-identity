@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -63,9 +64,10 @@ func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration
 		t.Fatal(err)
 	}
 	c.HTTPPreAuth.AccountSetBootstrapKey = &bootstrap
+	c.HTTPSession.AccountSelection = true
 }
 
-func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) sessionpg.AccountSetBrowser {
+func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) (sessionpg.AccountSetBrowser, *http.Cookie) {
 	t.Helper()
 	const cookieName = "__Host-identity-account-set"
 	request := func(method, path, body string, cookies ...*http.Cookie) (*http.Response, []byte) {
@@ -135,7 +137,7 @@ func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *h
 		t.Fatal("browser custody was not produced by its selected server scope", err)
 	}
 	scope.ContainerID = custody.ContainerID
-	return sessionpg.AccountSetBrowser{Scope: scope, Credential: custody.Credential, Network: netip.MustParseAddr("192.0.2.129")}
+	return sessionpg.AccountSetBrowser{Scope: scope, Credential: custody.Credential, Network: netip.MustParseAddr("192.0.2.129")}, container
 }
 
 func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled reference.StoreSet, retained reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
@@ -153,6 +155,9 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	preAuth := *c.HTTPPreAuth
 	preAuth.AccountSetBootstrapKey = nil
 	c.HTTPPreAuth = &preAuth
+	httpSession := *c.HTTPSession
+	httpSession.AccountSelection = false
+	c.HTTPSession = &httpSession
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +188,8 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	if selected, err := features.SessionAccountSets(); selected != nil || !errors.As(err, &unavailable) {
 		t.Fatal("retaining the migration activated the disabled native owner", err)
 	}
-	if strings.Contains(string(server.OpenAPI().JSON()), "__Host-identity-account-set") {
+	doc := string(server.OpenAPI().JSON())
+	if strings.Contains(doc, "__Host-identity-account-set") || strings.Contains(doc, "/v1/session/select-active") {
 		t.Fatal("retained account-set history advertised a disabled bootstrap cookie")
 	}
 }
@@ -191,8 +197,8 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 // proveReferenceAccountSetGenuineSessions consumes the existing HTTPS signup
 // graph and its ordinary password/session owners. The caller composes the selected
 // graph policy and supplies a fresh server-selected browser container;
-// this helper neither installs an HTTP switch route nor invents authentication.
-func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
+// the scenario provisions members natively before testing the public selector.
+func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, container *http.Cookie, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
 	if executor == nil || client == nil || !strings.HasPrefix(base, "https://") || browser.Scope.Origin != origin || browser.Scope.TenantID != otpTenant {
 		t.Fatal("genuine account sets require the configured HTTPS tenant and native owner")
@@ -338,6 +344,50 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 	confirmed, err := unchanged.Set.Bindings()
 	if err != nil || !reflect.DeepEqual(confirmed, active) || !reflect.DeepEqual(unchanged.Session, originalSecond) || !unchanged.ExpiresAt.Equal(enrolled.ExpiresAt) {
 		t.Fatal("current-account selection changed the exact durable selection or its deadline")
+	}
+	// This crosses real HTTPS and the native journal. The fixture controls the
+	// two original cookie slots because public enrollment is a separate profile.
+	callSelection := func(caller, target organizationTestHuman, slot uint8, version uint64, requestKey, targetCSRF string) (int, map[string]any) {
+		t.Helper()
+		body := fmt.Sprintf(`{"containerID":%q,"targetSessionID":%q,"expectedSetVersion":%d}`, browser.Scope.ContainerID, target.sessionID, version)
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/select-active", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", requestKey)
+		r.Header.Set("X-Account-Set-Caller-Slot", fmt.Sprint(slot))
+		r.Header.Set("X-CSRF-Token", caller.csrf)
+		r.Header.Set("X-Account-Set-Target-CSRF", targetCSRF)
+		r.AddCookie(container)
+		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: first.cookies[0].Value})
+		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: second.cookies[0].Value})
+		response, err := transport.Do(r)
+		if err != nil {
+			t.Fatal("reference account selection failed", err)
+		}
+		defer response.Body.Close()
+		var result map[string]any
+		if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result) != nil || len(response.Cookies()) != 0 || response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("selection did not return credential-free JSON", response.StatusCode)
+		}
+		return response.StatusCode, result
+	}
+	if status, _ := callSelection(second, first, 2, 3, "genuine-https-account-set-denied", second.csrf); status != http.StatusForbidden {
+		t.Fatal("public selection accepted the wrong target synchronizer", status)
+	}
+	status, firstHTTP := callSelection(second, first, 2, 3, "genuine-https-account-set-first", first.csrf)
+	if status != http.StatusOK || firstHTTP["sessionID"] != first.sessionID || firstHTTP["cookieSlot"] != float64(1) || firstHTTP["setVersion"] != float64(4) {
+		t.Fatal("public selection did not choose the first original slot", status)
+	}
+	status, recovered := callSelection(second, first, 2, 3, "genuine-https-account-set-first", first.csrf)
+	if status != http.StatusOK || len(recovered) != 2 || recovered["commitOutcome"] != "committed" || recovered["commandID"] != firstHTTP["commandID"] {
+		t.Fatal("public retry lost the original caller or disclosed a fresh projection", status)
+	}
+	status, secondHTTP := callSelection(first, second, 1, 4, "genuine-https-account-set-second", second.csrf)
+	if status != http.StatusOK || secondHTTP["sessionID"] != second.sessionID || secondHTTP["cookieSlot"] != float64(2) || secondHTTP["setVersion"] != float64(5) {
+		t.Fatal("public selection did not return to the second original slot", status)
 	}
 	assertOriginals()
 	callOriginal := func(method, path string, human organizationTestHuman, csrf string) (*http.Response, []byte) {

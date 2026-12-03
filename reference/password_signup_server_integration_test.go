@@ -2001,6 +2001,12 @@ END $$`); err != nil {
 	if extensions.sessionRefresh {
 		wantOperations++
 	}
+	if seen["identity.session.select-active"] != extensions.sessionAccountSets {
+		t.Fatal("account-set selector OpenAPI selection differs from configured HTTP")
+	}
+	if extensions.sessionAccountSets {
+		wantOperations++
+	}
 	for _, operation := range []string{"identity.session.transfer-generate", "identity.session.transfer-consume"} {
 		if seen[operation] != extensions.sessionTransfer {
 			t.Fatal("transfer OpenAPI selection differs from configured HTTP", operation)
@@ -3567,8 +3573,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if err != nil {
 			t.Fatal("selected native account-set owner unavailable", err)
 		}
-		browser := openReferenceAccountSetBrowser(t, ctx, client, network.URL, origin, c.Session.Native.Validation.Audience, *c.HTTPPreAuth.AccountSetBootstrapKey)
-		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, features, workers, client, network.URL, origin, messages)
+		browser, container := openReferenceAccountSetBrowser(t, ctx, client, network.URL, origin, c.Session.Native.Validation.Audience, *c.HTTPPreAuth.AccountSetBootstrapKey)
+		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, container, features, workers, client, network.URL, origin, messages)
 		proveReferenceAccountSetOptOut(t, ctx, stores, executor, browser, c, deps, config, workerConfigs)
 		return
 	}

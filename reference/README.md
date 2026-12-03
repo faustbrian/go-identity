@@ -21,6 +21,16 @@ selects only the named `password` method at the existing route, not a switch
 route or a session credential. Remove the bootstrap selection as well as
 `AccountSets` to disable the workflow with its tables retained.
 
+Set `HTTPSession.AccountSelection` separately to expose the keyed HTTPS switch
+for already enrolled original cookies. It uses the same exact password origin,
+bootstrap seal, shared secret IP budget, and guarded native reader and command.
+The route returns the selected slot without minting or replacing any cookie.
+Keep the original caller slot on retries. This selection does not provide
+browser enrollment or replace ordinary cookie admission, refresh or signout.
+Turn it off before removing native account sets or their bootstrap selection.
+Keep `HTTPRate.AtomicAdmission` selected after installing the atomic rate
+history, including when disabling the account switch and all other consumers.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

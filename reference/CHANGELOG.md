@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to the keyed HTTPS switch for a browser already enrolled in the
+  native account set. Keep both original sessions and their cookie custody.
+
 - Opt in to server-sealed, pending account-set custody in the existing HTTPS
   password pre-auth flow. Deliver it before native account enrollment.
 

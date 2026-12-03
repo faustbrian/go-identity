@@ -217,6 +217,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if f := s.state.features; f != nil {
 			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil ||
 				f.session != nil && f.session.transferHistory != nil ||
+				f.httpSession != nil && f.httpSession.accountSelection != nil ||
 				f.impersonation != nil && f.impersonation.admin != nil ||
 				f.userStatusAdministration != nil && f.userStatusAdministration.http != nil
 		}

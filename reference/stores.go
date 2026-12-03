@@ -726,7 +726,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpRegistrationVerification.rate.Close()
 	}
 	if state.features != nil && state.features.httpSession != nil {
-		state.features.httpSession.rate.Close()
+		state.features.httpSession.close()
 	}
 	if state.features != nil && state.features.httpMFAList != nil && state.features.httpMFAList.owned {
 		state.features.httpMFAList.rate.Close()
