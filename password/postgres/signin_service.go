@@ -110,6 +110,24 @@ var _ password.SigninService = (*SigninService)(nil)
 // authorization, password, pre-auth, session/CSRF, audit and lifecycle histories
 // before use. Zero, absent keys and inconsistent profiles return ErrPasswordWork.
 func NewSigninService(pool *database.Pool, c SigninConfig) (*SigninService, error) {
+	return newSigninService(pool, c, nil)
+}
+
+// NewSigninServiceWithLastLoginMethod explicitly selects durable advisory
+// observation for ordinary email/password cookie signin, including atomic hash
+// upgrades. Install both steps of sessionpg.LastLoginMethodMigrationSource before
+// use. The policy must select password; zero policy, bearer, username and phone
+// profiles return ErrPasswordWork. This does not grant consent, add an HTTP
+// route, or enable MFA continuation. Original signin authority and commit-gated
+// delivery remain unchanged. Construction performs no IO or migration work.
+func NewSigninServiceWithLastLoginMethod(pool *database.Pool, c SigninConfig, policy session.LastLoginMethodPolicy) (*SigninService, error) {
+	if c.Transport != password.CookieSignin || c.Username != nil || c.Phone != nil || !policy.Allows("password") {
+		return nil, password.ErrPasswordWork
+	}
+	return newSigninService(pool, c, &policy)
+}
+
+func newSigninService(pool *database.Pool, c SigninConfig, lastLogin *session.LastLoginMethodPolicy) (*SigninService, error) {
 	if typedNilPasswordSigninPolicy(c.SigninPolicy) {
 		return nil, password.ErrPasswordWork
 	}
@@ -178,7 +196,12 @@ func NewSigninService(pool *database.Pool, c SigninConfig) (*SigninService, erro
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	effect, err := sessionpg.NewPasswordSigninEffect(c.Session, c.Profile)
+	var effect *sessionpg.PasswordSigninEffect
+	if lastLogin == nil {
+		effect, err = sessionpg.NewPasswordSigninEffect(c.Session, c.Profile)
+	} else {
+		effect, err = sessionpg.NewPasswordSigninEffectWithLastLoginMethod(c.Session, c.Profile, *lastLogin)
+	}
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}

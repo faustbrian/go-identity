@@ -921,6 +921,14 @@ It does no IO, installs no migrations and starts no background work. Select
 exact HTTPS origin/callback allowlists and install every owner's existing
 migration history before using it.
 
+`NewSigninServiceWithLastLoginMethod` selects advisory recording for ordinary
+email/password cookie sign-in, including a successful password rehash. It uses
+the original proof time and only updates a matching, previously granted consent
+row in the session transaction. It creates neither consent nor an HTTP route.
+Install the selected session storage and compose the owning preference and
+erasure paths before activating tracking. Existing constructors stay disabled
+for tracking; username, phone, bearer and MFA do not select this profile.
+
 `Signin(ctx, request)` accepts the original opaque pre-auth cookie and caller-owned
 raw password. It resolves verified canonical email through the email/kernel
 owners, counts risk before real or dummy comparison, authorizes current policy

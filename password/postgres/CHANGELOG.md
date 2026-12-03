@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select durable advisory last-login recording for ordinary email/password
+  cookie sign-in only when explicitly configured. Existing sign-in variants
+  and default storage requirements are unchanged.
+
 - Adopt authentication v3 proof, signed authority, signin-state, recovery-path
   and opaque code contracts while retaining v2 bearer credentials. Password
   verification, original proof age, CAS, reset/recovery, session invalidation
