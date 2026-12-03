@@ -28,8 +28,12 @@ func TestNativePrivacyExportPrimaryIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-primary")
 }
 
-func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, request passwordpg.ReauthenticationRequest, original session.SessionSpec) {
+func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, request passwordpg.ReauthenticationRequest, original session.SessionSpec, queue bool) {
 	t.Helper()
+	if queue {
+		installNativePrivacyQueueHistory(t, ctx, pool)
+		config.Coordinator.TrackLifecyclePositions = true
+	}
 	migrations := capabilitypg.Migrations()
 	files, err := fs.ReadDir(migrations, ".")
 	if err != nil {
@@ -62,8 +66,9 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 	if err != nil {
 		t.Fatal(err)
 	}
+	crypto := capability.ServiceConfig{Issuer: config.Issuer, Signer: signer, Resolver: keys, Clock: time.Now, Limits: capability.DefaultLimits()}
 	issuer, err := capabilitypg.NewIssuer(capabilitypg.IssuerConfig{
-		Crypto:   capability.ServiceConfig{Issuer: config.Issuer, Signer: signer, Resolver: keys, Clock: time.Now, Limits: capability.DefaultLimits()},
+		Crypto:   crypto,
 		Audience: request.Target.Audience, CurrentReplayKeyVersion: 1, RetainedReplayKeys: map[uint32][32]byte{1: {75}}, PreparationTimeout: time.Second,
 	})
 	if err != nil {
@@ -83,8 +88,12 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 		ExpectedIdentityVersion: 9, ExpectedAuthorityVersion: 3, ExpectedPrivacyEpoch: 1,
 		SessionID: original.SessionID, SessionVersion: original.Version, MaximumBytes: 1 << 20, ArtifactTTL: time.Hour,
 	}
-	for _, owner := range identity.PrivacyExportContributorsV1() {
-		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: identity.PrivacyExportSubjectJournalV1})
+	for i, owner := range identity.PrivacyExportContributorsV1() {
+		projection := identity.PrivacyExportSubjectJournalV1
+		if queue && i == 0 {
+			projection = identity.PrivacyExportStagedSubjectV1
+		}
+		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: projection})
 	}
 	if _, err := identity.PrivacyExportIntentDigest(intent); err != nil {
 		t.Fatal("fixture did not supply a valid unsigned privacy intent", err)
@@ -127,6 +136,10 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 	recovered, err := service.Recover(ctx, original.TenantID, issued.CommandID, request.Caller)
 	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Proof != (auth.ReauthenticationProof{}) {
 		t.Fatal("recovery altered the original outcome or revealed proof", err)
+	}
+	if queue {
+		proveNativePrivacyQueueFromPassword(t, ctx, pool, config, issuer, crypto, intent, issued.Proof, request.Caller)
+		return
 	}
 	t.Run("late-rollback", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION identity_password.reject_privacy_test_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture failure'; END $$;

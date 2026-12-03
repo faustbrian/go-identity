@@ -1,0 +1,224 @@
+//go:build integration
+
+package passwordintegration_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"testing"
+	"time"
+
+	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-authorization/v3"
+	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
+	"github.com/faustbrian/go-capability/v2"
+	"github.com/faustbrian/go-clock"
+	"github.com/faustbrian/go-identity"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	"github.com/faustbrian/go-migrations/v3"
+	database "github.com/faustbrian/go-postgres"
+)
+
+func TestNativePrivacyExportQueueFromPasswordIntegration(t *testing.T) {
+	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-queue")
+}
+
+func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	const first = 410
+	var source migrations.Source = kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
+	source = kernel.PrivacyExportMigrationSource{Base: source, Version: first}
+	source = kernel.PrivacyExportJobMigrationSource{Base: source, Version: first + 1}
+	source = kernel.LifecyclePositionMigrationSource{Base: source, Version: first + 2}
+	source = kernel.PrivacyExportFragmentMigrationSource{Base: source, Version: first + 3}
+	history, err := source.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range history {
+		if migration.Version() >= first {
+			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("privacy history migration failed", migration.Version(), err)
+			}
+		}
+	}
+}
+
+// Test projection owners provide a fixed cut. The password, session,
+// capability, queue, audit and export receipt all use real native owners.
+func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, issuer *capabilitypg.Issuer, crypto capability.ServiceConfig, intent identity.PrivacyExportRequestCommand, proof capability.Proof, caller authorization.DecisionContext) {
+	t.Helper()
+	domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: config.Repository.MaximumDuration})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := sessionpg.NewRepositoryWithPrivacyExportAdmission(pool, config.Session, sessionpg.PrivacyExportAdmissionConfig(config.Profile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := []kernel.Contributor{domain, audit, issuer, capabilitypg.NewParticipant(), sessions}
+	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true}
+	for _, projection := range intent.Projections {
+		if projection.ContributorID == staged.owner {
+			owners = append(owners, staged)
+			continue
+		}
+		owners = append(owners, &freshPrivacyQueueTestCut{owner: projection.ContributorID})
+	}
+	registry, err := kernel.NewContributorRegistry(owners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fault := &reauthenticationCommitFault{marker: []byte("INSERT INTO identity.privacy_export_jobs")}
+	fault.hit.Store(true) // Arm only once the intended rollback has been observed.
+	faultPool, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 2, Configure: func(config *database.PoolConfig) error {
+		config.ConnConfig.DialFunc = fault.dial
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		if err := faultPool.Close(cleanup); err != nil {
+			t.Error("could not close acknowledgement fault pool")
+		}
+	})
+	coordinator, err := kernel.NewCoordinator(faultPool, registry, config.Coordinator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := identity.NewPrivacyExportEvidenceKey(1, [32]byte{89})
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := kernel.NewPrivacyExportUnitOfWork(coordinator, kernel.PrivacyExportUnitOfWorkConfig{
+		EvidenceKey: key, RetentionPolicyVersion: 1, WrappingKeyReference: "fresh-privacy-queue-test",
+		WrappingKeys: map[string][]byte{"fresh-privacy-queue-test": bytes.Repeat([]byte{80}, 32)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := capability.NewService(crypto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := authorization.NewDecisionService(freshPrivacyQueueTestPolicy{revision: authorization.Revision(intent.Binding.PolicyVersion)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	redact := func(_ context.Context, input identity.RedactionPolicyInput) (identity.RedactionPolicyDecision, error) {
+		return identity.RedactionPolicyDecision{VisibleFields: input.Fields, PolicyID: intent.Binding.PolicyID, PolicyVersion: intent.Binding.PolicyVersion, Reason: "owner"}, nil
+	}
+	service, err := identity.NewPrivacyExportService(native, caps, policy, redact, identity.PrivacyExportConfig{
+		Query: identity.UserQueryConfig{
+			Clock: clock.System{}, MaximumDuration: 3 * time.Second, PolicyID: intent.Binding.PolicyID, PolicyVersion: intent.Binding.PolicyVersion,
+			RedactionReasons: []identity.PolicyReason{"owner"}, ValidateCanonicalUserID: func(_ context.Context, user identity.UserID) error {
+				_, err := identity.ParseSubjectID(string(user))
+				return err
+			},
+		},
+		ProofIssuer: crypto.Issuer, ProofAudience: config.PrivacyExport.Audience, MaximumProofAge: 5 * time.Minute,
+		EvidenceKeys: []identity.PrivacyExportEvidenceKey{key},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := caller.Clone()
+	scope.PolicyRevision = authorization.Revision(intent.Binding.PolicyVersion)
+	scope.Request.Tenant = authorization.TenantID(intent.Binding.TenantID)
+	scope.Request.Action = authorization.Action(intent.Binding.OperationID)
+	scope.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(intent.Binding.UserID)}
+	request := identity.PrivacyExportRequest{Intent: intent, Proof: proof, ActorScope: scope}
+	grant, _, _, err := issuer.ValidateIssuedProof(ctx, pool, proof, capability.Purpose(intent.Binding.OperationID))
+	if err != nil {
+		t.Fatal("original unused child origin unavailable", err)
+	}
+	commandID, err := base64.RawURLEncoding.Strict().DecodeString(string(intent.Binding.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readEffects := func(wantUses, wantJobs, wantFragments, wantEpoch int) {
+		t.Helper()
+		var uses, jobs, fragments, epoch, audits, commands, claims int
+		if err := pool.Raw().QueryRow(ctx, `SELECT uses,
+(SELECT count(*) FROM identity.privacy_export_jobs WHERE tenant_id=$1 AND user_id=$2),
+(SELECT count(*) FROM identity.privacy_export_fragments WHERE tenant_id=$1 AND user_id=$2),
+(SELECT privacy_epoch::int FROM identity.users WHERE tenant_id=$1 AND user_id=$2),
+(SELECT count(*) FROM audit.identity_command_bindings WHERE tenant_id=$1 AND command_id=$4),
+(SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND command_id=$4),
+(SELECT count(*) FROM identity.identity_command_id_claims WHERE tenant_id=$1 AND command_id=$4)
+FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`, string(intent.Binding.TenantID), string(intent.Binding.UserID), grant.Payload().ID, commandID).Scan(&uses, &jobs, &fragments, &epoch, &audits, &commands, &claims); err != nil || uses != wantUses || jobs != wantJobs || fragments != wantFragments || epoch != wantEpoch || audits != wantJobs || commands != wantJobs || claims != wantJobs {
+			t.Fatal("unexpected privacy effect set", uses, jobs, fragments, epoch, audits, commands, claims, err)
+		}
+	}
+	denied, err := service.Request(ctx, request)
+	if err == nil || denied.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.ExportID != "" || staged.fragmentCalls != 1 {
+		t.Fatal("failure after fragment staging did not roll back", err, denied.CommitOutcome)
+	}
+	readEffects(0, 0, 0, 1)
+	staged.denyFragment = false
+	fault.hit.Store(false)
+	unknown, err := service.Request(ctx, request)
+	var ambiguous identity.UnknownCommitError
+	if !fault.hit.Load() || !errors.As(err, &ambiguous) || unknown.CommitOutcome != identity.CommitOutcomeUnknown || unknown.ExportID != "" {
+		t.Fatal("lost acknowledgement did not retain an unknown outcome", err, unknown.CommitOutcome)
+	}
+	query := identity.PrivacyExportRecoveryRequest{Intent: intent, ActorScope: scope}
+	queued, err := service.Recover(ctx, query)
+	if err != nil || queued.Status != identity.PrivacyExportQueued || queued.CommitOutcome != identity.CommitOutcomeCommitted || queued.ExportID == "" {
+		t.Fatal("real password proof did not recover its original queued export", err, queued.CommitOutcome)
+	}
+	if repeated, err := service.Request(ctx, request); err != nil || repeated != queued {
+		t.Fatal("exact replay changed the queued export", err)
+	}
+	readEffects(1, 1, 2, 2)
+	if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
+		t.Fatal("could not revoke the fixture session", err)
+	}
+	if stale, err := service.Recover(ctx, query); err == nil || stale.ExportID != "" {
+		t.Fatal("revoked native session recovered export metadata")
+	}
+	readEffects(1, 1, 2, 2)
+}
+
+type freshPrivacyQueueTestCut struct {
+	owner         string
+	denyFragment  bool
+	fragmentCalls int
+}
+
+func (c *freshPrivacyQueueTestCut) Descriptor() kernel.ContributorDescriptor {
+	return kernel.ContributorDescriptor{Owner: c.owner, ContractID: c.owner + "/privacy-cut-v1", Version: 1}
+}
+
+func (c *freshPrivacyQueueTestCut) CapturePrivacyExportCut(_ context.Context, work kernel.PrivacyExportCutWork) (uint64, error) {
+	_, _, _, err := work.Scope(c)
+	return 1, err
+}
+
+func (c *freshPrivacyQueueTestCut) CapturePrivacyExportFragment(ctx context.Context, work kernel.PrivacyExportFragmentWork) (kernel.PrivacyExportFragmentCapture, error) {
+	c.fragmentCalls++
+	if err := work.Stage(ctx, c, []byte(`{"sample":"fresh-password-queue"}`)); err != nil {
+		return kernel.PrivacyExportFragmentCapture{}, err
+	}
+	if c.denyFragment {
+		return kernel.PrivacyExportFragmentCapture{}, identity.ForbiddenError{}
+	}
+	return kernel.PrivacyExportFragmentCapture{Position: 1, Classification: identity.PrivacyExportFragmentData}, nil
+}
+
+type freshPrivacyQueueTestPolicy struct{ revision authorization.Revision }
+
+func (p freshPrivacyQueueTestPolicy) Decide(ctx context.Context, _ authorization.Request) (authorization.Decision, error) {
+	return authorization.Decision{Outcome: authorization.Allow, Revision: p.revision}, ctx.Err()
+}

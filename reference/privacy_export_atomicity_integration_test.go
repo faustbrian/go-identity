@@ -20,17 +20,15 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
-	database "github.com/faustbrian/go-postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 	outboxpg "github.com/faustbrian/go-transactional-outbox/v2/postgres"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// TestReferencePrivacyExportNativeAtomicity is a real adapter component test,
-// not the public fresh-human ceremony. Policy, session freshness and the full
-// projection graph are narrow test inputs; capability, audit, user, job,
-// fragments, epoch and command storage use the actual PostgreSQL owners.
-func TestReferencePrivacyExportNativeAtomicity(t *testing.T) {
+// TestReferencePrivacyExportRejectsCreationOrigin proves a valid signed and
+// durably issued child from user creation is not fresh password admission.
+// Denial must happen before the queue reaches session or projection custody.
+func TestReferencePrivacyExportRejectsCreationOrigin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -90,7 +88,7 @@ func TestReferencePrivacyExportNativeAtomicity(t *testing.T) {
 		OperationID: "identity.privacy-export.request", PolicyID: "reference-privacy", PolicyVersion: 1, SchemaID: "identity-privacy-export", SchemaVersion: 1, CorrelationID: string(commandID)},
 		ExpectedIdentityVersion: 1, ExpectedAuthorityVersion: 1, ExpectedPrivacyEpoch: 1, SessionID: "component-session", SessionVersion: 1,
 		MaximumBytes: 1 << 20, ArtifactTTL: time.Hour}
-	checker := &privacyComponentSession{binding: intent.Binding, denyOnCheck: 3}
+	checker := &privacyComponentSession{binding: intent.Binding}
 	contributors := []kernel.Contributor{domain, audits, issuer, capabilitypg.NewParticipant(), checker}
 	for i, owner := range identity.PrivacyExportContributorsV1() {
 		projection := identity.PrivacyExportSubjectJournalV1
@@ -105,20 +103,7 @@ func TestReferencePrivacyExportNativeAtomicity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fault := &completionCommitFault{privacyExport: true}
-	faultPool, err := database.New(ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 2,
-		Configure: func(config *database.PoolConfig) error { config.ConnConfig.DialFunc = fault.dial; return nil }})
-	if err != nil {
-		t.Fatal("could not construct isolated privacy transport", err)
-	}
-	t.Cleanup(func() {
-		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
-		defer done()
-		if err := faultPool.Close(cleanup); err != nil {
-			t.Error("could not close isolated privacy transport")
-		}
-	})
-	coordinator, err := kernel.NewCoordinator(faultPool, registry, coordConfig)
+	coordinator, err := kernel.NewCoordinator(f.pool, registry, coordConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,44 +157,18 @@ func TestReferencePrivacyExportNativeAtomicity(t *testing.T) {
 		}
 	}
 	denied, err := service.Request(ctx, request)
-	if err == nil || denied.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.ExportID != "" || checker.checks != 3 {
-		t.Fatal("late current-session denial did not produce a proved rollback", denied.CommitOutcome, checker.checks, err)
+	// The native guard rejects before Work. The public service cannot use
+	// a failed admission to claim no earlier attempt could have committed.
+	var unknown identity.UnknownCommitError
+	if !errors.As(err, &unknown) || denied.CommitOutcome != identity.CommitOutcomeUnknown || denied.ExportID != "" || checker.checks != 0 {
+		t.Fatal("creation origin reached export admission", denied.CommitOutcome, checker.checks, err)
 	}
 	assertState([6]int{1, 0, 0, 0, 0, 0}, "issued", 0)
-	checker.denyOnCheck = 0
-	fault.armed.Store(true)
-	uncertain, err := service.Request(ctx, request)
-	var unknown identity.UnknownCommitError
-	if !fault.hit.Load() || !errors.As(err, &unknown) || uncertain.CommitOutcome != identity.CommitOutcomeUnknown || uncertain.ExportID != "" {
-		t.Fatal("lost acknowledgement did not return scoped Unknown", uncertain.CommitOutcome, err)
-	}
-	committed, err := service.Recover(ctx, identity.PrivacyExportRecoveryRequest{Intent: intent, ActorScope: scope})
-	if err != nil || committed.CommitOutcome != identity.CommitOutcomeCommitted || committed.Status != identity.PrivacyExportQueued || committed.ExportID == "" {
-		t.Fatal("queued native privacy request did not commit", committed.CommitOutcome, err)
-	}
-	assertState([6]int{2, 1, 2, 1, 1, 1}, "finalized", 1)
-	for i := 0; i < 2; i++ {
-		var observed identity.PrivacyExportResult
-		if i == 0 {
-			observed, err = service.Request(ctx, request)
-		} else {
-			observed, err = service.Recover(ctx, identity.PrivacyExportRecoveryRequest{Intent: intent, ActorScope: scope})
-		}
-		if err != nil || observed != committed {
-			t.Fatal("exact native privacy observation did not retain the original commit", err)
-		}
-	}
-	checker.denyOnCheck = checker.checks + 1
-	denied, err = service.Recover(ctx, identity.PrivacyExportRecoveryRequest{Intent: intent, ActorScope: scope})
-	if err == nil || denied.ExportID != "" {
-		t.Fatal("stale session recovered queued export metadata")
-	}
-	assertState([6]int{2, 1, 2, 1, 1, 1}, "finalized", 1)
 }
 
 type privacyComponentSession struct {
-	binding             identity.CommandBinding
-	checks, denyOnCheck int
+	binding identity.CommandBinding
+	checks  int
 }
 
 func (*privacyComponentSession) Descriptor() kernel.ContributorDescriptor {
@@ -219,7 +178,7 @@ func (*privacyComponentSession) Descriptor() kernel.ContributorDescriptor {
 func (s *privacyComponentSession) CheckPrivacyExport(ctx context.Context, work kernel.PrivacyExportAdmissionWork) error {
 	s.checks++
 	command, _, err := work.Command(s)
-	if err != nil || command.Binding != s.binding || command.SessionID != "component-session" || command.SessionVersion != 1 || s.checks == s.denyOnCheck {
+	if err != nil || command.Binding != s.binding || command.SessionID != "component-session" || command.SessionVersion != 1 {
 		return identity.ForbiddenError{}
 	}
 	return ctx.Err()
