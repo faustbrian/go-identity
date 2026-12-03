@@ -9,6 +9,56 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+// stagePrivacyExportSnapshot owns the private storage phase of the protected
+// request. Its receipt remains provisional until the coordinator commits the
+// original proof, audit and lifecycle effects; it grants no worker authority.
+func stagePrivacyExportSnapshot(ctx context.Context, w Work, command identity.PrivacyExportRequestCommand, key identity.PrivacyExportEvidenceKey) (identity.PrivacyExportRequestReceipt, error) {
+	zero := identity.PrivacyExportRequestReceipt{}
+	if err := w.usable(); err != nil {
+		return zero, err
+	}
+	// This phase can reproduce journal cuts only. A staged source needs
+	// immutable fragment bytes in this transaction, not just its position.
+	for _, projection := range command.Projections {
+		if projection.ProjectionID == identity.PrivacyExportStagedSubjectV1 {
+			return zero, w.fail(w.state.ctx, invalidPlan())
+		}
+	}
+	if err := runPrivacyExportAdmission(ctx, w, command, false); err != nil {
+		return zero, err
+	}
+	// The native session check freezes the signed projection selection. Use
+	// that copy for every remaining phase, including terminal session recheck.
+	command = w.state.privacyAdmission.command
+	allocation, err := allocatePrivacyExport(ctx, w, command)
+	if err != nil {
+		return zero, err
+	}
+	cuts, err := capturePrivacyExportCuts(ctx, w, command)
+	if err != nil {
+		return zero, err
+	}
+	snapshot, err := key.SealSnapshotV1(identity.PrivacyExportSnapshotSpecV1{
+		ExportID: allocation.exportID, TenantID: command.Binding.TenantID,
+		SubjectID: command.Binding.UserID, CommandID: command.Binding.CommandID,
+		IdentityVersion: allocation.identityVersion, PrivacyEpoch: allocation.privacyEpoch,
+		LifecycleSequence:       allocation.lifecycleSequence,
+		RequestedAtMicroseconds: allocation.requestedAtMicroseconds,
+		Cuts:                    cuts,
+	})
+	if err != nil {
+		return zero, w.fail(w.state.ctx, identity.UnavailableError{})
+	}
+	receipt, err := persistPrivacyExportAllocation(ctx, w, command, snapshot, key)
+	if err != nil {
+		return zero, err
+	}
+	if err := runPrivacyExportAdmission(ctx, w, command, true); err != nil {
+		return zero, err
+	}
+	return receipt, nil
+}
+
 // persistPrivacyExportAllocation stores immutable admission metadata in the
 // same Work that allocated its epoch. No caller can enlist this private phase.
 // The MAC verifies integrity, while the original Work independently verifies

@@ -196,6 +196,78 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return snapshot, key
 	}
+	for _, variant := range []struct {
+		name         string
+		staged       bool
+		denyTerminal bool
+	}{
+		{name: "original scope is sealed and rechecked"},
+		{name: "staged projection cannot substitute a counter", staged: true},
+		{name: "terminal denial rolls back epoch and snapshot", denyTerminal: true},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			reset()
+			c := request()
+			for i := range c.Projections {
+				c.Projections[i].ProjectionID = identity.PrivacyExportSubjectJournalV1
+			}
+			if variant.staged {
+				c.Projections[len(c.Projections)-1].ProjectionID = identity.PrivacyExportStagedSubjectV1
+			}
+			w, tx := open(t, c)
+			var terminalChecks int
+			checker := &privacyAdmissionProbe{}
+			checker.inspect = func(_ context.Context, h PrivacyExportAdmissionWork) error {
+				got, terminal, err := h.Command(checker)
+				if err != nil || got.Binding != c.Binding || got.SessionID != c.SessionID || got.SessionVersion != c.SessionVersion {
+					t.Fatal("original admission scope changed", err)
+				}
+				if terminal {
+					terminalChecks++
+					if variant.denyTerminal {
+						return identity.ForbiddenError{}
+					}
+				}
+				return nil
+			}
+			contributors := []Contributor{checker}
+			for i, projection := range c.Projections {
+				contributors = append(contributors, &privacyCutProbe{owner: projection.ContributorID, position: uint64(i + 11)})
+			}
+			registry, err := NewContributorRegistry(contributors)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.state.registry = registry.state
+			key, err := identity.NewPrivacyExportEvidenceKey(7, [32]byte{1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := stagePrivacyExportSnapshot(ctx, w, c, key)
+			if variant.staged || variant.denyTerminal {
+				if err == nil || got.Status != "" || w.usable() == nil || (terminalChecks == 1) != variant.denyTerminal {
+					t.Fatal("denied allocation escaped its Work", err)
+				}
+			} else {
+				verified, verifyErr := key.VerifySnapshotV1(got.Snapshot)
+				if err != nil || verifyErr != nil || !verified.Valid() || got.Status != identity.PrivacyExportQueued || got.Snapshot.LifecycleSequence != 9 || got.Snapshot.PrivacyEpoch != 2 || terminalChecks != 1 {
+					t.Fatal("original native snapshot was not staged and rechecked", err, verifyErr)
+				}
+				for i, binding := range got.Snapshot.Contributors {
+					if binding.ContributorID != c.Projections[i].ContributorID || binding.Checkpoint.Position != uint64(i+11) {
+						t.Fatal("staged a different contributor cut")
+					}
+				}
+			}
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.privacy_export_jobs`).Scan(&count); err != nil || count != 0 || readEpoch() != "1" {
+				t.Fatal("provisional snapshot or epoch escaped rollback", err)
+			}
+		})
+	}
 	t.Run("snapshot and epoch roll back together", func(t *testing.T) {
 		reset()
 		c := request()
