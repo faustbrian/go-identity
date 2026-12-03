@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive public password sign-in in a verified loopback HTTPS fixture with the
+  original cookie jar and no redirects. Return the original response for
+  ordinary session adoption and keep the password out of diagnostics.
+
 - Add reusable capture of a current verification email from a private Reference
   test mailbox. Match the exact recipient and HTTPS confirmation endpoint, and
   reject ambiguous delivery without exposing a credential.

@@ -209,10 +209,12 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	var original *http.Response
 	switch profile {
 	case referenceDriverPasswordSignin:
-		flow = issueReferenceDriverPreauth(t, ctx, client, origin, "password")
-		original = postReferenceDriver(t, ctx, client, origin, "/v1/password/signin", map[string]any{
-			"flowID": string(flow), "identifier": address, "password": password, "callbackURL": callback,
-		}, "")
+		original, err = identitytest.IdentitytestLogin(t, ctx, identitytest.PasswordLoginRequest{
+			Client: client, Origin: origin.String(), Identifier: address, Password: password, CallbackURL: callback,
+		})
+		if err != nil {
+			t.Fatal("public Reference password login dialog failed")
+		}
 	case referenceDriverEmailOTPSignin:
 		// The native OTP preauth profile is selected by an omitted method.
 		// Keep the same original browser jar for Send and consuming signin.

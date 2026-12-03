@@ -1,9 +1,56 @@
 # Identity test toolkit
 
 Use Go 1.27 and import `github.com/faustbrian/go-identity/identitytest` from
-tests. The first profile adopts the ordinary session cookie from a real HTTPS
-sign-in response. It neither signs in a user nor creates a credential.
+tests. The cookie profile adopts the ordinary session cookie from a real HTTPS
+sign-in response. A separate password-only driver performs the public baseline
+preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
+
+## Drive a real password sign-in
+
+Use only a caller-owned disposable Reference fixture, a canonical HTTPS
+`127.0.0.1` origin with an explicit port, and its certificate trust. Provision
+and verify the account through the existing public flow first.
+
+```go
+signInResponse, err := identitytest.IdentitytestLogin(t, ctx, identitytest.PasswordLoginRequest{
+    Client: verifiedTLSClient,
+    Origin: referenceOrigin,
+    Identifier: address,
+    Password: password,
+    CallbackURL: referenceOrigin + "/confirm",
+})
+if err != nil {
+    t.Fatal("password login dialog failed")
+}
+defer signInResponse.Body.Close()
+// Assert the native committed sign-in outcome on this original response,
+// then adopt its original cookie using NewSessionFixture below.
+```
+
+The client needs its own standard `*cookiejar.Jar` and an explicit
+`*http.Transport` with fixture `RootCAs`, verified TLS, no proxy and no custom
+dialers or protocol overrides. TLS `ServerName` must be empty or exactly
+`127.0.0.1`, never an alternative certificate identity. Do not change client or
+transport configuration or use its jar in a concurrent dialog. The helper clones the transport and client,
+preserves the original jar and exact origin, and refuses every redirect. It
+calls only password preauth followed by password signin, once each, without
+signup, retries, provider configuration or credential substitution.
+
+The whole dialog and final response reads stop at the earlier caller deadline
+or eight seconds; a shorter client timeout is retained. Encoded requests and
+the consumed preauth response are limited to the baseline's 16 KiB envelope.
+Test cleanup closes the returned body, cancels IO and closes cloned idle
+connections, without clearing the caller's cookies or signing out. Password
+and identifier strings remain caller-owned; the original response's `Request`
+can contain them and must not be logged. Request formatting is redacted and
+implicit JSON/text serialization is refused.
+
+The final response, including body, cookies, TLS and request, is returned
+without being read or reconstructed. A nil error is only HTTP-dialog success:
+the server may still have denied signin, required a challenge, or returned a
+redirect. Assert the native outcome before adopting any session. Signup,
+verification, OTP and server logout retain their existing owners.
 
 ## Adopt a real browser session
 
@@ -138,7 +185,7 @@ go test -race -count=1 -run '^TestReferenceCookieConsumerLoopback$' .
 ```
 
 With `IDENTITYTEST_REFERENCE_EMAIL_OTP` unset, this keeps the default password
-sign-in journey. The test provisions its own synthetic account through public
+sign-in journey through `IdentitytestLogin`. The test provisions its own synthetic account through public
 signup and delivered verification, uses the original sign-in response to
 authenticate the exact expected principal and session, verifies no cookie
 reaches a second HTTPS origin, and signs out through the native endpoint.
