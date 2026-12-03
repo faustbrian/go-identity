@@ -155,6 +155,84 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil || len(members.Members) != 2 || members.ActiveSessionID != originalSpec.SessionID || !added.ExpiresAt.Equal(got.ExpiresAt) {
 		t.Fatal("adding another member changed the active account or original deadline", err)
 	}
+	t.Run("lost enrollment delivery recovers only the original retained slot", func(t *testing.T) {
+		assertCustody := func(t *testing.T, input AccountSetMemberRequest, want session.Session) {
+			t.Helper()
+			wantSpec, err := want.Bindings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wantSlot uint8
+			for _, member := range members.Members {
+				if member.SessionID == wantSpec.SessionID {
+					wantSlot = member.Slot
+				}
+			}
+			for attempt := 0; attempt < 2; attempt++ {
+				out, err := restart.ReadMemberCustody(ctx, browser, wantSpec.SessionID, input)
+				if err != nil || wantSlot == 0 || out.Slot != wantSlot || !reflect.DeepEqual(out.Session, want) ||
+					!equalAccountSets(out.Set, added.Set) || !out.ExpiresAt.Equal(got.ExpiresAt) {
+					t.Fatal("read recovery replaced an original mapping, session or absolute deadline", err)
+				}
+			}
+		}
+		assertCustody(t, joining, original.Session)
+		assertCustody(t, secondInput, secondOriginal.Session)
+		assertDenied := func(t *testing.T, b AccountSetBrowser, expected string, input AccountSetMemberRequest, want error) {
+			t.Helper()
+			out, err := restart.ReadMemberCustody(ctx, b, expected, input)
+			if !errors.Is(err, want) || !reflect.DeepEqual(out, AccountSetMemberCustody{}) {
+				t.Fatal("denied recovery disclosed custody or lost its typed error", err)
+			}
+		}
+		for _, tc := range []struct {
+			name   string
+			change func(*AccountSetMemberRequest)
+		}{
+			{"missing original cookie", func(r *AccountSetMemberRequest) { r.Session = session.GetRequest{} }},
+			{"another original cookie", func(r *AccountSetMemberRequest) { r.Session = secondGet }},
+			{"missing synchronizer", func(r *AccountSetMemberRequest) { r.CSRF = session.CSRFToken{} }},
+			{"another original synchronizer", func(r *AccountSetMemberRequest) { r.CSRF = secondCSRF }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				input := joining
+				tc.change(&input)
+				assertDenied(t, browser, originalSpec.SessionID, input, session.ErrSessionSetForbidden)
+			})
+		}
+		assertDenied(t, browser, second.SessionID, joining, session.ErrSessionSetForbidden)
+		assertDenied(t, browser, "", joining, session.ErrInvalidInput)
+		wrongCustody, err := session.NewSessionSetCredential()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name   string
+			change func(*AccountSetBrowser)
+			want   error
+		}{
+			{"missing browser credential", func(b *AccountSetBrowser) { b.Credential = session.SessionSetCredential{} }, session.ErrSessionSetForbidden},
+			{"wrong browser credential", func(b *AccountSetBrowser) { b.Credential = wrongCustody }, session.ErrSessionSetForbidden},
+			{"another tenant", func(b *AccountSetBrowser) { b.Scope.TenantID = "another-tenant" }, session.ErrSessionSetForbidden},
+			{"another origin", func(b *AccountSetBrowser) { b.Scope.Origin = "https://another.example.test" }, session.ErrInvalidInput},
+			{"another audience", func(b *AccountSetBrowser) { b.Scope.Audience = "another-audience" }, session.ErrInvalidInput},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				other := browser
+				tc.change(&other)
+				assertDenied(t, other, originalSpec.SessionID, joining, tc.want)
+			})
+		}
+		// A historical enrollment receipt still does not deliver credentials or
+		// authorize recovery without the independently retained original cookie.
+		historical, err := restart.Enroll(ctx, add)
+		if err != nil || !historical.Replayed || historical.Session != (session.Session{}) || historical.Set != (session.SessionSet{}) || !historical.ExpiresAt.IsZero() {
+			t.Fatal("receipt recovery returned original authentication material", err)
+		}
+		assertDenied(t, browser, second.SessionID, AccountSetMemberRequest{CSRF: secondCSRF}, session.ErrSessionSetForbidden)
+		assertCustody(t, joining, original.Session)
+		assertCustody(t, secondInput, secondOriginal.Session)
+	})
 	t.Run("enrollment locator mismatch suppresses historical receipts", func(t *testing.T) {
 		wrongFirst := req
 		wrongFirst.ExpectedJoiningSessionID = second.SessionID

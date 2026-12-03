@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Find an enrolled browser's original immutable slot through fresh primary
+  container, ordinary-session and stored synchronizer custody. A historical
+  enrollment receipt cannot stand in for those credentials.
+
 - Bind a transport's named joining and current originals before processing
   browser enrollment or returning its historical receipt.
 
