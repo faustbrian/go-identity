@@ -14,6 +14,21 @@ password authority read and never renews the earliest validity. A source change
 or withdrawal denies the child; revoking the child has no effect on the source.
 This module's read selection does not generate or consume transfer proofs.
 
+## Native transfer proof generation
+
+Compose `NewTransferGenerator` with the same primary session, request-key,
+preparation, risk-counter, capability, audit and lifecycle owners used by the
+selected executor. Install their existing schemas and the target pre-auth
+schema. Configure the exact source HTTPS origin and the target opener's
+origin, audience and policy revision; the request cannot choose them.
+
+Open the target flow first. At the source, call `Generate` with the original
+password session cookie, its CSRF synchronizer, the target flow ID and a stable
+request key. Only the first successful execution returns the one-use transfer
+proof. A retry of the original request can observe its outcome, never the
+proof. Keep the source cookie and synchronizer on the source origin. Generation
+does not consume the target flow or issue a target session.
+
 ## Single-session administrator revocation
 
 Install `AdminRevokeMigrationSource` after the single-session revocation

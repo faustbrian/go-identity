@@ -41,7 +41,7 @@ func (s *issueProofSource) SignInAuthentication(context.Context, authentication.
 	return s.record, nil
 }
 
-func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *database.Pool) {
+func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *database.Pool, installTransfer func(*testing.T)) {
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('issue','issue-user','active',1);INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES('issue','issue-user','password',1,'identity/password',1,true)`); err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +710,8 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 					current, _ := makeIssuedCookie(t)
 					return current
 				})
-				t.Run("strict cookie logout", func(t *testing.T) {
+				newStrictBrowser := func(t *testing.T) (session.CSRFKey, func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
+					t.Helper()
 					csrfKey, e := session.NewCSRFKey(7, []byte("independent-test-csrf-material-32bytes"))
 					if e != nil {
 						t.Fatal(e)
@@ -747,6 +748,10 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 						}
 						return input, current, token
 					}
+					return csrfKey, makeStrict
+				}
+				t.Run("strict cookie logout", func(t *testing.T) {
+					csrfKey, makeStrict := newStrictBrowser(t)
 					testOwnedCookieRevoke(t, ctx, pool, reader, ownedConfig, cookie, csrfKey, makeStrict)
 				})
 				// Current lifecycle state wins over original sign-in proof metadata.
@@ -776,6 +781,11 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 				testNativeSessionRotation(t, ctx, pool, ownedConfig, config.Validation, reader, makeIssuedCookie, issuedTokens)
 				t.Run("native session metadata updates", func(t *testing.T) { testNativeSessionUpdate(t, ctx, pool, ownedConfig, reader, makeIssuedCookie) })
 				testNativeExpiryCleanup(t, ctx, pool, ownedConfig, reader, makeIssuedCookie)
+				t.Run("transfer proof generation", func(t *testing.T) {
+					installTransfer(t)
+					csrfKey, makeStrict := newStrictBrowser(t)
+					testNativeTransferGeneration(t, ctx, pool, ownedConfig, config, reader, csrfKey, makeStrict)
+				})
 			})
 			request, ok := prepared.Request()
 			if !ok {

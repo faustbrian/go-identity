@@ -730,7 +730,10 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 		if e = db.QueryRowContext(ctx, `SELECT jsonb_agg(record ORDER BY tenant_id,session_id)::text FROM session_store.sessions`).Scan(&afterMigration); e != nil || afterMigration != beforeMigration {
 			t.Fatal("populated snapshot changed", e)
 		}
-		testNativeIssueIntegration(t, ctx, pool)
+		testNativeIssueIntegration(t, ctx, pool, func(t *testing.T) {
+			migrate(m38GenerationCustodyHistory(t, ctx, complete))
+			installM38CapabilityIssuance(t, ctx, pool)
+		})
 		t.Run("native session authentication", func(t *testing.T) { testNativeSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session authentication", func(t *testing.T) { testNativeOTPSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session effect", func(t *testing.T) { testNativeOTPSessionEffect(t, ctx, pool) })

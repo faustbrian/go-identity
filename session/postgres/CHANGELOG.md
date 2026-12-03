@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Generate one-use proofs from a fresh native password session for an exact
+  pre-opened transfer target. Persist issuance with audit and outbox, and
+  return only the original command outcome on retry.
+
 - Initiate explicitly selected HTTPS transfer-target pre-auth flows through
   the existing command journal. Preserve exact target, purpose and policy
   without a new Remember choice; restart recovery never replays the cookie.
