@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge the existing shared IP and authenticated-subject budgets for
+  selected privacy-export status reads, without allocating a grant bucket.
+
 - Admit privacy export issuance and download through the existing shared
   secret limits, using trusted ingress and verified subject/grant scope.
 

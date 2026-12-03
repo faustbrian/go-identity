@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read scoped privacy-export status using the original fresh password cookie
+  and current policy. Report the retained job version and public metadata
+  without altering the export or renewing session evidence.
+
 - Let trusted transports admit a verified original export subject and grant
   before rotation, opening storage or spending the capability. The original
   native methods and transaction authority are unchanged.

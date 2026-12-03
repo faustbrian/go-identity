@@ -1970,6 +1970,17 @@ required. Eligibility alone is not fresh reauthentication, one-time proof
 consumption or queued export admission. Public privacy execution remains closed
 until native proof, all contributor cuts, effects and recovery are composed.
 
+`NewPrivacyExportStatusReader` independently selects a primary-only status
+read for a fresh ordinary password cookie. Supply the selected archive worker
+configuration, current authorization service and policy revision, and exact
+HTTPS origin. The action is `identity.privacy-export.status` for the
+`privacy_export` resource identified by the job ID; the user and tenant are
+derived from the original authenticated session. `StatusAdmitted` supports
+the transport's per-subject admission before the scoped archive read. The
+reader checks current policy and the same original session again before
+releasing the retained job version, contributor receipts and cleanup state.
+It never renews session evidence, starts a worker, or exposes an HTTP route.
+
 `NewPrivacyDownloadIssuer` separately opts into native grant issuance for a
 previously published ready export. Install the Identity archive and native
 preparation history, protected audit binding history, and Capability download

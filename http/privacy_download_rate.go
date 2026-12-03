@@ -10,10 +10,11 @@ import (
 const (
 	privacyExportIssueRateOperation    = "identity.privacy-export.download-capability-issue"
 	privacyExportDownloadRateOperation = "identity.privacy-export.download"
+	privacyExportStatusRateOperation   = "identity.privacy-export.status"
 )
 
-// PrivacyExportSecretRateRequest borrows an authenticated subject. Issuance
-// has no grant. Download requires the original verified grant ID and signed
+// PrivacyExportSecretRateRequest borrows an authenticated subject. Status and
+// issuance have no grant. Download requires the original verified grant ID and signed
 // lifetime, never a request-selected ID, a remaining time or a retry key.
 type PrivacyExportSecretRateRequest struct {
 	OperationID   string
@@ -25,7 +26,9 @@ type PrivacyExportSecretRateRequest struct {
 // AdmitPrivacyExportIP charges the shared secret IP budget before any original
 // session or capability lookup. Retries are new attempts, not free debits.
 func (l *KeyedSecretRateLimiter) AdmitPrivacyExportIP(ctx context.Context, facts NetworkFacts, operation string) (AuthRateResult, error) {
-	if operation != privacyExportIssueRateOperation && operation != privacyExportDownloadRateOperation {
+	switch operation {
+	case privacyExportIssueRateOperation, privacyExportDownloadRateOperation, privacyExportStatusRateOperation:
+	default:
 		return AuthRateResult{}, ErrInvalidInput
 	}
 	return l.admitPrivacyExport(ctx, facts, operation, "", "", 0, true)
@@ -39,7 +42,7 @@ func (l *KeyedSecretRateLimiter) AdmitPrivacyExportSubject(ctx context.Context, 
 		return AuthRateResult{}, ErrInvalidInput
 	}
 	switch r.OperationID {
-	case privacyExportIssueRateOperation:
+	case privacyExportIssueRateOperation, privacyExportStatusRateOperation:
 		if r.GrantID != "" || r.GrantLifetime != 0 {
 			return AuthRateResult{}, ErrInvalidInput
 		}

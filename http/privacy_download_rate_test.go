@@ -14,6 +14,7 @@ import (
 const (
 	privacyExportIssueOperation    = "identity.privacy-export.download-capability-issue"
 	privacyExportDownloadOperation = "identity.privacy-export.download"
+	privacyExportStatusOperation   = "identity.privacy-export.status"
 )
 
 func TestPrivacyExportIPChargesSharedBudgetForEachAttempt(t *testing.T) {
@@ -24,7 +25,7 @@ func TestPrivacyExportIPChargesSharedBudgetForEachAttempt(t *testing.T) {
 	}
 	sharedIP := backend.last.Requests[0]
 	commands := map[string]bool{backend.last.CommandID: true}
-	for _, operation := range []string{privacyExportIssueOperation, privacyExportDownloadOperation, privacyExportDownloadOperation} {
+	for _, operation := range []string{privacyExportIssueOperation, privacyExportDownloadOperation, privacyExportDownloadOperation, privacyExportStatusOperation, privacyExportStatusOperation} {
 		before := backend.calls
 		out, err := limiter.AdmitPrivacyExportIP(t.Context(), facts, operation)
 		debit := backend.last
@@ -44,6 +45,27 @@ func TestPrivacyExportIPChargesSharedBudgetForEachAttempt(t *testing.T) {
 	}
 	if _, err := limiter.AdmitPrivacyExportIP(t.Context(), safeFacts(t, "198.51.100.2"), privacyExportDownloadOperation); err != nil || backend.last.Requests[0].Key == sharedIP.Key {
 		t.Fatal("distinct trusted IPs shared a bucket", err)
+	}
+}
+
+func TestPrivacyExportStatusSharesVerifiedSubjectBudgetWithoutGrant(t *testing.T) {
+	limiter, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	control := secretRequest(t)
+	if _, err := limiter.Admit(t.Context(), facts, control); err != nil {
+		t.Fatal(err)
+	}
+	sharedSubject := backend.last.Requests[1].Key
+	request := identityhttp.PrivacyExportSecretRateRequest{OperationID: privacyExportStatusOperation, UserID: control.UserID}
+	before := backend.calls
+	got, err := limiter.AdmitPrivacyExportSubject(t.Context(), facts, request)
+	if err != nil || !got.Allowed || backend.calls != before+1 || len(backend.last.Requests) != 1 || backend.last.Requests[0].Key != sharedSubject {
+		t.Fatal("status must charge only the shared verified subject budget", got, err)
+	}
+	request.GrantID, request.GrantLifetime = "not-a-status-dimension", time.Minute
+	_, err = limiter.AdmitPrivacyExportSubject(t.Context(), facts, request)
+	if !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != before+1 {
+		t.Fatal("status dispatched a caller-selected grant dimension", err)
 	}
 }
 
