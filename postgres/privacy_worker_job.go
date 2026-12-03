@@ -15,8 +15,10 @@ import (
 )
 
 type privacyWorkerJob struct {
-	status identity.PrivacyExportStatus
-	record PrivacyExportWorkerLeaseRecord
+	status      identity.PrivacyExportStatus
+	record      PrivacyExportWorkerLeaseRecord
+	admission   identity.PrivacyExportRequestReceipt
+	evidenceKey identity.PrivacyExportEvidenceKey
 }
 
 func (s *PrivacyExportWorkerStore) readWorkerJob(ctx context.Context, tx pgx.Tx, key PrivacyExportWorkerJobKey) (privacyWorkerJob, error) {
@@ -81,6 +83,7 @@ func (s *PrivacyExportWorkerStore) readWorkerJob(ctx context.Context, tx pgx.Tx,
 			job.record.Snapshot = snapshot
 			job.record.MaximumBytes = receipt.MaximumBytes
 			job.record.ArtifactTTL = receipt.ArtifactTTL
+			job.admission, job.evidenceKey = receipt, key
 			return job, nil
 		}
 	}

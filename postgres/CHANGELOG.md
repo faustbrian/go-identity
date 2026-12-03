@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Seal a reserved private archive on the primary with its original
+  authenticated manifest and exact stored ciphertext receipt. The job stays
+  running and the object remains private.
+
 - Reserve one private archive object per running export generation on the
   primary before storage I/O. Exact retries retain the original object and
   creation time. Reservation does not mark the export ready.

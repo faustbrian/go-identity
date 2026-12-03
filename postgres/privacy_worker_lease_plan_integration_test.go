@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"testing"
@@ -28,7 +29,8 @@ func TestPrivacyWorkerLeasePointQueriesAtScale(t *testing.T) {
 			}, Version: 12,
 		}, Version: 13, ValidationVersion: 14,
 	}
-	runner, err := migrations.NewRunner(PrivacyExportObjectMigrationSource{Base: source, Version: 15}, backend)
+	objects := PrivacyExportObjectMigrationSource{Base: source, Version: 15}
+	runner, err := migrations.NewRunner(PrivacyExportObjectSealMigrationSource{Base: objects, Version: 16, ValidationVersion: 17}, backend)
 	if err != nil {
 		t.Fatal("migration runner", err)
 	}
@@ -68,9 +70,9 @@ ANALYZE identity.users; ANALYZE identity.privacy_export_jobs;`
 		var engine, columns, indexes string
 		if err := conn.QueryRow(ctx, `SELECT version(),
  (SELECT string_agg(table_name||'.'||column_name||' '||COALESCE(domain_name,udt_name),E'\n' ORDER BY table_name,ordinal_position)
-  FROM information_schema.columns WHERE table_schema='identity' AND table_name IN ('users','privacy_export_jobs')),
+  FROM information_schema.columns WHERE table_schema='identity' AND table_name IN ('users','privacy_export_jobs','privacy_export_objects')),
  (SELECT string_agg(indexdef,E'\n' ORDER BY indexname) FROM pg_indexes
-  WHERE schemaname='identity' AND tablename IN ('users','privacy_export_jobs'))`).Scan(&engine, &columns, &indexes); err != nil {
+  WHERE schemaname='identity' AND tablename IN ('users','privacy_export_jobs','privacy_export_objects'))`).Scan(&engine, &columns, &indexes); err != nil {
 			t.Fatal("inspect engine, actual column types and indexes", err)
 		}
 		assertCorpus := func(t *testing.T) {
@@ -255,17 +257,36 @@ ANALYZE identity.privacy_export_objects;`
 	insertArgs := []any{"tenant-hot", "user-2", strings.Repeat("A", 21) + "2", "1",
 		"AgICAgICAgICAgICAgICAg", make([]byte, 32), make([]byte, 32), "1", "AQEBAQEBAQEBAQEBAQEBAQ",
 		now.Add(-time.Minute), now.Add(time.Minute)}
+	var knownObject [16]byte
+	knownObject[15] = 4
+	sealArgs := append(readArgs("tenant-hot", "user-4", strings.Repeat("A", 21)+"4"),
+		base64.RawURLEncoding.EncodeToString(knownObject[:]), []byte(`{}`), make([]byte, 32), int64(1024), make([]byte, 32),
+		now.Add(-time.Minute), now.Add(time.Minute))
+	// This fixture intentionally uses future timestamps for lease-plan tests.
+	// Make just the object selected for the seal-plan write eligible.
+	if _, err := conn.Exec(ctx, `UPDATE identity.privacy_export_objects SET created_at=$2 WHERE object_id=$1`,
+		base64.RawURLEncoding.EncodeToString(knownObject[:]), now.Add(-time.Minute)); err != nil {
+		t.Fatal("set seal-plan object creation time", err)
+	}
 	t.Logf("object statement plans with %d analyzed staging rows in the native 20,512-job corpus; native pgx bindings and rollback, no external I/O or production timing claim", count)
 	for _, query := range []struct {
 		name, sql, required string
 		args                []any
+		returned            int
 	}{
-		{"object-read-hit", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-4", strings.Repeat("A", 21)+"4")},
-		{"object-read-wrong-tenant", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-unknown", "user-4", strings.Repeat("A", 21)+"4")},
-		{"object-read-missing", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-2", strings.Repeat("A", 21)+"2")},
-		{"object-reserve-insert", insertPrivacyWorkerObjectSQL, "Tuples Inserted: 1", insertArgs},
+		{"object-read-hit", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-4", strings.Repeat("A", 21)+"4"), 1},
+		{"object-read-wrong-tenant", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-unknown", "user-4", strings.Repeat("A", 21)+"4"), 0},
+		{"object-read-missing", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-2", strings.Repeat("A", 21)+"2"), 0},
+		{"object-reserve-insert", insertPrivacyWorkerObjectSQL, "Tuples Inserted: 1", insertArgs, 1},
+		{"object-seal-read", readPrivacyWorkerObjectSealSQL, "Index Scan using privacy_export_objects_pkey", sealArgs[:4], 1},
+		{"object-seal-read-sparse", readPrivacyWorkerObjectSealSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-2", "user-16002", strings.Repeat("A", 17)+"16002"), 1},
+		{"object-seal-read-missing", readPrivacyWorkerObjectSealSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-2", strings.Repeat("A", 21)+"2"), 0},
+		{"object-seal-write", writePrivacyWorkerObjectSealSQL, "Index Scan using privacy_export_objects_", sealArgs, 1},
 	} {
 		t.Run(query.name, func(t *testing.T) {
+			if query.sql == readPrivacyWorkerObjectSealSQL || query.sql == writePrivacyWorkerObjectSealSQL {
+				probePrivacyWorkerSealStatement(t, ctx, conn, query.sql, query.args, query.returned)
+			}
 			tx, err := conn.Begin(ctx)
 			if err != nil {
 				t.Fatal("open rolled-back object statement sample", err)
@@ -283,14 +304,58 @@ ANALYZE identity.privacy_export_objects;`
 			}
 			lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
 			plan := strings.Join(lines, "\n")
+			// PostgreSQL 18 prints actual row counts with two decimal places.
+			oneUpdated := len(lines) > 0 && (strings.Contains(lines[0], "rows=1 loops=1") || strings.Contains(lines[0], "rows=1.00 loops=1"))
 			if err != nil || !strings.Contains(plan, query.required) || strings.Contains(plan, "Seq Scan") ||
-				query.sql == readPrivacyWorkerObjectSQL && (!strings.Contains(plan, "Index Cond:") || !strings.Contains(plan, "worker_generation")) {
+				query.sql == readPrivacyWorkerObjectSQL && (!strings.Contains(plan, "Index Cond:") || !strings.Contains(plan, "worker_generation")) ||
+				query.sql == writePrivacyWorkerObjectSealSQL && !oneUpdated {
 				t.Fatal("object query lost its exact generation-point or bounded insert plan", plan, err)
 			}
 			t.Logf("instrumented object execution and buffers:\n%s", plan)
 		})
 	}
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM identity.privacy_export_objects`).Scan(&count); err != nil || count != 9999 {
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM identity.privacy_export_objects WHERE status='staging'`).Scan(&count); err != nil || count != 9999 {
 		t.Fatal("rolled-back object plan leaked writes", count, err)
+	}
+}
+
+func probePrivacyWorkerSealStatement(t *testing.T, ctx context.Context, conn *pgx.Conn, query string, args []any, want int) {
+	t.Helper()
+	statement, err := conn.Prepare(ctx, "", query)
+	if err != nil {
+		t.Fatal("describe native seal statement bindings", err)
+	}
+	types := make([]string, len(args))
+	for i, arg := range args {
+		types[i] = fmt.Sprintf("%T", arg)
+	}
+	t.Logf("seal SQL=%s; native binding types=%v; PostgreSQL OIDs=%v", query, types, statement.ParamOIDs)
+	for sample := 0; sample <= 3; sample++ {
+		func() {
+			tx, err := conn.Begin(ctx)
+			if err != nil {
+				t.Fatal("begin bounded seal sample", err)
+			}
+			defer func() {
+				cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+				defer done()
+				if err := tx.Rollback(cleanup); err != nil {
+					t.Error("rollback seal sample", err)
+				}
+			}()
+			started := time.Now()
+			rows, err := tx.Query(ctx, query, args...)
+			if err != nil {
+				t.Fatal("execute native seal sample", err)
+			}
+			values, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) ([]any, error) { return row.Values() })
+			elapsed := time.Since(started)
+			if err != nil || len(values) != want {
+				t.Fatalf("seal sample returned %d rows, want %d: %v", len(values), want, err)
+			}
+			if sample != 0 {
+				t.Logf("sample=%d; statement client elapsed=%s; returned=%d; excludes transaction setup, plan collection and rollback", sample, elapsed, len(values))
+			}
+		}()
 	}
 }

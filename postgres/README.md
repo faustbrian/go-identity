@@ -2445,6 +2445,14 @@ same object only; another ID cannot replace it. A known reservation is
 authority. Object custody prevents deletion of its job until the owning
 erasure workflow resolves it.
 
+After both `PrivacyExportObjectSealMigrationSource` versions are installed,
+call `SealObject` with the original reservation, exact live lease, verified
+manifest and the trusted storage writer's acknowledged ciphertext receipt.
+The primary binds the receipt to that reserved object and the original
+admission. If a commit acknowledgement is lost, retry the same manifest and
+receipt; neither can replace an existing seal. `sealed` is still private and
+does not make the job ready. Existing `staging` rows need no backfill.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain

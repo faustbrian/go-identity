@@ -93,11 +93,54 @@ $4,$5::numeric,$6::timestamptz,$7::timestamptz)`, exportID, i+1, status, storedC
 			}
 		})
 	}
+	var runningExport [16]byte
+	runningExport[15] = 2
+	object, err := NewPrivacyExportWorkerObjectID()
+	if err != nil {
+		t.Fatal("object migration fixture", err)
+	}
+	referenceDigest := sha256.Sum256([]byte(object))
+	if _, err := db.ExecContext(ctx, `INSERT INTO identity.privacy_export_objects(
+tenant_id,user_id,export_id,worker_generation,object_id,object_ref_digest,snapshot_digest,privacy_epoch,claim_id,created_at,status)
+SELECT tenant_id,user_id,export_id,worker_generation,$2,$3,snapshot_digest,privacy_epoch,worker_claim_id,requested_at,'staging'
+FROM identity.privacy_export_jobs WHERE export_id=$1`, base64.RawURLEncoding.EncodeToString(runningExport[:]), string(object), referenceDigest[:]); err != nil {
+		t.Fatal("populate predecessor object reservation", err)
+	}
+	objectSnapshot := func() (int64, string) {
+		t.Helper()
+		var node int64
+		var row string
+		if err := db.QueryRowContext(ctx, `SELECT pg_relation_filenode('identity.privacy_export_objects'::regclass)::bigint,
+(to_jsonb(o)-ARRAY['manifest_record','manifest_digest','ciphertext_bytes','ciphertext_digest','sealed_at'])::text
+FROM identity.privacy_export_objects o WHERE object_id=$1`, string(object)).Scan(&node, &row); err != nil {
+			t.Fatal("read physical relation and predecessor object", err)
+		}
+		return node, row
+	}
+	nodeBefore, rowBefore := objectSnapshot()
+	seal := PrivacyExportObjectSealMigrationSource{Base: source, Version: 16, ValidationVersion: 17}
+	for _, phase := range []string{"seal install", "seal replay"} {
+		t.Run(phase, func(t *testing.T) {
+			apply(seal)
+			node, row := objectSnapshot()
+			users, jobs := snapshot()
+			if node != nodeBefore || row != rowBefore || users != usersBefore || jobs != jobsBefore {
+				t.Fatal("seal migration rewrote the populated object table or changed original rows")
+			}
+			var populated, validated int
+			if err := db.QueryRowContext(ctx, `SELECT num_nonnulls(manifest_record,manifest_digest,ciphertext_bytes,ciphertext_digest,sealed_at),
+(SELECT count(*) FROM pg_constraint WHERE conrelid='identity.privacy_export_objects'::regclass
+  AND conname='identity_privacy_export_object_seal_shape' AND convalidated)
+FROM identity.privacy_export_objects WHERE object_id=$1`, string(object)).Scan(&populated, &validated); err != nil || populated != 0 || validated != 1 {
+				t.Fatal("seal migration did not preserve unsealed custody or validate its constraint", err)
+			}
+		})
+	}
 }
 
 // Reuse the committed journal, sealed snapshot, and exact claimed lease from
 // TestPrivacyAllocationIntegration rather than inventing caller permission.
-func provePrivacyObjectReservation(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease) {
+func provePrivacyObjectReservation(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease) PrivacyExportWorkerObjectReservation {
 	t.Helper()
 	record, ok := lease.Record()
 	if !ok {
@@ -234,4 +277,5 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 		})
 	}
 	assertRetained(t)
+	return reservation
 }

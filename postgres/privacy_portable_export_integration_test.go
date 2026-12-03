@@ -15,7 +15,7 @@ import (
 // published renderer and manifest. Other owners are explicit absence probes
 // in this component test, not production coverage. The archive is test memory
 // only: no external storage, artifact encryption, publication, or download.
-func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity.PrivacyExportEvidenceKey, receipt identity.PrivacyExportRequestReceipt, lease PrivacyExportWorkerLease, native map[string]identity.PrivacyExportFragmentV1, payloads map[string][]byte) {
+func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity.PrivacyExportEvidenceKey, receipt identity.PrivacyExportRequestReceipt, lease PrivacyExportWorkerLease, native map[string]identity.PrivacyExportFragmentV1, payloads map[string][]byte) identity.PrivacyExportSealedManifestSpecV1 {
 	t.Helper()
 	leaseRecord, ok := lease.Record()
 	if !ok {
@@ -80,13 +80,15 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 		}
 	}
 	created := r.RequestedAtMicroseconds
-	sealed, err := key.SealExportManifestV1(receipt, identity.PrivacyExportSealedManifestSpecV1{
+	manifest := identity.PrivacyExportSealedManifestSpecV1{
 		Fragments: spec.Fragments, ArchiveDigest: archive.Digest, ArchiveByteLength: archive.ByteLength,
 		EncryptionEnvelopeVersion: 1, EncryptionKeyVersion: 1,
 		ObjectReferenceDigest: sha256.Sum256([]byte("fixture-only-object-reference")),
 		CreatedAtMicroseconds: created, ExpiresAtMicroseconds: created + receipt.ArtifactTTL.Microseconds(),
-	})
+	}
+	sealed, err := key.SealExportManifestV1(receipt, manifest)
 	if err != nil || !sealed.Valid() || sealed.Record().ArchiveDigest != archive.Digest {
 		t.Fatal("could not seal the real rendered bytes with exact retained metadata", err)
 	}
+	return manifest
 }

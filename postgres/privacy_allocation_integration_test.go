@@ -186,7 +186,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	privacy := PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}
 	fragments := PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}
 	worker := PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}
-	next, err := migrations.NewRunner(PrivacyExportObjectMigrationSource{Base: worker, Version: 17}, backend)
+	objects := PrivacyExportObjectMigrationSource{Base: worker, Version: 17}
+	next, err := migrations.NewRunner(PrivacyExportObjectSealMigrationSource{Base: objects, Version: 18, ValidationVersion: 19}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +433,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("claim original durable staged job", err)
 		}
-		provePrivacyObjectReservation(t, ctx, pool, store, lease)
+		reservation := provePrivacyObjectReservation(t, ctx, pool, store, lease)
 		fragments := make(map[string]identity.PrivacyExportFragmentV1)
 		payloads := make(map[string][]byte)
 		for owner, expected := range map[string]string{
@@ -448,7 +449,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			fragments[owner] = fragment
 			payloads[owner] = content.Bytes()
 		}
-		provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
+		manifest := provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
+		provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer
