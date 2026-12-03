@@ -2411,6 +2411,14 @@ Construction does not expose a route, issue privacy proofs, or run an export
 worker. The caller must install the selected privacy schemas and retain the
 evidence and wrapping keys for their historical lifetimes.
 
+For worker rollout, append `PrivacyExportWorkerMigrationSource` after the
+retained privacy job history and apply both new versions before enabling a
+worker. The first adds nullable custody columns and a `NOT VALID` constraint
+with a two-second lock wait; the second validates separately while ordinary
+job writes remain allowed. Existing queued jobs require no backfill and keep
+their original receipt. Roll back by leaving the optional worker disabled;
+do not remove persisted lease history. The schema alone claims no job.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.

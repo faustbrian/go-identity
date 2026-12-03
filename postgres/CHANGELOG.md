@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in forward migrations for privacy export worker claim custody on
+  existing job rows. Existing queued jobs stay unchanged; no worker starts.
+
 - Require the committed native password verification origin for queued privacy
   export proofs. Generic issuance cannot establish fresh-human admission.
 
