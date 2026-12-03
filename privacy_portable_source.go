@@ -1,4 +1,4 @@
-package postgres
+package identity
 
 import (
 	"bufio"
@@ -7,8 +7,6 @@ import (
 	"io"
 	"iter"
 	"unicode/utf8"
-
-	identity "github.com/faustbrian/go-identity"
 )
 
 // Match the root portable V1 row contract before JSON validation allocates
@@ -25,7 +23,7 @@ const privacyPortableSourceMaximumRowBytes = 32 << 10
 func readPrivacyPortableSourceRows(ctx context.Context, source io.Reader, singleton bool) iter.Seq2[[]byte, error] {
 	return func(yield func([]byte, error) bool) {
 		if ctx == nil || source == nil {
-			yield(nil, identity.ErrInvalidPrivacyExportFragment)
+			yield(nil, ErrInvalidPrivacyExportFragment)
 			return
 		}
 		reader := privacyPortableSourceScanner{ctx: ctx, source: newPrivacyPortableSourceReader(source)}
@@ -54,7 +52,7 @@ func (s *privacyPortableSourceScanner) rows(singleton bool, yield func([]byte, e
 	}
 	if !singleton {
 		if first != '[' {
-			return identity.ErrInvalidPrivacyExportFragment
+			return ErrInvalidPrivacyExportFragment
 		}
 		first, err = s.readByte()
 		if err != nil {
@@ -63,7 +61,7 @@ func (s *privacyPortableSourceScanner) rows(singleton bool, yield func([]byte, e
 	}
 	for {
 		if first != '{' {
-			return identity.ErrInvalidPrivacyExportFragment
+			return ErrInvalidPrivacyExportFragment
 		}
 		row, err := s.object()
 		if err != nil {
@@ -88,7 +86,7 @@ func (s *privacyPortableSourceScanner) rows(singleton bool, yield func([]byte, e
 				return privacyPortableSourceSyntaxError(err)
 			}
 		default:
-			return identity.ErrInvalidPrivacyExportFragment
+			return ErrInvalidPrivacyExportFragment
 		}
 	}
 }
@@ -100,7 +98,7 @@ func (s *privacyPortableSourceScanner) object() ([]byte, error) {
 	inString, escaped := false, false
 	for depth > 0 {
 		if len(row) == privacyPortableSourceMaximumRowBytes {
-			return nil, identity.ErrInvalidPrivacyExportFragment
+			return nil, ErrInvalidPrivacyExportFragment
 		}
 		next, err := s.readByte()
 		if err != nil {
@@ -132,11 +130,11 @@ func (s *privacyPortableSourceScanner) object() ([]byte, error) {
 		case '}':
 			depth--
 		case ' ', '\t', '\r', '\n':
-			return nil, identity.ErrInvalidPrivacyExportFragment
+			return nil, ErrInvalidPrivacyExportFragment
 		}
 	}
 	if !utf8.Valid(row) || !json.Valid(row) {
-		return nil, identity.ErrInvalidPrivacyExportFragment
+		return nil, ErrInvalidPrivacyExportFragment
 	}
 	return row, nil
 }
@@ -149,7 +147,7 @@ func (s *privacyPortableSourceScanner) end() error {
 	if err != nil {
 		return err
 	}
-	return identity.ErrInvalidPrivacyExportFragment
+	return ErrInvalidPrivacyExportFragment
 }
 
 func (s *privacyPortableSourceScanner) readByte() (byte, error) {
@@ -161,14 +159,14 @@ func (s *privacyPortableSourceScanner) readByte() (byte, error) {
 		return 0, contextErr
 	}
 	if err != nil && err != io.EOF {
-		return 0, identity.UnavailableError{}
+		return 0, UnavailableError{}
 	}
 	return next, err
 }
 
 func privacyPortableSourceSyntaxError(err error) error {
 	if err == io.EOF {
-		return identity.ErrInvalidPrivacyExportFragment
+		return ErrInvalidPrivacyExportFragment
 	}
 	return err
 }

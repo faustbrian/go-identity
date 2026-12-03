@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -46,17 +47,13 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 		case "identity/oauth":
 			category = identity.PrivacyExportAccounts
 		}
-		originalRows := 0
-		for data, err := range readPrivacyPortableSourceRows(ctx, bytes.NewReader(payloads[binding.ContributorID]), false) {
-			if err != nil {
-				t.Fatal("could not read the native fixture row", err)
-			}
-			byCategory[category] = append(byCategory[category], identity.PrivacyExportPortableRowV1{Category: category, ContributorID: binding.ContributorID, JSON: bytes.Clone(data)})
-			originalRows++
+		// Independent row oracle for the component fixture. The renderer still
+		// checks exact reassembly against the previously retained digest.
+		var originals []json.RawMessage
+		if err := json.Unmarshal(payloads[binding.ContributorID], &originals); err != nil || len(originals) != 1 {
+			t.Fatal("native fixture did not produce its one retained row", err)
 		}
-		if originalRows != 1 {
-			t.Fatal("native fixture did not produce its one retained row")
-		}
+		byCategory[category] = append(byCategory[category], identity.PrivacyExportPortableRowV1{Category: category, ContributorID: binding.ContributorID, JSON: originals[0]})
 	}
 	var rows []identity.PrivacyExportPortableRowV1
 	for _, category := range []identity.PrivacyExportCategory{identity.PrivacyExportIdentity, identity.PrivacyExportAccounts, identity.PrivacyExportIdentifiers} {

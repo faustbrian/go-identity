@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Render portable privacy JSON directly from the original contributor readers.
+  Merge bounded rows in section order and deny archive evidence if any retained
+  source is missing, reordered or different.
+
 - Define the privacy-export cancellation request and redacted result,
   separately representing download denial and retained archive cleanup.
 

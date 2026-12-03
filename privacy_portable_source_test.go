@@ -1,4 +1,4 @@
-package postgres
+package identity
 
 import (
 	"bufio"
@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
-
-	identity "github.com/faustbrian/go-identity"
 )
 
 func TestPrivacyPortableSourceOwnsSmallBufferWithoutReadingAtConstruction(t *testing.T) {
@@ -88,7 +86,7 @@ func TestPrivacyPortableSourceRejectsInvalidFramingAndJSON(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := collectPrivacyPortableSource(t.Context(), iotest.OneByteReader(strings.NewReader(source)), false)
-			if !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) {
+			if !errors.Is(err, ErrInvalidPrivacyExportFragment) {
 				t.Fatalf("invalid source accepted or wrong error: %v", err)
 			}
 		})
@@ -99,7 +97,7 @@ func TestPrivacyPortableSourceRejectsInvalidFramingAndJSON(t *testing.T) {
 	} {
 		t.Run("singleton/"+name, func(t *testing.T) {
 			_, err := collectPrivacyPortableSource(t.Context(), strings.NewReader(source), true)
-			if !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) {
+			if !errors.Is(err, ErrInvalidPrivacyExportFragment) {
 				t.Fatalf("invalid singleton accepted or wrong error: %v", err)
 			}
 		})
@@ -121,21 +119,21 @@ func TestPrivacyPortableSourceBoundsCompleteAndUnresolvedRows(t *testing.T) {
 				if err != nil || len(rows) != 1 || rows[0] != row {
 					t.Fatalf("bounded row rejected: singleton=%v, error=%v", singleton, err)
 				}
-			} else if !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) || len(rows) != 0 {
+			} else if !errors.Is(err, ErrInvalidPrivacyExportFragment) || len(rows) != 0 {
 				t.Fatalf("oversized row released: singleton=%v, rows=%d, error=%v", singleton, len(rows), err)
 			}
 		}
 	}
 	reader := &privacyPortableSourceReader{source: strings.NewReader("[" + prefix + strings.Repeat("x", 1<<20))}
 	_, err := collectPrivacyPortableSource(t.Context(), reader, false)
-	if !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) || reader.bytes > maximumRowBytes+4096 {
+	if !errors.Is(err, ErrInvalidPrivacyExportFragment) || reader.bytes > maximumRowBytes+4096 {
 		t.Fatalf("unresolved row was not bounded: read=%d, error=%v", reader.bytes, err)
 	}
 }
 
 func TestPrivacyPortableSourceReportsLaterFailureAfterEarlierRows(t *testing.T) {
 	rows, err := collectPrivacyPortableSource(t.Context(), strings.NewReader(`[{"id":"one"},{"id":]`), false)
-	if len(rows) != 1 || rows[0] != `{"id":"one"}` || !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) {
+	if len(rows) != 1 || rows[0] != `{"id":"one"}` || !errors.Is(err, ErrInvalidPrivacyExportFragment) {
 		t.Fatalf("later corruption became successful partial data: %q, %v", rows, err)
 	}
 }
@@ -195,7 +193,7 @@ func TestPrivacyPortableSourceRedactsReadFailuresAndRequiresEOF(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			reader := &privacyPortableSourceReader{source: strings.NewReader(source), finalError: secret}
 			_, err := collectPrivacyPortableSource(t.Context(), reader, false)
-			var unavailable identity.UnavailableError
+			var unavailable UnavailableError
 			if !errors.As(err, &unavailable) || errors.Is(err, secret) || strings.Contains(err.Error(), "private") || reader.closed {
 				t.Fatalf("source failure leaked, became EOF, or closed caller reader: %v", err)
 			}
@@ -209,7 +207,7 @@ func TestPrivacyPortableSourceRejectsMissingInputs(t *testing.T) {
 		reader io.Reader
 	}{{nil, strings.NewReader(`[{}]`)}, {t.Context(), nil}} {
 		rows, err := collectPrivacyPortableSource(input.ctx, input.reader, false)
-		if len(rows) != 0 || !errors.Is(err, identity.ErrInvalidPrivacyExportFragment) {
+		if len(rows) != 0 || !errors.Is(err, ErrInvalidPrivacyExportFragment) {
 			t.Fatalf("missing input admitted: %q, %v", rows, err)
 		}
 	}
