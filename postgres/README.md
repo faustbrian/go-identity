@@ -2339,6 +2339,15 @@ original authority owner's responsibility, never a new lease from this handle.
 The actual native session adapter must implement these checks; this invocation
 plumbing is not proof of session validity or complete queued admission.
 
+`PrivacyExportCutContributor` is a distinct, read-only role for the semantic
+projection owners. After initial session admission and allocation under the
+original user lock, the private cut phase selects all 23 exact V1 contributors
+from the existing registry before invoking any of them. Each contributor can
+query the primary through its borrowed `PrivacyExportCutWork` and receives only
+its tenant, subject and frozen projection choice. It must return a reproducible
+positive position; missing owners and failed reads abort the whole cut. This
+phase does not seal a snapshot, queue a job or authorize a worker.
+
 Compose `PrivacyExportJobMigrationSource{Base, Version}` after the privacy
 epoch migration to add bounded immutable request/snapshot metadata and the
 closed six-state job profile. Existing applied migrations are unchanged.

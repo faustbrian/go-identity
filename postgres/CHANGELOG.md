@@ -1512,6 +1512,10 @@
   Work or renew session/proof freshness. Public export execution remains closed
   pending complete native session/proof/cut/effect and recovery composition.
 
+- Capture all exact V1 privacy-export contributor positions in the original
+  locked Work using frozen projection choices and scoped, expiring read handles.
+  Missing owners or incomplete cuts fail closed. No export job is activated.
+
 - Add bounded native privacy job/snapshot persistence tied to the same Work's
   allocation and frozen intent. Preserve sealed bytes, retained key version and
   full-width cuts; reject stale eligibility, duplicate staging and command-ID

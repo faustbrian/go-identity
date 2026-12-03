@@ -19,6 +19,7 @@ type privacyAllocation struct {
 	identityVersion, authorityVersion, privacyEpoch uint64
 	requestedAtMicroseconds                         int64
 	intentDigest                                    [32]byte
+	cutCapture                                      *privacyCutCaptureState
 }
 
 func (privacyAllocation) Format(s fmt.State, verb rune) {
