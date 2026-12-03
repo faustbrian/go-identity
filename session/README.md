@@ -83,8 +83,16 @@ last observation. An absent, revoked or superseded consent is not a write grant.
 `Resolve` never renews retention and distinguishes a static display default
 from an actual observation. `Matches` only checks an observation. Neither is
 authentication proof, permission to read another user's history, nor a signal
-that a user exists. This package defines the policy; storage, authenticated
-read/clear, consent and erasure remain with the selected native owners.
+that a user exists. `NewLastLoginMethodReader` reads only the original cookie
+session's user under a separate self-read policy, and distinguishes consent
+without an observation from absent consent. Withhold the result at its
+exclusive `ValidUntil`; it is not an authorization result.
+
+`PrepareLastLoginMethodPreference` retains the original cookie admission and
+synchronizer for a distinct opt-in, withdrawal or clear command. It does not
+grant consent or change the session. The selected native executor must check
+current authority and the original proof inside the transaction that changes
+the preference. Storage and deletion remain native-owner responsibilities.
 
 ## Browser-readable synchronizer delivery
 

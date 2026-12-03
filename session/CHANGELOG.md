@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read durable login hints only for the current cookie session's authorized
+  user. Bind consent, withdrawal and clear intents to the original browser
+  admission and synchronizer without changing any session state.
+
 - Add an explicit cookie label-update profile. Its fresh confirmed versioned
   update alone returns a new synchronizer for the same original session.
   Existing direct update and historical outcome recovery are unchanged.
