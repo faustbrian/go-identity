@@ -126,15 +126,39 @@ type ListResult struct {
 	NextCursor string
 }
 
+// AdmittedListResult pairs safe display metadata with the original primary
+// admission's exclusive deadline. The deadline lets a transport withhold a
+// late response; neither field is a reusable admission or authority grant.
+type AdmittedListResult struct {
+	ListResult
+	AdmissionExpiresAt time.Time
+}
+
 // List authenticates on the primary, authorizes current self-list policy, scans
 // one bounded page and rechecks unchanged original caller validity before any
 // disclosure. No fresh login is required. Unsupported, absent or revoked callers
 // deny; outage, cancellation, hostile collaborator or corrupt/foreign/unordered
 // pages return no partial metadata. Reader data must not renew caller freshness.
-func (s *ListService) List(ctx context.Context, request ListRequest) (out ListResult, err error) {
+func (s *ListService) List(ctx context.Context, request ListRequest) (ListResult, error) {
+	out, err := s.list(ctx, request, nil)
+	return out.ListResult, err
+}
+
+// ListWithAdmission charges a trusted transport quota for the authenticated
+// original user, after current self-list authorization and before any page
+// read. The synchronous callback must honor the original bounded context. A
+// callback error or elapsed admission returns no display data or deadline.
+func (s *ListService) ListWithAdmission(ctx context.Context, request ListRequest, admit func(context.Context, identity.UserID) error) (AdmittedListResult, error) {
+	if admit == nil {
+		return AdmittedListResult{}, ErrInvalidInput
+	}
+	return s.list(ctx, request, admit)
+}
+
+func (s *ListService) list(ctx context.Context, request ListRequest, admit func(context.Context, identity.UserID) error) (out AdmittedListResult, err error) {
 	defer func() {
 		if recover() != nil {
-			out, err = ListResult{}, ErrUnavailable
+			out, err = AdmittedListResult{}, ErrUnavailable
 		}
 	}()
 	if s == nil || ctx == nil || s.sessions == nil || issuerNil(s.pages) || request.Limit < 1 || request.Limit > 100 || !authorityKey(request.CorrelationID, 128) {
@@ -186,6 +210,20 @@ func (s *ListService) List(ctx context.Context, request ListRequest) (out ListRe
 	if valid.Err() != nil {
 		return out, sessionReadFailure(valid)
 	}
+	if admit != nil {
+		if err := admit(valid, spec.UserID); err != nil {
+			return out, err
+		}
+		if valid.Err() != nil {
+			return out, sessionReadFailure(valid)
+		}
+		if caller.ValidateAt(s.sessions.config.Clock.Now()) != nil {
+			return out, ErrUnauthenticated
+		}
+		if valid.Err() != nil {
+			return out, sessionReadFailure(valid)
+		}
+	}
 	query := SessionPageQuery{TenantID: spec.TenantID, UserID: spec.UserID, Audience: spec.Audience, AfterSessionID: marker, Limit: request.Limit}
 	page, err := s.pages.ReadSessionPage(valid, query)
 	if valid.Err() != nil {
@@ -212,6 +250,7 @@ func (s *ListService) List(ctx context.Context, request ListRequest) (out ListRe
 		return out, sessionReadFailure(valid)
 	}
 	out.Sessions = devices
+	out.AdmissionExpiresAt = caller.ValidUntil()
 	if page.HasMore {
 		out.NextCursor = encodeListCursor(expectedScope, last)
 	}

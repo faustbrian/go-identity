@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let self-list transports charge the authenticated original's quota before
+  a bounded page read and preserve its original response deadline.
+
 - Allow a live retained browser member to explicitly select its own
   original slot without borrowing another account's admission.
 
