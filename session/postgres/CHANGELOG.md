@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Initiate explicitly selected HTTPS transfer-target pre-auth flows through
+  the existing command journal. Preserve exact target, purpose and policy
+  without a new Remember choice; restart recovery never replays the cookie.
+
 - Select primary-only, origin-bound reads of a transfer child after installing
   its optional source-link migration. Existing session admission is unchanged.
 

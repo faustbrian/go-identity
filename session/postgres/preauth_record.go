@@ -90,7 +90,7 @@ func encodePreAuth(record session.PreAuthTransaction) ([]byte, error) {
 	}
 	b := s.Binding
 	r, err := b.Intent.Remember.Bindings()
-	if err != nil && b.Intent.Purpose != session.PreAuthPhonePasswordRecovery && b.Intent.Purpose != session.PreAuthSSORecovery {
+	if err != nil && b.Intent.Purpose != session.PreAuthPhonePasswordRecovery && b.Intent.Purpose != session.PreAuthSSORecovery && b.Intent.Purpose != session.PreAuthSessionTransfer {
 		return nil, ErrInvalidRecord
 	}
 	i := b.Intent
@@ -144,7 +144,7 @@ func decodePreAuth(payload []byte) (session.PreAuthTransaction, error) {
 		return bad()
 	}
 	var remember session.RememberPolicy
-	if stored.Purpose == session.PreAuthPhonePasswordRecovery || stored.Purpose == session.PreAuthSSORecovery {
+	if stored.Purpose == session.PreAuthPhonePasswordRecovery || stored.Purpose == session.PreAuthSSORecovery || stored.Purpose == session.PreAuthSessionTransfer {
 		if stored.Remember != (session.RememberPolicySpec{}) {
 			return bad()
 		}

@@ -22,6 +22,7 @@ import (
 
 func testOwnedPreAuthIssue(t *testing.T, ctx context.Context, pool *database.Pool, base IssueExecutorConfig) {
 	t.Helper()
+	t.Run("transfer target initiation", func(t *testing.T) { testOwnedTransferPreAuthIssue(t, ctx, pool, base) })
 	t.Run("scoped SSO recovery initiation", func(t *testing.T) { testOwnedSSORecoveryPreAuthIssue(t, ctx, pool, base) })
 	t.Run("selected provider callback initiation", func(t *testing.T) { testOwnedProviderPreAuthIssue(t, ctx, pool, base) })
 	base.Coordinator.FinalAuthentication = nil

@@ -36,6 +36,7 @@ type PreAuthIssueExecutorConfig struct {
 	// Purpose selects only the matching core profile; zero preserves login.
 	// Phone recovery has no session choice and requires identifier binding.
 	// SSO recovery requires its explicitly selected executor constructor.
+	// Transfer selects the exact HTTPS target without redirect or Remember.
 	Purpose session.PreAuthPurpose
 }
 
@@ -108,7 +109,7 @@ func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutor
 		remember = session.RememberPolicy{}
 		identifier = [32]byte{1}
 	}
-	if recovery {
+	if recovery || c.Purpose == session.PreAuthSessionTransfer {
 		remember = session.RememberPolicy{}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

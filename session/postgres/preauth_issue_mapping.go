@@ -128,7 +128,7 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 	}
 	if _, present := values["flow.purpose"]; present {
 		purpose := number("flow.purpose")
-		if purpose != uint64(session.PreAuthPhonePasswordRecovery) && purpose != uint64(session.PreAuthSSORecovery) {
+		if purpose != uint64(session.PreAuthPhonePasswordRecovery) && purpose != uint64(session.PreAuthSSORecovery) && purpose != uint64(session.PreAuthSessionTransfer) {
 			return bad()
 		}
 		b.Intent.Purpose = session.PreAuthPurpose(purpose)
