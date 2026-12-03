@@ -30,7 +30,8 @@ func TestPrivacyWorkerLeasePointQueriesAtScale(t *testing.T) {
 		}, Version: 13, ValidationVersion: 14,
 	}
 	objects := PrivacyExportObjectMigrationSource{Base: source, Version: 15}
-	runner, err := migrations.NewRunner(PrivacyExportObjectSealMigrationSource{Base: objects, Version: 16, ValidationVersion: 17}, backend)
+	seals := PrivacyExportObjectSealMigrationSource{Base: objects, Version: 16, ValidationVersion: 17}
+	runner, err := migrations.NewRunner(PrivacyExportObjectPublicationMigrationSource{Base: seals, Version: 18, ValidationVersion: 19}, backend)
 	if err != nil {
 		t.Fatal("migration runner", err)
 	}
@@ -230,6 +231,8 @@ ANALYZE identity.users; ANALYZE identity.privacy_export_jobs;`
 		}
 		assertCorpus(t)
 		verifyPrivacyWorkerObjectPlans(t, ctx, conn)
+		verifyPrivacyWorkerPublicationPlans(t, ctx, conn)
+		assertCorpus(t)
 		return nil
 	}); err != nil {
 		t.Fatal("native runner", err)

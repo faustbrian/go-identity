@@ -187,7 +187,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	fragments := PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}
 	worker := PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}
 	objects := PrivacyExportObjectMigrationSource{Base: worker, Version: 17}
-	next, err := migrations.NewRunner(PrivacyExportObjectSealMigrationSource{Base: objects, Version: 18, ValidationVersion: 19}, backend)
+	seals := PrivacyExportObjectSealMigrationSource{Base: objects, Version: 18, ValidationVersion: 19}
+	next, err := migrations.NewRunner(PrivacyExportObjectPublicationMigrationSource{Base: seals, Version: 20, ValidationVersion: 21}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +451,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			payloads[owner] = content.Bytes()
 		}
 		manifest := provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
-		provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
+		sealed := provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer
@@ -477,6 +478,10 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			t.Fatal("restore live fixture lease to isolate identity version", err)
 		}
 		assertDenied(lease, "identity", c.MaximumBytes)
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=3 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal("restore fixture identity fence before publication", err)
+		}
+		provePrivacyObjectPublication(t, ctx, pool, store, lease, sealed)
 	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`

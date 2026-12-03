@@ -1,0 +1,223 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	var columns string
+	if err := conn.QueryRow(ctx, `SELECT string_agg(table_name||'.'||column_name||' '||COALESCE(domain_name,udt_name),E'\n' ORDER BY table_name,ordinal_position)
+ FROM information_schema.columns WHERE table_schema='identity' AND
+ ((table_name='privacy_export_objects' AND column_name IN ('export_id','worker_generation','tenant_id','user_id','object_id',
+ 'status','published_at','erasure_operation_id','erasure_generation','erasure_reason','erasure_requested_at','erasure_deadline','erasure_legal_hold_version'))
+ OR (table_name='users' AND column_name IN ('tenant_id','user_id','legal_hold','legal_hold_version'))
+ OR (table_name='privacy_export_jobs' AND column_name IN ('export_id','tenant_id','user_id','status','worker_generation')))`).Scan(&columns); err != nil {
+		t.Fatal("inspect publication predicate and new column types", err)
+	}
+	var now time.Time
+	if err := conn.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal("read publication fixture clock", err)
+	}
+	var objectBytes [16]byte
+	objectBytes[15] = 4
+	objectID := base64.RawURLEncoding.EncodeToString(objectBytes[:])
+	var sparseObjectBytes [16]byte
+	sparseObjectBytes[14], sparseObjectBytes[15] = byte(16002>>8), byte(16002&255)
+	sparseObjectID := base64.RawURLEncoding.EncodeToString(sparseObjectBytes[:])
+	hotExport := strings.Repeat("A", 21) + "4"
+	sparseExport := strings.Repeat("A", 17) + "16002"
+	missingExport := strings.Repeat("Z", 22)
+	hotObject := []any{hotExport, "1", "tenant-hot", "user-4"}
+	sparseObject := []any{sparseExport, "1", "tenant-2", "user-16002"}
+	missingObject := []any{missingExport, "1", "tenant-hot", "user-4"}
+
+	// This is only a shape-valid query fixture, not a seal or publication grant.
+	tag, err := conn.Exec(ctx, `UPDATE identity.privacy_export_objects SET status='sealed',manifest_record=$5,
+ manifest_digest=$6,ciphertext_bytes=1024,ciphertext_digest=$6,sealed_at=created_at
+ WHERE export_id=$1 AND worker_generation=1 AND tenant_id=$2 AND user_id=$3 AND object_id=$4 AND status='staging'
+ AND num_nonnulls(manifest_record,manifest_digest,ciphertext_bytes,ciphertext_digest,sealed_at,published_at,
+ erasure_operation_id,erasure_generation,erasure_reason,erasure_requested_at,erasure_deadline,erasure_legal_hold_version)=0`,
+		hotExport, "tenant-hot", "user-4", objectID, []byte(`{}`), make([]byte, 32))
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("prepare one scoped synthetic sealed query fixture", tag.RowsAffected(), err)
+	}
+	restored := false
+	restore := func() {
+		t.Helper()
+		if restored {
+			return
+		}
+		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+		defer done()
+		tag, err := conn.Exec(cleanup, `UPDATE identity.privacy_export_objects SET status='staging',manifest_record=NULL,
+ manifest_digest=NULL,ciphertext_bytes=NULL,ciphertext_digest=NULL,sealed_at=NULL,published_at=NULL,
+ erasure_operation_id=NULL,erasure_generation=NULL,erasure_reason=NULL,erasure_requested_at=NULL,
+ erasure_deadline=NULL,erasure_legal_hold_version=NULL
+ WHERE export_id=$1 AND worker_generation=1 AND tenant_id=$2 AND user_id=$3 AND object_id=$4`,
+			hotExport, "tenant-hot", "user-4", objectID)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Error("restore scoped publication query fixture", tag.RowsAffected(), err)
+			return
+		}
+		restored = true
+	}
+	defer restore()
+	assertCorpus := func(sealed int) {
+		t.Helper()
+		var objects, staging, actualSealed, metadata, jobs, running, ready int
+		if err := conn.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE status='staging'),
+ count(*) FILTER(WHERE status='sealed'),count(*) FILTER(WHERE published_at IS NOT NULL OR erasure_operation_id IS NOT NULL),
+ (SELECT count(*) FROM identity.privacy_export_jobs),
+ (SELECT count(*) FROM identity.privacy_export_jobs WHERE status='running'),
+ (SELECT count(*) FROM identity.privacy_export_jobs WHERE status='ready') FROM identity.privacy_export_objects`).Scan(
+			&objects, &staging, &actualSealed, &metadata, &jobs, &running, &ready); err != nil ||
+			objects != 9999 || staging != 9999-sealed || actualSealed != sealed || metadata != 0 || jobs != 20512 || running != 10000 || ready != 0 {
+			t.Fatal("publication probe changed the retained object/job corpus", objects, staging, actualSealed, metadata, jobs, running, ready, err)
+		}
+	}
+	assertCorpus(1)
+	t.Logf("publication columns:\n%s", columns)
+	t.Log("Publication is a new operation; these samples measure incremental statement cost, not a speedup or an invented predecessor. Existing worker/seal reads remain measured by the parent. Reuse the analyzed native 20,512-job/9,999-object corpus, normal planner and reserved pgx connection. One hot staging object is temporarily shape-valid sealed; the sparse object remains staging. One discarded warmup and three warm client samples; all measured writes and plans roll back. No authority, production, cold-cache, contention, whole PublishObject, commit/durability or churn-equilibrium claim; unchanged job-lock/journal/clock statements already measured by the parent are not duplicated.")
+
+	publishArgs := func(key []any, lower, upper time.Time) []any {
+		selectedObject := objectID
+		if key[0] == sparseExport {
+			selectedObject = sparseObjectID
+		}
+		return append(append([]any(nil), key...), selectedObject, lower, upper)
+	}
+	erasureArgs := func(key []any, state, previous string) []any {
+		selectedObject := objectID
+		if key[0] == sparseExport {
+			selectedObject = sparseObjectID
+		}
+		return append(append([]any(nil), key...), selectedObject, state, "AgICAgICAgICAgICAgICAg", "authority-changed", now, now.Add(24*time.Hour), "1", previous)
+	}
+	jobArgs := func(export, tenant, user, previous, generation string) []any {
+		return []any{export, tenant, user, previous, "ready", generation}
+	}
+	for _, query := range []struct {
+		name, sql, relation string
+		args                []any
+		want                int
+		exec                bool
+	}{
+		{"publication-user-hot", lockPrivacyPublicationUserSQL, "users", []any{"tenant-hot", "user-4"}, 1, false},
+		{"publication-user-sparse", lockPrivacyPublicationUserSQL, "users", []any{"tenant-2", "user-16002"}, 1, false},
+		{"publication-user-missing", lockPrivacyPublicationUserSQL, "users", []any{"tenant-hot", "user-absent"}, 0, false},
+		{"publication-object-hot", lockPrivacyPublicationObjectSQL, "privacy_export_objects", hotObject, 1, false},
+		{"publication-object-sparse", lockPrivacyPublicationObjectSQL, "privacy_export_objects", sparseObject, 1, false},
+		{"publication-object-missing", lockPrivacyPublicationObjectSQL, "privacy_export_objects", missingObject, 0, false},
+		{"publication-object-wrong-tenant", lockPrivacyPublicationObjectSQL, "privacy_export_objects", []any{hotExport, "1", "tenant-absent", "user-4"}, 0, false},
+		{"publication-object-wrong-generation", lockPrivacyPublicationObjectSQL, "privacy_export_objects", []any{hotExport, "2", "tenant-hot", "user-4"}, 0, false},
+		{"publication-write-hot", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(hotObject, now.Add(-time.Minute), now.Add(time.Minute)), 1, false},
+		{"publication-write-sparse-staging", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(sparseObject, now.Add(-time.Minute), now.Add(time.Minute)), 0, false},
+		{"publication-write-missing", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(missingObject, now.Add(-time.Minute), now.Add(time.Minute)), 0, false},
+		{"publication-write-expired", publishPrivacyWorkerObjectSQL, "privacy_export_objects", publishArgs(hotObject, now.Add(-time.Minute), now.Add(-time.Second)), 0, false},
+		{"publication-erasure-hot", requestPrivacyPublicationErasureSQL, "privacy_export_objects", erasureArgs(hotObject, "erasure-pending", "sealed"), 1, true},
+		{"publication-erasure-held", requestPrivacyPublicationErasureSQL, "privacy_export_objects", erasureArgs(hotObject, "retained-encrypted-under-hold", "sealed"), 1, true},
+		{"publication-erasure-sparse-staging", requestPrivacyPublicationErasureSQL, "privacy_export_objects", erasureArgs(sparseObject, "erasure-pending", "sealed"), 0, true},
+		{"publication-erasure-missing", requestPrivacyPublicationErasureSQL, "privacy_export_objects", erasureArgs(missingObject, "erasure-pending", "sealed"), 0, true},
+		{"publication-erasure-status-changed", requestPrivacyPublicationErasureSQL, "privacy_export_objects", erasureArgs(hotObject, "erasure-pending", "published"), 0, true},
+		{"publication-job-hot", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-hot", "user-4", "running", "1"), 1, true},
+		{"publication-job-sparse", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(sparseExport, "tenant-2", "user-16002", "running", "1"), 1, true},
+		{"publication-job-missing", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(missingExport, "tenant-hot", "user-4", "running", "1"), 0, true},
+		{"publication-job-status-changed", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-hot", "user-4", "ready", "1"), 0, true},
+		{"publication-job-wrong-generation", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-hot", "user-4", "running", "2"), 0, true},
+		{"publication-job-wrong-tenant", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-absent", "user-4", "running", "1"), 0, true},
+	} {
+		t.Run(query.name, func(t *testing.T) {
+			t.Logf("synthetic native bindings=%#v", query.args)
+			if !query.exec {
+				probePrivacyWorkerSealStatement(t, ctx, conn, query.sql, query.args, query.want)
+			} else {
+				statement, err := conn.Prepare(ctx, "", query.sql)
+				if err != nil {
+					t.Fatal("describe native publication write", err)
+				}
+				types := make([]string, len(query.args))
+				for i, arg := range query.args {
+					types[i] = fmt.Sprintf("%T", arg)
+				}
+				t.Logf("publication SQL=%s; native binding types=%v; PostgreSQL OIDs=%v", query.sql, types, statement.ParamOIDs)
+			}
+			for sample := 0; sample <= 3; sample++ {
+				if query.exec {
+					func() {
+						tx, err := conn.Begin(ctx)
+						if err != nil {
+							t.Fatal("begin bounded publication probe", err)
+						}
+						defer func() {
+							cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+							defer done()
+							if err := tx.Rollback(cleanup); err != nil {
+								t.Error("rollback publication probe", err)
+							}
+						}()
+						if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='250ms'`); err != nil {
+							t.Fatal("bound publication probe", err)
+						}
+						started := time.Now()
+						tag, err := tx.Exec(ctx, query.sql, query.args...)
+						elapsed := time.Since(started)
+						if err != nil || tag.RowsAffected() != int64(query.want) {
+							t.Fatal("publication affected-row mismatch", tag.RowsAffected(), query.want, err)
+						}
+						if sample != 0 {
+							t.Logf("sample=%d; statement client elapsed=%s; affected=%d; excludes transaction setup, plan collection and rollback", sample, elapsed, tag.RowsAffected())
+						}
+					}()
+				}
+				func() {
+					tx, err := conn.Begin(ctx)
+					if err != nil {
+						t.Fatal("begin publication executed plan", err)
+					}
+					defer func() {
+						cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+						defer done()
+						if err := tx.Rollback(cleanup); err != nil {
+							t.Error("rollback publication executed plan", err)
+						}
+					}()
+					if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='250ms'`); err != nil {
+						t.Fatal("bound publication executed plan", err)
+					}
+					rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query.sql, query.args...)
+					if err != nil {
+						t.Fatal("execute native publication plan", err)
+					}
+					lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+					plan := strings.Join(lines, "\n")
+					pointIndex := strings.Contains(plan, "Index Scan using "+query.relation+"_pkey")
+					if query.relation == "privacy_export_jobs" {
+						pointIndex = pointIndex || strings.Contains(plan, "Index Scan using privacy_export_jobs_export_id_key")
+					}
+					if query.relation == "privacy_export_objects" {
+						pointIndex = pointIndex || strings.Contains(plan, "Index Scan using privacy_export_objects_object_id_key")
+					}
+					if err != nil || !pointIndex || !strings.Contains(plan, "Index Cond:") || strings.Contains(plan, "Seq Scan") {
+						t.Fatal("publication query lost its unique point-access path", plan, err)
+					}
+					if sample != 0 {
+						t.Logf("sample=%d; instrumented server execution, actual rows, examined work and buffers:\n%s", sample, plan)
+					}
+				}()
+			}
+		})
+	}
+	assertCorpus(1)
+	restore()
+	assertCorpus(0)
+}

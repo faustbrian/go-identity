@@ -73,6 +73,11 @@ func (s *PrivacyExportWorkerStore) readWorkerJob(ctx context.Context, tx pgx.Tx,
 		userVersion != strconv.FormatUint(receipt.Snapshot.IdentityVersion, 10) || authorityVersion != strconv.FormatUint(receipt.ExpectedAuthorityVersion, 10) {
 		return zero, identity.ForbiddenError{}
 	}
+	return s.authenticatePrivacyWorkerAdmission(job, receipt, receiptWire, digest)
+}
+
+func (s *PrivacyExportWorkerStore) authenticatePrivacyWorkerAdmission(job privacyWorkerJob, receipt identity.PrivacyExportRequestReceipt, receiptWire, digest []byte) (privacyWorkerJob, error) {
+	var zero privacyWorkerJob
 	encoded, err := json.Marshal(receipt)
 	if err != nil || !bytes.Equal(receiptWire, encoded) || !bytes.Equal(digest, receipt.Snapshot.Digest[:]) {
 		return zero, identity.UnavailableError{}

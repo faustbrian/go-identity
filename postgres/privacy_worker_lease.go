@@ -48,9 +48,9 @@ type PrivacyExportWorkerStoreConfig struct {
 }
 
 // PrivacyExportWorkerStore accesses one exact job per call, with all database
-// resources caller-owned. Install the worker migrations before use. This
-// store does not start goroutines, publish, read fragments, or reclaim expired
-// jobs whose effects may need reconciliation.
+// resources caller-owned. Install the migrations for the selected operations.
+// The store does not start workers, contact object storage, serve downloads,
+// or reclaim expired jobs whose effects may need reconciliation.
 type PrivacyExportWorkerStore struct {
 	pool   *database.Pool
 	config PrivacyExportWorkerStoreConfig

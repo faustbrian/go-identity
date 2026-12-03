@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Atomically publish an exact sealed archive and mark its job ready after a
+  final primary-authority check. Known stale custody instead retains a bound
+  erasure request or a legal hold; the operation does no object-store I/O.
+
 - Seal a reserved private archive on the primary with its original
   authenticated manifest and exact stored ciphertext receipt. The job stays
   running and the object remains private.

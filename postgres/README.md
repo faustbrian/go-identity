@@ -2453,6 +2453,15 @@ admission. If a commit acknowledgement is lost, retry the same manifest and
 receipt; neither can replace an existing seal. `sealed` is still private and
 does not make the job ready. Existing `staging` rows need no backfill.
 
+After both `PrivacyExportObjectPublicationMigrationSource` versions are
+installed, the trusted worker can pass the exact lease and committed seal to
+`PublishObject`. It locks the primary identity and job, reauthenticates the
+stored manifest, and commits the `published` object and `ready` job together.
+Exact recovery retains the original publication time. Known stale custody
+instead retains an erasure request or an encrypted legal hold. Recover an
+unknown acknowledgement with the same lease and seal. This result is private
+metadata, not a download capability or proof of physical erasure.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain

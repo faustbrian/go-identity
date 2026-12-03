@@ -111,7 +111,8 @@ FROM identity.privacy_export_jobs WHERE export_id=$1`, base64.RawURLEncoding.Enc
 		var node int64
 		var row string
 		if err := db.QueryRowContext(ctx, `SELECT pg_relation_filenode('identity.privacy_export_objects'::regclass)::bigint,
-(to_jsonb(o)-ARRAY['manifest_record','manifest_digest','ciphertext_bytes','ciphertext_digest','sealed_at'])::text
+(to_jsonb(o)-ARRAY['manifest_record','manifest_digest','ciphertext_bytes','ciphertext_digest','sealed_at',
+'published_at','erasure_operation_id','erasure_generation','erasure_reason','erasure_requested_at','erasure_deadline','erasure_legal_hold_version'])::text
 FROM identity.privacy_export_objects o WHERE object_id=$1`, string(object)).Scan(&node, &row); err != nil {
 			t.Fatal("read physical relation and predecessor object", err)
 		}
@@ -133,6 +134,27 @@ FROM identity.privacy_export_objects o WHERE object_id=$1`, string(object)).Scan
   AND conname='identity_privacy_export_object_seal_shape' AND convalidated)
 FROM identity.privacy_export_objects WHERE object_id=$1`, string(object)).Scan(&populated, &validated); err != nil || populated != 0 || validated != 1 {
 				t.Fatal("seal migration did not preserve unsealed custody or validate its constraint", err)
+			}
+		})
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE identity.privacy_export_objects SET status='sealed',manifest_record=decode('01','hex'),
+manifest_digest=decode(repeat('02',32),'hex'),ciphertext_bytes=1024,ciphertext_digest=decode(repeat('03',32),'hex'),sealed_at=created_at
+WHERE object_id=$1`, string(object)); err != nil {
+		t.Fatal("populate predecessor sealed shape, without minting worker authority", err)
+	}
+	_, sealedBefore := objectSnapshot()
+	publication := PrivacyExportObjectPublicationMigrationSource{Base: seal, Version: 18, ValidationVersion: 19}
+	for _, phase := range []string{"publication install", "publication replay"} {
+		t.Run(phase, func(t *testing.T) {
+			apply(publication)
+			node, row := objectSnapshot()
+			users, jobs := snapshot()
+			var untouched bool
+			if err := db.QueryRowContext(ctx, `SELECT manifest_record=decode('01','hex') AND manifest_digest=decode(repeat('02',32),'hex')
+AND ciphertext_bytes=1024 AND ciphertext_digest=decode(repeat('03',32),'hex') AND sealed_at=created_at
+AND num_nonnulls(published_at,erasure_operation_id,erasure_generation,erasure_reason,erasure_requested_at,erasure_deadline,erasure_legal_hold_version)=0
+FROM identity.privacy_export_objects WHERE object_id=$1`, string(object)).Scan(&untouched); err != nil || !untouched || node != nodeBefore || row != sealedBefore || users != usersBefore || jobs != jobsBefore {
+				t.Fatal("publication migration changed retained custody or rewrote populated rows", err)
 			}
 		})
 	}
