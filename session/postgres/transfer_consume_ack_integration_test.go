@@ -25,17 +25,23 @@ import (
 // Like reference's completionCommitFault, this loses a successful COMMIT
 // acknowledgement after PostgreSQL commits, without retaining SQL values.
 type transferCommitAckFault struct {
-	address string
-	hit     atomic.Bool
+	address   string
+	statement string
+	hit       atomic.Bool
 }
 
 func newTransferAckFaultPool(t *testing.T, ctx context.Context, pool *database.Pool) (*database.Pool, *transferCommitAckFault) {
+	t.Helper()
+	return newSessionMutationAckFaultPool(t, ctx, pool, `INSERT INTO "session_store".session_transfer_links(`)
+}
+
+func newSessionMutationAckFaultPool(t *testing.T, ctx context.Context, pool *database.Pool, statement string) (*database.Pool, *transferCommitAckFault) {
 	t.Helper()
 	config := pool.Raw().Config().ConnConfig.Copy()
 	if config.Host != "127.0.0.1" || !strings.HasPrefix(config.Database, "session_revoke_") || config.TLSConfig != nil {
 		t.Fatal("transfer acknowledgement fault requires a disposable plaintext loopback session database")
 	}
-	fault := &transferCommitAckFault{address: net.JoinHostPort(config.Host, strconv.Itoa(int(config.Port)))}
+	fault := &transferCommitAckFault{address: net.JoinHostPort(config.Host, strconv.Itoa(int(config.Port))), statement: statement}
 	faultPool, err := database.Connect(ctx, database.Config{DSN: config.ConnString(), MaxConns: 2, Configure: func(c *database.PoolConfig) error {
 		// ConnString retains the original DSN, not the fixture's database override.
 		c.ConnConfig = config.Copy()
@@ -150,7 +156,7 @@ func testTransferConsumeLostAcknowledgement(t *testing.T, ctx context.Context, p
 }
 
 func (c *transferCommitAckConn) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte(`INSERT INTO "session_store".session_transfer_links(`)) {
+	if c.fault.statement != "" && bytes.Contains(p, []byte(c.fault.statement)) {
 		c.mutation.Store(true)
 	}
 	return c.Conn.Write(p)

@@ -1,5 +1,30 @@
 # PostgreSQL session storage
 
+## Browser account-set commands
+
+Install `AccountSetMigrationSource` and `AccountSetEffectMigrationSource` in
+that order in the existing migration history, alongside request-key, counter,
+audit and lifecycle storage. `NewAccountSetExecutor` opts in to one exact HTTPS
+origin and audience, independent retained container digest and CSRF keys, an
+absolute container lifetime, and a maximum number of retained accounts.
+
+The trusted transport selects the container locator and supplies a distinct
+opaque credential already held by the original browser flow. Retain that
+custody across an uncertain first enrollment; this adapter never issues or
+reveals it. `Enroll` at version zero accepts one original cookie session and
+its synchronizer. Later enrollment and selection require both original cookie
+sessions and their separate synchronizers. Full sets deny new membership
+without eviction.
+
+`SelectActive` compares the original expected set version and changes only the
+locator. Both sessions keep their own user, family and deadline. Ordinary
+revocation remains independent, and this profile never chooses another account
+implicitly when the active original is no longer authorized. Retrying the same
+request with its original caller and intent returns only the journal receipt,
+including after a lost commit acknowledgement. No retry issues a session or
+extends a deadline. The executor does not expose a route or change existing
+cookie transports. Disabling it retains the optional history.
+
 ## Origin-bound transfer reader
 
 Install the opt-in `TransferMigrationSource` after the selected session schema

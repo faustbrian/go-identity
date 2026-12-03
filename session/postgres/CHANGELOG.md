@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Enroll and switch independently authenticated browser accounts through the
+  native journal. Preserve original sessions and return metadata only on retry.
+
 - Add optional PostgreSQL history for browser account sets. Original session
   records are unchanged, and the active locator must refer to an exact member.
 

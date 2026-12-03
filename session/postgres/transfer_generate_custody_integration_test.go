@@ -125,7 +125,15 @@ func m38GenerationCustodyHistory(t *testing.T, ctx context.Context, installed []
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(history, issuance...)
+	history = append(history, issuance...)
+	for _, source := range []migrations.Source{AccountSetMigrationSource{Schema: "session_store", Version: 3100}, AccountSetEffectMigrationSource{Schema: "session_store", Version: 3101}} {
+		items, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history = append(history, items...)
+	}
+	return history
 }
 
 // Install the capability module's shared history once for the transfer and

@@ -1,0 +1,206 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"testing"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/session"
+	database "github.com/faustbrian/go-postgres"
+)
+
+func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool, execution IssueExecutorConfig, service SessionServiceConfig, csrfKey session.CSRFKey, makeStrict, makeSecond func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
+	t.Helper()
+	owners := newM38TransferGenerationCustody(t, execution, service.Validation.Audience)
+	containerKey, err := session.NewDigestKey(17, []byte("independent-test-container-key-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	maximum, err := session.NewMaximumSessionsPolicy(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://identity.example.test"
+	config := AccountSetExecutorConfig{Execution: execution, Sessions: service, Origin: origin, ContainerLifetime: time.Hour,
+		ContainerKeys: []session.DigestKey{containerKey}, CSRFKeys: []session.CSRFKey{csrfKey}, MaximumSessions: maximum, Counters: owners.Counters, RequestKeys: owners.RequestKeys}
+	serviceOwner, err := NewAccountSetExecutor(pool, config)
+	if err != nil {
+		t.Fatal("compose native account sets", err)
+	}
+	get, original, csrf := makeStrict(t)
+	originalSpec, err := original.Session.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	custody, err := session.NewSessionSetCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(name string) identity.IdempotencyKey {
+		t.Helper()
+		value, err := identity.NewIdempotencyKey([]byte("m38-native-account-set-" + name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	browser := AccountSetBrowser{Scope: session.SessionSetScope{ContainerID: "m38-test-container-01", TenantID: get.TenantID, Origin: origin, Audience: service.Validation.Audience},
+		Credential: custody, Network: netip.MustParseAddr("192.0.2.86")}
+	joining := AccountSetMemberRequest{Session: get, CSRF: csrf}
+	req := EnrollAccountSetRequest{Browser: browser, Joining: joining, IdempotencyKey: key("enrollment-1")}
+	bad := req
+	bad.Joining.CSRF = session.CSRFToken{}
+	if out, err := serviceOwner.Enroll(ctx, bad); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("missing original CSRF admitted enrollment", err)
+	}
+	got, err := serviceOwner.Enroll(ctx, req)
+	if err != nil || got.Receipt.Outcome != identity.CommitOutcomeCommitted || got.Replayed || got.Receipt.Feature == nil || got.Receipt.Feature.AfterVersion != 1 {
+		t.Fatal("first original session did not commit one enrollment", got.Receipt.Outcome, err)
+	}
+	set, err := got.Set.Bindings()
+	if err != nil || len(set.Members) != 1 || set.ActiveSessionID != originalSpec.SessionID || set.Members[0].FamilyID != originalSpec.FamilyID {
+		t.Fatal("enrollment changed the original session/family or lost its locator", err)
+	}
+	restart, err := NewAccountSetExecutor(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := restart.Enroll(ctx, req)
+	if err != nil || !replay.Replayed || replay.Receipt.Binding != got.Receipt.Binding || replay.Set != (session.SessionSet{}) || replay.Session != (session.Session{}) || !replay.ExpiresAt.IsZero() {
+		t.Fatal("restart failed to recover original metadata or returned session material", err)
+	}
+	secondGet, secondOriginal, secondCSRF := makeSecond(t)
+	second, specErr := secondOriginal.Session.Bindings()
+	if specErr != nil || second.UserID == originalSpec.UserID || second.FamilyID == originalSpec.FamilyID {
+		t.Fatal("second original is not an independent account", specErr)
+	}
+	secondInput := AccountSetMemberRequest{Session: secondGet, CSRF: secondCSRF}
+	add := EnrollAccountSetRequest{Browser: browser, Current: joining, Joining: secondInput, ExpectedSetVersion: 1, IdempotencyKey: key("enrollment-2")}
+	added, err := serviceOwner.Enroll(ctx, add)
+	if err != nil || added.Receipt.Outcome != identity.CommitOutcomeCommitted || added.Receipt.Feature == nil || added.Receipt.Feature.AfterVersion != 2 {
+		t.Fatal("second original did not commit enrollment", added.Receipt.Outcome, err)
+	}
+	members, err := added.Set.Bindings()
+	if err != nil || len(members.Members) != 2 || members.ActiveSessionID != originalSpec.SessionID || !added.ExpiresAt.Equal(got.ExpiresAt) {
+		t.Fatal("adding another member changed the active account or original deadline", err)
+	}
+	choose := SelectAccountSetRequest{Browser: browser, Current: joining, Target: secondInput,
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("selection-1")}}
+	wrong := choose
+	wrong.Target.CSRF = csrf
+	if out, err := serviceOwner.SelectActive(ctx, wrong); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("source synchronizer authorized the distinct target", err)
+	}
+	selected, err := serviceOwner.SelectActive(ctx, choose)
+	if err != nil || selected.Receipt.Outcome != identity.CommitOutcomeCommitted || selected.Receipt.Feature == nil ||
+		selected.Receipt.Feature.BeforeVersion != 2 || selected.Receipt.Feature.AfterVersion != 3 || !selected.ExpiresAt.Equal(got.ExpiresAt) {
+		t.Fatal("cross-user selection did not commit the next version at the original deadline", selected.Receipt.Outcome, err)
+	}
+	selectedSpec, err := selected.Session.Bindings()
+	if err != nil || selectedSpec.SessionID != second.SessionID || selectedSpec.UserID != second.UserID || selectedSpec.FamilyID != second.FamilyID {
+		t.Fatal("selection returned a new or unrelated target", err)
+	}
+	oldSelection, err := restart.SelectActive(ctx, choose)
+	if err != nil || !oldSelection.Replayed || oldSelection.Receipt.Binding != selected.Receipt.Binding || oldSelection.Session != (session.Session{}) || oldSelection.Set != (session.SessionSet{}) {
+		t.Fatal("retry followed the current pointer instead of the original actor/command", err)
+	}
+	stale := SelectAccountSetRequest{Browser: browser, Current: secondInput, Target: joining,
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: originalSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("stale-selection")}}
+	if out, err := restart.SelectActive(ctx, stale); !errors.Is(err, session.ErrSessionSetConflict) || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a stale set version displaced the current account", err)
+	}
+	noOp := SelectAccountSetRequest{Browser: browser, Current: secondInput, Target: secondInput,
+		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 3, IdempotencyKey: key("selection-noop")}}
+	unchanged, err := restart.SelectActive(ctx, noOp)
+	if err != nil || unchanged.Receipt.Outcome != identity.CommitOutcomeCommitted || unchanged.Receipt.Feature == nil ||
+		unchanged.Receipt.Feature.BeforeVersion != 3 || unchanged.Receipt.Feature.AfterVersion != 3 || !unchanged.ExpiresAt.Equal(got.ExpiresAt) {
+		t.Fatal("current-account selection renewed or changed the set", unchanged.Receipt.Outcome, err)
+	}
+	back := stale
+	back.Selection.ExpectedSetVersion = 3
+	back.Selection.IdempotencyKey = key("late-rollback")
+	t.Run("late effect failure rolls back the active pointer", func(t *testing.T) {
+		testAccountSetWriteRollback(t, ctx, pool, serviceOwner, back, second.SessionID)
+	})
+	back.Selection.IdempotencyKey = key("lost-commit-ack")
+	t.Run("acknowledgement loss cannot return session material", func(t *testing.T) {
+		faultPool, fault := newSessionMutationAckFaultPool(t, ctx, pool, `INSERT INTO "session_store".session_account_set_effects(`)
+		faulted, err := NewAccountSetExecutor(faultPool, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := faulted.SelectActive(ctx, back)
+		var unknown identity.UnknownCommitError
+		if !fault.hit.Load() || !errors.As(err, &unknown) || out.Receipt.Outcome != identity.CommitOutcomeUnknown ||
+			out.Receipt.Binding.CommandID != unknown.CommandID || out.Set != (session.SessionSet{}) || out.Session != (session.Session{}) || !out.ExpiresAt.IsZero() {
+			t.Fatal("lost acknowledgement returned another outcome or authority", out.Receipt.Outcome, err)
+		}
+		recovered, err := restart.SelectActive(ctx, back)
+		if err != nil || !recovered.Replayed || recovered.Receipt.Outcome != identity.CommitOutcomeCommitted || recovered.Receipt.Binding != out.Receipt.Binding ||
+			recovered.Receipt.Feature == nil || recovered.Receipt.Feature.AfterVersion != 4 || recovered.Set != (session.SessionSet{}) || recovered.Session != (session.Session{}) {
+			t.Fatal("acknowledgement loss did not recover the one original switch", recovered.Receipt.Outcome, err)
+		}
+		var active, version string
+		if err := pool.Raw().QueryRow(ctx, `SELECT active_session_id,set_version::text FROM session_store.session_account_sets WHERE tenant_id=$1 AND container_id=$2`,
+			string(get.TenantID), browser.Scope.ContainerID).Scan(&active, &version); err != nil || active != originalSpec.SessionID || version != "4" {
+			t.Fatal("receipt recovery did not match the durable selected original", err)
+		}
+		prior, err := restart.SelectActive(ctx, choose)
+		if err != nil || !prior.Replayed || prior.Receipt.Feature == nil || prior.Receipt.Feature.AfterVersion != 3 || prior.Receipt.Binding != selected.Receipt.Binding {
+			t.Fatal("later switches replaced prior historical outcomes", err)
+		}
+	})
+	current, err := restart.reader.Get(ctx, get)
+	spec, specErr := current.Session.Bindings()
+	if err != nil || specErr != nil || !current.Authenticated || spec.SessionID != originalSpec.SessionID || spec.FamilyID != originalSpec.FamilyID ||
+		!spec.IssuedAt.Equal(originalSpec.IssuedAt) || !spec.LastActivityAt.Equal(originalSpec.LastActivityAt) || spec.Remember.AbsoluteTTL() != originalSpec.Remember.AbsoluteTTL() {
+		t.Fatal("set mutations altered independent original authority or lifetime", err, specErr)
+	}
+	var count int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM session_store.session_account_set_effects WHERE tenant_id=$1 AND command_id IN ($2,$3,$4,$5)`,
+		string(get.TenantID), string(got.Receipt.Binding.CommandID), string(added.Receipt.Binding.CommandID), string(selected.Receipt.Binding.CommandID), string(unchanged.Receipt.Binding.CommandID)).Scan(&count); err != nil || count != 4 {
+		t.Fatal("not exactly one protected native effect per original command", count, err)
+	}
+}
+
+func testAccountSetWriteRollback(t *testing.T, ctx context.Context, pool *database.Pool, service *AccountSetExecutor, req SelectAccountSetRequest, originalActive string) {
+	t.Helper()
+	if _, err := pool.Raw().Exec(ctx, `CREATE SEQUENCE public.m38_set_write_reached;
+CREATE FUNCTION public.reject_m38_set_effect() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM session_store.session_account_sets WHERE tenant_id=NEW.tenant_id AND set_version=4) THEN
+  RAISE EXCEPTION 'fixture expected the provisional set update';
+ END IF;
+ PERFORM nextval('public.m38_set_write_reached');
+ RAISE EXCEPTION 'fixture rejects the provisional account-set effect';
+END $$;
+CREATE TRIGGER reject_m38_set_effect AFTER INSERT ON session_store.session_account_set_effects
+ FOR EACH ROW EXECUTE FUNCTION public.reject_m38_set_effect()`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if _, err := pool.Raw().Exec(cleanup, `DROP TRIGGER reject_m38_set_effect ON session_store.session_account_set_effects;
+DROP FUNCTION public.reject_m38_set_effect(); DROP SEQUENCE public.m38_set_write_reached`); err != nil {
+			t.Error(err)
+		}
+	}()
+	out, err := service.SelectActive(ctx, req)
+	if err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted || out.Set != (session.SessionSet{}) || out.Session != (session.Session{}) || out.Receipt.Binding.CommandID == "" {
+		t.Fatal("late failure disclosed an uncommitted account selection", err)
+	}
+	var reached bool
+	var active, version string
+	var effects int
+	if err := pool.Raw().QueryRow(ctx, `SELECT is_called,(SELECT count(*) FROM session_store.session_account_set_effects WHERE tenant_id=$1 AND command_id=$3),active_session_id,set_version::text
+ FROM public.m38_set_write_reached,session_store.session_account_sets WHERE tenant_id=$1 AND container_id=$2`,
+		string(req.Browser.Scope.TenantID), req.Browser.Scope.ContainerID, string(out.Receipt.Binding.CommandID)).Scan(&reached, &effects, &active, &version); err != nil || !reached || effects != 0 || version != "3" || active != originalActive {
+		t.Fatal("late failure retained an effect or changed the original pointer", err)
+	}
+}

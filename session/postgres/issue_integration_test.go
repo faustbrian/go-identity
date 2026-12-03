@@ -86,7 +86,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 		proof   authentication.AuthenticatedProof
 		record  session.Session
 	}
-	prepare := func(t *testing.T) inputs {
+	prepareUser := func(t *testing.T, user identity.UserID) inputs {
 		t.Helper()
 		now := time.Now().UTC()
 		s, _ := testSession(t).Bindings()
@@ -102,22 +102,24 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 		if e != nil {
 			t.Fatal(e)
 		}
-		s.SessionID, s.FamilyID, s.TenantID, s.UserID, s.Version, s.FamilyVersion = string(sessionID), string(familyID), "issue", "issue-user", 1, 1
+		s.SessionID, s.FamilyID, s.TenantID, s.UserID, s.Version, s.FamilyVersion = string(sessionID), string(familyID), "issue", user, 1, 1
 		s.IssuedAt, s.LastActivityAt = now, now
-		s.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authentication.Proof{ID: authentication.ProofID(proofID), Tenant: "issue", Subject: "issue-user", Method: "password", Assurance: authentication.AssuranceSingleFactor, Purpose: "session-issue", Audience: "service-a", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}
+		s.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authentication.Proof{ID: authentication.ProofID(proofID), Tenant: "issue", Subject: string(user), Method: "password", Assurance: authentication.AssuranceSingleFactor, Purpose: "session-issue", Audience: "service-a", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}
 		_, e = rand.Read(s.Lookup.Sum[:])
 		if e != nil {
 			t.Fatal(e)
 		}
-		keys, e := kernel.KernelAuthorityKeys(kernel.DirectoryAuthorityQuery{GlobalAuthorityID: "deployment-issue", TenantID: "issue"}, "issue-user")
+		keys, e := kernel.KernelAuthorityKeys(kernel.DirectoryAuthorityQuery{GlobalAuthorityID: "deployment-issue", TenantID: "issue"}, user)
 		if e != nil {
 			t.Fatal(e)
 		}
-		sessionKeys, e := SessionAuthorityKeys("issue", "issue-user", s.FamilyID, s.SessionID)
+		sessionKeys, e := SessionAuthorityKeys("issue", user, s.FamilyID, s.SessionID)
 		if e != nil {
 			t.Fatal(e)
 		}
-		policyKey, e := scope.Key()
+		userScope := scope
+		userScope.SubjectID = authorization.SubjectID(user)
+		policyKey, e := userScope.Key()
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -142,7 +144,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 			t.Fatal(e)
 		}
 		binding := revokeBinding()
-		binding.TenantID, binding.UserID, binding.ActorID, binding.OperationID, binding.SchemaID, binding.RecordID = "issue", "issue-user", "issue-user", "identity.session.issue", "session-issue", s.SessionID
+		binding.TenantID, binding.UserID, binding.ActorID, binding.OperationID, binding.SchemaID, binding.RecordID = "issue", user, identity.ActorID(user), "identity.session.issue", "session-issue", s.SessionID
 		binding.CommandID, e = identity.NewCommandID()
 		if e != nil {
 			t.Fatal(e)
@@ -173,6 +175,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 		}
 		return inputs{binding, mapped, plan, proof, record}
 	}
+	prepare := func(t *testing.T) inputs { return prepareUser(t, "issue-user") }
 	execute := func(t *testing.T, in inputs) (identity.CommandResult, error) {
 		t.Helper()
 		r, result, e := c.ReserveAuthenticatedCommand(ctx, in.binding, in.command, in.proof, in.plan)
@@ -710,7 +713,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 					current, _ := makeIssuedCookie(t)
 					return current
 				})
-				newStrictBrowser := func(t *testing.T) (session.CSRFKey, func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
+				newStrictBrowserForUser := func(t *testing.T, user identity.UserID) (session.CSRFKey, func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
 					t.Helper()
 					csrfKey, e := session.NewCSRFKey(7, []byte("independent-test-csrf-material-32bytes"))
 					if e != nil {
@@ -722,7 +725,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 					}
 					makeStrict := func(t *testing.T) (session.GetRequest, session.GetResult, session.CSRFToken) {
 						t.Helper()
-						candidate := prepare(t)
+						candidate := prepareUser(t, user)
 						spec, _ := candidate.record.Bindings()
 						spec.Lookup = session.TokenDigest{}
 						prepared, e := strictIssuer.Prepare(candidate.binding, spec, candidate.proof)
@@ -749,6 +752,9 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 						return input, current, token
 					}
 					return csrfKey, makeStrict
+				}
+				newStrictBrowser := func(t *testing.T) (session.CSRFKey, func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
+					return newStrictBrowserForUser(t, "issue-user")
 				}
 				t.Run("strict cookie logout", func(t *testing.T) {
 					csrfKey, makeStrict := newStrictBrowser(t)
@@ -784,6 +790,21 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 				t.Run("transfer proof generation", func(t *testing.T) {
 					csrfKey, makeStrict := newStrictBrowser(t)
 					testNativeTransferGeneration(t, ctx, pool, ownedConfig, config, reader, csrfKey, makeStrict)
+				})
+				t.Run("native account set enrollment and receipt", func(t *testing.T) {
+					const second identity.UserID = "issue-account-b"
+					if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('issue','issue-account-b','active',1);
+INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES('issue','issue-account-b','password',1,'identity/password',1,true)`); err != nil {
+						t.Fatal(err)
+					}
+					secondScope := scope
+					secondScope.SubjectID = authorization.SubjectID(second)
+					if _, err := policyStore.InitializeAuthority(ctx, pool.Raw(), secondScope, time.Second); err != nil {
+						t.Fatal(err)
+					}
+					csrfKey, makeStrict := newStrictBrowser(t)
+					_, makeSecond := newStrictBrowserForUser(t, second)
+					testNativeAccountSet(t, ctx, pool, ownedConfig, config, csrfKey, makeStrict, makeSecond)
 				})
 			})
 			request, ok := prepared.Request()
