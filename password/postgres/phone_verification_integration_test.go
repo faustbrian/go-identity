@@ -171,10 +171,9 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	_, signinConfig := publicSigninFixture(t, pool, c.Repository.HashPolicy, c.Screening.Primitive, c.Screening.DummyHash, c.Session, profile)
 	signinConfig.Risk = counted
 	signinConfig.Coordinator.LeaseDuration = 500 * time.Millisecond
-	if strings.HasPrefix(outcome, "change-send:concurrent") {
-		// The 500ms fixture lease makes ambiguous-COMMIT recovery prompt. This
-		// case instead exercises two live consumers through the protected lock
-		// chain; give that Work the existing bounded coordinator IO budget.
+	if outcome == "normal" || strings.HasPrefix(outcome, "change-send:concurrent") {
+		// These cases require normal committed Work, not prompt lease expiry.
+		// Keep the short lease for the ambiguous-COMMIT recovery cases.
 		signinConfig.Coordinator.LeaseDuration = signinConfig.Coordinator.MaximumDuration
 	}
 	disclosurePolicy := &phoneRecoveryDisclosurePolicy{base: signinConfig.Coordinator.QueryPolicy.Authorization}
