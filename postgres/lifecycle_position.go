@@ -74,12 +74,27 @@ func writeLifecyclePositions(w Work, events []StagedLifecycle) error {
 	if issuedSubject != "" && subjectCounts[issuedSubject] == 0 {
 		subjectCounts[issuedSubject] = 1
 	}
+	// The native upgrade keeps the permanent target in the event envelope,
+	// but the original Work also disposes the distinct source guest. Count
+	// that kernel-owned effect without rewriting the retained lifecycle event.
+	var disposedSubject identity.UserID
+	if w.state.feature != nil && w.state.feature.Operation == anonymousUpgradeOperation() {
+		disposal := w.state.anonymousDisposal
+		if disposal == nil || len(events) != 1 || events[0].EventType != "anonymous.upgraded.v1" ||
+			events[0].SubjectType != "anonymous" || events[0].SubjectID != binding.RecordID || events[0].UserID != binding.UserID ||
+			disposal.after.ID == "" || disposal.after.ID == binding.UserID || string(disposal.after.ID) != binding.RecordID ||
+			disposal.after.TenantID != binding.TenantID {
+			return w.fail(w.state.ctx, invalidLifecycle())
+		}
+		disposedSubject = disposal.after.ID
+		subjectCounts[disposedSubject] = 1
+	}
 	for user, count := range subjectCounts {
 		updated, err := w.Exec(w.state.ctx, advanceLifecyclePositionSQL, string(binding.TenantID), string(user), count)
 		if err != nil {
 			return w.fail(w.state.ctx, err)
 		}
-		if user == issuedSubject && updated != 1 {
+		if (user == issuedSubject || user == disposedSubject) && updated != 1 {
 			return w.fail(w.state.ctx, invalidLifecycle())
 		}
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Advance the source guest's lifecycle position when a native anonymous
+  upgrade disposes it. Keep the permanent target's event and original replay
+  binding unchanged; both positions commit with the upgrade.
+
 - Let native staged export contributors read the original subject's tracked
   primary lifecycle position inside borrowed Work and verify it against the
   fragment's captured checkpoint. Untracked and journal cuts cannot use it.
