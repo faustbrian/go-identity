@@ -105,19 +105,9 @@ func IdentitytestLogin(owner testing.TB, ctx context.Context, req PasswordLoginR
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, maximumPasswordLoginTime)
-	owner.Cleanup(cancel)
-	owned := transport.Clone()
-	owner.Cleanup(owned.CloseIdleConnections)
-	client := *req.Client
-	client.Transport = owned
-	client.Timeout = maximumPasswordLoginTime
-	if req.Client.Timeout > 0 && req.Client.Timeout < client.Timeout {
-		client.Timeout = req.Client.Timeout
-	}
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	ctx, cancel, client := newLoginClient(owner, ctx, req.Client, transport)
 
-	flow, err := passwordLoginPreauth(ctx, &client, origin)
+	flow, err := passwordLoginPreauth(ctx, client, origin)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -127,7 +117,7 @@ func IdentitytestLogin(owner testing.TB, ctx context.Context, req PasswordLoginR
 		cancel()
 		return nil, identity.InvalidInputError{Field: "login"}
 	}
-	response, err := passwordLoginPost(ctx, &client, origin, "/v1/password/signin", body)
+	response, err := loginPost(ctx, client, origin, "/v1/password/signin", body, "")
 	if err != nil {
 		cancel()
 		return nil, err
@@ -138,33 +128,12 @@ func IdentitytestLogin(owner testing.TB, ctx context.Context, req PasswordLoginR
 
 func validatePasswordLogin(req PasswordLoginRequest) (*url.URL, *http.Transport, error) {
 	invalid := identity.InvalidInputError{Field: "login"}
-	if req.Client == nil || len(req.Origin) > 256 || len(req.Identifier) < 1 || len(req.Identifier) > 1024 || len(req.Password) < 1 || len(req.Password) > maximumPasswordLoginBytes || len(req.CallbackURL) > 2048 {
+	if len(req.Identifier) < 1 || len(req.Identifier) > 1024 || len(req.Password) < 1 || len(req.Password) > maximumPasswordLoginBytes || len(req.CallbackURL) > 2048 {
 		return nil, nil, invalid
 	}
-	jar, ok := req.Client.Jar.(*cookiejar.Jar)
-	if !ok || jar == nil {
-		return nil, nil, invalid
-	}
-	transport, ok := req.Client.Transport.(*http.Transport)
-	if !ok || transport == nil {
-		return nil, nil, invalid
-	}
-	if transport.Proxy != nil || transport.Dial != nil || transport.DialContext != nil || transport.DialTLS != nil || transport.DialTLSContext != nil || len(transport.TLSNextProto) != 0 {
-		return nil, nil, invalid
-	}
-	if transport.TLSClientConfig == nil || transport.TLSClientConfig.InsecureSkipVerify || transport.TLSClientConfig.RootCAs == nil {
-		return nil, nil, invalid
-	}
-	if name := transport.TLSClientConfig.ServerName; name != "" && name != "127.0.0.1" {
-		return nil, nil, invalid
-	}
-	u, err := url.Parse(req.Origin)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
-		return nil, nil, invalid
-	}
-	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 || u.Host != "127.0.0.1:"+strconv.Itoa(port) || u.String() != req.Origin {
-		return nil, nil, invalid
+	u, transport, err := validateLoginClient(req.Client, req.Origin)
+	if err != nil {
+		return nil, nil, err
 	}
 	if req.CallbackURL != "" {
 		callback, err := url.Parse(req.CallbackURL)
@@ -183,8 +152,56 @@ func validatePasswordLogin(req PasswordLoginRequest) (*url.URL, *http.Transport,
 	return u, transport, nil
 }
 
+func validateLoginClient(client *http.Client, origin string) (*url.URL, *http.Transport, error) {
+	invalid := identity.InvalidInputError{Field: "login"}
+	if client == nil || len(origin) > 256 {
+		return nil, nil, invalid
+	}
+	jar, ok := client.Jar.(*cookiejar.Jar)
+	if !ok || jar == nil {
+		return nil, nil, invalid
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		return nil, nil, invalid
+	}
+	if transport.Proxy != nil || transport.Dial != nil || transport.DialContext != nil || transport.DialTLS != nil || transport.DialTLSContext != nil || len(transport.TLSNextProto) != 0 {
+		return nil, nil, invalid
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.InsecureSkipVerify || transport.TLSClientConfig.RootCAs == nil {
+		return nil, nil, invalid
+	}
+	if name := transport.TLSClientConfig.ServerName; name != "" && name != "127.0.0.1" {
+		return nil, nil, invalid
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+		return nil, nil, invalid
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 || u.Host != "127.0.0.1:"+strconv.Itoa(port) || u.String() != origin {
+		return nil, nil, invalid
+	}
+	return u, transport, nil
+}
+
+func newLoginClient(owner testing.TB, ctx context.Context, original *http.Client, transport *http.Transport) (context.Context, context.CancelFunc, *http.Client) {
+	ctx, cancel := context.WithTimeout(ctx, maximumPasswordLoginTime)
+	owner.Cleanup(cancel)
+	owned := transport.Clone()
+	owner.Cleanup(owned.CloseIdleConnections)
+	client := *original
+	client.Transport = owned
+	client.Timeout = maximumPasswordLoginTime
+	if original.Timeout > 0 && original.Timeout < client.Timeout {
+		client.Timeout = original.Timeout
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return ctx, cancel, &client
+}
+
 func passwordLoginPreauth(ctx context.Context, client *http.Client, origin *url.URL) (identity.PreAuthTransactionID, error) {
-	response, err := passwordLoginPost(ctx, client, origin, "/v1/session/preauth-issue", []byte(`{"method":"password"}`))
+	response, err := loginPost(ctx, client, origin, "/v1/session/preauth-issue", []byte(`{"method":"password"}`), "")
 	if err != nil {
 		return "", err
 	}
@@ -212,13 +229,19 @@ func passwordLoginPreauth(ctx context.Context, client *http.Client, origin *url.
 	return id, nil
 }
 
-func passwordLoginPost(ctx context.Context, client *http.Client, origin *url.URL, path string, body []byte) (*http.Response, error) {
+func loginPost(ctx context.Context, client *http.Client, origin *url.URL, path string, body []byte, sendKey string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.String()+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "login"}
 	}
 	request.Header.Set("Origin", origin.String())
 	request.Header.Set("Content-Type", "application/json")
+	if sendKey != "" {
+		request.Header.Set("Idempotency-Key", sendKey)
+		// Keep server-side idempotency without making a sent body replayable
+		// by net/http after a connection failure.
+		request.GetBody = nil
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, passwordLoginError(ctx)

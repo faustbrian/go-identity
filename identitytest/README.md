@@ -169,6 +169,31 @@ therefore proves only current rendered fixture delivery, not server acceptance,
 purpose binding, challenge selection or one-time use. Submit the code through
 the public endpoint to prove those outcomes.
 
+## Drive a real email OTP sign-in
+
+For a verified fixture recipient and an isolated browser jar, use the public
+driver for the complete selected Reference dialog:
+
+```go
+response, err := identitytest.IdentitytestEmailOTPLogin(t, ctx, identitytest.EmailOTPLoginRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Recipient: address,
+    SendKey: uniqueSendKey, Capture: capture,
+})
+if err != nil {
+    t.Fatal("email OTP sign-in dialog failed")
+}
+defer response.Body.Close()
+// Assert the native sign-in outcome and adopt the original HTTPS response.
+```
+
+Use a fresh recipient with no other OTP dialog or pending delivery. The private
+mailbox does not attest which command sent a code; the native sign-in endpoint
+verifies it against the original browser flow and original Send command. The
+driver uses the same loopback TLS and original-jar constraints as password
+sign-in, never follows redirects or retries, and returns the final response
+untouched. A nil error does not mean the server accepted the code. Do not log
+the response request because its body may contain the code.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

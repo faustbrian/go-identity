@@ -47,23 +47,6 @@ func TestReferenceDriverSigninProfileSelection(t *testing.T) {
 	}
 }
 
-func TestReferenceDriverPreauthOmitsMethodOnlyForNativeOTP(t *testing.T) {
-	for _, method := range []string{"signup", "password", ""} {
-		body := referenceDriverPreauthBody(method)
-		wire, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal("preauth body could not be encoded")
-		}
-		if method == "" {
-			if string(wire) != "{}" {
-				t.Fatal("native OTP preauth must omit method rather than supply an empty method")
-			}
-		} else if len(body) != 1 || body["method"] != method {
-			t.Fatal("named password/signup preauth selection changed")
-		}
-	}
-}
-
 type referenceDriverSigninProfile uint8
 
 const (
@@ -161,7 +144,7 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	address := "identitytest-" + hex.EncodeToString(unique[:16]) + "@example.invalid"
 	password := hex.EncodeToString(candidate[:])
 	callback := origin.String() + "/confirm"
-	flow := issueReferenceDriverPreauth(t, ctx, client, origin, "signup")
+	flow := issueReferenceDriverSignupFlow(t, ctx, client, origin)
 	response := postReferenceDriver(t, ctx, client, origin, "/v1/password/signup", map[string]any{
 		"flowID": string(flow), "email": address, "password": password, "callbackURL": callback,
 	}, hex.EncodeToString(unique[:]))
@@ -216,32 +199,13 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 			t.Fatal("public Reference password login dialog failed")
 		}
 	case referenceDriverEmailOTPSignin:
-		// The native OTP preauth profile is selected by an omitted method.
-		// Keep the same original browser jar for Send and consuming signin.
-		flow = issueReferenceDriverPreauth(t, ctx, client, origin, "")
-		response = postReferenceDriver(t, ctx, client, origin, "/v1/otp/send", map[string]any{
-			"flowID": string(flow), "email": address,
-		}, "identitytest-otp-"+hex.EncodeToString(unique[:]))
-		var sent struct {
-			Accepted      bool               `json:"accepted"`
-			CommandID     identity.CommandID `json:"commandID"`
-			CommitOutcome string             `json:"commitOutcome"`
-			Error         string             `json:"error"`
-		}
-		if readReferenceConsumerJSON(response, &sent) != nil || response.StatusCode != http.StatusAccepted || !sent.Accepted || sent.CommandID == "" || sent.CommitOutcome != "committed" || sent.Error != "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
-			t.Fatal("public Reference OTP Send did not commit its original command")
-		}
-		captured, err := mail.WaitOTP(ctx, identitytest.OTPMailRequest{Recipient: address, VerificationCallbackURL: origin.String() + "/email/confirm"})
+		original, err = identitytest.IdentitytestEmailOTPLogin(t, ctx, identitytest.EmailOTPLoginRequest{
+			Client: client, Origin: origin.String(), Recipient: address,
+			SendKey: "identitytest-otp-" + hex.EncodeToString(unique[:]), Capture: mail,
+		})
 		if err != nil {
-			t.Fatal("public Reference sign-in code delivery was not captured within the fixture budget")
+			t.Fatal("public Reference email OTP login dialog failed")
 		}
-		code, err := captured.Code()
-		if err != nil {
-			t.Fatal("public Reference sign-in code delivery is no longer current")
-		}
-		original = postReferenceDriver(t, ctx, client, origin, "/v1/otp/signin", map[string]any{
-			"flowID": string(flow), "sendCommandID": string(sent.CommandID), "code": code,
-		}, "")
 	default:
 		t.Fatal("unsupported Reference signin profile")
 	}
@@ -296,9 +260,9 @@ func postReferenceDriver(t testing.TB, ctx context.Context, client *http.Client,
 	return response
 }
 
-func issueReferenceDriverPreauth(t testing.TB, ctx context.Context, client *http.Client, origin *url.URL, method string) identity.PreAuthTransactionID {
+func issueReferenceDriverSignupFlow(t testing.TB, ctx context.Context, client *http.Client, origin *url.URL) identity.PreAuthTransactionID {
 	t.Helper()
-	response := postReferenceDriver(t, ctx, client, origin, "/v1/session/preauth-issue", referenceDriverPreauthBody(method), "")
+	response := postReferenceDriver(t, ctx, client, origin, "/v1/session/preauth-issue", map[string]string{"method": "signup"}, "")
 	var flow struct {
 		Issued bool                          `json:"issued"`
 		FlowID identity.PreAuthTransactionID `json:"flowID"`
@@ -307,14 +271,6 @@ func issueReferenceDriverPreauth(t testing.TB, ctx context.Context, client *http
 		t.Fatal("public Reference preauth did not issue its native browser flow")
 	}
 	return flow.FlowID
-}
-
-func referenceDriverPreauthBody(method string) map[string]string {
-	body := make(map[string]string)
-	if method != "" {
-		body["method"] = method
-	}
-	return body
 }
 
 func readReferenceDriverTrust(path string) ([]byte, error) {
