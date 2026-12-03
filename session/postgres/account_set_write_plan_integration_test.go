@@ -256,6 +256,8 @@ func accountSetWorkPlanQuery(ctx context.Context, tx pgx.Tx, sql string, args ..
 			oids[i] = pgtype.TextOID
 		case int16:
 			oids[i] = pgtype.Int2OID
+		case int32:
+			oids[i] = pgtype.Int4OID
 		case int64:
 			oids[i] = pgtype.Int8OID
 		case []byte:

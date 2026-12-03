@@ -1970,6 +1970,18 @@ required. Eligibility alone is not fresh reauthentication, one-time proof
 consumption or queued export admission. Public privacy execution remains closed
 until native proof, all contributor cuts, effects and recovery are composed.
 
+`NewSessionPrivacyExportContributor(config)` selects `identity/session` for
+the staged subject projection. Register it separately from the native
+admission repository, using the same installed session schema. Enable kernel
+lifecycle position tracking across the entire corresponding native writer
+cohort; a positive position does not qualify previously untracked history.
+Only the selected tenant and subject's retained primary rows are staged at
+admission, including revoked or expired rows that still exist. Each row
+contains its opaque ID, creation, expiration, and last-activity timestamps.
+Partitions above 255 rows or malformed records fail the request rather than
+truncating it. This contributor does not enable HTTP, worker publication, or
+an independently runnable export.
+
 `NewPrivacyExportStatusReader` independently selects a primary-only status
 read for a fresh ordinary password cookie. Supply the selected archive worker
 configuration, current authorization service and policy revision, and exact

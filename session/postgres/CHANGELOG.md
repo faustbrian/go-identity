@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage retained primary sessions at their original tracked privacy cut.
+  Export only the opaque ID and issued, expiry and last-activity times; deny
+  invalid or oversized partitions instead of returning partial data.
+
 - Attribute tracked session issuance to the selected user in the original
   terminal checkpoint transaction. Preserve anonymous sign-in command,
   audit and event scope.
