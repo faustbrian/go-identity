@@ -10,6 +10,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
@@ -184,6 +185,54 @@ CREATE TRIGGER reject_preference_audit BEFORE INSERT ON audit.identity_command_b
 		known, err := executor.Recover(ctx, query, executor.caller(command))
 		if err != nil || known.Outcome != identity.CommitOutcomeCommitted || known.Binding != command {
 			t.Fatal("recovery lost the single committed outcome", known.Outcome, err)
+		}
+		state(t, false)
+	})
+	t.Run("request key preserves the original exact cookie outcome", func(t *testing.T) {
+		keys, err := kernel.NewRequestKeyConfig("last-login-preference-test", [32]byte{0x63}, kernel.CommandQueryPolicy{
+			Authorization: execution.Authorization, Clock: execution.Clock, PolicyVersion: execution.PolicyVersion,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command, err := NewLastLoginMethodPreferenceCommand(pool, LastLoginMethodPreferenceCommandConfig{
+			Execution:   LastLoginMethodPreferenceExecutorConfig{Execution: execution, Sessions: reader, Policy: policy, CSRFKeys: []session.CSRFKey{csrfKey}},
+			RequestKeys: keys,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := identity.NewIdempotencyKey([]byte("native-preference-command-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := LastLoginMethodPreferenceCommandRequest{Source: get, Kind: session.LastLoginMethodOptIn, RequestKey: key}
+		if result, err := command.Preference(ctx, req); !errors.Is(err, session.ErrCSRFDenied) || result.Outcome != identity.CommitOutcomeInvalid {
+			t.Fatal("missing synchronizer acquired keyed consent", err)
+		}
+		req.Proof = proof
+		first, err := command.Preference(ctx, req)
+		if err != nil || first.Validate() != nil || first.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("keyed opt-in did not commit", first.Outcome, err)
+		}
+		state(t, true)
+		newCookie, _, newProof := issue(t)
+		changed := req
+		changed.Source, changed.Proof = newCookie, newProof
+		var conflict identity.ConflictError
+		if result, err := command.Preference(ctx, changed); !errors.As(err, &conflict) || result.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("different authenticating session borrowed the original keyed result", err)
+		}
+		withdraw := req
+		withdraw.Kind = session.LastLoginMethodWithdraw
+		withdrawn, err := command.Preference(ctx, withdraw)
+		if err != nil || withdrawn.Outcome != identity.CommitOutcomeCommitted || withdrawn.Binding.CommandID == first.Binding.CommandID {
+			t.Fatal("distinct operation scope borrowed the opt-in result", withdrawn.Outcome, err)
+		}
+		state(t, false)
+		retry, err := command.Preference(ctx, req)
+		if err != nil || retry.Outcome != identity.CommitOutcomeCommitted || retry.Binding != first.Binding {
+			t.Fatal("matching retry did not return the original command", retry.Outcome, err)
 		}
 		state(t, false)
 	})

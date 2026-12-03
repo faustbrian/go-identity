@@ -25,6 +25,12 @@ for the selected notice, clear preserves consent, and withdrawal deletes that
 preference. A successful response or recovery acknowledges the command; it does
 not return a new session or prove the preference still exists.
 
+For browser retries, `NewLastLoginMethodPreferenceCommand` uses the existing
+request-key history. It binds the key to the original authenticated cookie
+session, action and selected privacy scope. An exact retry returns the original
+command outcome; it cannot reapply consent after withdrawal. Different actions
+have independent request-key scopes. The adapter does not mount HTTP routes.
+
 Use `session.NewLastLoginMethodReader` with the native repository for authorized
 self-read. The repository alone is a structural adapter and does not authorize
 its caller. The clear cutoff prevents older proofs from repopulating the hint,

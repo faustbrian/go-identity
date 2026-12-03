@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Correlate durable browser preference retries through the existing request-key
+  owner. Matching original cookies and intents recover only the command outcome.
+
 - Add primary last-login reads and original-cookie preference commands for
   explicit consent, clear and withdrawal. Bound delayed signin writers by a
   clear cutoff and erase every tracking namespace on terminal user updates.
