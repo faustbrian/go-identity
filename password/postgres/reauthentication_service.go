@@ -109,6 +109,8 @@ type ReauthenticationConfig struct {
 	Targets             []ReauthenticationTarget
 	TTL                 time.Duration
 	IdentifierKey       []byte
+	// PrivacyExport leaves the exact-intent child ceremony disabled when nil.
+	PrivacyExport *PrivacyExportProofIssuanceConfig
 }
 
 // ReauthenticationRequest carries caller-owned ephemeral password and bearer
@@ -161,6 +163,13 @@ func NewReauthenticationService(pool *database.Pool, c ReauthenticationConfig) (
 			return nil, password.ErrPasswordWork
 		}
 		seen[target] = true
+	}
+	if c.PrivacyExport != nil {
+		privacy := *c.PrivacyExport
+		if privacy.Issuer == nil || !seen[privacy.target()] {
+			return nil, password.ErrPasswordWork
+		}
+		c.PrivacyExport = &privacy
 	}
 	if c.Coordinator.AdmissionPolicy == nil {
 		p := *c.Coordinator.QueryPolicy
@@ -217,7 +226,7 @@ func NewReauthenticationService(pool *database.Pool, c ReauthenticationConfig) (
 	s := &ReauthenticationService{pool: pool, repository: repository, sessions: sessions, c: c, custody: custody}
 	// Validate all native registrations and coordinator bounds now, not after
 	// password work. This inert phase has no comparison custody and cannot apply.
-	if _, _, err = s.coordinator(&reauthenticationPhase{service: s}); err != nil {
+	if _, _, err = s.coordinator(&reauthenticationPhase{service: s, recovery: true}); err != nil {
 		return nil, password.ErrPasswordWork
 	}
 	return s, nil
@@ -234,6 +243,10 @@ func (s *ReauthenticationService) Verify(ctx context.Context, r Reauthentication
 
 // Cookie custody is invocation-local and never changes the shared bearer owner.
 func (s *ReauthenticationService) verify(ctx context.Context, r ReauthenticationRequest, csrf *reauthenticationCSRF) (result ReauthenticationResult, err error) {
+	return s.verifySelected(ctx, r, csrf, nil)
+}
+
+func (s *ReauthenticationService) verifySelected(ctx context.Context, r ReauthenticationRequest, csrf *reauthenticationCSRF, privacy *privacyExportVerification) (result ReauthenticationResult, err error) {
 	if s == nil || s.repository == nil || ctx == nil {
 		return result, password.ErrPasswordWork
 	}
@@ -251,11 +264,18 @@ func (s *ReauthenticationService) verify(ctx context.Context, r Reauthentication
 			result.Proof = auth.ReauthenticationProof{}
 			err = cause
 		}
+		if err != nil && privacy != nil {
+			privacy.discard()
+		}
 	}()
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if !slices.Contains(s.c.Targets, r.Target) {
+		return result, identity.ForbiddenError{}
+	}
+	if privacy == nil && isPrivacyExportReauthenticationTarget(r.Target) ||
+		privacy != nil && (s.c.PrivacyExport == nil || s.c.PrivacyExport.target() != r.Target) {
 		return result, identity.ForbiddenError{}
 	}
 	id, err := identity.NewCommandID()
@@ -344,6 +364,13 @@ func (s *ReauthenticationService) verify(ctx context.Context, r Reauthentication
 		return result, err
 	}
 	phase := &reauthenticationPhase{service: s, original: original, material: reader.last, admission: admission, record: record, csrf: csrf}
+	if privacy != nil {
+		phase.privacy, err = s.c.PrivacyExport.prepare(ctx, b, privacy.intent, record, now)
+		if err != nil {
+			return result, err
+		}
+		defer phase.privacy.close()
+	}
 	command, err := phase.command(b, r.Session)
 	if err != nil {
 		return result, err
@@ -386,6 +413,14 @@ func (s *ReauthenticationService) verify(ctx context.Context, r Reauthentication
 	}
 	if err = admission.Check(ctx); err != nil {
 		return result, readerFailure(ctx)
+	}
+	if privacy != nil {
+		releaseAt := s.c.Verifier.Now().UTC()
+		if releaseAt.Before(final) {
+			return result, identity.ForbiddenError{}
+		}
+		privacy.proof, err = phase.privacy.take(releaseAt)
+		return result, err
 	}
 	result.Proof = record.Proof
 	return result, nil
@@ -489,7 +524,11 @@ func (s *ReauthenticationService) coordinator(phase *reauthenticationPhase) (*ke
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, audits, lifecycle, phase})
+	contributors := []kernel.Contributor{domain, audits, lifecycle, phase}
+	if s.c.PrivacyExport != nil && (phase.privacy != nil || phase.recovery) {
+		contributors = append(contributors, s.c.PrivacyExport.Issuer)
+	}
+	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -551,7 +590,7 @@ func (s *ReauthenticationService) Recover(ctx context.Context, tenant identity.T
 	}
 	actor := caller.Request.Subject.ID
 	q := identity.RecoveryQuery{CommandID: id, TenantID: tenant, UserID: identity.UserID(actor), ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectUser, OperationID: "identity.password.verify", RecordID: string(id)}
-	coordinator, _, err := s.coordinator(&reauthenticationPhase{service: s})
+	coordinator, _, err := s.coordinator(&reauthenticationPhase{service: s, recovery: true})
 	if err != nil {
 		return result, password.ErrPasswordWork
 	}

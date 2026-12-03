@@ -29,6 +29,8 @@ type reauthenticationPhase struct {
 	record    auth.SignedReauthenticationRecord
 	expected  identity.Command
 	csrf      *reauthenticationCSRF
+	privacy   *privacyExportIssuance
+	recovery  bool
 }
 
 var _ kernel.FeatureExecutionContributor = (*reauthenticationPhase)(nil)
@@ -70,6 +72,9 @@ func (p *reauthenticationPhase) command(b identity.CommandBinding, bearer bearer
 	number("proof.version", p.record.ProofVersion)
 	number("proof.assurance", uint64(proof.Proof.Assurance))
 	fields = append(fields, identity.FeatureField{Name: "proof.signature", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.record.Signature}})
+	if p.privacy != nil {
+		fields = append(fields, identity.FeatureField{Name: "proof.privacy-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.privacy.intent[:]}})
+	}
 	return identity.NewFeatureSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: reauthenticationOperation(), Fields: fields}, bearer)
 }
 
@@ -87,6 +92,10 @@ func (p *reauthenticationPhase) ValidateFeatureCommand(c identity.Command, plan 
 	}
 	a := plan.Audits[0]
 	if a.EventType != "identity.password.verify" || !a.Required || a.RequiredRecordCount != 1 || a.SchemaVersion != 1 || a.RetentionClass != "protected" {
+		return password.ErrPasswordWork
+	}
+	if p.privacy == nil && plan.CapabilityIssuance != nil ||
+		p.privacy != nil && (plan.CapabilityIssuance == nil || !reflect.DeepEqual(*plan.CapabilityIssuance, p.privacy.plan)) {
 		return password.ErrPasswordWork
 	}
 	return nil
@@ -174,6 +183,11 @@ func (p *reauthenticationPhase) ApplyFeature(ctx context.Context, w kernel.Work,
 	if n != 1 {
 		return identity.FeatureReceipt{}, identity.ConflictError{}
 	}
+	if p.privacy != nil {
+		if err := p.privacy.issuer.Stage(ctx, w, p.privacy.prepared); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	}
 	if err = p.currentTime(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -249,5 +263,9 @@ func reauthenticationPlan(coordinator *kernel.Coordinator, registry *kernel.Cont
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	return coordinator.PrepareCommandPlan(b, c, kernel.CommandPlan{Contributors: registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "proof", Lifecycle: &kernel.LifecyclePlan{EventType: "password.verified.v1", BeforeVersion: 0, AfterVersion: 1}, Audits: []kernel.AuditPlan{{EventType: op.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}})
+	plan := kernel.CommandPlan{Contributors: registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "proof", Lifecycle: &kernel.LifecyclePlan{EventType: "password.verified.v1", BeforeVersion: 0, AfterVersion: 1}, Audits: []kernel.AuditPlan{{EventType: op.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
+	if p.privacy != nil {
+		plan.CapabilityIssuance = &p.privacy.plan
+	}
+	return coordinator.PrepareCommandPlan(b, c, plan)
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in native fresh-password issuance of a one-use proof for one exact
+  privacy export request. The original password transaction commits custody;
+  recovery reports its outcome without redelivering proof. No route is enabled.
+
 - Select durable advisory last-login recording for ordinary email/password
   cookie sign-in only when explicitly configured. Existing sign-in variants
   and default storage requirements are unchanged.

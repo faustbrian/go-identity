@@ -1029,6 +1029,27 @@ and concurrent valid non-keyed invocations issue distinct original proofs.
 Scoped recovery returns only history, without password/token/proof redelivery.
 HTTP origin/channel enforcement and complete release qualification remain pending.
 
+### Fresh password proof for privacy export
+
+Set `ReauthenticationConfig.PrivacyExport` to opt in and add the exact
+`identity.privacy-export.request` purpose/action and configured audience to its
+target allowlist. Install the native capability issuer's PostgreSQL histories.
+Configure the issuer for the same HTTPS issuer and selected audience. After
+deriving the unsigned export intent from trusted server state, use
+`ReauthenticationService.VerifyPrivacyExport` for an original bearer or
+`CookieVerificationWorkflow.VerifyPrivacyExport` for the original session and
+stored synchronizer. The host still owns exact HTTP origin and channel selection.
+
+The original password verification, active authority and successful audit
+commit with the one-use capability in the existing transaction. The exact
+intent fixes the tenant, subject, session version, projection set, artifact
+size, and retention. The child expires at the earliest applicable bound, never
+more than five minutes after issuance. Pass its opaque proof only to the same
+application-owned export flow. No standalone password reauthentication proof
+or raw bearer is delivered for this target. Known failure and unknown commit
+do not deliver a child; `Recover` reports original command history only.
+Enabling issuance does not enable any export or download route.
+
 ### Email-management primary admission
 
 `NewEmailPrimarySource` selects exactly one startup-allowlisted

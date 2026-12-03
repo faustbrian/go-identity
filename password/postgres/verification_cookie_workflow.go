@@ -90,6 +90,23 @@ func (s *CookieVerificationWorkflow) Verify(ctx context.Context, r password.Cook
 	return portableVerificationResult(result), err
 }
 
+// VerifyPrivacyExport uses the same primary session and stored synchronizer
+// twice, before comparison and again inside the original password Work. The
+// host must enforce exact origin. No route or bearer fallback is enabled.
+func (s *CookieVerificationWorkflow) VerifyPrivacyExport(ctx context.Context, r password.CookieVerificationRequest, intent identity.PrivacyExportRequestCommand) (PrivacyExportReauthenticationResult, error) {
+	if s == nil || s.native == nil || s.keys == nil || ctx == nil {
+		return PrivacyExportReauthenticationResult{}, password.ErrPasswordWork
+	}
+	if err := ctx.Err(); err != nil {
+		return PrivacyExportReauthenticationResult{}, err
+	}
+	if err := r.Validate(); err != nil {
+		return PrivacyExportReauthenticationResult{}, err
+	}
+	p := r.Request
+	return s.native().verifyPrivacyExport(ctx, ReauthenticationRequest{TenantID: p.TenantID, Session: p.Session, Password: p.Password, Target: ReauthenticationTarget{Purpose: p.Target.Purpose, Action: p.Target.Action, Audience: p.Target.Audience}, Caller: p.Caller, Network: p.Network, Device: p.Device}, intent, &reauthenticationCSRF{token: r.CSRFToken, keys: s.keys()})
+}
+
 // Recover delegates original scoped history to the existing native result
 // policy. No password or synchronizer is needed, and no proof is redelivered.
 // Restart/key retirement cannot turn recovery into new issuance authority.
