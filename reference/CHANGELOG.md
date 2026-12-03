@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Explicitly compose the two HTTPS operations for already-ready privacy exports
+  using native issue, secret rate admission and one-use verified JSON delivery.
+
 - Offer an opt-in portable privacy downloader for trusted server callers.
   It authenticates and stages the original JSON in a private encrypted spool,
   then returns the plaintext and its checksum only after the native spend.

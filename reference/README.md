@@ -1,5 +1,26 @@
 # Identity reference composition
 
+## Opt-in HTTPS download for ready privacy exports
+
+Construct `NewPrivacyDownloadHTTPFeature` with the native `PrivacyDownloadIssuer`,
+the `PortablePrivacyDownloader`, and the shared PostgreSQL-backed secret limiter.
+The two owners must use the same configured HTTPS origin and audience. Select
+the returned `identity` feature on an `identityhttp.NewRouter`; omitting it leaves
+both routes and their OpenAPI operations absent. This selection serves already
+published archives. It does not configure export workers, retention, or erasure.
+
+1. POST `/v1/privacy-export/download-capability-issue` with JSON fields `jobID`,
+   `expectedVersion`, `audience`, the original fresh password-session cookie,
+   exact `Origin`, and its `X-CSRF-Token`. Acknowledged issuance returns
+   `capability`, `expiresAt`, and `version`; unused earlier grants are retired.
+2. POST `/v1/privacy-export/download` with only `jobID` and `capability` in the
+   JSON body, the same cookie and exact `Origin`. The one-use response is the
+   original portable JSON. `Content-Length` and `Content-Digest` cover those
+   plaintext bytes. Neither route accepts `Idempotency-Key`.
+
+Do not treat an interrupted or ambiguous download as an unused grant. Obtain
+a new capability for a later download; replay never returns the archive.
+
 ## Opt-in deployment invalidation
 
 Select `StoreConfiguration.GlobalAuthorityAdvance` with the exact deployment

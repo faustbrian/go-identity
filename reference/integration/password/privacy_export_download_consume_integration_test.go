@@ -42,7 +42,7 @@ func (s nativePrivacyDownloadAfterOpenStorage) OpenPrivacyDownloadArchive(ctx co
 // This composes the real native download owner with Reference's private local
 // ciphertext reader. Fixture file installation is test setup, not an assertion
 // that the production archive renderer or storage writer produced this object.
-func proveNativePrivacyDownloadConsumption(t *testing.T, ctx context.Context, pool *database.Pool, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, issue func() sessionpg.PrivacyDownloadIssueResult, manifest identity.PrivacyExportSealedManifestV1, ciphertext nativePrivacyDownloadCiphertext) {
+func proveNativePrivacyDownloadConsumption(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, issue func() sessionpg.PrivacyDownloadIssueResult, manifest identity.PrivacyExportSealedManifestV1, ciphertext nativePrivacyDownloadCiphertext, cookieWire string) {
 	t.Helper()
 	if _, err := identity.ParseCommandID(string(ciphertext.objectID)); err != nil || len(ciphertext.bytes) == 0 {
 		t.Fatal("download consumption requires the original reserved object's encrypted bytes", err)
@@ -309,7 +309,15 @@ WHERE tenant_id=$1 AND purpose=$2 AND origin_command_id=$3`, string(issueRequest
 		assertDenied(t, retry, err)
 		assertUse(t, issued, "finalized", 1, uncertain.CommandID)
 	})
+	proveNativePrivacyDownloadPreparedAdmission(t, ctx, pool, config, issueRequest, issue, manifest, ciphertext)
 	provePreparedNativePrivacyDownload(t, ctx, pool, config, issueRequest, issue, manifest, ciphertext)
+	t.Run("browser ready export issues and delivers exact portable JSON once", func(t *testing.T) {
+		portable, err := reference.NewPortablePrivacyDownloader(downloader, root, ciphertext.keys, ciphertext.references)
+		if err != nil {
+			t.Fatal("compose portable browser download", err)
+		}
+		proveNativePrivacyDownloadHTTP(t, ctx, pool, issuer, issueRequest, portable, issuedConfig.Audience, cookieWire, ciphertext.plaintext, manifest.Record().ArchiveDigest)
+	})
 	t.Run("Reference commits a verified portable JSON response, not ciphertext", func(t *testing.T) {
 		issued := issue()
 		req := sessionpg.PrivacyDownloadCurrentRequest{Source: issueRequest.Source, Origin: issueRequest.Origin, ExportID: issueRequest.ExportID, Proof: issued.Proof}
