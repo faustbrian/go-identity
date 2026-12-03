@@ -38,6 +38,10 @@ type CoordinatorConfig struct {
 	// Nil disables it. The copied trusted authority and namespace are never
 	// selected by a request; native owner checks remain mandatory.
 	FinalAuthentication *FinalAuthenticationConfig
+	// TrackLifecyclePositions enables native per-user lifecycle positions. Apply
+	// LifecyclePositionMigrationSource before enabling it. An export composition
+	// must enable tracking on all its lifecycle writers, never a mixed cohort.
+	TrackLifecyclePositions bool
 }
 
 // Format prevents diagnostic formatting from exposing fingerprint keys.
@@ -71,6 +75,7 @@ type Coordinator struct {
 	requestKeys                    *RequestKeyConfig
 	canonicalRequestMethod         string
 	canonicalSCIMBulk              bool
+	trackLifecyclePositions        bool
 	requestKeyBegin                func(context.Context) (pgx.Tx, error)
 	preparationCommit              func(context.Context, pgx.Tx) error
 }
@@ -96,7 +101,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	for version, key := range config.RetainedFingerprintKeys {
 		keys.retained[version] = key
 	}
-	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys}
+	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
 	if config.FinalAuthentication != nil {
 		if config.FinalAuthentication.Authority == nil || !queryScopeText(config.FinalAuthentication.Namespace) {
 			return nil, coordinatorError()

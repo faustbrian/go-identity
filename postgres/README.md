@@ -2386,6 +2386,18 @@ user lock before initiating cascades. The initial wire profile still rejects
 unmapped imported directory IDs rather than rewriting them; profile reconciliation
 is unfinished. Worker, publication, download and recovery composition remain work.
 
+`LifecyclePositionMigrationSource{Base, Version}` adds an empty per-tenant/user
+position table without changing existing rows. Install it first, then select
+`CoordinatorConfig.TrackLifecyclePositions` across the whole writer cohort.
+Trackers count the existing persisted lifecycle events for an actual native
+user under the original coordinator lock. Paired and triple events count
+separately, while the same committed command never advances twice. A failed
+outbox or terminal result cannot leave a position behind. Existing event bytes
+and outbox ordering keys are unchanged. The position starts at the first event
+after activation; it is not reconstructed historical event order. Mixed/off
+writers cannot establish a trusted export position. This does not enable
+privacy admission or create an independent event log.
+
 `KernelAuthorityKeys` derives canonical version-one keys for kernel-owned
 global, tenant and user lifecycle dimensions. Session admission must compare
 these exact keys as well as current positive versions. They are correlation

@@ -172,6 +172,9 @@ func TestPasskeyRegistrationCreationPostgres(t *testing.T) {
 			}
 		}
 	}
+	if _, err := pool.Raw().Exec(ctx, lifecyclePositionSchemaSQL); err != nil {
+		t.Fatal("lifecycle position schema", err)
+	}
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_passkey_created(event_id text PRIMARY KEY,command_id text NOT NULL,user_id text NOT NULL,event_type text NOT NULL,before_version numeric NOT NULL,after_version numeric NOT NULL,UNIQUE(command_id,event_type))`); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +224,7 @@ func TestPasskeyRegistrationCreationPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, TrackLifecyclePositions: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -323,6 +326,20 @@ func TestPasskeyRegistrationCreationPostgres(t *testing.T) {
 			if (sessionEvents == 1) != sessionSuccess {
 				t.Fatal("session lifecycle absent, duplicated or survived rollback", sessionEvents)
 			}
+			var position string
+			if err := pool.Raw().QueryRow(ctx, `SELECT coalesce((SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2),'')`, string(b.TenantID), string(intent.Credential.UserID)).Scan(&position); err != nil {
+				t.Fatal(err)
+			}
+			wantPosition := ""
+			if success {
+				wantPosition = "2"
+			}
+			if sessionSuccess {
+				wantPosition = "3"
+			}
+			if position != wantPosition {
+				t.Fatalf("committed registration lifecycle position=%q; want %q", position, wantPosition)
+			}
 			if success {
 				current, err := repo.GetCredentialAuthority(ctx, identity.CredentialAuthorityQuery{TenantID: b.TenantID, UserID: intent.Credential.UserID, CredentialID: intent.Credential.ID})
 				if err != nil || !current.Enabled || current.Credential != intent.Credential || current.User.Version != 1 || current.AuthorityVersion != 1 {
@@ -331,6 +348,9 @@ func TestPasskeyRegistrationCreationPostgres(t *testing.T) {
 				_, retry, err := coordinator.ReserveCommand(ctx, b, p.command, plan)
 				if err != nil || retry.Outcome != identity.CommitOutcomeCommitted {
 					t.Fatal("original retry lost committed creation metadata", err)
+				}
+				if err := pool.Raw().QueryRow(ctx, `SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(intent.Credential.UserID)).Scan(&position); err != nil || position != wantPosition {
+					t.Fatal("original retry changed lifecycle position", position, err)
 				}
 				for _, recoveryCase := range []struct {
 					name     string

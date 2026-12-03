@@ -1520,6 +1520,10 @@
   existing users and outbox records are unchanged. Tracking is not enabled by
   installing this migration.
 
+- Track exact committed user lifecycle positions in opted-in coordinators.
+  Count all native registration events for the actual created account without
+  rewriting their payloads. Replay or rolled-back Work cannot advance a cut.
+
 - Add bounded native privacy job/snapshot persistence tied to the same Work's
   allocation and frozen intent. Preserve sealed bytes, retained key version and
   full-width cuts; reject stale eligibility, duplicate staging and command-ID

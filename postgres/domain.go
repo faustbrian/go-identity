@@ -404,23 +404,30 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 				continue
 			}
 			var err error
+			var additionalLifecycle func() (StagedLifecycle, error)
+			var passkeySessionLifecycle bool
 			if w.state.oauthConsent != nil {
 				err = entry.contributor.(OAuthConsentLifecycleContributor).PersistOAuthConsent(w.state.ctx, w)
+				additionalLifecycle = w.StagedOAuthConsent
 			} else if w.state.invitationMembership != nil {
 				err = entry.contributor.(OrganizationInvitationLifecycleContributor).PersistOrganizationInvitation(w.state.ctx, w)
+				additionalLifecycle = w.StagedOrganizationInvitationMembership
 			} else if w.state.execution.reservation.plan.passkeyRegistration != nil {
+				additionalLifecycle = w.StagedPasskeyRegistrationLifecycle
 				if w.state.passkeySignupSessionID != "" {
 					phase, ok := entry.contributor.(PasskeySignupSessionLifecycleContributor)
 					if !ok {
 						err = invalidLifecycle()
 					} else {
 						err = phase.PersistPasskeySignupSession(w.state.ctx, w)
+						passkeySessionLifecycle = true
 					}
 				} else {
 					err = entry.contributor.(PasskeyRegistrationLifecycleContributor).PersistPasskeyRegistration(w.state.ctx, w)
 				}
 			} else if w.state.execution.reservation.plan.magicLinkRegistration != nil {
 				err = entry.contributor.(MagicLinkRegistrationLifecycleContributor).PersistMagicLinkRegistration(w.state.ctx, w)
+				additionalLifecycle = w.StagedMagicLinkRegistrationLifecycle
 			} else if w.state.credentialReceipt != nil {
 				err = entry.contributor.(CredentialCompromiseLifecycleContributor).PersistCredentialCompromise(w.state.ctx, w)
 			} else if w.state.resetIntent != nil {
@@ -432,6 +439,11 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 			}
 			if err != nil {
 				return identity.UnavailableError{}
+			}
+			if c.trackLifecyclePositions {
+				if err := advanceStagedLifecyclePositions(w, additionalLifecycle, passkeySessionLifecycle); err != nil {
+					return err
+				}
 			}
 		}
 	}

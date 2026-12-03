@@ -137,6 +137,9 @@ func testMagicLinkRegistration(t *testing.T, ctx context.Context, pool *database
 			}
 		}
 	}
+	if _, err := pool.Raw().Exec(ctx, lifecyclePositionSchemaSQL); err != nil {
+		t.Fatal("lifecycle position schema", err)
+	}
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_audits(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE);
 CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE);
 CREATE TABLE public.identity_test_magic_creation_events(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE,user_id text NOT NULL,event_type text NOT NULL,before_version numeric NOT NULL,after_version numeric NOT NULL);
@@ -185,7 +188,7 @@ CREATE TABLE identity.capability_recovery_fixture(tenant_id text NOT NULL,purpos
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, TrackLifecyclePositions: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -238,6 +241,17 @@ CREATE TABLE identity.capability_recovery_fixture(tenant_id text NOT NULL,purpos
 			if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users WHERE tenant_id=$1 AND user_id=$2),(SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND verified AND verification_state=2 AND verified_at IS NOT NULL),(SELECT count(*) FROM identity.credential_references WHERE tenant_id=$1 AND user_id=$2),(SELECT count(*) FROM identity.registration_bindings WHERE tenant_id=$1 AND user_id=$2 AND credential_id IS NULL),(SELECT count(*) FROM public.identity_test_audits WHERE command_id=$3),(SELECT count(*) FROM public.identity_test_magic_creation_events WHERE command_id=$3 AND event_type='user.created.v1' AND before_version=0 AND after_version=1),(SELECT state FROM identity.capability_recovery_fixture WHERE capability_id=$4)`, string(b.TenantID), string(intent.Creation.Binding.UserID), string(b.CommandID), plan.Capability.CapabilityID).Scan(&users, &identifiers, &credentials, &bindings, &audits, &events, &state); err != nil {
 				t.Fatal(err)
 			}
+			var position string
+			if err := pool.Raw().QueryRow(ctx, `SELECT coalesce((SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2),'')`, string(b.TenantID), string(intent.Creation.Binding.UserID)).Scan(&position); err != nil {
+				t.Fatal(err)
+			}
+			wantPosition := ""
+			if mode == "commit" {
+				wantPosition = "2"
+			}
+			if position != wantPosition {
+				t.Fatalf("committed registration lifecycle position=%q; want %q", position, wantPosition)
+			}
 			if mode == "commit" {
 				if users != 1 || identifiers != 1 || credentials != 0 || bindings != 1 || audits != 1 || events != 1 || state != "finalized" {
 					t.Fatal("split passwordless creation", users, identifiers, credentials, bindings, audits, events, state)
@@ -245,6 +259,9 @@ CREATE TABLE identity.capability_recovery_fixture(tenant_id text NOT NULL,purpos
 				reservation, replay, err := c.ReserveCommand(ctx, b, command, plan)
 				if err != nil || reservation.state != nil || replay.Outcome != identity.CommitOutcomeCommitted || replay.Binding != b {
 					t.Fatal("registration replay lost original receipt", err)
+				}
+				if err := pool.Raw().QueryRow(ctx, `SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(intent.Creation.Binding.UserID)).Scan(&position); err != nil || position != wantPosition {
+					t.Fatal("registration replay changed lifecycle position", position, err)
 				}
 				for _, recoveryCase := range []struct {
 					name     string
