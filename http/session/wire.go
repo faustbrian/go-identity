@@ -115,7 +115,7 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 		definition["parameters"] = []any{map[string]any{
 			"name": companion.Name, "in": "cookie", "required": false,
 			"description": "Optional singleton encrypted companion, used only with the original session cookie. It is not an independent credential; duplicate values deny.",
-			"schema":      text(c.CompanionCache.MaximumCookieBytes),
+			"content":     map[string]any{"text/plain": map[string]any{"schema": text(c.CompanionCache.MaximumCookieBytes)}},
 		}}
 		responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"] = map[string]any{
 			"description": "Optional single selected companion on authenticated success only: Secure, HttpOnly, host-only, Path=/, explicit SameSite and Priority=High. Browser-session remember choice omits persistence; persistent expiry is bounded by the original session and five minutes. No original credential reissue; failed cache issuance emits nothing.",

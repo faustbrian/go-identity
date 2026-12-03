@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
@@ -60,6 +61,14 @@ func TestCompanionCacheWireMatchesSelectedGETAndNativeSignout(t *testing.T) {
 				if len(operations) != 2 || f.calls.Load() != 0 || f.executions != 0 {
 					t.Fatal("wire composition changed the operation inventory or performed owner IO")
 				}
+				transport := identityhttp.TransportPolicy{
+					Network: f.config.Network, HandlerTimeout: time.Second,
+					Document: identityhttp.DocumentConfig{Title: "Session", Version: "1"},
+				}
+				_, document, err := identityhttp.NewRouter(transport, operations, nil)
+				if err != nil || len(document.Operations()) != 2 || f.calls.Load() != 0 || f.executions != 0 {
+					t.Fatal("companion profile could not build the real OpenAPI router without owner IO", err)
+				}
 				for i, operation := range operations {
 					var wire struct {
 						OperationID string                `json:"operationId"`
@@ -68,6 +77,12 @@ func TestCompanionCacheWireMatchesSelectedGETAndNativeSignout(t *testing.T) {
 						Parameters  []struct {
 							Name, In, Description string
 							Required              bool
+							Content               map[string]struct {
+								Schema struct {
+									Type      string
+									MaxLength int
+								}
+							}
 						} `json:"parameters"`
 						Responses map[string]struct {
 							Headers map[string]struct {
@@ -104,6 +119,10 @@ func TestCompanionCacheWireMatchesSelectedGETAndNativeSignout(t *testing.T) {
 						}
 						if len(wire.Parameters) != 1 || wire.Parameters[0].Name != companionName || wire.Parameters[0].In != "cookie" || wire.Parameters[0].Required || !strings.Contains(wire.Parameters[0].Description, "not an independent credential") {
 							t.Fatal("selected GET omitted its exact optional non-authoritative companion input")
+						}
+						content := wire.Parameters[0].Content
+						if len(content) != 1 || content["text/plain"].Schema.Type != "string" || content["text/plain"].Schema.MaxLength != 3800 {
+							t.Fatal("selected companion cookie omitted its portable bounded text framing")
 						}
 						if setCookie.Required || setCookie.Schema.Type != "string" || setCookie.Schema.MaxLength != 3800 || !strings.Contains(setCookie.Description, "Secure, HttpOnly, host-only, Path=/") || !strings.Contains(setCookie.Description, "Priority=High") || !strings.Contains(setCookie.Description, "No original credential reissue") || strings.Contains(wire.Description, "No mutation, cookie emission") {
 							t.Fatal("selected GET omitted bounded optional safe companion delivery or contradicted it")

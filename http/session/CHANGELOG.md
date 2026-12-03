@@ -5,6 +5,8 @@
 - Opt ordinary cookie sessions into the encrypted companion cache for GET.
   Keep the original credential, owner and validity deadline; clear the
   companion only after the existing native signout succeeds.
+- Describe the optional companion as plain-text cookie content so the
+  OpenAPI 3.1.1 router can construct the selected routes.
 
 - Expose opt-in keyed browser label edits using the exact current stored
   proof. Standalone replay returns only the original outcome; fresh success
