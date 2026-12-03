@@ -199,7 +199,9 @@ func (s *SessionUpdater) Update(ctx context.Context, r UpdateCommandRequest) (ou
 	entered = true
 	out.CommitOutcome = identity.CommitOutcomeUnknown
 	execution, cause := s.executor.ExecuteUpdate(bounded, r)
-	if execution.Receipt == (identity.CommandResult{}) && execution.Session == (Session{}) && execution.DeviceLabel == "" && !execution.Replayed && updateRejected(cause) {
+	_, protected := r.CookieProof()
+	deniedBeforeReservation := updateRejected(cause) || protected && errors.Is(cause, ErrCSRFDenied)
+	if execution.Receipt == (identity.CommandResult{}) && execution.Session == (Session{}) && execution.DeviceLabel == "" && !execution.Replayed && deniedBeforeReservation {
 		out.CommitOutcome = identity.CommitOutcomeInvalid
 		return out, signOutError(cause)
 	}

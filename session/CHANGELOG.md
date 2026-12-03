@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit cookie label-update profile. Its fresh confirmed versioned
+  update alone returns a new synchronizer for the same original session.
+  Existing direct update and historical outcome recovery are unchanged.
+
 - Let self-list transports charge the authenticated original's quota before
   a bounded page read and preserve its original response deadline.
 
