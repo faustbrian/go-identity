@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -14,6 +15,56 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
 )
+
+type nativePrivacySessionWitness struct {
+	canonical      []byte
+	lastActivityAt time.Time
+	expiresAt      time.Time
+}
+
+func captureNativePrivacySessionWitness(t *testing.T, ctx context.Context, pool *database.Pool, intent identity.PrivacyExportRequestCommand) nativePrivacySessionWitness {
+	t.Helper()
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	rows, err := pool.Raw().Query(bounded, `SELECT session_id,record->>'IssuedAt',expires_at::text,record->>'LastActivityAt'
+ FROM reauth_sessions.sessions WHERE tenant_id=$1 AND user_id=$2 ORDER BY session_id LIMIT 2`, string(intent.Binding.TenantID), string(intent.Binding.UserID))
+	if err != nil {
+		t.Fatal("read the original selected session allowlist", err)
+	}
+	defer rows.Close()
+	var id, issued, expiry, activity string
+	if !rows.Next() || rows.Scan(&id, &issued, &expiry, &activity) != nil || id != intent.SessionID {
+		t.Fatal("session witness requires exactly the selected original fixture session")
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatal("session fixture partition contains another row or a read failure")
+	}
+	parse := func(raw, layout string) time.Time {
+		at, err := time.Parse(layout, raw)
+		if err != nil || at.IsZero() || at.UTC().Format(layout) != raw {
+			t.Fatal("session witness timestamp is not canonical UTC", err)
+		}
+		return at.UTC()
+	}
+	createdAt := parse(issued, time.RFC3339Nano)
+	expiresAt := parse(expiry, "2006-01-02T15:04:05.000000000Z")
+	lastActivityAt := parse(activity, time.RFC3339Nano)
+	if lastActivityAt.Before(createdAt) || !lastActivityAt.Before(expiresAt) {
+		t.Fatal("original session witness has an invalid retained lifetime")
+	}
+	// This expected public projection is constructed independently of the
+	// producer encoder and never reads the authentication or bearer envelope.
+	canonical, err := json.Marshal([]struct {
+		ID         string `json:"id"`
+		CreatedAt  string `json:"created_at"`
+		ExpiresAt  string `json:"expires_at"`
+		LastSeenAt string `json:"last_seen_at"`
+	}{{id, createdAt.Format(time.RFC3339Nano), expiresAt.Format(time.RFC3339Nano), lastActivityAt.Format(time.RFC3339Nano)}})
+	if err != nil {
+		t.Fatal("encode independently expected session allowlist", err)
+	}
+	return nativePrivacySessionWitness{canonical: canonical, lastActivityAt: lastActivityAt, expiresAt: expiresAt}
+}
 
 // The seeded owner history isolates archived worker reads. It does not claim
 // authenticated preference-writing coverage; the password-origin export itself
@@ -61,7 +112,7 @@ func prepareNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *
 	return i18npg.NewPreferenceExportCutContributor()
 }
 
-func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, export identity.PrivacyExportJobID, registry *kernel.ContributorRegistry) {
+func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, export identity.PrivacyExportJobID, registry *kernel.ContributorRegistry, originalSession nativePrivacySessionWitness) {
 	t.Helper()
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -97,8 +148,36 @@ func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *da
  FROM identity_i18n.preferences WHERE tenant_id=$2 AND subject_id=$3`, string(command), tenant, subject, fingerprint[:]); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("retain the later native locale checkpoint without replacing original history", err)
 	}
+	changedActivity := originalSession.lastActivityAt.Add(time.Microsecond)
+	if len(originalSession.canonical) == 0 || !changedActivity.Before(originalSession.expiresAt) {
+		t.Fatal("session witness cannot advance its last activity within the original lifetime")
+	}
+	var changed string
+	if err := tx.QueryRow(bounded, `UPDATE reauth_sessions.sessions
+ SET record=jsonb_set(record,'{LastActivityAt}',to_jsonb($4::text),false)
+ WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3 AND state='revoked'
+ AND record->>'LastActivityAt'=$5 RETURNING record->>'LastActivityAt'`, tenant, subject, intent.SessionID,
+		changedActivity.Format(time.RFC3339Nano), originalSession.lastActivityAt.Format(time.RFC3339Nano)).Scan(&changed); err != nil || changed != changedActivity.Format(time.RFC3339Nano) || changed == originalSession.lastActivityAt.Format(time.RFC3339Nano) {
+		t.Fatal("change only the exact revoked fixture session's current activity", err)
+	}
 	if err := tx.Commit(bounded); err != nil {
 		t.Fatal("commit later native locale history", err)
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), time.Second)
+		defer stop()
+		if tag, err := pool.Raw().Exec(cleanup, `UPDATE reauth_sessions.sessions
+ SET record=jsonb_set(record,'{LastActivityAt}',to_jsonb($4::text),false)
+ WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3 AND state='revoked'
+ AND record->>'LastActivityAt'=$5`, tenant, subject, intent.SessionID,
+			originalSession.lastActivityAt.Format(time.RFC3339Nano), changedActivity.Format(time.RFC3339Nano)); err != nil || tag.RowsAffected() != 1 {
+			t.Error("restore only the exact fixture session's changed activity", err)
+		}
+	}()
+	var currentActivity string
+	if err := pool.Raw().QueryRow(bounded, `SELECT record->>'LastActivityAt' FROM reauth_sessions.sessions
+ WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3`, tenant, subject, intent.SessionID).Scan(&currentActivity); err != nil || currentActivity != changedActivity.Format(time.RFC3339Nano) {
+		t.Fatal("current fixture session did not retain the changed activity", err)
 	}
 	var currentLocale, currentVersion, currentNotice, currentCheckpoint string
 	if err := pool.Raw().QueryRow(bounded, `SELECT locale,version::text,notice_version::text,checkpoint::text
@@ -150,5 +229,46 @@ func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *da
 	fragment, err = store.ReadJournal(bounded, lease, registry, "identity/i18n", uint64(len(expected)-1), &tooSmall)
 	if err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || tooSmall.Len() != 0 {
 		t.Fatal("native locale journal exceeded its private staging byte limit", err)
+	}
+
+	sessionBinding, selected := record.Snapshot.Contributor("identity/session")
+	if !selected || sessionBinding.ProjectionID != identity.PrivacyExportStagedSubjectV1 || sessionBinding.Checkpoint.Position == 0 {
+		t.Fatal("real session owner did not capture a positive tracked staged checkpoint")
+	}
+	reader, err := kernel.NewPrivacyExportWorkerFragmentReader(store, kernel.PrivacyExportWorkerFragmentReaderConfig{
+		WrappingKeyReference: "fresh-privacy-queue-test",
+		WrappingKeys:         map[string][]byte{"fresh-privacy-queue-test": bytes.Repeat([]byte{80}, 32)},
+	})
+	if err != nil {
+		t.Fatal("reopen the actual admission session keyring", err)
+	}
+	sessionWant := identity.PrivacyExportFragmentV1{
+		ExportID: snapshot.ExportID, TenantID: snapshot.TenantID, SubjectID: snapshot.SubjectID,
+		CommandID: snapshot.CommandID, PrivacyEpoch: snapshot.PrivacyEpoch,
+		EvidenceKeyVersion: snapshot.EvidenceKeyVersion, SnapshotDigest: snapshot.Digest,
+		ContributorID: sessionBinding.ContributorID, ContractMajor: sessionBinding.ContractMajor, ContractMinor: sessionBinding.ContractMinor,
+		ProjectionID: sessionBinding.ProjectionID, ScopeKeyDigest: sessionBinding.ScopeKeyDigest,
+		RequestedCheckpoint: sessionBinding.Checkpoint, ObservedCheckpoint: sessionBinding.Checkpoint,
+		SchemaMajor: 1, Classification: identity.PrivacyExportFragmentData,
+		ContentLength: uint64(len(originalSession.canonical)), ContentDigest: sha256.Sum256(originalSession.canonical),
+	}
+	var sessionContent bytes.Buffer
+	sessionFragment, err := reader.ReadStaged(bounded, lease, "identity/session", uint64(len(originalSession.canonical)), &sessionContent)
+	if err != nil || !bytes.Equal(sessionContent.Bytes(), originalSession.canonical) || sessionFragment != sessionWant {
+		t.Fatal("session worker substituted changed current state or different original cut evidence", err)
+	}
+	if err := record.Snapshot.ValidateFragment(sessionFragment, sessionContent.Bytes(), uint64(len(originalSession.canonical))); err != nil {
+		t.Fatal("staged session output failed its original authenticated scope and digest", err)
+	}
+	for _, maximum := range []uint64{0, uint64(len(originalSession.canonical) - 1)} {
+		var denied bytes.Buffer
+		fragment, err := reader.ReadStaged(bounded, lease, "identity/session", maximum, &denied)
+		if err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || denied.Len() != 0 {
+			t.Fatal("staged session reader admitted a zero or too-tight byte ceiling", err)
+		}
+	}
+	var wrongProjection bytes.Buffer
+	if fragment, err := reader.ReadStaged(bounded, lease, "identity/i18n", uint64(len(originalSession.canonical)), &wrongProjection); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || wrongProjection.Len() != 0 {
+		t.Fatal("staged session reader treated the locale journal as a staged projection", err)
 	}
 }

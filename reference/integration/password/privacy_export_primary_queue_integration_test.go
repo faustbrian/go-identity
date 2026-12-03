@@ -82,9 +82,19 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 	}
 	owners := []kernel.Contributor{domain, audit, issuer, capabilitypg.NewParticipant(), sessions}
 	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true}
+	var originalSession nativePrivacySessionWitness
 	for _, projection := range intent.Projections {
 		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/i18n" {
 			owners = append(owners, prepareNativePrivacyLocaleJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID))
+			continue
+		}
+		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/session" {
+			sessionExport, err := sessionpg.NewSessionPrivacyExportContributor(config.Session)
+			if err != nil {
+				t.Fatal("configure the real staged session owner", err)
+			}
+			owners = append(owners, sessionExport)
+			originalSession = captureNativePrivacySessionWitness(t, ctx, pool, intent)
 			continue
 		}
 		if projection.ContributorID == staged.owner {
@@ -201,12 +211,11 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	if repeated, err := service.Request(ctx, request); err != nil || repeated != queued {
 		t.Fatal("exact replay changed the queued export", err)
 	}
-	readEffects(1, 1, 2, 2)
+	wantFragments := 2
 	if profile == nativePrivacyLocaleJournalProfile {
-		t.Run("worker returns the captured locale after a newer preference", func(t *testing.T) {
-			proveNativePrivacyLocaleJournal(t, ctx, pool, key, intent, queued.ExportID, registry)
-		})
+		wantFragments = 4
 	}
+	readEffects(1, 1, wantFragments, 2)
 	if profile == nativePrivacyDownloadIssueProfile {
 		admission, err := native.RecoverPrivacyExport(ctx, intent)
 		if err != nil || admission.PrivacyExport == nil || admission.PrivacyExport.Snapshot.ExportID != queued.ExportID {
@@ -221,7 +230,12 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	if stale, err := service.Recover(ctx, query); err == nil || stale.ExportID != "" {
 		t.Fatal("revoked native session recovered export metadata")
 	}
-	readEffects(1, 1, 2, 2)
+	readEffects(1, 1, wantFragments, 2)
+	if profile == nativePrivacyLocaleJournalProfile {
+		t.Run("worker retains original locale and session fragments after current changes", func(t *testing.T) {
+			proveNativePrivacyLocaleJournal(t, ctx, pool, key, intent, queued.ExportID, registry, originalSession)
+		})
+	}
 	switch profile {
 	case nativePrivacyWorkerRaceProfile:
 		proveNativePrivacyWorkerLease(t, ctx, pool, key, intent, queued.ExportID)
