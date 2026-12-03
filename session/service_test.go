@@ -24,7 +24,7 @@ type validationClock func() time.Time
 
 func (f validationClock) Now() time.Time { return f() }
 
-func validationFixture(t *testing.T) (*session.SessionService, session.GetRequest, *mutableIssueClock, *session.SessionObservation, session.ServiceConfig, observedSession) {
+func validationFixture(t testing.TB) (*session.SessionService, session.GetRequest, *mutableIssueClock, *session.SessionObservation, session.ServiceConfig, observedSession) {
 	t.Helper()
 	spec := sessionSpec(t)
 	clock := &mutableIssueClock{now: spec.IssuedAt.Add(time.Second)}

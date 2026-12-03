@@ -1,5 +1,36 @@
 # Session
 
+## Signed and encrypted stateless compatibility sessions
+
+Select `NewStatelessSessionCodec` only for read-only compatibility endpoints
+that accept a bounded offline credential. Use a distinct host-only cookie
+name and dedicated Ed25519 signing and AES-256 envelope wrapping keys. The
+issuer calls `IssueCookie` with the original browser credential; it performs a
+fresh primary session read and exports a redacted `StatelessSessionCookie` for
+explicit `HeaderValue` delivery. Browser-only choices stay non-persistent.
+Persistent cookie attributes and the signed expiry are bounded by the
+original idle and absolute limits and by the configured maximum (15 minutes
+at most). Reading does not record activity or renew expiry.
+
+A verifier needs no primary reader or private signing key. Pass all values
+with the configured name to `Verify`, the trusted routed tenant, and a
+bounded lookup over preloaded local snapshots. The cookie binds issuer,
+environment, audience, tenant, subject, session and family, along with a
+commitment to every applicable authority scope and version. Missing, changed
+or mismatched local entries deny. Rotate keys by selecting a new key ID and
+retaining only the old uncompromised pairs for the intended overlap; remove
+compromised pairs immediately and never reassign their IDs. Advance local
+global/user snapshots to invalidate older credentials off the request path.
+A verifier that has not received a change cannot infer it; its remaining
+exposure is bounded by the original expiry, not a 20-second evidence window.
+
+The compatibility view is not `GetResult` or a current-authorization lease.
+It cannot enforce live bans, impersonation, immediate revocation, account
+switching, or shared-issuer freshness. Keep those routes on current authority;
+do not make this cookie a fallback for them. The codec does not enable any
+Reference route. The consuming HTTP application owns opt-in route selection,
+origin/CSRF checks when delivering the cookie, and request classification.
+
 ## Origin-bound transfer preparation
 
 Select an exact HTTPS origin, service audience and delivery mode with
