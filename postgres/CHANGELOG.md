@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose the exact leased staged-fragment read to trusted export processors.
+  Retain older wrapping keys across rotation and stage privately; reading does
+  not extend the worker lease or make an archive downloadable.
+
 - Cancel an exact retained privacy-export incarnation in its existing audited
   transaction. Deny downloads and schedule every retained object without
   touching storage or falsely reporting erasure; the optional migration bounds

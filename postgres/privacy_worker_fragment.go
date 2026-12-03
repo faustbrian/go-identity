@@ -2,12 +2,69 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
 )
+
+// PrivacyExportWorkerFragmentReaderConfig supplies the local wrapping keyring
+// used at admission, including keys retained for older admitted jobs.
+type PrivacyExportWorkerFragmentReaderConfig struct {
+	WrappingKeyReference string
+	WrappingKeys         map[string][]byte
+}
+
+func (PrivacyExportWorkerFragmentReaderConfig) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.PrivacyExportWorkerFragmentReaderConfig(redacted)")
+}
+
+func (PrivacyExportWorkerFragmentReaderConfig) MarshalJSON() ([]byte, error) {
+	return nil, invalidPrivacyWorkerInput()
+}
+
+// PrivacyExportWorkerFragmentReader reproduces staged cuts for a trusted
+// processor. It owns a frozen keyring and borrows the primary worker store.
+// It cannot select jobs, reproduce journals, or publish artifacts.
+type PrivacyExportWorkerFragmentReader struct {
+	store  *PrivacyExportWorkerStore
+	cipher *privacyExportFragmentCipher
+}
+
+// NewPrivacyExportWorkerFragmentReader copies the wrapping keys without opening
+// a database transaction. Construction does not prove a lease or job exists.
+func NewPrivacyExportWorkerFragmentReader(store *PrivacyExportWorkerStore, config PrivacyExportWorkerFragmentReaderConfig) (*PrivacyExportWorkerFragmentReader, error) {
+	if store == nil || store.pool == nil || store.pool.Raw() == nil {
+		return nil, invalidPrivacyWorkerInput()
+	}
+	cipher, err := newPrivacyExportFragmentCipher(config.WrappingKeyReference, config.WrappingKeys)
+	if err != nil {
+		return nil, err
+	}
+	return &PrivacyExportWorkerFragmentReader{store: store, cipher: cipher}, nil
+}
+
+func (PrivacyExportWorkerFragmentReader) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.PrivacyExportWorkerFragmentReader(redacted)")
+}
+
+func (PrivacyExportWorkerFragmentReader) MarshalJSON() ([]byte, error) {
+	return nil, invalidPrivacyWorkerInput()
+}
+
+// ReadStaged copies one exact original contributor into caller-owned private
+// staging. The sink must be bounded and local, not a public stream or blocking
+// external I/O, because the primary user and job are locked during the read.
+// Discard all staged bytes on any error, even one after a successful Write.
+// Success verifies this retained cut, not publication or download authority.
+func (r *PrivacyExportWorkerFragmentReader) ReadStaged(ctx context.Context, lease PrivacyExportWorkerLease, owner string, maximumBytes uint64, sink io.Writer) (identity.PrivacyExportFragmentV1, error) {
+	if r == nil {
+		return identity.PrivacyExportFragmentV1{}, invalidPrivacyWorkerInput()
+	}
+	return r.store.readStagedFragment(ctx, lease, owner, r.cipher, maximumBytes, sink)
+}
 
 // readStagedFragment reopens one exact retained contributor while the primary
 // user and job locks protect its current authority. The trusted caller owns

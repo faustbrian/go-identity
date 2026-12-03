@@ -2430,11 +2430,13 @@ never resets the initial job deadline. An expired running claim requires
 reconciliation, not another claim or a heartbeat. The lease is not permission
 to publish an artifact; a later effect must recheck primary authority.
 
-The private staged-fragment read rechecks the exact lease against the primary
-job and original journal, retaining the user and job locks for bounded local
-staging only. It rejects expired custody, changed authority, wrong cuts and
-oversized or invalid bytes. Private output is discarded on any error; this
-read does not renew the lease or expose a download.
+Construct `NewPrivacyExportWorkerFragmentReader` with the worker store and the
+local wrapping keyring used at admission, including retained key versions.
+`ReadStaged` rechecks the exact lease against the primary job and original
+journal, retaining the user and job locks for bounded private local staging
+only. It rejects expired custody, changed authority, journal cuts, and
+oversized or invalid bytes. The processor must discard all private output on
+any error. The read does not renew the lease or expose a download.
 
 After the optional `PrivacyExportObjectMigrationSource` is installed,
 `ReserveObject` records the original private opaque reference under the exact

@@ -453,6 +453,18 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		reservation := provePrivacyObjectReservation(t, ctx, pool, store, lease)
 		wantStatus.ObjectState = "staging"
 		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
+		retainedKey := bytes.Repeat([]byte{86}, 32)
+		reader, err := NewPrivacyExportWorkerFragmentReader(store, PrivacyExportWorkerFragmentReaderConfig{
+			WrappingKeyReference: "rotated-fixture",
+			WrappingKeys: map[string][]byte{
+				"rotated-fixture":    bytes.Repeat([]byte{87}, 32),
+				"identifier-fixture": retainedKey,
+			},
+		})
+		if err != nil {
+			t.Fatal("configure worker reader with retained admission key", err)
+		}
+		clear(retainedKey) // The configured worker owns its own copy of this key.
 		fragments := make(map[string]identity.PrivacyExportFragmentV1)
 		payloads := make(map[string][]byte)
 		for owner, expected := range map[string]string{
@@ -462,7 +474,7 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			"identity/phone": `[{"identifier_id":"phone-fixture","kind":"phone","value":"+15550001111","verified":false,"primary":false}]`,
 		} {
 			var content bytes.Buffer
-			fragment, err := store.readStagedFragment(ctx, lease, owner, cipher, c.MaximumBytes, &content)
+			fragment, err := reader.ReadStaged(ctx, lease, owner, c.MaximumBytes, &content)
 			if err != nil || content.String() != expected || fragment.ContentDigest != sha256.Sum256([]byte(expected)) || fragment.ObservedCheckpoint.Position != 9 {
 				t.Fatal("leased worker did not reopen the scoped original bytes", owner, err)
 			}
@@ -474,7 +486,7 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer
-			if fragment, err := store.readStagedFragment(ctx, selected, owner, cipher, remaining, &content); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || content.Len() != 0 {
+			if fragment, err := reader.ReadStaged(ctx, selected, owner, remaining, &content); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || content.Len() != 0 {
 				t.Fatal("ineligible worker received fragment evidence or data", err)
 			}
 		}
@@ -483,6 +495,17 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		assertDenied(wrong, "identity/email", c.MaximumBytes)
 		assertDenied(lease, "authorization", c.MaximumBytes) // Journal, never stage fallback.
 		assertDenied(lease, "identity/email", 2)
+		withoutRetainedKey, err := NewPrivacyExportWorkerFragmentReader(store, PrivacyExportWorkerFragmentReaderConfig{
+			WrappingKeyReference: "rotated-fixture",
+			WrappingKeys:         map[string][]byte{"rotated-fixture": bytes.Repeat([]byte{87}, 32)},
+		})
+		if err != nil {
+			t.Fatal("configure worker reader without historical key", err)
+		}
+		var unavailable bytes.Buffer
+		if fragment, err := withoutRetainedKey.ReadStaged(ctx, lease, "identity/email", c.MaximumBytes, &unavailable); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || unavailable.Len() != 0 {
+			t.Fatal("reader exposed content without the retained admission key", err)
+		}
 		expired := lease
 		if err := pool.Raw().QueryRow(ctx, `UPDATE identity.privacy_export_jobs SET worker_lease_until=requested_at+interval '1 microsecond'
  WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3 RETURNING worker_lease_until`, string(job.TenantID), string(job.UserID), string(job.ExportID)).Scan(&expired.value.LeaseUntil); err != nil {
