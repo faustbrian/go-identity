@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use a separate privileged counter scope for proof generation from an
+  authenticated transfer source. This does not select transfer consumption.
+
 - Give native organization directory import its own privileged counter
   admission, distinct from ordinary organization creation.
 
