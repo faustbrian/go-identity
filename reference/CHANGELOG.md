@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to fresh browser-slot recovery. After a lost enrollment response,
+  restore only the original cookie in its original native-assigned slot.
+
 - Expose explicitly selected HTTPS account enrollment. Two real password
   sessions can enroll and switch using their delivered original slot cookies,
   without native application calls or a replaced session.

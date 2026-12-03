@@ -95,6 +95,25 @@ func (s *accountSelectionHTTPState) enrollment(network identityhttp.NetworkConfi
 	return op, nil
 }
 
+func (s *accountSelectionHTTPState) rebind(network identityhttp.NetworkConfig, native *sessionpg.AccountSetExecutor, ordinary session.CookiePolicy) (identityhttp.OperationDescriptor, error) {
+	if native == nil {
+		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	op, err := sessionhttp.NewAccountSetRebindOperation(sessionhttp.AccountSetRebindConfig{Network: network, Origin: s.origin, Audience: s.audience,
+		BootstrapKey: s.key, SessionCookie: ordinary, Rate: s.rate, Now: s.now, MaximumDuration: s.duration,
+		ReadMember: func(ctx context.Context, in sessionhttp.AccountSetRebindInput) (sessionhttp.AccountSetRebindResult, error) {
+			out, err := native.ReadMemberCustody(ctx,
+				sessionpg.AccountSetBrowser{Scope: in.Scope, Credential: in.Credential, Network: in.Network}, in.SessionID,
+				sessionpg.AccountSetMemberRequest{Session: in.Original, CSRF: in.CSRF})
+			return sessionhttp.AccountSetRebindResult{Set: out.Set, Session: out.Session, Slot: out.Slot,
+				ExpiresAt: out.ExpiresAt, AdmissionExpiresAt: out.AdmissionExpiresAt}, err
+		}})
+	if err != nil {
+		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	return op, nil
+}
+
 func (s *accountSelectionHTTPState) readSelection(native *sessionpg.AccountSetExecutor) sessionhttp.GetAccountSetSelection {
 	return sessionhttp.GetAccountSetSelection{Origin: s.origin, Audience: s.audience, BootstrapKey: s.key,
 		ReadContainer: func(ctx context.Context, scope session.SessionSetScope, credential session.SessionSetCredential) (session.SessionSet, time.Time, error) {

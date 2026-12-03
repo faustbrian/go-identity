@@ -2014,6 +2014,13 @@ END $$`); err != nil {
 	if enrollmentSelected {
 		wantOperations++
 	}
+	rebindSelected := c.HTTPSession != nil && c.HTTPSession.AccountRebind
+	if seen["identity.session.container-rebind"] != rebindSelected {
+		t.Fatal("account-set rebind OpenAPI selection differs from configured HTTP")
+	}
+	if rebindSelected {
+		wantOperations++
+	}
 	for _, operation := range []string{"identity.session.transfer-generate", "identity.session.transfer-consume"} {
 		if seen[operation] != extensions.sessionTransfer {
 			t.Fatal("transfer OpenAPI selection differs from configured HTTP", operation)

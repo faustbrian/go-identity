@@ -50,6 +50,9 @@ type HTTPSessionConfiguration struct {
 	// AccountEnrollment selects the original password-cookie enrollment route.
 	// It requires the complete account-selected session profile.
 	AccountEnrollment bool
+	// AccountRebind enables fresh original-slot recovery after a lost response.
+	// It requires AccountEnrollment; historical receipts are not accepted.
+	AccountRebind bool
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -82,6 +85,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
 	if h.AccountEnrollment && !h.AccountSessions {
+		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	if h.AccountRebind && !h.AccountEnrollment {
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
@@ -295,6 +301,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 				return nil, err
 			}
 			ops = append(ops, enroll)
+		}
+		if h.config.AccountRebind {
+			rebind, err := h.accountSelection.rebind(network, owner.accountSets, owner.config.Cookie)
+			if err != nil {
+				return nil, err
+			}
+			ops = append(ops, rebind)
 		}
 	}
 	for i := range ops {

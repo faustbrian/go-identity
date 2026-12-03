@@ -48,6 +48,15 @@ original caller alongside the second ordinary session and its synchronizer.
 Enroll the current ordinary cookie before another sign-in replaces it. Only a
 fresh committed enrollment delivers a slot cookie; retry never redelivers it.
 
+Set `HTTPSession.AccountRebind` with `AccountEnrollment` to recover an original
+slot after a lost response. Retry enrollment with the same key to observe the
+original command outcome without a cookie. If it committed, send the original
+container marker, still-held ordinary session cookie and its matching stored
+synchronizer to `POST /v1/session/container/rebind` with only `sessionID` in
+the body. This fresh check needs no receipt or key. It restores only the same
+original session in its assigned slot without changing the active account or
+renewing the session or container deadlines.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

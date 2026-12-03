@@ -67,6 +67,7 @@ func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration
 	c.HTTPSession.AccountSelection = true
 	c.HTTPSession.AccountSessions = true
 	c.HTTPSession.AccountEnrollment = true
+	c.HTTPSession.AccountRebind = true
 }
 
 func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) (sessionpg.AccountSetBrowser, *http.Cookie) {
@@ -161,6 +162,7 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	httpSession.AccountSelection = false
 	httpSession.AccountSessions = false
 	httpSession.AccountEnrollment = false
+	httpSession.AccountRebind = false
 	c.HTTPSession = &httpSession
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
@@ -193,7 +195,8 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 		t.Fatal("retaining the migration activated the disabled native owner", err)
 	}
 	doc := string(server.OpenAPI().JSON())
-	if strings.Contains(doc, "__Host-identity-account-set") || strings.Contains(doc, "/v1/session/select-active") || strings.Contains(doc, "/v1/session/container/enroll") {
+	if strings.Contains(doc, "__Host-identity-account-set") || strings.Contains(doc, "/v1/session/select-active") ||
+		strings.Contains(doc, "/v1/session/container/enroll") || strings.Contains(doc, "/v1/session/container/rebind") {
 		t.Fatal("retained account-set history advertised a disabled bootstrap cookie")
 	}
 }
