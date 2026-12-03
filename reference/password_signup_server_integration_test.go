@@ -343,6 +343,7 @@ type signupGraphExtensions struct {
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionRefresh              bool
 	sessionTransfer             bool
+	sessionAccountSets          bool
 	oauthDevice                 bool
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
@@ -624,6 +625,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionTransfer {
 		selectedAuthorization = referenceSessionTransferPolicy{}
+	}
+	if extensions.sessionAccountSets {
+		selectedAuthorization = referenceAccountSetPolicy{}
 	}
 	var adminSessionListPolicy *referenceAdminSessionListPolicy
 	if extensions.adminSessionListHTTP {
@@ -918,6 +922,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionTransfer {
 		configureReferenceSessionTransfer(t, &c)
+	}
+	if extensions.sessionAccountSets {
+		configureReferenceAccountSets(t, &c, origin)
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -3550,6 +3557,19 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionListHTTP {
 		proveReferenceAdminSessionListHTTP(t, ctx, f, features, workers, c, adminSessionListPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.sessionAccountSets {
+		if ready := server.Readiness(ctx); !ready.Ready {
+			t.Fatal("selected account-set history is not ready", ready.Failures)
+		}
+		executor, err := features.SessionAccountSets()
+		if err != nil {
+			t.Fatal("selected native account-set owner unavailable", err)
+		}
+		browser := newReferenceAccountSetBrowser(t, origin, c.Session.Native.Validation.Audience)
+		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, features, workers, client, network.URL, origin, messages)
+		proveReferenceAccountSetOptOut(t, ctx, stores, executor, browser, c, deps, config, workerConfigs)
 		return
 	}
 	if extensions.adminSessionRevokeHTTP {

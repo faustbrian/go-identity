@@ -1,5 +1,20 @@
 # Identity reference composition
 
+## Opt-in native browser account sets
+
+Select `Session.AccountSetHistory` to install the native membership and effect
+tables. Set `Session.AccountSets` with one exact configured HTTPS password
+origin, independent container digest keys, an absolute container lifetime and
+the maximum retained accounts. Reference reuses the selected password-session
+reader, CSRF keys, request keys, policy, counters and PostgreSQL pool.
+
+After initialization, `FeatureSet.SessionAccountSets()` exposes guarded native
+`Enroll` and `SelectActive` calls. They do not mount an HTTP switch route or
+replace ordinary password cookies. Each original session keeps its own
+authority and lifetime. Keep `AccountSetHistory` selected when disabling
+`AccountSets` on an existing database; retaining history does not activate the
+port. Handles retained across graph shutdown deny further calls.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

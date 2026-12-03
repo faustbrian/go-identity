@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to guarded native account enrollment and switching for the ordinary
+  HTTPS password profile, independently of HTTP routes and retained history.
+
 - Opt the verified password-browser graph into session transfer between two
   HTTPS origins on the same tenant. Install the selected PostgreSQL transfer
   history, then open a target flow, generate once, redeem once, and read the

@@ -1,0 +1,335 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/netip"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+func TestReferencePostgresNativeAccountSet(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionAccountSets: true})
+}
+
+type referenceAccountSetPolicy struct{ referenceRegistrationPolicy }
+
+func (p referenceAccountSetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	r := c.Request
+	if string(r.Tenant) == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID != "" {
+		switch r.Action {
+		case "identity.session.container-enroll", "identity.session.select-active", "identity.session.container-enroll.recover", "identity.session.select-active.recover":
+			if r.Resource.Type == "identity.user" && r.Resource.ID != "" || r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		}
+	}
+	return p.referenceRegistrationPolicy.Decide(ctx, c)
+}
+
+func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	maximum, err := session.NewMaximumSessionsPolicy(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := session.NewDigestKey(31, []byte("reference-fixture-container-key-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Session.AccountSetHistory = true
+	c.Session.AccountSets = &reference.SessionAccountSetConfiguration{Origin: identityhttp.Origin(origin), ContainerLifetime: time.Hour, ContainerKeys: []session.DigestKey{key}, MaximumSessions: maximum}
+}
+
+func newReferenceAccountSetBrowser(t *testing.T, origin, audience string) sessionpg.AccountSetBrowser {
+	t.Helper()
+	id, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := session.NewSessionSetCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sessionpg.AccountSetBrowser{Scope: session.SessionSetScope{ContainerID: string(id), TenantID: otpTenant, Origin: origin, Audience: audience},
+		Credential: credential, Network: netip.MustParseAddr("192.0.2.129")}
+}
+
+func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled reference.StoreSet, retained reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
+	t.Helper()
+	if err := enabled.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var unavailable identity.UnavailableError
+	if _, err := retained.Enroll(ctx, sessionpg.EnrollAccountSetRequest{Browser: browser}); !errors.As(err, &unavailable) {
+		t.Fatal("existing account-set handle survived graph closure", err)
+	}
+	disabled := *c.Session
+	disabled.AccountSets = nil
+	c.Session = &disabled
+	stores, err := reference.ComposeStores(c, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stores.Close(ctx)
+	providers, err := reference.ComposeProviders(stores)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := reference.ComposeWorkers(stores, providers, workers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := reference.ComposeFeatures(stores, providers, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := reference.NewServer(config, deps, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := features.Initialize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ready := server.Readiness(ctx); !ready.Ready {
+		t.Fatal("disabling account sets lost readiness on populated retained history", ready.Failures)
+	}
+	if selected, err := features.SessionAccountSets(); selected != nil || !errors.As(err, &unavailable) {
+		t.Fatal("retaining the migration activated the disabled native owner", err)
+	}
+}
+
+// proveReferenceAccountSetGenuineSessions consumes the existing HTTPS signup
+// graph and its ordinary password/session owners. The caller composes the selected
+// graph policy and supplies a fresh server-selected browser container;
+// this helper neither installs an HTTP switch route nor invents authentication.
+func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
+	t.Helper()
+	if executor == nil || client == nil || !strings.HasPrefix(base, "https://") || browser.Scope.Origin != origin || browser.Scope.TenantID != otpTenant {
+		t.Fatal("genuine account sets require the configured HTTPS tenant and native owner")
+	}
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal("ordinary session owner unavailable", err)
+	}
+	transport := *client
+	transport.Jar = nil
+	transport.Timeout = 5 * time.Second
+	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	first := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "m38-account-set-first")
+	second := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "m38-account-set-second")
+	if first.user == second.user || first.sessionID == second.sessionID || first.csrf == second.csrf {
+		t.Fatal("account switching requires two distinct genuine users and sessions")
+	}
+	member := func(human organizationTestHuman) sessionpg.AccountSetMemberRequest {
+		t.Helper()
+		if len(human.cookies) != 1 {
+			t.Fatal("original ordinary browser cookie absent")
+		}
+		token, err := session.ParseToken(human.cookies[0].Value)
+		if err != nil {
+			t.Fatal("original browser credential invalid")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal("original ordinary cookie custody invalid")
+		}
+		csrf, err := session.ParseCSRFToken(human.csrf)
+		if err != nil {
+			t.Fatal("original browser synchronizer absent")
+		}
+		return sessionpg.AccountSetMemberRequest{Session: session.GetRequest{TenantID: otpTenant, Credential: credential}, CSRF: csrf}
+	}
+	firstMember, secondMember := member(first), member(second)
+	readNative := func(request sessionpg.AccountSetMemberRequest) session.Session {
+		t.Helper()
+		result, err := sessions.Get(ctx, request.Session)
+		if err != nil || result.ValidateAt(time.Now()) != nil {
+			t.Fatal("original genuine session no longer admitted", err)
+		}
+		return result.Session
+	}
+	originalFirst, originalSecond := readNative(firstMember), readNative(secondMember)
+	firstSpec, err := originalFirst.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSpec, err := originalSecond.Bindings()
+	if err != nil || firstSpec.TenantID != otpTenant || secondSpec.TenantID != otpTenant || firstSpec.UserID != first.user || secondSpec.UserID != second.user || firstSpec.FamilyID == secondSpec.FamilyID || firstSpec.Audience != browser.Scope.Audience || secondSpec.Audience != browser.Scope.Audience {
+		t.Fatal("genuine originals lost independent same-tenant identity, family or audience")
+	}
+	assertOriginals := func() {
+		t.Helper()
+		for _, original := range []struct {
+			request sessionpg.AccountSetMemberRequest
+			session session.Session
+		}{{firstMember, originalFirst}, {secondMember, originalSecond}} {
+			current := readNative(original.request)
+			now := time.Now()
+			before, beforeErr := original.session.Lifetime(now)
+			after, afterErr := current.Lifetime(now)
+			if !reflect.DeepEqual(current, original.session) || beforeErr != nil || afterErr != nil || !after.ExpiresAt.Equal(before.ExpiresAt) || !after.AbsoluteExpiresAt.Equal(before.AbsoluteExpiresAt) {
+				t.Fatal("account-set mutation changed original user/session/family, synchronizer, authority or deadlines")
+			}
+		}
+	}
+	key := func(label string) identity.IdempotencyKey {
+		t.Helper()
+		value, err := identity.NewIdempotencyKey([]byte("m38-reference-account-set-" + label))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	assertCommit := func(out sessionpg.AccountSetResult, before, after uint64) {
+		t.Helper()
+		if out.Replayed || out.Receipt.Outcome != identity.CommitOutcomeCommitted || out.Receipt.Feature == nil || out.Receipt.Feature.BeforeVersion != before || out.Receipt.Feature.AfterVersion != after {
+			t.Fatal("account-set command lost its exact committed CAS transition")
+		}
+	}
+	enrolled, err := executor.Enroll(ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Joining: firstMember, IdempotencyKey: key("enroll-first")})
+	if err != nil {
+		t.Fatal("first original enrollment failed", err)
+	}
+	assertCommit(enrolled, 0, 1)
+	initial, err := enrolled.Set.Bindings()
+	wantMembers := []session.SessionSetMember{{SessionID: firstSpec.SessionID, FamilyID: firstSpec.FamilyID, UserID: firstSpec.UserID, Slot: 1}}
+	if err != nil || initial.Scope() != browser.Scope || initial.Version != 1 || initial.ActiveSessionID != firstSpec.SessionID || !reflect.DeepEqual(initial.Members, wantMembers) || !reflect.DeepEqual(enrolled.Session, originalFirst) || enrolled.ExpiresAt.IsZero() {
+		t.Fatal("first enrollment replaced original session custody or locator")
+	}
+	appended, err := executor.Enroll(ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Current: firstMember, Joining: secondMember, ExpectedSetVersion: 1, IdempotencyKey: key("enroll-second")})
+	if err != nil {
+		t.Fatal("second genuine account enrollment failed", err)
+	}
+	assertCommit(appended, 1, 2)
+	joined, err := appended.Set.Bindings()
+	wantMembers = append(wantMembers, session.SessionSetMember{SessionID: secondSpec.SessionID, FamilyID: secondSpec.FamilyID, UserID: secondSpec.UserID, Slot: 2})
+	if err != nil || joined.Scope() != browser.Scope || joined.Version != 2 || joined.ActiveSessionID != firstSpec.SessionID || !reflect.DeepEqual(joined.Members, wantMembers) || !reflect.DeepEqual(appended.Session, originalSecond) || !appended.ExpiresAt.Equal(enrolled.ExpiresAt) {
+		t.Fatal("second enrollment changed active original, existing member or container deadline")
+	}
+	choose := sessionpg.SelectAccountSetRequest{Browser: browser, Current: firstMember, Target: secondMember, Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: secondSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("select-second")}}
+	for _, currentCSRF := range []bool{true, false} {
+		bad := choose
+		if currentCSRF {
+			bad.Current.CSRF = secondMember.CSRF
+		} else {
+			bad.Target.CSRF = firstMember.CSRF
+		}
+		out, err := executor.SelectActive(ctx, bad)
+		if !errors.Is(err, session.ErrSessionSetForbidden) || out.Receipt.Outcome == identity.CommitOutcomeCommitted || out.Set != (session.SessionSet{}) || out.Session != (session.Session{}) || !out.ExpiresAt.IsZero() {
+			t.Fatal("foreign current/target synchronizer admitted selection or disclosed a result")
+		}
+		assertOriginals()
+	}
+	stale := choose
+	stale.Selection.ExpectedSetVersion = 1
+	stale.Selection.IdempotencyKey = key("stale-selection")
+	if out, err := executor.SelectActive(ctx, stale); !errors.Is(err, session.ErrSessionSetConflict) || out.Receipt.Outcome == identity.CommitOutcomeCommitted || out.Set != (session.SessionSet{}) || out.Session != (session.Session{}) {
+		t.Fatal("stale expected set version did not deny without a selection")
+	}
+	selected, err := executor.SelectActive(ctx, choose)
+	if err != nil {
+		t.Fatal("exact genuine target selection failed", err)
+	}
+	assertCommit(selected, 2, 3)
+	active, err := selected.Set.Bindings()
+	if err != nil || active.Scope() != browser.Scope || active.Version != 3 || active.ActiveSessionID != secondSpec.SessionID || !reflect.DeepEqual(active.Members, wantMembers) || !reflect.DeepEqual(selected.Session, originalSecond) || !selected.ExpiresAt.Equal(enrolled.ExpiresAt) {
+		t.Fatal("selection changed members, returned another target or renewed the container")
+	}
+	replayed, err := executor.SelectActive(ctx, choose)
+	if err != nil || !replayed.Replayed || !reflect.DeepEqual(replayed.Receipt, selected.Receipt) || replayed.Set != (session.SessionSet{}) || replayed.Session != (session.Session{}) || !replayed.ExpiresAt.IsZero() {
+		t.Fatal("same-key retry changed the receipt or redelivered session/container material", err)
+	}
+	noOp := sessionpg.SelectAccountSetRequest{Browser: browser, Current: secondMember, Target: secondMember, Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: secondSpec.SessionID, ExpectedSetVersion: 3, IdempotencyKey: key("confirm-cas-after-retry")}}
+	unchanged, err := executor.SelectActive(ctx, noOp)
+	if err != nil {
+		t.Fatal("same-key retry changed the durable CAS version", err)
+	}
+	assertCommit(unchanged, 3, 3)
+	confirmed, err := unchanged.Set.Bindings()
+	if err != nil || !reflect.DeepEqual(confirmed, active) || !reflect.DeepEqual(unchanged.Session, originalSecond) || !unchanged.ExpiresAt.Equal(enrolled.ExpiresAt) {
+		t.Fatal("current-account selection changed the exact durable selection or its deadline")
+	}
+	assertOriginals()
+	callOriginal := func(method, path string, human organizationTestHuman, csrf string) (*http.Response, []byte) {
+		t.Helper()
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader("{}")
+		}
+		request, err := http.NewRequestWithContext(ctx, method, base+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Origin", origin)
+			request.Header.Set("X-CSRF-Token", csrf)
+		}
+		for _, cookie := range human.cookies {
+			request.AddCookie(cookie)
+		}
+		response, err := transport.Do(request)
+		if err != nil {
+			t.Fatal("original reference session transport failed", err)
+		}
+		wire, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(wire) > 16384 || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Content-Type-Options") != "nosniff" || response.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("original reference session response lost bounded credential-free custody")
+		}
+		for _, secret := range []string{first.cookies[0].Value, first.csrf, second.cookies[0].Value, second.csrf} {
+			if strings.Contains(string(wire), secret) {
+				t.Fatal("original reference session response disclosed a credential")
+			}
+		}
+		return response, wire
+	}
+	readHTTP := func(human organizationTestHuman, authenticated bool) {
+		t.Helper()
+		response, wire := callOriginal(http.MethodGet, "/v1/session/get", human, "")
+		var got sessionhttp.GetResponse
+		if response.StatusCode != http.StatusOK || len(response.Header.Values("Set-Cookie")) != 0 || json.Unmarshal(wire, &got) != nil || got.Authenticated != authenticated {
+			t.Fatal("original ordinary cookie read lost its actual authentication state")
+		}
+		if authenticated && (got.Principal == nil || got.Principal.TenantID != otpTenant || got.Principal.UserID != human.user || got.Session == nil || got.Session.ID != human.sessionID) || !authenticated && (got.Principal != nil || got.Session != nil) {
+			t.Fatal("original ordinary cookie read disclosed or substituted another identity")
+		}
+	}
+	readHTTP(first, true)
+	readHTTP(second, true)
+	response, _ := callOriginal(http.MethodPost, "/v1/session/signout", second, first.csrf)
+	if response.StatusCode != http.StatusForbidden || len(response.Header.Values("Set-Cookie")) != 0 {
+		t.Fatal("wrong original synchronizer signed out the selected account")
+	}
+	assertOriginals()
+	response, wire := callOriginal(http.MethodPost, "/v1/session/signout", second, second.csrf)
+	var signedOut sessionhttp.SignOutResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signedOut) != nil || !signedOut.SignedOut || signedOut.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Cookies()[0].Name != second.cookies[0].Name || response.Cookies()[0].MaxAge != -1 {
+		t.Fatal("original selected-account signout did not commit and clear only its original cookie")
+	}
+	readHTTP(second, false)
+	readHTTP(first, true)
+	if !reflect.DeepEqual(readNative(firstMember), originalFirst) {
+		t.Fatal("selected-account signout changed the independent first original session")
+	}
+}

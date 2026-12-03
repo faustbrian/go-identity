@@ -42,18 +42,26 @@ type SessionConfiguration struct {
 	// issuance purpose constraint that transfer extends. Retain it when
 	// disabling HTTP transfer; forward migration history is not a feature flag.
 	TransferIssuancePredecessor string
+	// AccountSetHistory retains the optional account-set and effect tables.
+	// Keep it selected after installation even when AccountSets is disabled.
+	AccountSetHistory bool
+	// AccountSets enables the native ordinary-password account-set service.
+	// It requires AccountSetHistory and does not expose any HTTP route.
+	AccountSets *SessionAccountSetConfiguration
 }
 
 type sessionState struct {
-	reader          *session.SessionService
-	cache           *sessionCacheState
-	bearer          *session.SignOutService
-	cookie          *session.CookieSignOutService
-	revoke          *sessionpg.RevokeOneExecutor
-	config          sessionpg.SignOutServiceConfig
-	readerAudience  string
-	refresh         *sessionRefreshState
-	transferHistory *sessionTransferHistory
+	reader           *session.SessionService
+	cache            *sessionCacheState
+	bearer           *session.SignOutService
+	cookie           *session.CookieSignOutService
+	revoke           *sessionpg.RevokeOneExecutor
+	config           sessionpg.SignOutServiceConfig
+	readerAudience   string
+	refresh          *sessionRefreshState
+	transferHistory  *sessionTransferHistory
+	accountSets      *sessionpg.AccountSetExecutor
+	accountSetSchema string
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -209,6 +217,13 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
 	if predecessor := c.Session.TransferIssuancePredecessor; predecessor != "" {
 		state.transferHistory = &sessionTransferHistory{schema: e.Repository.Schema, predecessor: predecessor}
+	}
+	if c.Session.AccountSetHistory {
+		state.accountSetSchema = e.Repository.Schema
+	}
+	state.accountSets, err = composeSessionAccountSets(c, d)
+	if err != nil {
+		return nil, err
 	}
 	if len(c.Session.CSRFKeys) > 0 {
 		var executor *sessionpg.CookieRevokeOneExecutor
