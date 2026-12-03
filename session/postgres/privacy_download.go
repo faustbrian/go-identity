@@ -101,6 +101,24 @@ func (PrivacyDownloadRequest) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+// PrivacyDownloadCurrentRequest selects a job without choosing a publication
+// generation. Its presented proof must still match the exact primary-selected
+// generation and the original fresh browser session.
+type PrivacyDownloadCurrentRequest struct {
+	Source   session.GetRequest
+	Origin   string
+	ExportID identity.PrivacyExportJobID
+	Proof    capability.Proof
+}
+
+func (PrivacyDownloadCurrentRequest) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("postgres.PrivacyDownloadCurrentRequest(redacted)"))
+}
+
+func (PrivacyDownloadCurrentRequest) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
 // PrivacyDownloadResult contains ciphertext only after acknowledged use. The
 // caller owns Ciphertext.Close. Outcome metadata is not a storage locator and
 // cannot reopen the stream. Return no stream or byte count on uncertainty.
@@ -108,6 +126,7 @@ type PrivacyDownloadResult struct {
 	Receipt    identity.CommandResult
 	Ciphertext io.ReadCloser
 	ByteLength uint64
+	plaintext  kernel.PrivacyDownloadPlaintextBinding
 }
 
 func (PrivacyDownloadResult) Format(f fmt.State, _ rune) {
@@ -117,6 +136,23 @@ func (PrivacyDownloadResult) Format(f fmt.State, _ rune) {
 func (PrivacyDownloadResult) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+// PlaintextBinding returns the captured metadata for trusted server-side
+// decryption only after the same acknowledged download that returns ciphertext.
+// Denied, uncertain and zero results have no binding. This is not a new token.
+func (r PrivacyDownloadResult) PlaintextBinding() (kernel.PrivacyDownloadPlaintextBinding, bool) {
+	if !r.plaintext.Snapshot.Valid() || !r.plaintext.Manifest.Valid() || r.plaintext.MaximumBytes == 0 {
+		return kernel.PrivacyDownloadPlaintextBinding{}, false
+	}
+	return r.plaintext, true
+}
+
+type privacyDownloadGenerationMode uint8
+
+const (
+	privacyDownloadRequireGeneration privacyDownloadGenerationMode = iota
+	privacyDownloadResolveCurrent
+)
 
 type privacyDownloadCiphertext struct {
 	reader io.Reader
@@ -153,7 +189,19 @@ func redactPrivacyDownloadStreamError(err error) error {
 // capability with its protected audit, and releases only the retained bounded
 // ciphertext. I/O on the external storage provider never runs in SQL Work.
 // A caller must not retry a command after an uncertain result expecting bytes.
-func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadRequest) (out PrivacyDownloadResult, err error) {
+func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadRequest) (PrivacyDownloadResult, error) {
+	return g.download(ctx, req, privacyDownloadRequireGeneration)
+}
+
+// DownloadCurrent performs the same protected use and audit, sourcing the
+// generation from the authenticated current primary publication rather than
+// from an input field or the proof. A successful result is still ciphertext
+// for a trusted decryptor, never a browser response.
+func (g *PrivacyDownloader) DownloadCurrent(ctx context.Context, req PrivacyDownloadCurrentRequest) (PrivacyDownloadResult, error) {
+	return g.download(ctx, PrivacyDownloadRequest{Source: req.Source, Origin: req.Origin, ExportID: req.ExportID, Proof: req.Proof}, privacyDownloadResolveCurrent)
+}
+
+func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadRequest, mode privacyDownloadGenerationMode) (out PrivacyDownloadResult, err error) {
 	var executing identity.CommandBinding
 	var staged io.ReadCloser
 	defer func() {
@@ -169,7 +217,8 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 		}
 	}()
 	_, exportErr := identity.ParsePrivacyExportJobID(string(req.ExportID))
-	if g == nil || g.source == nil || ctx == nil || req.Origin != g.config.Origin || req.Source.Credential.Kind() != session.CredentialCookie || exportErr != nil || req.PublicationGeneration == 0 {
+	if g == nil || g.source == nil || ctx == nil || req.Origin != g.config.Origin || req.Source.Credential.Kind() != session.CredentialCookie || exportErr != nil ||
+		mode == privacyDownloadRequireGeneration && req.PublicationGeneration == 0 {
 		return out, session.ErrInvalidInput
 	}
 	cfg := g.config
@@ -199,13 +248,23 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 	if err := (&IssueExecutor{authorize: cfg.Authorization, clock: cfg.Source.Validation.Clock}).allow(ctx, caller); err != nil {
 		return out, err
 	}
-	archive, err := kernel.ObservePrivacyDownloadArchive(ctx, g.pool, cfg.EvidenceKeys, kernel.PrivacyExportWorkerJobKey{TenantID: binding.TenantID, UserID: binding.UserID, ExportID: req.ExportID}, req.PublicationGeneration)
+	job := kernel.PrivacyExportWorkerJobKey{TenantID: binding.TenantID, UserID: binding.UserID, ExportID: req.ExportID}
+	generation := req.PublicationGeneration
+	var archive kernel.PrivacyDownloadArchive
+	if mode == privacyDownloadResolveCurrent {
+		archive, generation, err = kernel.ObserveCurrentPrivacyDownloadArchive(ctx, g.pool, cfg.EvidenceKeys, job)
+	} else {
+		archive, err = kernel.ObservePrivacyDownloadArchive(ctx, g.pool, cfg.EvidenceKeys, job, generation)
+	}
 	if err != nil {
 		return out, err
 	}
-	manifest := archive.Manifest()
+	plaintext, ok := archive.PlaintextBinding()
+	if !ok {
+		return out, session.ErrUnavailable
+	}
 	spec, proof, err := cfg.Capabilities.PreparePrivacyExportDownloadConsumptionFromIssued(ctx, g.pool, binding, identity.PrivacyExportDownloadProofSpec{
-		Manifest: manifest, PublicationGeneration: req.PublicationGeneration, SessionID: source.SessionID, SessionVersion: source.Version,
+		Manifest: plaintext.Manifest, PublicationGeneration: generation, SessionID: source.SessionID, SessionVersion: source.Version,
 		Origin: cfg.Origin, Audience: cfg.Audience, Issuer: cfg.Issuer,
 	}, req.Proof)
 	if err != nil {
@@ -241,7 +300,7 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 		return out, err
 	}
 	if out.Receipt.Binding != binding || out.Receipt.Outcome != identity.CommitOutcomeCommitted || out.Receipt.Feature == nil ||
-		out.Receipt.Feature.Operation != op || out.Receipt.Feature.BeforeVersion != req.PublicationGeneration || out.Receipt.Feature.AfterVersion != req.PublicationGeneration || !p.applied {
+		out.Receipt.Feature.Operation != op || out.Receipt.Feature.BeforeVersion != generation || out.Receipt.Feature.AfterVersion != generation || !p.applied {
 		return out, session.ErrUnavailable
 	}
 	now = cfg.Source.Validation.Clock.Now()
@@ -249,7 +308,7 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 		return out, identity.ForbiddenError{}
 	}
 	out.Ciphertext = privacyDownloadCiphertext{reader: io.LimitReader(staged, int64(ciphertext.ByteLength)), closer: staged}
-	out.ByteLength, staged = ciphertext.ByteLength, nil
+	out.ByteLength, out.plaintext, staged = ciphertext.ByteLength, plaintext, nil
 	return out, nil
 }
 

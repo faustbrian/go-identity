@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept a job-only native download request against the current primary
+  generation. Return trusted decryption metadata only after the same one-use
+  capability and protected audit commit; no HTTP route is enabled.
+
 - Spend one privacy download grant in the primary transaction and return the
   exact verified ciphertext only after acknowledgement. Replays, stale
   publications and unknown outcomes never return a stream.
