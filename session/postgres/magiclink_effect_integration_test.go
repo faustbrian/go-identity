@@ -192,19 +192,6 @@ func testNativeMagicLinkSessionEffect(t *testing.T, ctx context.Context, pool *d
 			t.Fatal(err)
 		}
 	}
-	capabilityHistory, err := fs.Glob(identitycapability.Migrations(), "*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range capabilityHistory {
-		contents, err := fs.ReadFile(identitycapability.Migrations(), path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = pool.Raw().Exec(ctx, strings.Split(string(contents), "-- +migrations Down")[0]); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.tenant_authorities(tenant_id,version,enabled) VALUES('magic-effect',1,true);
 INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('magic-effect','recipient','active',1);
 INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES('magic-effect','recipient','magic-email','email','magic@example.test',true,true,1,2,1,clock_timestamp())`); err != nil {

@@ -718,6 +718,16 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 			t.Fatal(e)
 		}
 		complete = append(complete, magicLinkSigninHistory...)
+		transferLinks, e := (TransferMigrationSource{Schema: "session_store", Version: 41}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		complete = append(complete, transferLinks...)
+		mfaSignin, e := (MFASigninMigrationSource{Schema: "session_store", Version: 42}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		complete = append(complete, mfaSignin...)
 		migrate(complete)
 		migrate(complete)
 		var afterIssuances string
@@ -730,10 +740,9 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 		if e = db.QueryRowContext(ctx, `SELECT jsonb_agg(record ORDER BY tenant_id,session_id)::text FROM session_store.sessions`).Scan(&afterMigration); e != nil || afterMigration != beforeMigration {
 			t.Fatal("populated snapshot changed", e)
 		}
-		testNativeIssueIntegration(t, ctx, pool, func(t *testing.T) {
-			migrate(m38GenerationCustodyHistory(t, ctx, complete))
-			installM38CapabilityIssuance(t, ctx, pool)
-		})
+		installNativeCapabilityFixture(t, ctx, pool)
+		migrate(m38GenerationCustodyHistory(t, ctx, complete))
+		testNativeIssueIntegration(t, ctx, pool)
 		t.Run("native session authentication", func(t *testing.T) { testNativeSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session authentication", func(t *testing.T) { testNativeOTPSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session effect", func(t *testing.T) { testNativeOTPSessionEffect(t, ctx, pool) })

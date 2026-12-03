@@ -105,6 +105,10 @@ func testNativeTransferGeneration(t *testing.T, ctx context.Context, pool *datab
 		t.Fatal("proof authenticated a different target")
 	}
 	verifyTransferGenerationHistory(t, ctx, pool, generator, issued.Receipt.Binding, expected, req.TargetFlowID)
+	correlated, err := generator.readTransferOrigin(ctx, source.TenantID, req.TargetFlowID, issued.Proof)
+	if err != nil || correlated.command != origin || correlated.scope != expected || correlated.proof.ProofFingerprint != grant.EnvelopeDigest() {
+		t.Fatal("target origin did not correlate exact committed source and proof", err)
+	}
 
 	// The native caller is recreated to ensure we read the durable original,
 	// not a per-instance map or a cached successful response.
@@ -121,6 +125,9 @@ func testNativeTransferGeneration(t *testing.T, ctx context.Context, pool *datab
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got, err := restarted.readTransferOrigin(ctx, source.TenantID, changed.TargetFlowID, issued.Proof); err == nil || got != (transferOrigin{}) {
+		t.Fatal("the proof's real committed origin authorized a different browser flow", err)
+	}
 	rejected, err := restarted.Generate(ctx, changed)
 	var conflict identity.ConflictError
 	if !errors.As(err, &conflict) || rejected.Proof != (capability.Proof{}) {
@@ -131,6 +138,17 @@ func testNativeTransferGeneration(t *testing.T, ctx context.Context, pool *datab
 		t.Fatal("retry changed the durable proof or protected counter count", proofs, charges, err)
 	}
 	testRecoverInterruptedTransferGeneration(t, ctx, pool, cfg, req, owners.OutputOwner)
+	t.Run("redeems only at original target", func(t *testing.T) {
+		testNativeTransferRedemption(t, ctx, pool, generator, service, fixture, issued.Proof, origin, owners.OutputOwner)
+	})
+	t.Run("late target write failure rolls back", func(t *testing.T) {
+		fresh := newM38TransferGenerationSourceFixture(t, ctx, pool, execution, reader, csrf, makeStrict)
+		testTransferConsumeRollback(t, ctx, pool, generator, fresh)
+	})
+	t.Run("lost target commit acknowledgement recovers metadata", func(t *testing.T) {
+		fresh := newM38TransferGenerationSourceFixture(t, ctx, pool, execution, reader, csrf, makeStrict)
+		testTransferConsumeLostAcknowledgement(t, ctx, pool, generator, fresh)
+	})
 }
 
 type transferOutputBarrier struct {

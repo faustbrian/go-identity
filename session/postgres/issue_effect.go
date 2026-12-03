@@ -64,7 +64,7 @@ func (r *Repository) writeIssuedSession(ctx context.Context, w kernel.Work, b id
 	}
 	// Conflicting family creation cannot revive or overwrite retained authority.
 	// The exact family is checked again after uniqueness waits, under this Work.
-	if s.FamilyVersion == 1 {
+	if s.FamilyVersion == 1 && b.OperationID != session.SessionTransferConsumeAction {
 		created, err := w.Exec(ctx, `INSERT INTO `+r.schema+`.families(tenant_id,family_id,user_id,version,state,issued_at) VALUES($1,$2,$3,1,'active',$4) ON CONFLICT DO NOTHING`, string(s.TenantID), s.FamilyID, string(s.UserID), s.IssuedAt.UTC().Format(storedTimeLayout))
 		if err != nil {
 			return err
@@ -93,6 +93,8 @@ func (r *Repository) writeIssuedSession(ctx context.Context, w kernel.Work, b id
 		digest = passwordSignupIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.magic-link.consume" {
 		digest = magicLinkIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
+	} else if b.OperationID == session.SessionTransferConsumeAction {
+		digest = transferIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.mfa.totp-verify" {
 		digest = mfaTOTPIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.mfa.otp-verify" {

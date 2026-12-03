@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Redeem an exact target-bound transfer proof for one response-only child in
+  the original session family. Commit capability, target flow, child and link
+  together; retries and uncertain acknowledgements never disclose a bearer.
+
 - Add opt-in transfer redemption issuance history. Widen only the named
   validated purpose constraint and validate retained rows in a separate step.
 

@@ -120,20 +120,28 @@ func m38GenerationCustodyHistory(t *testing.T, ctx context.Context, installed []
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(history, items...)
+	history = append(history, items...)
+	issuance, err := (TransferIssuanceMigrationSource{Schema: "session_store", Version: 3001, ValidationVersion: 3002, PreviousConstraint: "session_issuances_purpose_v6"}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(history, issuance...)
 }
 
-// The capability owner's composition fixture installs its filename-rooted SQL
-// directly. Only original one-use/issuance are needed: no delivery, supersession,
-// email targets, capability consumption or legacy consumption store is selected.
-func installM38CapabilityIssuance(t *testing.T, ctx context.Context, pool *database.Pool) {
+// Install the capability module's shared history once for the transfer and
+// magic-link branches of the same disposable database.
+func installNativeCapabilityFixture(t *testing.T, ctx context.Context, pool *database.Pool) {
 	t.Helper()
 	tx, err := pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	for _, name := range []string{"001_identity_one_use.sql", "002_original_issuance.sql"} {
+	history, err := fs.Glob(capabilitypg.Migrations(), "*.sql")
+	if err != nil || len(history) == 0 {
+		t.Fatal("load shared native capability history", err)
+	}
+	for _, name := range history {
 		raw, err := fs.ReadFile(capabilitypg.Migrations(), name)
 		if err != nil {
 			t.Fatal(err)

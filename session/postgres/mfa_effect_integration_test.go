@@ -449,7 +449,8 @@ func (p *mfaSessionFixture) RestoreFeatureAdmission(ctx context.Context, c ident
 
 func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *database.Pool) {
 	t.Helper()
-	// The parent installs directory/authorization/session and factor roots.
+	// The parent installs directory/authorization/session, shared kernel
+	// preparation, issuance purpose history and factor roots.
 	// Append each owned history exactly once; never replay root CREATEs.
 	continuations, err := (mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 3}).Load(ctx)
 	if err != nil {
@@ -478,29 +479,9 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 	if _, err := pool.Raw().Exec(ctx, passkeyHistory[len(passkeyHistory)-1].UpSQL()); err != nil {
 		t.Fatal(err)
 	}
-	preparation, err := (kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 43}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admission, err := (kernel.AdmissionPreparationMigrationSource{Base: fixtureSource(preparation), Version: 44}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, migration := range admission[len(admission)-2:] {
-		if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	protectedPreparation, err := (kernel.CounterPreparationMigrationSource{Base: fixtureSource(admission), Version: 66}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Raw().Exec(ctx, protectedPreparation[len(protectedPreparation)-1].UpSQL()); err != nil {
-		t.Fatal(err)
-	}
 	for _, source := range []interface {
 		Load(context.Context) ([]migrations.Migration, error)
-	}{MFAMigrationSource{Schema: "session_store", Version: 45}, MFASigninMigrationSource{Schema: "session_store", Version: 46}, PasswordMFAMigrationSource{Schema: "session_store", Version: 47}, MFARecoveryMigrationSource{Schema: "session_store", Version: 48}, PasskeyMFAMigrationSource{Schema: "session_store", Version: 67, PreviousConstraint: "session_record_binding_v8"}} {
+	}{MFAMigrationSource{Schema: "session_store", Version: 45}, PasswordMFAMigrationSource{Schema: "session_store", Version: 47}, MFARecoveryMigrationSource{Schema: "session_store", Version: 48}, PasskeyMFAMigrationSource{Schema: "session_store", Version: 67, PreviousConstraint: "session_record_binding_v8"}} {
 		history, err := source.Load(ctx)
 		if err != nil {
 			t.Fatal(err)

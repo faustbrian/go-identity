@@ -226,6 +226,68 @@ ANALYZE transfer_reader_plan.session_transfer_links`); err != nil {
 			}
 		})
 	}
+	t.Run("write at scale", func(t *testing.T) { proveTransferLinkInsertAtScale(t, ctx, conn.Conn()) })
+}
+
+func proveTransferLinkInsertAtScale(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	// LIKE omitted the transfer table's FKs for the read samples. Restore the
+	// exact two FK shapes before measuring write cost on the same corpus.
+	if _, err := conn.Exec(ctx, `ALTER TABLE transfer_reader_plan.session_transfer_links
+ ADD CONSTRAINT measured_child FOREIGN KEY(tenant_id,child_session_id) REFERENCES transfer_reader_plan.sessions(tenant_id,session_id) ON DELETE CASCADE,
+ ADD CONSTRAINT measured_source FOREIGN KEY(tenant_id,source_session_id) REFERENCES transfer_reader_plan.sessions(tenant_id,session_id) ON DELETE CASCADE;
+ INSERT INTO transfer_reader_plan.sessions
+ (tenant_id,session_id,user_id,family_id,version,family_version,state,digest_version,digest,expires_at,record)
+ SELECT tenant_id,'pending-child',user_id,family_id,version,family_version,state,digest_version,
+        sha256(convert_to(tenant_id||':pending-child','UTF8')),expires_at,record||jsonb_build_object('SessionID','pending-child')
+ FROM transfer_reader_plan.sessions WHERE (tenant_id,session_id) IN (('plan-dense','ordinary-000500'),('plan-sparse','ordinary-000005'));
+ ANALYZE transfer_reader_plan.sessions`); err != nil {
+		t.Fatal("populate comparable unlinked same-family children and both existing FK paths", err)
+	}
+	query := transferLinkInsert(pgx.Identifier{"transfer_reader_plan"}.Sanitize())
+	t.Logf("SQL=%s; seven native string bindings, two explicit numeric casts; no predecessor write; one VALUES row, existing link indexes and two exact FK primary-key checks", query)
+	for _, tc := range []struct{ tenant, source string }{{"plan-dense", "ordinary-000500"}, {"plan-sparse", "ordinary-000005"}} {
+		for sample := range 4 {
+			func() {
+				tx, err := conn.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+					defer cancel()
+					if err := tx.Rollback(cleanup); err != nil {
+						t.Error(err)
+					}
+				}()
+				if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'; SET LOCAL lock_timeout='1s'`); err != nil {
+					t.Fatal(err)
+				}
+				var encoded []byte
+				args := []any{tc.tenant, "pending-child", tc.source, "1", "1", "https://transfer.example.test", "service-a"}
+				started := time.Now()
+				if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, args...).Scan(&encoded); err != nil {
+					t.Fatal("measure exact link insert with driver bindings", err)
+				}
+				elapsed := time.Since(started)
+				var parsed []struct {
+					Plan          adminRevokePairQueryPlan
+					ExecutionTime float64 `json:"Execution Time"`
+					Triggers      []struct {
+						Constraint string `json:"Constraint Name"`
+						Calls      int
+					}
+				}
+				if err := json.Unmarshal(encoded, &parsed); err != nil || len(parsed) != 1 || len(parsed[0].Plan.Plans) != 1 ||
+					parsed[0].Plan.Plans[0].ActualRows != 1 || len(parsed[0].Triggers) != 2 || parsed[0].Triggers[0].Calls != 1 || parsed[0].Triggers[1].Calls != 1 {
+					t.Fatalf("expected one inserted row and both exact FK checks: %s (%v)", encoded, err)
+				}
+				if sample != 0 {
+					t.Logf("tenant=%s warm_sample=%d client_explain=%s execution_ms=%g plan=%s", tc.tenant, sample, elapsed, parsed[0].ExecutionTime, encoded)
+				}
+			}()
+		}
+	}
 }
 
 func inspectTransferReaderPointPlan(t *testing.T, root adminRevokePairQueryPlan) []string {

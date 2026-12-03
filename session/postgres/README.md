@@ -29,9 +29,30 @@ proof. A retry of the original request can observe its outcome, never the
 proof. Keep the source cookie and synchronizer on the source origin. Generation
 does not consume the target flow or issue a target session.
 
+## Native transfer redemption
+
+Compose `NewTransferConsumer` with the same generator and the target opener's
+retained pre-auth lookup keys. Install `TransferMigrationSource` and both
+`TransferIssuanceMigrationSource` steps. Call `Consume` with the one-use proof,
+the exact target flow and its cookie, and a stable request key. The selected
+origin and network must come from trusted transport admission. Do not send the
+source browser credential to the target.
+
+Only a newly acknowledged commit returns the child and its bearer. The child
+keeps the original source family and lifetime; it gets no login cookie or new
+freshness. Pass that bearer only to `NewTransferredSessionService` at the
+configured target origin. Matching retries return receipt metadata only.
+
+For a pending or uncertain outcome, retain `TransferConsumeRecovery` in the
+native caller and use `Recover` with a current authenticated decision context
+for the original actor and target action. This remains metadata-only after
+the original credentials expire. The native recovery value is not a browser
+token and cannot be serialized.
+
 `TransferIssuanceMigrationSource` prepares the optional redemption issuance
-history. Use the exact validated purpose constraint from the selected session
-history and two later permanent versions. The first step adds the redemption
+history. Run the other selected issuance-purpose migrations first, including
+`MFASigninMigrationSource` when selected. Pass the resulting validated purpose
+constraint and two later permanent versions. The first step adds the redemption
 purpose without scanning retained rows under its exclusive lock; the second
 validates those rows. This schema does not enable a redemption service.
 

@@ -85,30 +85,38 @@ func (p *transferGenerationPhase) releaseProof() {
 func (p *transferGenerationPhase) declare(r *kernel.ContributorRegistry) error {
 	b, feature := p.binding, kernel.SessionTransferGenerateRegistration()
 	x := p.owner.config.Execution
-	builder, err := audit.NewBuilder(audit.BuilderConfig{})
-	if err != nil {
-		return err
-	}
-	seed, err := builder.Build(audit.RecordInput{
-		OccurredAt: p.issued, Action: b.OperationID, Outcome: audit.OutcomeSucceeded,
-		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "session", ID: b.RecordID},
-		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID},
-		Policy:  audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true},
-		Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": "session", "aggregate.before_version": "0", "aggregate.after_version": "1", "retention.class": "protected"},
-	})
-	if err != nil {
-		return err
-	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, feature.Operation, "session", seed)
+	auditPlan, err := transferAuditPlan(b, feature.Operation, p.issued, x.AuditRetentionVersion)
 	if err != nil {
 		return err
 	}
 	life := transferGenerationLifecycle
 	issuer := p.owner.config.Capabilities.Descriptor()
 	p.plan = kernel.CommandPlan{Contributors: slices.DeleteFunc(r.Descriptors(), func(d kernel.ContributorDescriptor) bool { return d == issuer }), Feature: &feature,
-		SubjectType: "session", CommandCounters: &p.counters, Lifecycle: &life, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, RetentionClass: "protected",
-			RetentionPolicyVersion: x.AuditRetentionVersion, BindingDigest: digest, MaxRecordBytes: 16384, MaxAggregateBytes: 16384}}}
+		SubjectType: "session", CommandCounters: &p.counters, Lifecycle: &life, Audits: []kernel.AuditPlan{auditPlan}}
 	return nil
+}
+
+func transferAuditPlan(b identity.CommandBinding, op identity.FeatureOperation, now time.Time, retention uint64) (kernel.AuditPlan, error) {
+	builder, err := audit.NewBuilder(audit.BuilderConfig{})
+	if err != nil {
+		return kernel.AuditPlan{}, err
+	}
+	seed, err := builder.Build(audit.RecordInput{
+		OccurredAt: now, Action: b.OperationID, Outcome: audit.OutcomeSucceeded,
+		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "session", ID: b.RecordID},
+		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID},
+		Policy:  audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true},
+		Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": "session", "aggregate.before_version": "0", "aggregate.after_version": "1", "retention.class": "protected"},
+	})
+	if err != nil {
+		return kernel.AuditPlan{}, err
+	}
+	digest, err := kernel.FeatureAuditBindingDigest(b, op, "session", seed)
+	if err != nil {
+		return kernel.AuditPlan{}, err
+	}
+	return kernel.AuditPlan{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, RetentionClass: "protected",
+		RetentionPolicyVersion: retention, BindingDigest: digest, MaxRecordBytes: 16384, MaxAggregateBytes: 16384}, nil
 }
 
 func (p *transferGenerationPhase) ValidateFeaturePreparation(c identity.Command, plan kernel.CommandPlan) error {

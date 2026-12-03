@@ -11,26 +11,10 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-// Reuse the populated native password-reader fixture. This tests the real
-// reader and schema, not issuance or proof consumption; the native transfer
-// command must separately prove that it creates this link atomically.
+// Reuse the populated native password-reader fixture and its installed link
+// schema. This tests the real reader, not issuance or proof consumption.
 func testNativeTransferredSessionRead(t *testing.T, ctx context.Context, pool *database.Pool, config SessionServiceConfig, source session.Session, now time.Time) {
 	t.Helper()
-	steps, err := (TransferMigrationSource{Schema: config.Repository.Schema, Version: 90001}).Load(ctx)
-	if err != nil || len(steps) != 1 {
-		t.Fatal("selected transfer history missing", err)
-	}
-	tx, err := pool.Raw().Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, steps[0].UpSQL()); err != nil {
-		t.Fatal("transfer migration failed over populated history", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
 	parent, err := source.Bindings()
 	if err != nil {
 		t.Fatal(err)

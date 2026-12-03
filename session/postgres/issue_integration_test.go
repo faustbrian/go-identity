@@ -41,7 +41,7 @@ func (s *issueProofSource) SignInAuthentication(context.Context, authentication.
 	return s.record, nil
 }
 
-func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *database.Pool, installTransfer func(*testing.T)) {
+func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *database.Pool) {
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('issue','issue-user','active',1);INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES('issue','issue-user','password',1,'identity/password',1,true)`); err != nil {
 		t.Fatal(err)
 	}
@@ -782,7 +782,6 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 				t.Run("native session metadata updates", func(t *testing.T) { testNativeSessionUpdate(t, ctx, pool, ownedConfig, reader, makeIssuedCookie) })
 				testNativeExpiryCleanup(t, ctx, pool, ownedConfig, reader, makeIssuedCookie)
 				t.Run("transfer proof generation", func(t *testing.T) {
-					installTransfer(t)
 					csrfKey, makeStrict := newStrictBrowser(t)
 					testNativeTransferGeneration(t, ctx, pool, ownedConfig, config, reader, csrfKey, makeStrict)
 				})

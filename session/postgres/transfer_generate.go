@@ -83,6 +83,7 @@ func NewTransferGenerator(pool *database.Pool, c TransferGeneratorConfig) (*Tran
 		return nil, err
 	}
 	c.Execution.Coordinator = copyRevokeCoordinatorConfig(x.Coordinator)
+	c.Source.Validation.LookupKeys = append([]session.DigestKey(nil), c.Source.Validation.LookupKeys...)
 	owner := &TransferGenerator{pool: pool, source: source, config: c}
 	if _, _, err := owner.coordinator(&transferGenerationPhase{owner: owner}); err != nil {
 		return nil, err
@@ -322,6 +323,14 @@ func transferTextField(name, value string) identity.FeatureField {
 }
 
 func (g *TransferGenerator) coordinator(p *transferGenerationPhase) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
+	return g.coordinatorWithPolicy(p, g.config.Execution.PolicyVersion)
+}
+
+func (g *TransferGenerator) coordinatorWithPolicy(p *transferGenerationPhase, revision uint64) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
+	return g.transferCoordinator(p, g.config.Capabilities, revision)
+}
+
+func (g *TransferGenerator) transferCoordinator(p kernel.FeatureExecutionContributor, capabilityOwner kernel.Contributor, revision uint64) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
 	x := g.config.Execution
 	domain, err := kernel.NewRepository(g.pool, kernel.Config{MaximumDuration: x.Coordinator.MaximumDuration})
 	if err != nil {
@@ -335,11 +344,11 @@ func (g *TransferGenerator) coordinator(p *transferGenerationPhase) (*kernel.Coo
 	if err != nil {
 		return nil, nil, err
 	}
-	r, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, audit, lifecycle, p, g.config.Counters, g.config.Capabilities})
+	r, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, audit, lifecycle, p, g.config.Counters, capabilityOwner})
 	if err != nil {
 		return nil, nil, err
 	}
-	policy := kernel.CommandQueryPolicy{Authorization: x.Authorization, Clock: x.Clock, PolicyVersion: x.PolicyVersion}
+	policy := kernel.CommandQueryPolicy{Authorization: x.Authorization, Clock: x.Clock, PolicyVersion: revision}
 	x.Coordinator.QueryPolicy, x.Coordinator.AdmissionPolicy = &policy, &policy
 	keys := g.config.RequestKeys
 	keys.Policy = policy
