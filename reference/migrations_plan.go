@@ -151,7 +151,8 @@ func buildMigrationPlan(snapshots []migrationSnapshot, ids []ModuleID) (Migratio
 		pending := native.Steps()
 		last := -1
 		for i, step := range pending {
-			if selected[h.owners[step.Migration().Version()]] {
+			m := step.Migration()
+			if selected[h.owners[m.Version()]] && h.executesInReference(m) {
 				last = i
 			}
 		}
@@ -165,7 +166,7 @@ func buildMigrationPlan(snapshots []migrationSnapshot, ids []ModuleID) (Migratio
 		for _, item := range pending[:last+1] {
 			m := item.Migration()
 			owner := h.owners[m.Version()]
-			if !selected[owner] {
+			if !selected[owner] || !h.executesInReference(m) {
 				return MigrationPlan{}, identity.ConflictError{}
 			}
 			id := strconv.FormatUint(uint64(m.Version()), 10) + "_" + m.Name()
@@ -219,6 +220,9 @@ func migrationSourceDigest(h migrationHistory) [32]byte {
 		d.number(uint64(m.TransactionMode()))
 		d.string(m.Checksum().String())
 		d.string(string(h.owners[m.Version()]))
+		if !h.executesInReference(m) {
+			d.string("native-execution-only-v1")
+		}
 	}
 	guards := make([]migrationGuard, 0, len(h.guards))
 	for _, guard := range h.guards {

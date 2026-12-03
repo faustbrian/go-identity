@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore Reference bootstrap for registration and device sign-in: the
+  transactional capability plan leaves the optional concurrent privacy index
+  to the native runner, while still validating its installed history.
+
 - Preserve a durable local write fence before erasing a reserved export's
   staging or archive names. An erased reservation cannot accept another
   fenced write, and an unclosed or unreadable fence cannot prove absence.

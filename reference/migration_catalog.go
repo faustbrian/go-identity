@@ -28,6 +28,14 @@ type migrationHistory struct {
 	activationBoundary migrations.Version
 }
 
+// Reference's command runner cannot execute this optional concurrent index.
+// Retain the published step in the same history so validation still checks its
+// identity, checksum and dirty state if installed via the capability runner.
+func (h migrationHistory) executesInReference(step migrations.Migration) bool {
+	return !(h.namespace == "identity_capability" && step.Version() == 8 &&
+		step.Name() == "privacy_download_supersession_candidates" && step.TransactionMode() == migrations.TransactionModeNone)
+}
+
 type migrationGuard struct {
 	version     migrations.Version
 	schema      string

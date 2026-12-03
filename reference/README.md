@@ -3377,6 +3377,15 @@ Each native batch commits SQL, its original ledger rows and command attribution
 together. Fresh audit preflight and its whole history share one transaction.
 No migration SQL is copied or executed by a reference-owned runner.
 
+The Reference command requires capability history through version 007. The
+optional concurrent index at capability version 008 is required for native
+privacy-download supersession, not registration or OAuth device bootstrap.
+Install it through the capability migration source and native PostgreSQL
+runner in the same `identity_capability` namespace, only after the Reference
+command is acknowledged. Reference validates an installed version 008 against
+the original checksum and rejects any dirty history. Native installation does
+not create Reference command receipts or settle an unfinished command.
+
 Inspect `result.Result.State()` and the safe typed `MigrationError`; dirty,
 incompatible, locked, pending and unknown are not success. Only `MigrationApplied`
 proves complete current command attribution. `Receipts()` returns a detached

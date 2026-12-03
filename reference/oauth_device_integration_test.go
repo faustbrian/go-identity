@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -188,6 +189,51 @@ func assertReferenceDeviceSuffixPlan(t *testing.T, plan reference.MigrationPlan)
 	if !slices.Equal(versions, []uint64{2, 3}) {
 		t.Fatal("expected only the unapplied consent and device steps", versions)
 	}
+}
+
+func proveReferenceCapabilityNativeSuffix(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
+	t.Helper()
+	modules := []reference.ModuleID{"capability/postgres/identity"}
+	assertCompatible := func(version uint64) {
+		t.Helper()
+		check, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: modules})
+		if err != nil || len(check.Statuses) != 1 || check.Statuses[0].CurrentVersion != version ||
+			check.Statuses[0].RequiredVersion != 7 || check.Statuses[0].Compatibility != reference.MigrationCompatible {
+			t.Fatal("selected capability prefix was not ready at the committed native version", version, err)
+		}
+		plan, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
+		if err != nil || len(plan.Plan.Steps) != 0 {
+			t.Fatal("Reference attempted to apply or remove the separate native capability index", err)
+		}
+	}
+	assertCompatible(7)
+	db := stdlib.OpenDBFromPool(pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, err := backend.ForNamespace("identity_capability")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := migrations.NewFSSource(fixtureMigrationFiles{capabilitypg.Migrations()}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("install immutable native-only index after acknowledged Reference command", err)
+	}
+	var ready bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT indisvalid AND indisready FROM pg_index
+WHERE indexrelid='public.capability_privacy_download_supersession_candidates'::regclass`).Scan(&ready); err != nil || !ready {
+		t.Fatal("native-only migration did not install a valid, ready index", err)
+	}
+	assertCompatible(8)
 }
 
 func proveReferenceDeviceReadiness(t *testing.T, ctx context.Context, server *reference.Server, pool *database.Pool) {

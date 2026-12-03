@@ -1967,6 +1967,9 @@ END $$`); err != nil {
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
+	if extensions.oauthDeviceBaseInstalled {
+		proveReferenceCapabilityNativeSuffix(t, ctx, stores, f.pool)
+	}
 	if extensions.enforcementActivation {
 		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationCompatible)
 	}
