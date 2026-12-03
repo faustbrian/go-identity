@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add staged native email and phone projections for the original privacy
+  export cut, limited to scoped portable identifier data.
+
 - Claim and heartbeat an exact committed privacy export job on the primary.
   Recover the original live lease after an uncertain response without
   extending it; never take over expired custody implicitly.

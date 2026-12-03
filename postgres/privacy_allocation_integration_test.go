@@ -248,6 +248,92 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return snapshot, key
 	}
+	t.Run("actual staged identifier rows preserve scoped original values", func(t *testing.T) {
+		reset()
+		const email = "owner@example.test"
+		const phone = "+15550001111"
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identifiers
+ (tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version,verified_at)
+ VALUES($1,$1,'email-fixture','email',$2,'',true,true,1,2,1,'2026-03-01 08:00:00+00'),
+ ($1,$1,'phone-fixture','phone',$3,'',false,false,1,1,1,NULL),
+ ($1,$1,'provider-fixture','provider-subject','provider-internal','',false,false,1,1,1,NULL),
+ ('imported','01ARZ3NDEKTSV4RRFFQ69G5FAV','foreign-email','email','foreign@example.test','',false,false,1,1,1,NULL)`, canonical, email, phone); err != nil {
+			t.Fatal("seed portable and unrelated real identifier partitions", err)
+		}
+		c := request()
+		w, tx := open(t, c)
+		w.state.execution = &domainExecution{coordinator: &Coordinator{trackLifecyclePositions: true}}
+		participants := []Contributor{&privacyAdmissionProbe{}}
+		for i, projection := range c.Projections {
+			switch projection.ContributorID {
+			case "identity/email":
+				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
+				participants = append(participants, NewEmailPrivacyExportContributor())
+			case "identity/phone":
+				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
+				participants = append(participants, NewPhonePrivacyExportContributor())
+			default:
+				participants = append(participants, &privacyCutProbe{owner: projection.ContributorID, position: 1})
+			}
+		}
+		registry, err := NewContributorRegistry(participants)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.state.registry = registry.state
+		key, err := identity.NewPrivacyExportEvidenceKey(9, [32]byte{18})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cipher, err := newPrivacyExportFragmentCipher("identifier-fixture", map[string][]byte{"identifier-fixture": bytes.Repeat([]byte{86}, 32)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := stagePrivacyExportSnapshotWithFragments(ctx, w, c, key, cipher)
+		if err != nil {
+			t.Fatal("stage real identifier rows through original privacy Work", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal("commit real staged identifiers", err)
+		}
+		t.Cleanup(func() {
+			cleanup, done := context.WithTimeout(context.Background(), time.Second)
+			defer done()
+			_, _ = pool.Raw().Exec(cleanup, `DELETE FROM identity.privacy_export_jobs WHERE export_id=$1`, string(receipt.Snapshot.ExportID))
+		})
+		// Later storage values differ; only the original encrypted cut is reopened.
+		later, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer later.Rollback(ctx)
+		if _, err := later.Exec(ctx, `SELECT user_id FROM identity.users WHERE tenant_id=$1 AND user_id=$1 FOR UPDATE`, canonical); err != nil {
+			t.Fatal("lock fixture subject before subsequent mutation", err)
+		}
+		if _, err := later.Exec(ctx, `UPDATE identity.identifiers SET canonical_value='new@example.test' WHERE tenant_id=$1 AND user_id=$1 AND identifier_id='email-fixture'`, canonical); err != nil {
+			t.Fatal("change identifier after captured cut", err)
+		}
+		if _, err := later.Exec(ctx, `UPDATE identity.lifecycle_positions SET position=position+1 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal("advance fixture frontier", err)
+		}
+		if err := later.Commit(ctx); err != nil {
+			t.Fatal("commit fixture mutation", err)
+		}
+		snapshot, err := key.VerifySnapshotV1(receipt.Snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for owner, expected := range map[string]string{
+			"identity/email": `[{"identifier_id":"email-fixture","kind":"email","value":"owner@example.test","verified":true,"primary":true,"verified_at":"2026-03-01T08:00:00Z"}]`,
+			"identity/phone": `[{"identifier_id":"phone-fixture","kind":"phone","value":"+15550001111","verified":false,"primary":false}]`,
+		} {
+			var content bytes.Buffer
+			fragment, err := readStagedPrivacyExportFragment(ctx, pool.Raw(), snapshot, owner, cipher, c.MaximumBytes, &content)
+			if err != nil || content.String() != expected || fragment.ContentDigest != sha256.Sum256([]byte(expected)) || fragment.ObservedCheckpoint.Position != 9 {
+				t.Fatal("portable projection did not preserve the scoped, original tracked cut", owner, err)
+			}
+		}
+	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`
 		for _, mode := range []string{"terminal-denial", "aggregate-overflow", "wrong-cut", "false-absence", "commit"} {

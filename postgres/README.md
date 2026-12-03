@@ -2430,6 +2430,15 @@ never resets the initial job deadline. An expired running claim requires
 reconciliation, not another claim or a heartbeat. The lease is not permission
 to publish an artifact; a later effect must recheck primary authority.
 
+`NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
+select the staged V1 contact projections. Register each once for its semantic
+owner. Use them only when all native writers in the selected cohort retain
+lifecycle positions; installing the schema does not qualify existing untracked
+history. Capture runs under the original user lock and encrypts the allowed
+identifier values and verification metadata for that exact cut. Other kinds,
+retirement metadata, credentials and provider secrets never enter the fragment.
+These adapters do not enable an export or download route.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.
