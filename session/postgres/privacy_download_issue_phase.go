@@ -57,32 +57,38 @@ func (p *privacyDownloadIssuePhase) declaration() kernel.FeatureRegistration {
 
 func (p *privacyDownloadIssuePhase) declare(registry *kernel.ContributorRegistry, now time.Time) error {
 	b, feature := p.binding, p.declaration()
-	version := strconv.FormatUint(p.spec.PublicationGeneration, 10)
-	builder, err := audit.NewBuilder(audit.BuilderConfig{})
+	auditing, err := privacyDownloadAuditPlan(b, feature.Operation, now, privacyDownloadIssueAudit, p.spec.PublicationGeneration, p.owner.config.AuditRetentionVersion)
 	if err != nil {
 		return err
 	}
+	issuer := p.owner.config.Capabilities.Descriptor()
+	p.plan = kernel.CommandPlan{Contributors: slices.DeleteFunc(registry.Descriptors(), func(d kernel.ContributorDescriptor) bool { return d == issuer }), Feature: &feature,
+		SubjectType: "privacy_export", PrivacyExportDownloadGeneration: p.spec.PublicationGeneration, Audits: []kernel.AuditPlan{auditing}}
+	return nil
+}
+
+func privacyDownloadAuditPlan(b identity.CommandBinding, operation identity.FeatureOperation, now time.Time, action string, generation, retention uint64) (kernel.AuditPlan, error) {
+	version := strconv.FormatUint(generation, 10)
+	builder, err := audit.NewBuilder(audit.BuilderConfig{})
+	if err != nil {
+		return kernel.AuditPlan{}, err
+	}
 	record, err := builder.Build(audit.RecordInput{
-		OccurredAt: now, Action: privacyDownloadIssueAudit, Outcome: audit.OutcomeSucceeded,
+		OccurredAt: now, Action: action, Outcome: audit.OutcomeSucceeded,
 		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "privacy_export", ID: b.RecordID},
 		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID},
 		Policy:  audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true},
 		Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": "privacy_export", "aggregate.before_version": version, "aggregate.after_version": version, "retention.class": "protected"},
 	})
 	if err != nil {
-		return err
+		return kernel.AuditPlan{}, err
 	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, feature.Operation, "privacy_export", record)
+	digest, err := kernel.FeatureAuditBindingDigest(b, operation, "privacy_export", record)
 	if err != nil {
-		return err
+		return kernel.AuditPlan{}, err
 	}
-	issuer := p.owner.config.Capabilities.Descriptor()
-	p.plan = kernel.CommandPlan{Contributors: slices.DeleteFunc(registry.Descriptors(), func(d kernel.ContributorDescriptor) bool { return d == issuer }), Feature: &feature,
-		SubjectType: "privacy_export", PrivacyExportDownloadGeneration: p.spec.PublicationGeneration,
-		Audits: []kernel.AuditPlan{{EventType: privacyDownloadIssueAudit, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, RetentionClass: "protected",
-			RetentionPolicyVersion: p.owner.config.AuditRetentionVersion, BindingDigest: digest, MaxRecordBytes: 16384, MaxAggregateBytes: 16384}},
-	}
-	return nil
+	return kernel.AuditPlan{EventType: action, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, RetentionClass: "protected",
+		RetentionPolicyVersion: retention, BindingDigest: digest, MaxRecordBytes: 16384, MaxAggregateBytes: 16384}, nil
 }
 
 func (p *privacyDownloadIssuePhase) ValidateFeaturePreparation(c identity.Command, plan kernel.CommandPlan) error {

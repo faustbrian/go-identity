@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Spend one privacy download grant in the primary transaction and return the
+  exact verified ciphertext only after acknowledgement. Replays, stale
+  publications and unknown outcomes never return a stream.
+
 - Issue short-lived privacy download grants from a fresh password session
   with its original cookie and CSRF proof. A successful issuance rotates
   unused grants for the same ready export; only the acknowledged caller can

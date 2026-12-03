@@ -1983,6 +1983,16 @@ the original command identity and uncertainty, never the proof. A new call is
 an explicit rotation, not automatic recovery. No archive bytes, object-store
 locator, organization or MFA profile, consumption, or HTTP route is enabled.
 
+`NewPrivacyDownloader` is a separate opt-in for spending the grant. It uses
+the original fresh password-browser cookie, configured origin, export ID and
+exact generation, and the original opaque proof. A trusted
+`PrivacyDownloadStorage` verifies the retained ciphertext before the protected
+transaction. The transaction then rechecks the original current authority,
+the exact staged publication and one-use reservation, and commits the protected
+download audit with the spend. Close the returned bounded reader. Replay,
+failure or uncertainty never returns bytes, and there is no implicit retry or
+route registration.
+
 # Native identifier eligibility
 
 `NewRepositoryWithIdentifierAdmission` explicitly enables the same repository
