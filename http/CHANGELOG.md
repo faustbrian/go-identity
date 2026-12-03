@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require the original stored synchronizer for browser account selection and
+  charge the shared secret IP budget before any container or member read. This
+  does not register or enable the route.
+
 - Define keyed HTTP transfer redemption, with original metadata-only retries
   and no additional use of the proof. Charge the shared secret IP budget
   before either selected transfer operation reaches native authority.

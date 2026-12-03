@@ -143,6 +143,27 @@ func TestSessionTransferIPAdmissionCountsEachIngressWithoutSubject(t *testing.T)
 	}
 }
 
+func TestAccountSetSelectionChargesSharedIPBeforeNativeSessionAdmission(t *testing.T) {
+	limiter, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	if _, err := limiter.AdmitSessionTransferIP(t.Context(), facts, "identity.session.transfer-generate"); err != nil {
+		t.Fatal(err)
+	}
+	transfer := backend.last
+	for i := 0; i < 2; i++ {
+		prior := backend.last.CommandID
+		out, err := limiter.AdmitSessionAccountSetIP(t.Context(), facts)
+		debit := backend.last
+		if err != nil || !out.Allowed || len(debit.Requests) != 1 || debit.CommandID == prior || debit.Requests[0].Key != transfer.Requests[0].Key {
+			t.Fatal("account selection did not share the exact secret IP bucket with a fresh ingress debit", err)
+		}
+	}
+	backend.mode = 2
+	if out, err := limiter.AdmitSessionAccountSetIP(t.Context(), facts); out.Allowed || !errors.Is(err, identityhttp.ErrRateUnavailable) {
+		t.Fatal("unknown debit outcome admitted account selection", err)
+	}
+}
+
 func TestPasskeyRemovalRepeatProfileRetainsOriginalKeyRateCustody(t *testing.T) {
 	l, b := secretLimiter(t)
 	r := secretRequest(t)

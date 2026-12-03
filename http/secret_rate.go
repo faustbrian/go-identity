@@ -214,15 +214,29 @@ func (l *KeyedSecretRateLimiter) AdmitInspectionIP(ctx context.Context, facts Ne
 // unauthenticated attempt free. The native transfer owner separately binds
 // and charges the verified command and subject inside the protected work.
 func (l *KeyedSecretRateLimiter) AdmitSessionTransferIP(ctx context.Context, facts NetworkFacts, operation string) (AuthRateResult, error) {
-	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] ||
-		(operation != "identity.session.transfer-generate" && operation != "identity.session.transfer-consume") {
+	if operation != "identity.session.transfer-generate" && operation != "identity.session.transfer-consume" {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	return l.admitSessionSecretIP(ctx, facts, operation, "session-transfer-ip")
+}
+
+// AdmitSessionAccountSetIP charges each HTTPS selection attempt against the
+// shared secret IP budget before any container or member authority read. The
+// native account-set owner separately admits the authenticated command and
+// subject under its original idempotency key.
+func (l *KeyedSecretRateLimiter) AdmitSessionAccountSetIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	return l.admitSessionSecretIP(ctx, facts, "identity.session.select-active", "session-account-set-ip")
+}
+
+func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] {
 		return AuthRateResult{}, ErrInvalidInput
 	}
 	command, err := identity.NewCommandID()
 	if err != nil {
 		return AuthRateResult{}, ErrRateUnavailable
 	}
-	correlation := l.digest("session-transfer-ip", l.config.Namespace, string(facts.TenantID()), operation, string(command))
+	correlation := l.digest(purpose, l.config.Namespace, string(facts.TenantID()), operation, string(command))
 	return l.admitSecretBuckets(ctx, facts, "", "", 0, correlation, true, false)
 }
 

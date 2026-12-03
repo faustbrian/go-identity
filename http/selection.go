@@ -477,6 +477,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Account switching uses the original caller's stored synchronizer. The
+		// runtime also validates the separately presented target synchronizer.
+		if r.OperationID == "identity.session.select-active" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Transfer generation checks the original stored synchronizer in the
 		// same native transaction that issues a proof. Redemption instead
 		// requires the exact target flow cookie and has no source synchronizer.
