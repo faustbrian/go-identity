@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the redacted privacy-export status projection with a retained job
+  version and separate object and erasure outcomes. A cancelled job no longer
+  implies its archive was erased.
+
 - Bind one-use privacy download capability metadata to the exact sealed
   artifact, publication generation, origin, audience and session. The
   metadata helpers do not issue or consume a capability or authorize download.
