@@ -59,7 +59,13 @@ func securityAuditLimits() audit.Limits {
 // evidence. Invalid/mismatched scopes return redacted InvalidInputError.
 // The current kernel profile accepts redacted/no-change records only; broader
 // feature profiles and typed event construction remain under development.
+// For a privacy export request the digest names the original user reservation.
+// StageAudit separately checks the allocated export against that same Work;
+// digest validation alone cannot prove which export the transaction allocated.
 func AuditBindingDigest(binding identity.CommandBinding, record audit.Record) ([32]byte, error) {
+	if binding.OperationID == privacyExportRequestOperation || record.Action() == privacyExportRequestAuditAction {
+		return privacyExportAuditBindingDigest(binding, record)
+	}
 	if binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		if record.Action() != identity.GlobalAuthorityAdvanceOperation || record.Attributes()["retention.class"] != "protected" {
 			return [32]byte{}, invalidAudit()
@@ -239,8 +245,15 @@ func validateKernelAuditPlans(binding identity.CommandBinding, plans []AuditPlan
 		return invalidAudit()
 	}
 	for i, p := range plans {
-		if p.RetentionClass != "" || !kernelAuditAction(p.EventType) || p.EventType != kernelCommandAudit(binding.OperationID) || p.SchemaVersion != 1 || p.BindingDigest == ([32]byte{}) || p.RetentionPolicyVersion == 0 || p.RequiredRecordCount != 1 || !p.Required || p.MaxRecordBytes == 0 || p.MaxRecordBytes > 16384 || p.MaxAggregateBytes < p.MaxRecordBytes || p.MaxAggregateBytes > 16384 || i > 0 && plans[i-1].EventIndex >= p.EventIndex {
+		actionAllowed := kernelAuditAction(p.EventType) || binding.OperationID == privacyExportRequestOperation && p.EventType == privacyExportRequestAuditAction
+		if p.RetentionClass != "" || !actionAllowed || p.EventType != kernelCommandAudit(binding.OperationID) || p.SchemaVersion != 1 || p.BindingDigest == ([32]byte{}) || p.RetentionPolicyVersion == 0 || p.RequiredRecordCount != 1 || !p.Required || p.MaxRecordBytes == 0 || p.MaxRecordBytes > 16384 || p.MaxAggregateBytes < p.MaxRecordBytes || p.MaxAggregateBytes > 16384 || i > 0 && plans[i-1].EventIndex >= p.EventIndex {
 			return invalidAudit()
+		}
+		if binding.OperationID == privacyExportRequestOperation {
+			digest, err := privacyExportAuditScope(binding)
+			if err != nil || p.EventIndex != 0 || p.BindingDigest != digest {
+				return invalidAudit()
+			}
 		}
 	}
 	return nil
@@ -287,6 +300,11 @@ func (w Work) StageAudit(index uint16, record audit.Record) error {
 		if err != nil {
 			return deny()
 		}
+	} else if w.state.binding.OperationID == privacyExportRequestOperation {
+		if !privacyExportAuditMatchesWork(w, record) {
+			return deny()
+		}
+		boundSubject = privacyExportAuditSubject
 	}
 	if record.Action() != p.EventType || !validSecurityAuditRecord(record, boundSubject) {
 		return deny()
@@ -349,6 +367,7 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 	if r.Action() == identity.GlobalAuthorityAdvanceOperation && (attrs["retention.class"] != "protected" || r.Subject().Type() != deploymentAuthoritySubject) {
 		return false
 	}
+	privacyExport := r.Action() == privacyExportRequestAuditAction && r.Subject().Type() == privacyExportAuditSubject && featureSubject == privacyExportAuditSubject
 	for key, value := range attrs {
 		switch key {
 		case "authentication.recovery_path":
@@ -369,6 +388,10 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 		case "aggregate.before_version", "aggregate.after_version":
 			v, e := strconv.ParseUint(value, 10, 64)
 			if e != nil || strconv.FormatUint(v, 10) != value {
+				return false
+			}
+		case "privacy.epoch", "privacy.watermark_version":
+			if !privacyExport || !positivePrivacyAuditVersion(value) {
 				return false
 			}
 		case "authorization.reason", "error.code":
@@ -437,6 +460,8 @@ func kernelAuditAction(s string) bool {
 }
 func kernelCommandAudit(s string) string {
 	switch s {
+	case privacyExportRequestOperation:
+		return privacyExportRequestAuditAction
 	case "identity.account.link-token":
 		return "identity.account.link"
 	case "identity.identifier.attach":

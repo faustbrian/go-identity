@@ -2363,6 +2363,14 @@ metadata includes personal scope correlations, so restrict database access and
 apply the eventual legal-hold/erasure owner; do not log it. No worker or public
 admission API is activated by this migration or storage phase.
 
+The private success audit freezes the original tenant, user and command before
+allocation. After the terminal session check, the same Work binds the protected
+`identity.privacy_export.request` record to the allocated export ID and epoch.
+`privacy.watermark_version` is the snapshot watermark format version (1 for V1),
+not the captured lifecycle sequence, epoch or MAC key version. The original
+scope digest remains stable for the audit contributor. A rejected request that
+never allocated an export does not manufacture a success record or export ID.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.

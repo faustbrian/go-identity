@@ -215,6 +215,15 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 				c.Projections[len(c.Projections)-1].ProjectionID = identity.PrivacyExportStagedSubjectV1
 			}
 			w, tx := open(t, c)
+			auditScope, err := privacyExportAuditScope(c.Binding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := AuditPlan{EventType: privacyExportRequestAuditAction, SchemaVersion: 1, BindingDigest: auditScope,
+				RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}
+			if err := bindAuditPlans(w, []AuditPlan{plan}); err != nil {
+				t.Fatal("original request audit could not be frozen", err)
+			}
 			var terminalChecks int
 			checker := &privacyAdmissionProbe{}
 			checker.inspect = func(_ context.Context, h PrivacyExportAdmissionWork) error {
@@ -257,6 +266,21 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 					if binding.ContributorID != c.Projections[i].ContributorID || binding.Checkpoint.Position != uint64(i+11) {
 						t.Fatal("staged a different contributor cut")
 					}
+				}
+				if err := stagePrivacyExportAudit(ctx, w); err != nil {
+					t.Fatal("could not stage the allocated export audit", err)
+				}
+				audits, err := w.StagedAudits()
+				if err != nil || len(audits) != 1 {
+					t.Fatal("exact request audit missing", err)
+				}
+				record := audits[0].Record
+				attrs := record.Attributes()
+				if audits[0].Plan != plan || record.Subject().ID() != string(got.Snapshot.ExportID) || attrs["retention.class"] != "protected" || attrs["privacy.epoch"] != "2" || attrs["privacy.watermark_version"] != "1" {
+					t.Fatal("audit did not retain the allocated subject and V1 watermark")
+				}
+				if digest, err := AuditBindingDigest(c.Binding, record); err != nil || digest != auditScope {
+					t.Fatal("persistence could not recompute the original request audit scope", err)
 				}
 			}
 			if err := tx.Rollback(ctx); err != nil {
