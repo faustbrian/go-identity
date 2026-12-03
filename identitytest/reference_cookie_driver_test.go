@@ -14,11 +14,11 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/identitytest"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -49,19 +49,10 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	if !trust.AppendCertsFromPEM(trustPEM) {
 		t.Fatal("Reference fixture trust certificate is invalid")
 	}
-	mailInfo, err := os.Lstat(mailPath)
-	if err != nil || !mailInfo.IsDir() || mailInfo.Mode().Perm()&0077 != 0 {
-		t.Fatal("Reference fixture mailbox must be a private task-owned directory")
-	}
-	mail, err := os.OpenRoot(mailPath)
+	mail, err := identitytest.NewVerificationMailCapture(t, mailPath)
 	if err != nil {
 		t.Fatal("Reference fixture mailbox could not be opened")
 	}
-	t.Cleanup(func() {
-		if err := mail.Close(); err != nil {
-			t.Error("Reference fixture mailbox did not close")
-		}
-	})
 
 	// This matches the bounded ordinary client in the existing baseline
 	// exercise. Proxy is deliberately nil: fixture traffic cannot use an
@@ -108,9 +99,13 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 		t.Fatal("public Reference registration did not commit verification-required signup")
 	}
 
-	token, err := waitReferenceDriverVerification(ctx, mail, address, origin)
+	verification, err := mail.Wait(ctx, identitytest.VerificationMailRequest{Recipient: address, CallbackURL: origin.String() + "/email/confirm"})
 	if err != nil {
 		t.Fatal("public Reference verification delivery was not captured within the fixture budget")
+	}
+	token, err := verification.Token()
+	if err != nil {
+		t.Fatal("public Reference verification delivery is no longer current")
 	}
 	command, err := identity.NewCommandID()
 	if err != nil {
@@ -201,85 +196,6 @@ func issueReferenceDriverPreauth(t testing.TB, ctx context.Context, client *http
 		t.Fatal("public Reference preauth did not issue its native browser flow")
 	}
 	return flow.FlowID
-}
-
-func waitReferenceDriverVerification(ctx context.Context, mail *os.Root, recipient string, origin *url.URL) (string, error) {
-	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if bounded.Err() != nil {
-			return "", errReferenceCookieConsumer
-		}
-		directory, err := mail.Open(".")
-		if err != nil {
-			return "", errReferenceCookieConsumer
-		}
-		// These are the existing localMailbox limits, not another message store.
-		entries, readErr := directory.ReadDir(1025)
-		closed := directory.Close()
-		if (readErr != nil && readErr != io.EOF) || closed != nil || len(entries) > 1024 {
-			return "", errReferenceCookieConsumer
-		}
-		for _, entry := range entries {
-			if bounded.Err() != nil {
-				return "", errReferenceCookieConsumer
-			}
-			if !strings.HasSuffix(entry.Name(), ".json") {
-				continue
-			}
-			data, err := readReferenceDriverMail(mail, entry.Name())
-			var message struct {
-				Recipient  string    `json:"recipient"`
-				Body       string    `json:"body"`
-				ValidUntil time.Time `json:"validUntil"`
-			}
-			if err != nil || json.Unmarshal(data, &message) != nil {
-				return "", errReferenceCookieConsumer
-			}
-			if message.Recipient != recipient || !message.ValidUntil.After(time.Now()) {
-				continue
-			}
-			link, err := url.Parse(message.Body)
-			if err != nil || link.Scheme != "https" || link.Host != origin.Host || link.User != nil || link.Fragment != "" || link.EscapedPath() != "/email/confirm" {
-				return "", errReferenceCookieConsumer
-			}
-			query, err := url.ParseQuery(link.RawQuery)
-			tokens := query["token"]
-			if err != nil || len(tokens) != 1 || tokens[0] == "" || len(tokens[0]) > 4096 {
-				return "", errReferenceCookieConsumer
-			}
-			return tokens[0], nil
-		}
-		select {
-		case <-bounded.Done():
-			return "", errReferenceCookieConsumer
-		case <-ticker.C:
-		}
-	}
-}
-
-func readReferenceDriverMail(mail *os.Root, name string) ([]byte, error) {
-	before, err := mail.Lstat(name)
-	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() < 1 || before.Size() > 8192 {
-		return nil, errReferenceCookieConsumer
-	}
-	file, err := mail.Open(name)
-	if err != nil {
-		return nil, errReferenceCookieConsumer
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(before, opened) || !opened.Mode().IsRegular() || opened.Mode().Perm()&0077 != 0 {
-		return nil, errReferenceCookieConsumer
-	}
-	data, err := io.ReadAll(io.LimitReader(file, 8193))
-	closed := file.Close()
-	if err != nil || closed != nil || len(data) > 8192 {
-		return nil, errReferenceCookieConsumer
-	}
-	return data, nil
 }
 
 func readReferenceDriverTrust(path string) ([]byte, error) {

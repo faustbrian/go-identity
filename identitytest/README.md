@@ -34,6 +34,49 @@ That cleanup does not sign out on the server; call the normal signout endpoint
 with the synchronizer from the original response. The helper does not emulate
 browser navigation, support multiple active accounts, or bypass authentication.
 
+## Capture an actual verification email
+
+Adopt the private, task-owned file mailbox already used by the Reference
+baseline. The helper only reads that mailbox; it does not create another
+sender/store or remove mail at cleanup.
+
+```go
+capture, err := identitytest.NewVerificationMailCapture(t, mailboxDirectory)
+if err != nil {
+    t.Fatal("could not adopt the fixture mailbox")
+}
+verification, err := capture.Wait(ctx, identitytest.VerificationMailRequest{
+    Recipient: address,
+    CallbackURL: referenceOrigin + "/email/confirm",
+})
+if err != nil {
+    t.Fatal("verification delivery was not captured")
+}
+token, err := verification.Token()
+if err != nil {
+    t.Fatal("captured verification is no longer current")
+}
+// Submit token to the normal public verification-confirm endpoint.
+```
+
+`CallbackURL` is the canonical HTTPS origin and verification-link path, not
+the post-confirmation redirect supplied at signup. The exact host, port and
+path must match; only one canonical `token` query parameter is accepted.
+Recipients are byte-exact. Wrong-recipient and expired deliveries are ignored;
+multiple current deliveries for the selected recipient fail closed rather than
+choosing one by directory order. Malformed files or unsafe custody also fail.
+
+Waits stop at the earlier caller deadline or five seconds. Each scan retains
+the existing mailbox limits of 1024 entries and 8192 bytes per private regular
+file. Non-JSON pending files are ignored but count toward the entry bound.
+The mailbox directory must be private and not a symlink; its opened identity
+is pinned. Only the selected task-owned Reference runtime may publish into it.
+Concurrent waits for distinct recipients do not share credentials. Test cleanup
+closes the capture, cancels waits and invalidates captured results without
+changing caller-owned mail or server verification state. The delivered expiry
+is never renewed. Formatting is redacted, but the explicit `Token` return is a
+credential and must not be logged. This helper does not cover OTP or reset mail.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external
