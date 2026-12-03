@@ -164,6 +164,27 @@ func TestAccountSetSelectionChargesSharedIPBeforeNativeSessionAdmission(t *testi
 	}
 }
 
+func TestAccountSetEnrollmentChargesSharedIPBeforeNativeSessionAdmission(t *testing.T) {
+	limiter, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	if _, err := limiter.AdmitSessionAccountSetIP(t.Context(), facts); err != nil {
+		t.Fatal(err)
+	}
+	selection := backend.last
+	for i := 0; i < 2; i++ {
+		prior := backend.last.CommandID
+		out, err := limiter.AdmitSessionAccountEnrollIP(t.Context(), facts)
+		debit := backend.last
+		if err != nil || !out.Allowed || len(debit.Requests) != 1 || debit.CommandID == prior || debit.Requests[0].Key != selection.Requests[0].Key {
+			t.Fatal("enrollment did not share the secret IP bucket with a fresh ingress debit", err)
+		}
+	}
+	backend.mode = 2
+	if out, err := limiter.AdmitSessionAccountEnrollIP(t.Context(), facts); out.Allowed || !errors.Is(err, identityhttp.ErrRateUnavailable) {
+		t.Fatal("unknown debit outcome admitted account enrollment", err)
+	}
+}
+
 func TestPasskeyRemovalRepeatProfileRetainsOriginalKeyRateCustody(t *testing.T) {
 	l, b := secretLimiter(t)
 	r := secretRequest(t)

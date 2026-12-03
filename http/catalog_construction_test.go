@@ -45,6 +45,25 @@ func TestCanonicalOperationConstructionAllocationBudget(t *testing.T) {
 	}
 }
 
+func TestCanonicalAccountEnrollmentRequiresStoredSessionCSRF(t *testing.T) {
+	policy := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	config := identityhttp.CanonicalOperationConfig{
+		Owner: "identity/session", OperationID: "identity.session.container-enroll",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: policy, MaximumSerializedBytes: 4096,
+	}
+	op, err := identityhttp.NewCanonicalOperation(config)
+	if err != nil || op.Route.Method != http.MethodPost || op.Route.Path != "/v1/session/container/enroll" || op.Route.CSRF != policy ||
+		op.Record.Idempotency != "keyed" || op.Record.RatePolicy != "rate.secret" {
+		t.Fatal("enrollment is missing its exact keyed and stored-CSRF route", err)
+	}
+	for _, weaker := range []identityhttp.CSRFPolicy{{Mode: identityhttp.CSRFNone}, {Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}} {
+		config.CSRF = weaker
+		if _, err := identityhttp.NewCanonicalOperation(config); err == nil {
+			t.Fatal("enrollment accepted a policy without the original synchronizer")
+		}
+	}
+}
+
 func TestCanonicalOAuthProxyCallbackSelectsOnlyExactProviderGET(t *testing.T) {
 	const endpoint = "/oauth2/callback/proxy"
 	const owner = "identity/oauth/proxy"

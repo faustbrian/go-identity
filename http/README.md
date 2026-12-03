@@ -494,6 +494,12 @@ The primary-change addition preserves existing embedded operation rows and
 records the new native-source and combined-operation digests. Unrelated drift
 in the historical planning snapshot is not adopted by this scoped addition.
 
+Browser account enrollment's native input is
+`http/session_account_set_enrollment_contracts.json`. The owned operation
+requires the stored original-session synchronizer and the shared secret IP
+budget before the native account-set owner admits the keyed enrollment. Its
+catalog row does not select or enable a route by itself.
+
 The generator accepts an optional fifth `NATIVE_CONTRACTS.json` input for
 new native-owned operation/semantics/type definitions not yet present in the
 preserved planning snapshot. Duplicate operation/type authority is rejected

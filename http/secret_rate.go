@@ -228,6 +228,13 @@ func (l *KeyedSecretRateLimiter) AdmitSessionAccountSetIP(ctx context.Context, f
 	return l.admitSessionSecretIP(ctx, facts, "identity.session.select-active", "session-account-set-ip")
 }
 
+// AdmitSessionAccountEnrollIP charges the same IP budget before any original
+// session or container lookup. Each request gets a fresh debit independently
+// from its submitted key; native enrollment separately owns subject admission.
+func (l *KeyedSecretRateLimiter) AdmitSessionAccountEnrollIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	return l.admitSessionSecretIP(ctx, facts, "identity.session.container-enroll", "session-account-set-ip")
+}
+
 func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] {
 		return AuthRateResult{}, ErrInvalidInput

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Register the opt-in browser account enrollment route with original-session
+  CSRF and a fresh shared secret IP debit. Native enrollment owns the
+  authenticated participants and the command's authoritative outcome.
+
 - Require the original stored synchronizer for browser account selection and
   charge the shared secret IP budget before any container or member read. This
   does not register or enable the route.

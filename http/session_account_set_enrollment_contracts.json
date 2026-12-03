@@ -1,0 +1,188 @@
+{
+  "operations": [
+    {
+      "id": "identity.session.container-enroll",
+      "owner": "identity/session",
+      "declared_owners": [
+        "identity/session"
+      ],
+      "method": {
+        "interface": "go:identity/session/postgres:AccountSetExecutor",
+        "name": "Enroll",
+        "signature": "Enroll(context.Context, EnrollAccountSetRequest) (AccountSetResult, error)"
+      },
+      "request_type": "identity.session.container-enroll.request",
+      "result_type": "identity.session.container-enroll.result",
+      "error_types": [
+        "identity.session.container-enroll.errors"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/session/container/enroll",
+        "openapi_operation_id": "identity.session.container-enroll"
+      }
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.session.container-enroll",
+      "owners": [
+        "identity/session"
+      ],
+      "access": "session-set",
+      "authorization": "authenticated subject policy: session-set; independently authenticated original joining cookie and, after creation, original retained current-member cookie",
+      "csrf_origin": "CSRF",
+      "event_semantics": "The identity/session native account-set owner, implemented by identity/session/postgres.AccountSetExecutor.Enroll, creates a browser container from expected version zero with the joining original as its first active member, or appends one independently authenticated account while preserving the original current selection. At explicit expected set version zero, Current and ExpectedCurrentSessionID are absent: Joining presents the original ordinary host-only session cookie and that session's stored CSRF synchronizer. Later enrollment presents the original retained current slot cookie and its distinct stored CSRF synchronizer as well as the joining original ordinary cookie and its stored synchronizer. Exact Origin, tenant and audience bindings are mandatory. HTTP always names and binds the authenticated joining original through ExpectedJoiningSessionID and, whenever a current member exists, the resolved original current member through ExpectedCurrentSessionID; native callers may omit these optional names. The sealed HttpOnly container supplies the trusted server-resolved locator and original container custody, never member authentication or a client-selected container ID. Enrollment compares the explicit expected set version, denies duplicate user/session/family membership and denies a full set without eviction. The native owner assigns the next available slot and commits the set transition, request-key result, Privileged native counters, protected audit and session.account-set.enrolled.v1 lifecycle event atomically. Only a known fresh committed result permits HTTP to place the exact request-presented joining original cookie in that native-assigned slot; retain the original stored synchronizer, session lifetime and container absolute lifetime, with no new session, family, authentication or renewed expiry. Confirmed same-key replay returns original command metadata only, never cookie delivery. Unknown, ambiguous, denied, conflicting, cancelled or other error outcomes deliver no cookies and never imply rollback. No separate HTTP recovery operation is declared here. The HTTP classification is rate.secret/secret; it does not weaken the native Privileged atomic-counter classification.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/session/container/enroll",
+      "openapi_operation_id": "identity.session.container-enroll",
+      "idempotency": "keyed",
+      "idempotency_transport": "exactly one Idempotency-Key header, 16..128 HTTP-token ASCII bytes -> required request.IdempotencyKey; body/query keys forbidden; native IdempotencyKey constructor separately accepts 1..256 HTTP-token bytes",
+      "rate_policy": "rate.secret",
+      "risk_class": "secret"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.session.container-enroll.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "EnrollAccountSetRequest",
+        "schema_id": "identity.session.container-enroll.request",
+        "fields": [
+          {
+            "name": "Browser",
+            "type": "postgres.AccountSetBrowser",
+            "required": true,
+            "semantics": "Trusted server-resolved Scope (session.SessionSetScope), original Credential (session.SessionSetCredential), and Network (netip.Addr). Scope binds tenant, container locator, exact configured HTTPS origin and audience. First enrollment uses server-allocated custody retained across uncertainty; later HTTP enrollment resolves custody only from the sealed HttpOnly container. Locator and network are not authentication."
+          },
+          {
+            "name": "Current",
+            "type": "postgres.AccountSetMemberRequest",
+            "required": false,
+            "semantics": "Zero only for first enrollment at ExpectedSetVersion zero. Otherwise the original retained current member's session.GetRequest with CredentialCookie plus that exact stored session's session.CSRFToken; independently authenticate it and preserve the original caller on retry. Container custody cannot substitute either proof."
+          },
+          {
+            "name": "Joining",
+            "type": "postgres.AccountSetMemberRequest",
+            "required": true,
+            "semantics": "The original ordinary host-only joining cookie in session.GetRequest with CredentialCookie, plus its own stored session.CSRFToken. Must independently authenticate an eligible account in the exact tenant/audience; no credential continuation, replacement session or inherited current-member CSRF."
+          },
+          {
+            "name": "ExpectedSetVersion",
+            "type": "uint64",
+            "required": true,
+            "zero_valid": true,
+            "semantics": "Explicit original CAS version. Zero creates the first empty set and forbids Current or ExpectedCurrentSessionID; later enrollment must match the retained set version. Omission is not an implicit version."
+          },
+          {
+            "name": "IdempotencyKey",
+            "type": "identity.IdempotencyKey",
+            "required": true,
+            "bounds": "Nonzero native key constructed from 1..256 exact HTTP-token ASCII bytes; HTTP separately requires 16..128 bytes in its sole Idempotency-Key header.",
+            "semantics": "Original stable key scoped by the native request-key owner to tenant, original actor, POST and this operation. Exact original intent binds current/joining session IDs, joining user, scope, expected version and container commitment; changed intent conflicts rather than replacing the command."
+          },
+          {
+            "name": "ExpectedJoiningSessionID",
+            "type": "string",
+            "required": false,
+            "bounds": "Empty for optional native use, otherwise 1..128 visible ASCII bytes.",
+            "semantics": "Optional native binding checked against the independently authenticated joining original before request-key resolution or history recovery. HTTP always supplies the explicitly named joining session; a mismatch denies."
+          },
+          {
+            "name": "ExpectedCurrentSessionID",
+            "type": "string",
+            "required": false,
+            "bounds": "Empty for first enrollment or optional native use, otherwise 1..128 visible ASCII bytes.",
+            "semantics": "Optional native binding to the original current member's independently authenticated session before request-key resolution or history recovery. HTTP supplies the resolved original current member for later enrollment. First enrollment must leave it empty; a later selection cannot silently replace the original caller on replay."
+          }
+        ]
+      }
+    },
+    {
+      "id": "identity.session.container-enroll.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "AccountSetResult",
+        "schema_id": "identity.session.container-enroll.result",
+        "fields": [
+          {
+            "name": "Receipt",
+            "type": "identity.CommandResult",
+            "required": true,
+            "semantics": "Original command metadata and durability outcome. Confirmed matching replay exposes this metadata only. An unknown receipt retains the exact original command identity and never establishes rollback, current authentication or permission to deliver a cookie."
+          },
+          {
+            "name": "Replayed",
+            "type": "bool",
+            "required": true,
+            "semantics": "Marks historical observation of the original request. A replay is not a new enrollment or credential-delivery opportunity; error and unknown outcomes remain non-delivering regardless of this flag."
+          },
+          {
+            "name": "Set",
+            "type": "session.SessionSet",
+            "required": false,
+            "semantics": "Credential-free newly committed structural projection with native-assigned member slot and new set version. Absent on replay or uncertainty; projection alone is not member authentication."
+          },
+          {
+            "name": "Session",
+            "type": "session.Session",
+            "required": false,
+            "semantics": "Exact original joining session record only after known fresh commit. No bearer or CSRF credential is returned; HTTP must retain only the exact original credentials presented in this request, without minting a session or extending its lifetime."
+          },
+          {
+            "name": "ExpiresAt",
+            "type": "time.Time",
+            "required": false,
+            "semantics": "Container's original absolute expiry returned only with the fresh committed projection. Later enrollment never renews it; it does not replace or extend the joining session's independent deadline."
+          }
+        ]
+      }
+    },
+    {
+      "id": "identity.session.container-enroll.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "EnrollAccountSetError",
+        "schema_id": "identity.session.container-enroll.errors",
+        "variants": [
+          {
+            "identity": "invalid",
+            "type": "session.ErrInvalidInput",
+            "semantics": "Malformed native input, missing key, invalid trusted scope/network or a current member supplied for first enrollment. HTTP additionally rejects malformed wire inputs and bounds before native work. No cookie delivery."
+          },
+          {
+            "identity": "denied",
+            "type": "session.ErrSessionSetForbidden or identity.ForbiddenError",
+            "semantics": "Original cookie, stored synchronizer, named original, container custody, membership, scope or current authorization denies. Native admission/risk denial does not permit a transport credential effect."
+          },
+          {
+            "identity": "conflict",
+            "type": "session.ErrSessionSetConflict or identity.ConflictError",
+            "semantics": "Stale explicit set version, duplicate account/session/family, exhausted version range, existing first container or changed same-key intent. No replacement command, automatic selection or cookie delivery."
+          },
+          {
+            "identity": "full",
+            "type": "session.ErrSessionSetFull",
+            "semantics": "Configured maximum reached. Deny new membership without evicting, revoking or replacing another original account session."
+          },
+          {
+            "identity": "unknown",
+            "type": "identity.UnknownCommitError",
+            "semantics": "Original admission or commit may be durable. Retain the original command/custody and reconcile through exact same-key native semantics; do not infer rollback, resubmit with a new key or deliver cookies. No separate HTTP recovery route is declared."
+          },
+          {
+            "identity": "unavailable",
+            "type": "error",
+            "semantics": "Native session/storage/counter/coordinator failure, cancellation or deadline. Preserve any original receipt outcome; errors never permit cookie delivery or establish that a durable command rolled back."
+          }
+        ]
+      }
+    }
+  ]
+}
