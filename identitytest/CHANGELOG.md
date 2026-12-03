@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Create a verified fixture user through the actual Reference HTTPS signup and
+  captured email confirmation, without creating a session or returning credentials.
+
 - Drive public email OTP sign-in using an isolated verified HTTPS browser,
   real private mailbox delivery and the original Send command. Return the
   untouched native response for regular cookie adoption.

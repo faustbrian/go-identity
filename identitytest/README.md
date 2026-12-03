@@ -194,6 +194,28 @@ sign-in, never follows redirects or retries, and returns the final response
 untouched. A nil error does not mean the server accepted the code. Do not log
 the response request because its body may contain the code.
 
+## Create a verified disposable user
+
+Run the selected Reference baseline's real signup and email confirmation over
+verified loopback HTTPS:
+
+```go
+verified, err := identitytest.IdentitytestVerifiedUser(t, ctx, identitytest.VerifiedUserRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Recipient: address,
+    Password: disposablePassword, SignupKey: uniqueSignupKey, Capture: capture,
+})
+if err != nil {
+    t.Fatal("fixture account was not verified")
+}
+// Use verified.UserID as the expected subject of a separate real sign-in.
+```
+
+Use a fresh dedicated recipient, an isolated browser jar and the same private
+mailbox as Reference. There must be no pending signup for that recipient. The
+result is a verified subject identifier, not a session or authorization proof.
+The helper does not retry, follow redirects, or bypass verification. Keep the
+fixture database and mailbox disposable; the helper does not delete the user.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

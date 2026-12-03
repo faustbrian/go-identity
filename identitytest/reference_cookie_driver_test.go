@@ -1,13 +1,11 @@
 package identitytest_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -144,47 +142,12 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	address := "identitytest-" + hex.EncodeToString(unique[:16]) + "@example.invalid"
 	password := hex.EncodeToString(candidate[:])
 	callback := origin.String() + "/confirm"
-	flow := issueReferenceDriverSignupFlow(t, ctx, client, origin)
-	response := postReferenceDriver(t, ctx, client, origin, "/v1/password/signup", map[string]any{
-		"flowID": string(flow), "email": address, "password": password, "callbackURL": callback,
-	}, hex.EncodeToString(unique[:]))
-	var signup struct {
-		VerificationRequired bool   `json:"verificationRequired"`
-		CommitOutcome        string `json:"commitOutcome"`
-		Replayed             bool   `json:"replayed"`
-		Error                string `json:"error"`
-	}
-	if readReferenceConsumerJSON(response, &signup) != nil || response.StatusCode != http.StatusOK || !signup.VerificationRequired || signup.CommitOutcome != "committed" || signup.Replayed || signup.Error != "" || len(response.Cookies()) != 0 {
-		t.Fatal("public Reference registration did not commit verification-required signup")
-	}
-
-	verification, err := mail.Wait(ctx, identitytest.VerificationMailRequest{Recipient: address, CallbackURL: origin.String() + "/email/confirm"})
-	if err != nil {
-		t.Fatal("public Reference verification delivery was not captured within the fixture budget")
-	}
-	token, err := verification.Token()
-	if err != nil {
-		t.Fatal("public Reference verification delivery is no longer current")
-	}
-	command, err := identity.NewCommandID()
-	if err != nil {
-		t.Fatal("verification command could not be generated")
-	}
-	response = postReferenceDriver(t, ctx, client, origin, "/v1/email/verification-confirm", map[string]string{
-		"token": token, "callback": callback, "commandID": string(command),
-	}, "")
-	var confirmed struct {
-		Confirmed     bool               `json:"confirmed"`
-		CommandID     identity.CommandID `json:"commandID"`
-		CommitOutcome string             `json:"commitOutcome"`
-		Replayed      bool               `json:"replayed"`
-		Error         string             `json:"error"`
-		Address       *struct {
-			UserID identity.UserID `json:"userID"`
-		} `json:"address"`
-	}
-	if readReferenceConsumerJSON(response, &confirmed) != nil || response.StatusCode != http.StatusOK || !confirmed.Confirmed || confirmed.CommandID != command || confirmed.CommitOutcome != "committed" || confirmed.Replayed || confirmed.Error != "" || confirmed.Address == nil || confirmed.Address.UserID == "" || len(response.Cookies()) != 0 {
-		t.Fatal("public Reference confirmation did not disclose the fresh verified user")
+	verified, err := identitytest.IdentitytestVerifiedUser(t, ctx, identitytest.VerifiedUserRequest{
+		Client: client, Origin: origin.String(), Recipient: address, Password: password,
+		SignupKey: hex.EncodeToString(unique[:]), Capture: mail,
+	})
+	if err != nil || verified.UserID == "" {
+		t.Fatal("public Reference registration did not confirm the disposable user")
 	}
 
 	// Keep this actual response intact, including its body, Request and TLS
@@ -218,7 +181,7 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	const baselineTenant identity.TenantID = "AAAAAAAAAAAAAAAAAAAAAQ"
 	assertReferenceCookieConsumer(t, ctx, referenceCookieConsumerInput{
 		Signin: original, Client: client, CookiePolicy: policy,
-		ExpectedTenantID: baselineTenant, ExpectedUserID: confirmed.Address.UserID, SigninProfile: profile,
+		ExpectedTenantID: baselineTenant, ExpectedUserID: verified.UserID, SigninProfile: profile,
 	})
 }
 
@@ -235,42 +198,6 @@ func canonicalReferenceDriverOrigin(text string) (*url.URL, error) {
 		return nil, errReferenceCookieConsumer
 	}
 	return u, nil
-}
-
-func postReferenceDriver(t testing.TB, ctx context.Context, client *http.Client, origin *url.URL, path string, body any, idempotency string) *http.Response {
-	t.Helper()
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal("public Reference request could not be encoded")
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.String()+path, bytes.NewReader(encoded))
-	if err != nil {
-		t.Fatal("public Reference request could not be constructed")
-	}
-	request.Header.Set("Origin", origin.String())
-	request.Header.Set("Content-Type", "application/json")
-	if idempotency != "" {
-		request.Header.Set("Idempotency-Key", idempotency)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal("public Reference HTTPS request failed")
-	}
-	t.Cleanup(func() { _ = response.Body.Close() })
-	return response
-}
-
-func issueReferenceDriverSignupFlow(t testing.TB, ctx context.Context, client *http.Client, origin *url.URL) identity.PreAuthTransactionID {
-	t.Helper()
-	response := postReferenceDriver(t, ctx, client, origin, "/v1/session/preauth-issue", map[string]string{"method": "signup"}, "")
-	var flow struct {
-		Issued bool                          `json:"issued"`
-		FlowID identity.PreAuthTransactionID `json:"flowID"`
-	}
-	if readReferenceConsumerJSON(response, &flow) != nil || response.StatusCode != http.StatusOK || !flow.Issued || flow.FlowID == "" {
-		t.Fatal("public Reference preauth did not issue its native browser flow")
-	}
-	return flow.FlowID
 }
 
 func readReferenceDriverTrust(path string) ([]byte, error) {
