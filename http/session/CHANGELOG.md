@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an opt-in repeatable HTTPS cancellation POST using the original cookie
+  and stored CSRF. Acknowledged download denial reports retained cleanup, not
+  a successful deletion.
+
 - Offer an opt-in HTTPS GET for owner-authenticated export status, returning
   the retained job version but no grant, object name or archive content.
 
