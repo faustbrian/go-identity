@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Issue short-lived privacy download grants from a fresh password session
+  with its original cookie and CSRF proof. A successful issuance rotates
+  unused grants for the same ready export; only the acknowledged caller can
+  receive the new proof. This does not open a download route.
+
 - Let keyed last-login preferences charge the authenticated cookie user's
   quota before resolving request history, after current CSRF and policy checks.
 

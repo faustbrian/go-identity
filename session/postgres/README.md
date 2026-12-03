@@ -1970,6 +1970,19 @@ required. Eligibility alone is not fresh reauthentication, one-time proof
 consumption or queued export admission. Public privacy execution remains closed
 until native proof, all contributor cuts, effects and recovery are composed.
 
+`NewPrivacyDownloadIssuer` separately opts into native grant issuance for a
+previously published ready export. Install the Identity archive and native
+preparation history, protected audit binding history, and Capability download
+rotation migrations. Supply trusted origin, proof issuer and audience,
+current policy, manifest evidence keys, and preparation encryption. `Issue`
+requires the original fresh password-browser cookie and matching CSRF, plus
+the exact export ID and publication generation. The original authority,
+short grant expiry, one-use custody, retirement and audit are checked or
+committed in their owning native transactions. A lost commit reply returns
+the original command identity and uncertainty, never the proof. A new call is
+an explicit rotation, not automatic recovery. No archive bytes, object-store
+locator, organization or MFA profile, consumption, or HTTP route is enabled.
+
 # Native identifier eligibility
 
 `NewRepositoryWithIdentifierAdmission` explicitly enables the same repository
