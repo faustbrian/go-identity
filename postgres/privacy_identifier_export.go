@@ -144,7 +144,7 @@ func (p privacyIdentifierExportContributor) CapturePrivacyExportFragment(ctx con
 }
 
 func requirePrivacyIdentifierExportTracking(w Work) error {
-	if w.state == nil || w.state.execution == nil || w.state.execution.coordinator == nil || !w.state.execution.coordinator.trackLifecyclePositions {
+	if !privacyExportLifecycleTrackingEnabled(w) {
 		return identity.InvalidInputError{Field: "privacy_identifier_export_tracking"}
 	}
 	return nil

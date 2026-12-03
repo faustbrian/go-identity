@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let native staged export contributors read the original subject's tracked
+  primary lifecycle position inside borrowed Work and verify it against the
+  fragment's captured checkpoint. Untracked and journal cuts cannot use it.
+
 - Count a tracked native session issuance for its actual user when the
   original anonymous command has no user in the lifecycle envelope. The
   terminal position update preserves outbox events and command identity.
