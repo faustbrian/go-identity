@@ -132,6 +132,16 @@ commit returns the replacement session and synchronizer cookies. Deferred,
 stale and ambiguous requests return neither; an available original command
 ID is only a locator for the native current-authorized recovery API.
 
+## Opt-in self-device inventory
+
+Select `NewSelfSessionListOperation` with the native `session.ListService`,
+the existing shared safe-rate limiter, and the original ordinary cookie name.
+`GET /v1/session/list?limit=1` accepts `limit` from 1 to 100 and optional
+`cursor` and `includeInactive=true|false`. Keep the same filter when paging.
+The authenticated user, not a query field, determines ownership. An empty page
+can have `nextCursor` when the primary scanned only filtered records. The
+response is display metadata only: it never refreshes or writes a cookie.
+
 An optional Go 1.27 module. Importing `identity/http` does not import this module
 or the session implementation. This checkpoint owns session-read and self-signout
 handlers, not the full session transport, feature/router/OpenAPI composition or

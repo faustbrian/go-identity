@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to owner-only browser session inventory. The original cookie and
+  current policy admit a bounded device page without renewing credentials.
+
 - Restore a lost original slot cookie through fresh primary possession and
   stored CSRF, without replaying enrollment or renewing either deadline.
 
