@@ -345,6 +345,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
+	if sessionAccountSetRegistration(p.Feature.Operation) != (FeatureRegistration{}) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validSessionAccountSetPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
 	if sessionProofGeneration(p.Feature.Operation) {
 		_, final := feature.contributor.(FeatureCommitContributor)
 		if !final || !validSessionProofGenerationPlan(b, p) || preparation && p.CapabilityIssuance != nil || !preparation && p.CapabilityIssuance == nil {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit only the exact protected native commands for browser account-set
+  enrollment and selection, each with a mandatory pre-commit current check.
+
 - Admit exact session transfer redemption using the existing one-use
   participant. A prepared native child requires final authority checks;
   historical recovery matches the original capability and returns metadata.

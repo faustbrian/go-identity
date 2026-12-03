@@ -237,6 +237,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if op.OperationID == redemption.Operation.OperationID || op.SchemaID == redemption.Operation.SchemaID {
 		return op == redemption.Operation && d == redemption.Contributor
 	}
+	if accountSet := sessionAccountSetRegistration(op); accountSet != (FeatureRegistration{}) || d == sessionAccountSetDescriptor() {
+		return op == accountSet.Operation && d == accountSet.Contributor
+	}
 	// Anonymous creation can mutate kernel rows only through the closed owning
 	// seam. A schema alias must not bypass its creation/commit/recovery guards.
 	if op.OperationID == "identity.anonymous.signin" {
