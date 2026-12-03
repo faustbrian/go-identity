@@ -60,6 +60,12 @@ func securityAuditLimits() audit.Limits {
 // The current kernel profile accepts redacted/no-change records only; broader
 // feature profiles and typed event construction remain under development.
 func AuditBindingDigest(binding identity.CommandBinding, record audit.Record) ([32]byte, error) {
+	if binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		if record.Action() != identity.GlobalAuthorityAdvanceOperation || record.Attributes()["retention.class"] != "protected" {
+			return [32]byte{}, invalidAudit()
+		}
+		return securityAuditBindingDigest(binding, nil, deploymentAuthoritySubject, binding.RecordID, record)
+	}
 	target, kind := string(binding.UserID), "user"
 	if binding.RecordID != "" && binding.OperationID != identity.DirectoryUserImportOperation {
 		target = binding.RecordID
@@ -160,7 +166,7 @@ func securityAuditBindingDigest(binding identity.CommandBinding, feature *identi
 	if binding.ActorKind == authorization.SubjectUser && actor.Kind() != audit.ActorHuman || service && actor.Kind() != audit.ActorService || binding.ActorKind != authorization.SubjectUser && !service {
 		return [32]byte{}, invalidAudit()
 	}
-	if !auditSafeID(record.Subject().ID()) || !auditName(record.Subject().Type()) {
+	if !validSecurityAuditSubjectID(record, record.Subject().ID()) || !auditName(record.Subject().Type()) {
 		return [32]byte{}, invalidAudit()
 	}
 	if attrs["aggregate.id"] != target || attrs["aggregate.type"] != kind || attrs["aggregate.before_version"] == "" || attrs["aggregate.after_version"] == "" || record.Subject().Type() != kind || record.Subject().ID() != target {
@@ -340,6 +346,9 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 	if attrs["identity.profile"] != "identity.security.v1" || attrs["retention.class"] != "standard" && attrs["retention.class"] != "protected" || len(attrs) > 32 {
 		return false
 	}
+	if r.Action() == identity.GlobalAuthorityAdvanceOperation && (attrs["retention.class"] != "protected" || r.Subject().Type() != deploymentAuthoritySubject) {
+		return false
+	}
 	for key, value := range attrs {
 		switch key {
 		case "authentication.recovery_path":
@@ -349,11 +358,12 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 			}
 		case "identity.profile", "command.id", "retention.class":
 		case "aggregate.id":
-			if !auditSafeID(value) {
+			if !validSecurityAuditSubjectID(r, value) {
 				return false
 			}
 		case "aggregate.type":
-			if value != "user" && value != "account" && value != "identifier" && (featureSubject == "" || value != featureSubject) {
+			deployment := value == deploymentAuthoritySubject && r.Action() == identity.GlobalAuthorityAdvanceOperation
+			if value != "user" && value != "account" && value != "identifier" && !deployment && (featureSubject == "" || value != featureSubject) {
 				return false
 			}
 		case "aggregate.before_version", "aggregate.after_version":
@@ -370,6 +380,15 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 		}
 	}
 	return true
+}
+
+func validSecurityAuditSubjectID(r audit.Record, id string) bool {
+	if r.Action() == identity.GlobalAuthorityAdvanceOperation && r.Subject().Type() == deploymentAuthoritySubject {
+		// Match the existing deployment schema's exact opaque IDs. This is
+		// never used for filenames, SQL identifiers or generic audit subjects.
+		return queryScopeText(id)
+	}
+	return auditSafeID(id)
 }
 
 func kernelAuditContext(c audit.RecordContext) bool {
@@ -409,7 +428,7 @@ func auditOutcomeReason(outcome audit.Outcome, reason string) bool {
 
 func kernelAuditAction(s string) bool {
 	switch s {
-	case identity.DirectoryUserImportOperation:
+	case identity.DirectoryUserImportOperation, identity.GlobalAuthorityAdvanceOperation:
 		return true
 	case "identity.user.create", "identity.user.update", "identity.user.suspend", "identity.user.restore", "identity.user.anonymize", "identity.user.delete", "identity.account.link", "identity.account.unlink", "identity.identifier.add", "identity.identifier.request_verification", "identity.identifier.verify", "identity.identifier.change", "identity.identifier.remove":
 		return true

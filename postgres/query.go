@@ -333,6 +333,9 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 				return identity.CommandResult{}, identity.UnavailableError{}
 			}
 		}
+		if result.GlobalAuthorityAdvance != nil && (plan.Lifecycle == nil || result.GlobalAuthorityAdvance.BeforeVersion != plan.Lifecycle.BeforeVersion || result.GlobalAuthorityAdvance.AfterVersion != plan.Lifecycle.AfterVersion) {
+			return identity.CommandResult{}, identity.UnavailableError{}
+		}
 		if *observed.class != "committed" {
 			return identity.CommandResult{}, identity.UnavailableError{}
 		}
@@ -498,7 +501,18 @@ func (c *Coordinator) authorizeCommandQuery(ctx context.Context, q identity.Reco
 	return authorizeCommandObservation(ctx, q, caller, c.queryPolicy, false)
 }
 
-func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool) (allowed bool, err error) {
+func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool) (bool, error) {
+	if q.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		return false, nil
+	}
+	resourceType, resourceID := authorization.ResourceType("identity.user"), string(q.UserID)
+	if q.AnonymousFlowID != "" {
+		resourceType, resourceID = "identity.anonymous-flow", q.AnonymousFlowID
+	}
+	return authorizeCommandResource(ctx, q, caller, policy, admission, resourceType, resourceID)
+}
+
+func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool, resourceType authorization.ResourceType, resourceID string) (allowed bool, err error) {
 	defer func() {
 		if recover() != nil {
 			allowed, err = false, identity.UnavailableError{}
@@ -534,10 +548,6 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 		return false, identity.UnavailableError{}
 	}
 	r := dc.Request
-	resourceType, resourceID := authorization.ResourceType("identity.user"), string(q.UserID)
-	if q.AnonymousFlowID != "" {
-		resourceType, resourceID = "identity.anonymous-flow", q.AnonymousFlowID
-	}
 	matched := r.Subject.ID == authorization.SubjectID(q.ActorID) && r.Subject.Kind == q.ActorKind && r.Tenant == authorization.TenantID(q.TenantID) && r.Action == authorization.Action(q.OperationID) && r.Resource.Type == resourceType && r.Resource.ID == authorization.ResourceID(resourceID) && dc.PolicyRevision == authorization.Revision(policy.PolicyVersion)
 	return matched && decision.Outcome == authorization.Allow && decision.Revision == authorization.Revision(policy.PolicyVersion), nil
 }

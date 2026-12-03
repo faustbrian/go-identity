@@ -1,5 +1,30 @@
 # Identity PostgreSQL
 
+## Invalidate one deployment authority
+
+Before enabling `GlobalAuthorityAdvanceService`, apply the directory authority
+history and append `GlobalAuthorityCascadeMigrationSource` through the
+application's migration runner. The additive step creates empty admission and
+consumer tables; it neither changes existing epochs nor rewrites history.
+
+Configure the exact deployment, control-plane journal partition, service
+account, actor authority namespace, and a separate platform policy. The
+trusted operator's action is `identity.authority.global-advance` against
+`identity.deployment-authority`, with the deployment ID as resource ID. A
+tenant session or user-admin policy does not grant this command. Provide the
+exact versioned contracts from `GlobalAuthorityAdvanceConsumers` and enlist
+the existing transactional audit and lifecycle owners.
+
+Call `Advance` with the original command ID, expected deployment version,
+observed operator authority version, reason and authenticated operator context.
+The successor, audit, outbox event and pending cleanup snapshot commit together.
+`Recover` reauthorizes and reads the original receipt; it never calculates
+success from the current deployment version. Retry unresolved outcomes with
+the original intent and current operator authority. The receipt does not
+signify completed cleanup, issuer-key revocation, or invalidation of an
+offline compatibility token before its original expiry. No HTTP route is
+registered by this library.
+
 ## Import a canonical directory user
 
 Install the opt-in directory authority and user import migrations, then

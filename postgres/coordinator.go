@@ -337,6 +337,11 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 	if ctx == nil {
 		return Reservation{}, identity.CommandResult{}, coordinatorError()
 	}
+	if binding.OperationID == identity.GlobalAuthorityAdvanceOperation || isGlobalAuthorityAdvance(command) {
+		// Only the selected deployment operator composition may reserve this
+		// kernel command. A caller-supplied plan is not a platform grant.
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
 	// These native browser paths must pass gated preparation before obtaining
 	// Work. A caller-supplied plan cannot substitute for original admission.
 	if plan.SignupCaptchaRequired || plan.CaptchaEvidence != nil && plan.Feature != nil && captchaSignupOperation(plan.Feature.Operation) {

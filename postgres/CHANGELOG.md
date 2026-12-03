@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add configured operator-only deployment invalidation. An exact epoch advance
+  commits the audit, lifecycle event, retained consumer snapshot and original
+  recoverable receipt in one transaction.
+
 - Admit a separate advancing lifecycle event when an authenticated retained
   browser member explicitly chooses its own slot. Keep ordinary no-op and
   cross-account selection rules unchanged.

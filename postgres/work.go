@@ -37,6 +37,7 @@ type workState struct {
 	execution                 *domainExecution
 	creation                  *identity.User
 	directoryUserImport       *directoryUserImportEffect
+	globalAuthorityAdvance    *identity.GlobalAuthorityAdvanceReceipt
 	scimUserCreation          *identity.User
 	scimUserUpdate            *identity.User
 	registrationUser          *identity.User

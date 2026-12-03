@@ -25,7 +25,7 @@ type journalResultWire struct {
 }
 
 func encodeJournalResultFailure(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) ([]byte, error) {
-	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !matchesDirectoryUserImportResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
+	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !matchesDirectoryUserImportResultIntent(q, r) || !matchesGlobalAuthorityAdvanceResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
 		return nil, identity.InvalidInputError{Field: "command_result"}
 	}
 	if !validFeatureFailureResult(q, r, code, class) {
@@ -71,6 +71,14 @@ func matchesDirectoryUserImportResultIntent(q claimRequest, r identity.CommandRe
 	}
 	return r.ExpectedVersion == c.ExpectedUserVersion && r.DirectoryUserImport.SourceVersion == c.Snapshot.SourceVersion &&
 		r.DirectoryUserImport.State == c.Snapshot.State
+}
+
+func matchesGlobalAuthorityAdvanceResultIntent(q claimRequest, r identity.CommandResult) bool {
+	if r.GlobalAuthorityAdvance == nil || q.source == nil {
+		return true
+	}
+	s, ok := q.source.GlobalAuthorityAdvance()
+	return ok && s.Binding == r.Binding && s.ExpectedVersion == r.GlobalAuthorityAdvance.BeforeVersion
 }
 
 // Request-bearing admission/replay retains the exact intent, not just its

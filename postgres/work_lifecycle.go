@@ -77,16 +77,28 @@ type lifecycleCascadeBinding struct {
 
 func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan) error {
 	if plan == nil {
+		if binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
+			return invalidLifecycle()
+		}
 		return nil
 	}
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
 	creating := binding.OperationID == "identity.user.create" || binding.OperationID == "identity.identifier.attach" || binding.OperationID == identity.DirectoryUserImportOperation
 	wrongInitialVersion := creating && plan.BeforeVersion != 0 || !creating && binding.OperationID != "identity.account.link-token" && plan.BeforeVersion == 0
-	if probe.Validate() != nil || plan.EventType == "" || plan.EventType != kernelLifecycleEvent(binding.OperationID) || plan.BeforeVersion == ^uint64(0) || plan.AfterVersion != plan.BeforeVersion+1 || wrongInitialVersion {
+	validEvent := plan.EventType != "" && plan.EventType == kernelLifecycleEvent(binding.OperationID)
+	if binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		validEvent = plan.EventType == globalAuthorityLogoutEvent || plan.EventType == globalAuthorityCompromiseEvent
+	}
+	if probe.Validate() != nil || !validEvent || plan.BeforeVersion == ^uint64(0) || plan.AfterVersion != plan.BeforeVersion+1 || wrongInitialVersion {
 		return invalidLifecycle()
 	}
 	return nil
 }
+
+const (
+	globalAuthorityLogoutEvent     = "authority.global_logged_out.v1"
+	globalAuthorityCompromiseEvent = "authority.global_compromised.v1"
+)
 
 func bindLifecyclePlan(w Work, plan *LifecyclePlan) error {
 	if err := w.usable(); err != nil {
@@ -134,6 +146,8 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 				return w.fail(w.state.ctx, err)
 			}
 		}
+	} else if b.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		kind, target = deploymentAuthoritySubject, b.RecordID
 	} else if b.RecordID != "" && b.OperationID != identity.DirectoryUserImportOperation {
 		target = b.RecordID
 		switch kernelCommandAudit(b.OperationID) {
@@ -171,6 +185,14 @@ func (w Work) bindLifecycleCascade(ctx context.Context, id identity.CascadeID, g
 
 func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
 	lifecycle := w.state.lifecycle
+	if w.state.binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		p, bound := w.state.globalAuthorityAdvance, lifecycle.cascade
+		if p == nil || bound == nil || bound.plan != lifecycle.plan || p.CascadeID != bound.id || p.Generation != 1 || bound.generation != 1 ||
+			p.BeforeVersion != lifecycle.plan.BeforeVersion || p.AfterVersion != lifecycle.plan.AfterVersion {
+			return "", 0, invalidLifecycle()
+		}
+		return bound.id, bound.generation, nil
+	}
 	var purpose string
 	if w.state.feature != nil {
 		purpose = w.state.feature.Operation.OperationID

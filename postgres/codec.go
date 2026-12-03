@@ -62,6 +62,12 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 		payload["tenant_authority_version"] = cborUint(s.Authority.TenantVersion)
 		payload["actor_authority_version"] = cborUint(s.Authority.ActorVersion)
 		payload["actor_policy_namespace"] = cborText(s.Authority.ActorPolicyNamespace)
+	case isGlobalAuthorityAdvance(c):
+		s, _ := c.GlobalAuthorityAdvance()
+		binding = s.Binding
+		payload["expected_global_version"] = cborUint(s.ExpectedVersion)
+		payload["reason"] = cborUint(uint64(s.Reason))
+		payload["consumer_manifest_sha256"] = cborBytes(s.ConsumerManifestSHA256[:])
 	case isCreation(c):
 		s, _ := c.CreateUser()
 		binding = s.Binding
@@ -350,6 +356,10 @@ func isPrivacy(c identity.Command) bool    { _, ok := c.RequestPrivacyExport(); 
 func isFeature(c identity.Command) bool    { _, ok := commandFeature(c); return ok }
 func isDirectoryUserImport(c identity.Command) bool {
 	_, ok := c.ImportDirectoryUser()
+	return ok
+}
+func isGlobalAuthorityAdvance(c identity.Command) bool {
+	_, ok := c.GlobalAuthorityAdvance()
 	return ok
 }
 
