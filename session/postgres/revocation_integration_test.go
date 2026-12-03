@@ -741,7 +741,12 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 			t.Fatal("populated snapshot changed", e)
 		}
 		installNativeCapabilityFixture(t, ctx, pool)
-		migrate(m38GenerationCustodyHistory(t, ctx, complete))
+		withGeneration := m38GenerationCustodyHistory(t, ctx, complete)
+		lastLogin, e := (LastLoginMethodMigrationSource{Schema: "session_store", Version: 3200, ValidationVersion: 3201}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		migrate(append(withGeneration, lastLogin...))
 		testNativeIssueIntegration(t, ctx, pool)
 		t.Run("native session authentication", func(t *testing.T) { testNativeSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session authentication", func(t *testing.T) { testNativeOTPSessionAuthentication(t, ctx, pool) })

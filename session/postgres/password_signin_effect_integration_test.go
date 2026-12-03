@@ -14,6 +14,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
+	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -159,10 +160,36 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"known", "anonymous", "csrf", "rollback", "audit-failure", "outbox-failure", "stale-credential", "stale-authorization", "consumed-flow", "wait-expiry", "credential-wait", "upgrade-known", "upgrade-anonymous", "upgrade-csrf", "upgrade-rollback", "upgrade-audit-failure", "upgrade-outbox-failure", "upgrade-unapplied", "upgrade-unprepared", "upgrade-foreign-command", "upgrade-apply-custody", "upgrade-apply-lookup", "upgrade-apply-lookup-known", "upgrade-apply-direct", "upgrade-apply-ignored", "upgrade-predecessor", "upgrade-wrong-successor", "upgrade-stale-authorization", "upgrade-wait-expiry", "upgrade-credential-wait"} {
+	const methodNamespace = "signin-display"
+	const methodNotice = "notice-v1"
+	const methodRetention = 72 * time.Hour
+	methodPolicy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: methodNamespace, NoticeVersion: methodNotice, Retention: methodRetention,
+		Methods: []session.LoginMethodID{"password", "passkey"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trackedEffect, err := NewPasswordSigninEffectWithLastLoginMethod(config, profile, methodPolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"known", "anonymous", "csrf", "rollback", "audit-failure", "outbox-failure", "stale-credential", "stale-authorization", "consumed-flow", "wait-expiry", "credential-wait", "upgrade-known", "upgrade-anonymous", "upgrade-csrf", "upgrade-rollback", "upgrade-audit-failure", "upgrade-outbox-failure", "upgrade-unapplied", "upgrade-unprepared", "upgrade-foreign-command", "upgrade-apply-custody", "upgrade-apply-lookup", "upgrade-apply-lookup-known", "upgrade-apply-direct", "upgrade-apply-ignored", "upgrade-predecessor", "upgrade-wrong-successor", "upgrade-stale-authorization", "upgrade-wait-expiry", "upgrade-credential-wait", "last-method-known", "last-method-without-consent-known", "last-method-disabled-known", "last-method-stale-credential", "last-method-rollback", "last-method-audit-failure", "last-method-recovery-known", "last-method-older-known"} {
 		t.Run(mode, func(t *testing.T) {
 			upgrading := strings.HasPrefix(mode, "upgrade-")
 			baseMode := strings.TrimPrefix(mode, "upgrade-")
+			lastMethod := strings.HasPrefix(mode, "last-method-")
+			if lastMethod {
+				baseMode = "known"
+				switch mode {
+				case "last-method-stale-credential":
+					baseMode = "stale-credential"
+				case "last-method-rollback":
+					baseMode = "rollback"
+				case "last-method-audit-failure":
+					baseMode = "audit-failure"
+				}
+			}
 			if upgrading {
 				for _, sql := range []string{`UPDATE identity.users SET version=11,authority_version=19,identifier_version=17,credential_version=13 WHERE tenant_id='password-effect'`, `UPDATE identity.credential_references SET version=7 WHERE tenant_id='password-effect'`} {
 					if _, err := pool.Raw().Exec(ctx, sql); err != nil {
@@ -177,7 +204,7 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 					}
 				}()
 			}
-			known := baseMode == "known" || strings.HasSuffix(baseMode, "-known")
+			known := lastMethod || baseMode == "known" || strings.HasSuffix(baseMode, "-known")
 			f, original, secret, cookie := passwordSigninMappingFixture(t, !known, false)
 			b := f.Binding
 			b.CommandID, _ = identity.NewCommandID()
@@ -196,6 +223,11 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			s.Version, s.FamilyVersion, s.IssuedAt, s.LastActivityAt = 1, 1, now, now
 			s.Authentication.Proof.Tenant, s.Authentication.Proof.Subject, s.Authentication.Proof.Audience = string(s.TenantID), string(s.UserID), profile.Audience
 			s.Authentication.Proof.IssuedAt, s.Authentication.Proof.ExpiresAt = now, now.Add(time.Minute)
+			if lastMethod {
+				// A delayed commit must preserve the original authentication time,
+				// including precision beyond PostgreSQL's timestamptz rounding.
+				s.Authentication.Proof.IssuedAt = now.Add(-5 * time.Second).Add(123 * time.Nanosecond)
+			}
 			if baseMode == "wait-expiry" {
 				s.Authentication.Proof.ExpiresAt = now.Add(250 * time.Millisecond)
 			}
@@ -228,6 +260,38 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			record, err := session.NewSession(s)
 			if err != nil {
 				t.Fatal(err)
+			}
+			lastMethodSnapshot := func() string {
+				t.Helper()
+				var snapshot string
+				if err := pool.Raw().QueryRow(ctx, `SELECT coalesce((SELECT row_to_json(m)::text FROM session_store.last_login_methods m WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3),'null')`, string(s.TenantID), string(s.UserID), methodNamespace).Scan(&snapshot); err != nil {
+					t.Fatal(err)
+				}
+				return snapshot
+			}
+			var beforeLastMethod string
+			consentedAt := s.Authentication.Proof.IssuedAt.Add(-time.Minute).Format(storedTimeLayout)
+			if lastMethod {
+				if _, err := pool.Raw().Exec(ctx, `DELETE FROM session_store.last_login_methods WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, string(s.TenantID), string(s.UserID), methodNamespace); err != nil {
+					t.Fatal(err)
+				}
+				if mode != "last-method-without-consent-known" {
+					// Seed prior consent only at this native effect seam. This is
+					// not evidence of a user-facing consent action or its custody.
+					if _, err := pool.Raw().Exec(ctx, `INSERT INTO session_store.last_login_methods(tenant_id,user_id,namespace,notice_version,consented_at) VALUES($1,$2,$3,$4,$5)`, string(s.TenantID), string(s.UserID), methodNamespace, methodNotice, consentedAt); err != nil {
+						t.Fatal(err)
+					}
+					if mode != "last-method-known" {
+						priorObservation := s.Authentication.Proof.IssuedAt.Add(-time.Second)
+						if mode == "last-method-older-known" {
+							priorObservation = s.Authentication.Proof.IssuedAt.Add(time.Second)
+						}
+						if _, err := pool.Raw().Exec(ctx, `UPDATE session_store.last_login_methods SET method='passkey',observed_at=$4,expires_at=$5 WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, string(s.TenantID), string(s.UserID), methodNamespace, priorObservation.Format(storedTimeLayout), priorObservation.Add(methodRetention).Format(storedTimeLayout)); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				beforeLastMethod = lastMethodSnapshot()
 			}
 			if baseMode == "csrf" {
 				record = withCSRFState(t, record, 1)
@@ -278,7 +342,11 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			if err := tx.Commit(ctx); err != nil {
 				t.Fatal(err)
 			}
-			feature := &passwordSigninFeature{effect: effect, op: f.Operation, recipient: recipient, flow: flow, fail: baseMode == "rollback", upgrade: upgrade, unapplied: baseMode == "unapplied", unprepared: baseMode == "unprepared", foreign: baseMode == "foreign-command"}
+			selectedEffect := effect
+			if lastMethod && mode != "last-method-disabled-known" {
+				selectedEffect = trackedEffect
+			}
+			feature := &passwordSigninFeature{effect: selectedEffect, op: f.Operation, recipient: recipient, flow: flow, fail: baseMode == "rollback", upgrade: upgrade, unapplied: baseMode == "unapplied", unprepared: baseMode == "unprepared", foreign: baseMode == "foreign-command"}
 			feature.substituteApply = strings.HasPrefix(baseMode, "apply-")
 			feature.alterLookup = feature.substituteApply && baseMode != "apply-custody"
 			feature.directApply = baseMode == "apply-direct"
@@ -287,7 +355,7 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := kernel.NewCoordinator(pool, registry, kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := kernel.NewCoordinator(pool, registry, kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &kernel.CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 1, Authorization: revokeQueryPolicy{}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -392,6 +460,34 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			}
 			if state != wantState {
 				t.Fatal("pre-auth state not conserved")
+			}
+			if lastMethod {
+				observationCommitted := want == 1 && mode != "last-method-without-consent-known" && mode != "last-method-disabled-known" && mode != "last-method-older-known"
+				if observationCommitted {
+					var method, observedAt, expiresAt, notice, consent string
+					if err := pool.Raw().QueryRow(ctx, `SELECT method,observed_at,expires_at,notice_version,consented_at FROM session_store.last_login_methods WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, string(s.TenantID), string(s.UserID), methodNamespace).Scan(&method, &observedAt, &expiresAt, &notice, &consent); err != nil {
+						t.Fatal("committed password observation absent", err)
+					}
+					if method != "password" || observedAt != s.Authentication.Proof.IssuedAt.Format(storedTimeLayout) || expiresAt != s.Authentication.Proof.IssuedAt.Add(methodRetention).Format(storedTimeLayout) || notice != methodNotice || consent != consentedAt {
+						t.Fatal("password observation changed original proof time, retention or consent")
+					}
+				} else if after := lastMethodSnapshot(); after != beforeLastMethod {
+					t.Fatal("disabled, unconsented, denied, rolled-back or older signin changed method history")
+				}
+				if mode == "last-method-recovery-known" || mode == "last-method-audit-failure" {
+					beforeRecovery := lastMethodSnapshot()
+					q, caller := revokeRecoveryInput(b)
+					recovered, recoveryErr := coordinator.RecoverCommand(ctx, q, caller)
+					if mode == "last-method-recovery-known" && (recoveryErr != nil || recovered.Outcome != identity.CommitOutcomeCommitted) {
+						t.Fatal("committed password receipt not recoverable", recoveryErr)
+					}
+					if mode == "last-method-audit-failure" && recovered.Outcome == identity.CommitOutcomeCommitted {
+						t.Fatal("unknown rolled-back password operation recovered as committed")
+					}
+					if after := lastMethodSnapshot(); after != beforeRecovery {
+						t.Fatal("password recovery created or renewed last-login-method history")
+					}
+				}
 			}
 			if upgrading {
 				var userVersion, authorityVersion, credentialVersion string

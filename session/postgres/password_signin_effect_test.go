@@ -54,3 +54,30 @@ func TestPasswordSigninEffectRequiresNativeWork(t *testing.T) {
 		t.Fatal("migration cancellation lost", err)
 	}
 }
+
+func TestPasswordSigninEffectLastLoginMethodRequiresExplicitPasswordSelection(t *testing.T) {
+	c := Config{Schema: "session_store", MaximumDuration: time.Second}
+	p := IdentifierAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
+	makePolicy := func(method session.LoginMethodID) session.LastLoginMethodPolicy {
+		t.Helper()
+		policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+			Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{method},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return policy
+	}
+	for _, policy := range []session.LastLoginMethodPolicy{{}, makePolicy("otp")} {
+		if effect, err := NewPasswordSigninEffectWithLastLoginMethod(c, p, policy); effect != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("inactive or foreign login method selected a password recorder", err)
+		}
+	}
+	effect, err := NewPasswordSigninEffectWithLastLoginMethod(c, p, makePolicy("password"))
+	if effect == nil || err != nil {
+		t.Fatal("explicit password policy was not selectable", err)
+	}
+	if _, err := effect.Apply(t.Context(), kernel.Work{}, nil, identity.Command{}, kernel.RecipientRecord{}, session.PreAuthTransaction{}); err == nil {
+		t.Fatal("recording selection bypassed native command custody")
+	}
+}

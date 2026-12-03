@@ -1,5 +1,21 @@
 # PostgreSQL session storage
 
+## Optional last-login method observation
+
+Install both steps of `LastLoginMethodMigrationSource` before selecting
+`NewPasswordSigninEffectWithLastLoginMethod`. The separate constructor is
+for the ordinary native email/password effect only; the default constructor
+does not read or write this storage. The selected effect updates at most one
+existing, exact tenant/user/namespace consent row inside the original session
+and pre-auth transaction. The matching notice and prior consent must have
+existed before the original proof. An absent, withdrawn or mismatched row is
+not recreated. A delayed older success cannot replace a more recent method.
+
+Retention is calculated from the original authenticated proof time, not commit
+or recovery time. Recovery is observational. This effect does not establish
+consent, add a read or clear route, or erase data from retained user tombstones;
+application activation requires the owning preference and lifecycle paths.
+
 ## Browser account-set commands
 
 Install `AccountSetMigrationSource` and `AccountSetEffectMigrationSource` in

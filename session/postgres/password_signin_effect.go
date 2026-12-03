@@ -22,9 +22,10 @@ import (
 // goroutine. Immutable configuration supports concurrent independent Work calls;
 // zero is invalid. This seam is not a credential verifier or login endpoint.
 type PasswordSigninEffect struct {
-	native  Repository
-	config  Config
-	profile IdentifierAdmissionConfig
+	native    Repository
+	config    Config
+	profile   IdentifierAdmissionConfig
+	lastLogin *session.LastLoginMethodPolicy
 }
 
 // Format hides correlated deployment configuration.
@@ -53,6 +54,22 @@ func NewPasswordSigninEffect(c Config, p IdentifierAdmissionConfig) (*PasswordSi
 	c.Schema = strings.Clone(c.Schema)
 	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience, p.AuthenticationMethod, p.CredentialOwner = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience), strings.Clone(p.AuthenticationMethod), strings.Clone(p.CredentialOwner)
 	return &PasswordSigninEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: p}, nil
+}
+
+// NewPasswordSigninEffectWithLastLoginMethod selects the durable observation
+// for ordinary email/password signin only. Install both steps of the optional
+// LastLoginMethodMigrationSource before enabling it. This constructor does not
+// grant consent, add an HTTP route, or enable any other authentication method.
+func NewPasswordSigninEffectWithLastLoginMethod(c Config, p IdentifierAdmissionConfig, policy session.LastLoginMethodPolicy) (*PasswordSigninEffect, error) {
+	if !policy.Allows("password") {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := NewPasswordSigninEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	effect.lastLogin = &policy
+	return effect, nil
 }
 
 // Apply reserves and consumes the exact original pre-auth flow with session,
@@ -144,6 +161,11 @@ func (e *PasswordSigninEffect) Apply(ctx context.Context, w kernel.Work, owner k
 	}
 	if err := FinalizePreAuth(bounded, w, e.config, preauth, use); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil && f.Operation.OperationID == "identity.password.signin" {
+		if err := e.recordLastLoginMethod(bounded, w, s); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	// Lifecycle locks stop competing writers, not the clock. A later family or
 	// pre-auth wait can cross the original credential expiry despite unchanged
