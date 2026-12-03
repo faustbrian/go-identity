@@ -31,6 +31,13 @@ Turn it off before removing native account sets or their bootstrap selection.
 Keep `HTTPRate.AtomicAdmission` selected after installing the atomic rate
 history, including when disabling the account switch and all other consumers.
 
+Set `HTTPSession.AccountSessions` together with `AccountSelection` to use the
+same primary-selected original slot for reads and logout at the configured
+origin. Confirmed logout revokes only the selected account. A subsequent read
+does not fall back; the browser can explicitly choose a surviving own slot
+using that slot's original synchronizer and the current set version. Keep
+ordinary-cookie refresh unselected when enabling `AccountSessions`.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

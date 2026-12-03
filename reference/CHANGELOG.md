@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to selected account reads and logout. Confirmed logout clears only
+  the selected slot; explicitly choosing a surviving account restores it.
+
 - Opt in to the keyed HTTPS switch for a browser already enrolled in the
   native account set. Keep both original sessions and their cookie custody.
 

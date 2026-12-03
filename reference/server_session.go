@@ -43,6 +43,10 @@ type HTTPSessionConfiguration struct {
 	// accounts. It requires the native account-set owner and password bootstrap;
 	// it does not change ordinary signin, session reads, refresh or signout.
 	AccountSelection bool
+	// AccountSessions also selects the active retained cookie for GET and
+	// signout. An inactive selected account never falls back to a sibling.
+	// This cannot coexist with ordinary-cookie refresh.
+	AccountSessions bool
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -71,6 +75,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, invalid
 	}
 	h := *c.HTTPSession
+	if h.AccountSessions && (!h.AccountSelection || owner.refresh != nil) {
+		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
 		return nil, invalid
 	}
@@ -165,6 +172,10 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		Cookie: owner.config.Cookie, Now: time.Now, MaximumDuration: owner.config.MaximumDuration,
 		Enrichment: h.config.Enrichment,
 	}, TrustedOrigins: h.config.TrustedOrigins}
+	if h.config.AccountSessions {
+		selected := h.accountSelection.readSelection(owner.accountSets)
+		c.AccountSet = &selected
+	}
 	if transfer := s.state.features.sessionTransfer; transfer != nil {
 		c.Transferred = &sessionhttp.TransferredGetSelection{Origin: transfer.target, Sessions: transfer.reader}
 	}

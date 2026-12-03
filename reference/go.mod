@@ -37,7 +37,7 @@ require (
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261202124533-1e0526e8c081
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261130062950-635c1766619c
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261203034424-adf1596be2c8
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261203041612-357ef5499086
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
@@ -56,7 +56,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261130100526-40c4f1038ccf
 	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261203022727-201170ec594a
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261203040702-da4cd8a3061a
 	github.com/faustbrian/go-identity/risk v0.0.0-20261203022236-9a6b04d1dff9
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09
@@ -66,8 +66,8 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261130034939-ee6dfa82ce89
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a
-	github.com/faustbrian/go-identity/session v0.0.0-20261203021158-7a9414823977
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261203033931-15d9d725bfb0
+	github.com/faustbrian/go-identity/session v0.0.0-20261203035923-56de0d8f1e73
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261203041442-34ac08b8a3da
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-migrations/v3 v3.2.2

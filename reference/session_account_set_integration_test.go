@@ -65,6 +65,7 @@ func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration
 	}
 	c.HTTPPreAuth.AccountSetBootstrapKey = &bootstrap
 	c.HTTPSession.AccountSelection = true
+	c.HTTPSession.AccountSessions = true
 }
 
 func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) (sessionpg.AccountSetBrowser, *http.Cookie) {
@@ -157,6 +158,7 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	c.HTTPPreAuth = &preAuth
 	httpSession := *c.HTTPSession
 	httpSession.AccountSelection = false
+	httpSession.AccountSessions = false
 	c.HTTPSession = &httpSession
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
@@ -437,16 +439,74 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 	}
 	readHTTP(first, true)
 	readHTTP(second, true)
-	response, _ := callOriginal(http.MethodPost, "/v1/session/signout", second, first.csrf)
+	callSelected := func(method, path, csrf string, includeSecond bool) (*http.Response, []byte) {
+		t.Helper()
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader("{}")
+		}
+		r, err := http.NewRequestWithContext(ctx, method, base+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-CSRF-Token", csrf)
+		}
+		r.AddCookie(container)
+		// A valid ordinary first-account cookie is deliberately ambient. It
+		// must not silently authenticate or sign out once a set is selected.
+		r.AddCookie(first.cookies[0])
+		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: first.cookies[0].Value})
+		if includeSecond {
+			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: second.cookies[0].Value})
+		}
+		res, err := transport.Do(r)
+		if err != nil {
+			t.Fatal("selected account transport failed", err)
+		}
+		wire, err := io.ReadAll(io.LimitReader(res.Body, 4097))
+		closeErr := res.Body.Close()
+		if err != nil || closeErr != nil || len(wire) > 4096 || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("selected account transport returned an invalid response", res.StatusCode)
+		}
+		return res, wire
+	}
+	assertSelected := func(withSecond bool, want organizationTestHuman) {
+		t.Helper()
+		response, wire := callSelected(http.MethodGet, "/v1/session/get", "", withSecond)
+		var out sessionhttp.GetResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &out) != nil || len(response.Cookies()) != 0 {
+			t.Fatal("selected account read failed", response.StatusCode)
+		}
+		if want.user == "" {
+			if out.Authenticated || out.Principal != nil || out.Session != nil {
+				t.Fatal("read silently fell back to the surviving ordinary or slot cookie")
+			}
+			return
+		}
+		if !out.Authenticated || out.Principal == nil || out.Session == nil || out.Principal.UserID != want.user || out.Session.ID != want.sessionID {
+			t.Fatal("selected account read authenticated the wrong session")
+		}
+	}
+	assertSelected(true, second)
+	response, _ := callSelected(http.MethodPost, "/v1/session/signout", first.csrf, true)
 	if response.StatusCode != http.StatusForbidden || len(response.Header.Values("Set-Cookie")) != 0 {
-		t.Fatal("wrong original synchronizer signed out the selected account")
+		t.Fatal("ambient first-account synchronizer signed out the selected account")
 	}
 	assertOriginals()
-	response, wire := callOriginal(http.MethodPost, "/v1/session/signout", second, second.csrf)
+	response, wire := callSelected(http.MethodPost, "/v1/session/signout", second.csrf, true)
 	var signedOut sessionhttp.SignOutResponse
-	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signedOut) != nil || !signedOut.SignedOut || signedOut.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Cookies()[0].Name != second.cookies[0].Name || response.Cookies()[0].MaxAge != -1 {
-		t.Fatal("original selected-account signout did not commit and clear only its original cookie")
+	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signedOut) != nil || !signedOut.SignedOut || signedOut.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Cookies()[0].Name != "__Host-identity-account-slot-2" || response.Cookies()[0].MaxAge != -1 {
+		t.Fatal("selected-account signout did not commit and clear only its slot", response.StatusCode)
 	}
+	assertSelected(false, organizationTestHuman{})
+	status, restored := callSelection(first, first, 1, 5, "genuine-https-account-set-restore", first.csrf)
+	if status != http.StatusOK || restored["sessionID"] != first.sessionID || restored["cookieSlot"] != float64(1) || restored["setVersion"] != float64(6) {
+		t.Fatal("surviving original could not explicitly restore its own active slot", status)
+	}
+	assertSelected(false, first)
 	readHTTP(second, false)
 	readHTTP(first, true)
 	if !reflect.DeepEqual(readNative(firstMember), originalFirst) {

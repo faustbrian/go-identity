@@ -50,11 +50,10 @@ func (s *accountSelectionHTTPState) operation(network identityhttp.NetworkConfig
 	if native == nil {
 		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
+	selected := s.readSelection(native)
 	op, err := sessionhttp.NewAccountSetSelectionOperation(sessionhttp.AccountSetSelectionConfig{Network: network, Origin: s.origin, Audience: s.audience,
 		BootstrapKey: s.key, Rate: s.rate, Now: s.now, MaximumDuration: s.duration,
-		ReadContainer: func(ctx context.Context, scope session.SessionSetScope, credential session.SessionSetCredential) (session.SessionSet, time.Time, error) {
-			return native.ReadContainer(ctx, sessionpg.AccountSetBrowser{Scope: scope, Credential: credential})
-		},
+		ReadContainer: selected.ReadContainer,
 		SelectActive: func(ctx context.Context, in sessionhttp.AccountSetSelectionInput) (sessionhttp.AccountSetSelectionResult, error) {
 			out, err := native.SelectActive(ctx, sessionpg.SelectAccountSetRequest{
 				Browser:                  sessionpg.AccountSetBrowser{Scope: in.Scope, Credential: in.Credential, Network: in.Network},
@@ -68,4 +67,11 @@ func (s *accountSelectionHTTPState) operation(network identityhttp.NetworkConfig
 		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
 	return op, nil
+}
+
+func (s *accountSelectionHTTPState) readSelection(native *sessionpg.AccountSetExecutor) sessionhttp.GetAccountSetSelection {
+	return sessionhttp.GetAccountSetSelection{Origin: s.origin, Audience: s.audience, BootstrapKey: s.key,
+		ReadContainer: func(ctx context.Context, scope session.SessionSetScope, credential session.SessionSetCredential) (session.SessionSet, time.Time, error) {
+			return native.ReadContainer(ctx, sessionpg.AccountSetBrowser{Scope: scope, Credential: credential})
+		}}
 }
