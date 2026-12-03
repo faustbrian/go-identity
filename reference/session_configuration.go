@@ -70,6 +70,7 @@ type sessionState struct {
 	deviceHistorySchema string
 	selfDevices         *session.ListService
 	selfDevicesClock    func() time.Time
+	labelUpdate         *sessionLabelUpdateState
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -231,6 +232,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.DeviceHistory {
 		state.deviceHistorySchema = e.Repository.Schema
+	}
+	state.labelUpdate, err = composeSessionLabelUpdate(c, d, reader)
+	if err != nil {
+		return nil, err
 	}
 	if h := c.HTTPSession; h != nil && h.SelfDeviceInventory {
 		if !c.Session.DeviceHistory || h.Transport != session.CredentialCookie || h.AccountSessions {

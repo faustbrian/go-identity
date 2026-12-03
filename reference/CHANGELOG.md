@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to keyed browser session labels. A fresh edit or clear supplies the
+  next synchronizer without changing the original cookie or its lifetime.
+
 - Opt in to own-session inventory over HTTPS using the existing primary and
   retained device history. Responses do not renew or replace the session.
 

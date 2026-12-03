@@ -2745,6 +2745,19 @@ activity, issue cookies, or select an account slot. It cannot coexist with
 and retain that selection after disabling the HTTP route. It reuses the same
 installed device history as the administrative session-list profile.
 
+`HTTPSession.LabelUpdate` independently opts the ordinary password-cookie
+profile into `POST /v1/session/update`. Retain `Session.DeviceHistory` and
+configure the existing durable request-key namespace and one of the retained
+`Session.CSRFKeys` as the issue key. Supply the original cookie, exact HTTPS
+Origin, current `X-CSRF-Token` and one `Idempotency-Key` of 16–128 ASCII token
+bytes. Send `sessionID`, the current numeric `expectedVersion`, and optional
+`deviceLabel` (omission or empty clears it). A fresh success supplies a new
+`X-CSRF-Token` and `X-Session-Version` without changing the original cookie.
+Use the new proof for subsequent writes and signout. Retry the original body
+and key with the current proof to recover only the original command outcome.
+A lost replacement proof is not retrievable from history; reauthenticate
+normally before starting new work. This does not select account-slot writes.
+
 `HTTPSession.Transfer` opts the verified password-browser graph into transfer
 between two distinct HTTPS hostnames mapped to the same tenant. The original
 password/pre-auth origin is the source. Configure the target origin, target

@@ -343,6 +343,7 @@ type signupGraphExtensions struct {
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
+	sessionCookieLabel          bool
 	sessionTransfer             bool
 	sessionAccountSets          bool
 	oauthDevice                 bool
@@ -623,6 +624,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
 	if extensions.sessionSelfDeviceList {
 		selectedAuthorization = referenceSelfSessionListPolicy{}
+	}
+	if extensions.sessionCookieLabel {
+		selectedAuthorization = referenceCookieLabelPolicy{}
 	}
 	if extensions.sessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
@@ -933,6 +937,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionSelfDeviceList {
 		c.Session.DeviceHistory = true
 		c.HTTPSession.SelfDeviceInventory = true
+	}
+	if extensions.sessionCookieLabel {
+		c.Session.DeviceHistory = true
+		c.HTTPSession.LabelUpdate = &reference.HTTPSessionLabelUpdateConfiguration{
+			RequestKeys: c.OTP.RequestKeys, IssueKey: c.PasswordSignin.Native.CSRFKey,
+		}
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -2016,6 +2026,12 @@ END $$`); err != nil {
 		t.Fatal("self-device inventory OpenAPI selection differs from configured HTTP")
 	}
 	if extensions.sessionSelfDeviceList {
+		wantOperations++
+	}
+	if seen["identity.session.update"] != extensions.sessionCookieLabel {
+		t.Fatal("cookie label OpenAPI selection differs from configured HTTP")
+	}
+	if extensions.sessionCookieLabel {
 		wantOperations++
 	}
 	if extensions.sessionAccountSets {
@@ -3564,6 +3580,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("selected device inventory history not ready", ready.Failures)
 			}
 			proveReferenceSelfSessionList(t, ctx, client, network.URL, cookies, fresh)
+		}
+	}
+	if extensions.sessionCookieLabel {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if ready := server.Readiness(ctx); !ready.Ready {
+				t.Fatal("selected cookie label history not ready", ready.Failures)
+			}
+			proveReferenceCookieLabelKeyed(t, ctx, client, network.URL, origin, user, cookies, proof)
 		}
 	}
 	if extensions.sessionTransfer {

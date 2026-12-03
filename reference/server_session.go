@@ -57,6 +57,9 @@ type HTTPSessionConfiguration struct {
 	// cookie. It requires Session.DeviceHistory and cannot select ambient
 	// ordinary credentials alongside AccountSessions.
 	SelfDeviceInventory bool
+	// LabelUpdate selects keyed label edits on the ordinary password cookie
+	// profile, using the same retained DeviceHistory as inventory.
+	LabelUpdate *HTTPSessionLabelUpdateConfiguration
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -88,6 +91,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if h.SelfDeviceInventory != (owner.selfDevices != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
 	}
+	if (h.LabelUpdate != nil) != (owner.labelUpdate != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_session_label_update"}
+	}
 	if h.AccountSessions && (!h.AccountSelection || owner.refresh != nil) {
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
@@ -102,6 +108,7 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	}
 	h.Refresh = nil  // The native owner holds the validated immutable selection.
 	h.Transfer = nil // Native transfer owners retain their frozen selection.
+	h.LabelUpdate = nil
 	switch h.Transport {
 	case session.CredentialCookie:
 		if owner.cookie == nil || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 128 {
@@ -278,6 +285,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 			return nil, err
 		}
 		ops = append(ops, inventory)
+	}
+	if selected := owner.labelUpdate; selected != nil {
+		update, err := selected.operation(network, owner.config.Cookie, h.config.TrustedOrigins, h.rate, owner.config.MaximumDuration)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, update)
 	}
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig
