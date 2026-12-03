@@ -358,6 +358,7 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		t.Fatal("Reference revocation", status, revoked.Error)
 	}
 	verify(rotated.Secret, false)
+	assertExternalAPIKeyCreateConsumer(t, ctx, api, caller.Bearer.Token())
 	if metadata()[0] != before[0] || metadata()[1] != before[1] {
 		t.Fatal("API-key lifecycle changed registered identity")
 	}

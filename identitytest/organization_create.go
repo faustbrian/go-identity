@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -105,16 +106,21 @@ func IdentitytestOrganizationCreate(owner testing.TB, ctx context.Context, req O
 	if err != nil || len(body) > maximumPasswordLoginBytes {
 		return nil, invalid
 	}
-	ctx, cancel, client := newLoginClient(owner, ctx, req.Client, transport)
+	return sendKeyedBearerPOST(owner, ctx, req.Client, origin, transport, req.Bearer, req.RequestKey, "/v1/organization/create", body)
+}
+
+// Consumes validated loopback configuration and operation-owned inputs only.
+func sendKeyedBearerPOST(owner testing.TB, ctx context.Context, source *http.Client, origin *url.URL, transport *http.Transport, bearer, key, path string, body []byte) (*http.Response, error) {
+	ctx, cancel, client := newLoginClient(owner, ctx, source, transport)
 	client.Jar = nil
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.String()+"/v1/organization/create", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.String()+path, bytes.NewReader(body))
 	if err != nil {
 		cancel()
-		return nil, invalid
+		return nil, identity.InvalidInputError{Field: "bearer_request"}
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+req.Bearer)
-	request.Header.Set("Idempotency-Key", req.RequestKey)
+	request.Header.Set("Authorization", "Bearer "+bearer)
+	request.Header.Set("Idempotency-Key", key)
 	// net/http treats Idempotency-Key as replay permission when GetBody exists.
 	// Keep server idempotency without replaying an uncertain sent body.
 	request.GetBody = nil

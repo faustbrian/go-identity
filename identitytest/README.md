@@ -287,6 +287,35 @@ The helper sends one request, does not mint a bearer, and does not retry an
 unknown outcome. Keep the exact key and inputs if the test intentionally
 exercises a replay. Do not log the response request or its bearer.
 
+## Issue a personal API key as a test user
+
+Select personal API-key creation on the disposable Reference HTTPS runtime
+and use its current native session bearer. Cookie custody is never used.
+
+```go
+response, err := identitytest.IdentitytestAPIKeyCreate(t, ctx, identitytest.APIKeyCreateRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: fixtureBearer,
+    Name: "Test automation", Permissions: []string{"invoice.read"},
+    ExpiresAt: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond),
+    RequestKey: uniqueCreateKey,
+})
+if err != nil {
+    t.Fatal("API-key create did not return a response")
+}
+defer response.Body.Close()
+// Assert the native commit and consume the first response as secret material.
+```
+
+The helper neither reads nor replays the response. Never log the body or
+request; the first successful result can contain the only copy of the secret.
+An intentional replay must use the exact original key, expiry and permissions.
+The Reference integration can exercise the external client against its real
+disposable native fixture by building this module with `go test -c -race`,
+setting `IDENTITYTEST_REFERENCE_APIKEY_BINARY` to that binary's absolute path,
+and selecting `TestReferencePostgresAPIKeyHTTPS/fresh` under the Reference
+PostgreSQL integration harness. Authentication remains owned by Reference;
+the test-only child gets one fixture bearer through a private input pipe.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

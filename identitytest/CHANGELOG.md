@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive public personal API-key issuance with an existing disposable session
+  bearer. Keep the native reveal-once response unread for the test caller.
+
 - Drive public organization creation with an existing disposable session bearer
   and original request key. Return the native response without using cookies.
 
