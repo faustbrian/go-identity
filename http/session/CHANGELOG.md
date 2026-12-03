@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt ordinary cookie sessions into the encrypted companion cache for GET.
+  Keep the original credential, owner and validity deadline; clear the
+  companion only after the existing native signout succeeds.
+
 - Expose opt-in keyed browser label edits using the exact current stored
   proof. Standalone replay returns only the original outcome; fresh success
   returns the replacement proof without setting any cookie.

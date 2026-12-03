@@ -159,6 +159,26 @@ or the session implementation. This checkpoint owns session-read and self-signou
 handlers, not the full session transport, feature/router/OpenAPI composition or
 release-qualified backend platform.
 
+## Opt-in browser companion cache
+
+Set `GetConfig.CompanionCache` with the borrowed envelope service, native
+codec configuration, a distinct host-only companion `CookiePolicy`, and the
+maximum framed cookie size. The handler constructs the codec with its own
+primary `Sessions`. The companion cookie must use the same `SameSite` policy
+as the original. This profile cannot be combined with a second read cache,
+bearer, guest, enrichment, transfer, account selection, or refresh.
+
+The original HTTPS session cookie is always required to authenticate. An
+absent or invalid companion falls back to primary; duplicate selected cookies
+are malformed. When an authenticated GET can form a bounded companion cookie,
+only that cookie is set. It cannot change the credential, renew the original
+validity evidence, or return authenticated metadata after that evidence expires.
+
+Pass the same GET selection to `SignOutConfig`. Signout ignores the companion
+as an authority source. Only successful normal native signout expires the
+companion alongside the original cookie and any selected synchronizer cookie.
+Errors and ambiguous outcomes clear nothing.
+
 ## Quick start and ownership
 
 `GetConfig.ReadOnly` optionally accepts a borrowed `SessionGetter` for ordinary
@@ -374,9 +394,10 @@ validity is checked after admission and again after before-handler hooks;
 hooks cannot renew it. After-handler is read-only and observes an attempted
 read, not a transaction commit. Short circuits suppress later stages. Borrowed
 hooks must honor context, avoid retaining state and support concurrent requests.
-The read handler enforces no-store/nosniff, JSON media type and no Set-Cookie at
-response commit even for short circuits and attempted header removal. Hooks own
-their bounded JSON denial bodies. The full security router remains in development.
+The read handler enforces no-store/nosniff and JSON media type at response
+commit, including short circuits and attempted header removal. Hooks cannot
+emit a cookie; only the selected companion profile can issue its owned cookie
+after authenticated success. Hooks own their bounded JSON denial bodies.
 
 Only exact `GET /v1/session/get` is accepted. Requests have no body, query or
 Idempotency-Key. Tenant comes only from an exact trusted HTTPS host binding.

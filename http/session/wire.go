@@ -54,6 +54,9 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 	}
 	id := "identity.session.get"
 	description := "Exact GET; no body, query, trailers or Idempotency-Key. Credentials are optional: absent/inactive returns unauthenticated metadata. No mutation, cookie emission or authority renewal."
+	if !logout && c.CompanionCache != nil {
+		description = "Exact GET; no body, query, trailers or Idempotency-Key. The original credential remains necessary for authentication; an optional encrypted companion never authenticates alone. Missing or unusable companion state uses bounded primary validation, never stale authority. Successful authenticated reads may emit only the selected companion without reissuing the original credential or renewing its exclusive authoritative validity."
+	}
 	if !logout && c.Enrichment != nil {
 		description += " Optional enrichment is display-only, never principal or authorization data, and can be omitted by the selected failure policy."
 	}
@@ -107,6 +110,18 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 		scheme = map[string]any{"type": "apiKey", "in": "cookie", "name": cookie.Name, "description": "Optional selected secure host-only cookie. Authorization header is forbidden; no credential fallback."}
 	}
 	definition := map[string]any{"operationId": id, "description": description, "security": []any{map[string]any{}, map[string]any{schemeName: []string{}}}, "responses": responses}
+	if !logout && c.CompanionCache != nil {
+		companion, _ := c.CompanionCache.Cookie.DeletionAttributes()
+		definition["parameters"] = []any{map[string]any{
+			"name": companion.Name, "in": "cookie", "required": false,
+			"description": "Optional singleton encrypted companion, used only with the original session cookie. It is not an independent credential; duplicate values deny.",
+			"schema":      text(c.CompanionCache.MaximumCookieBytes),
+		}}
+		responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"] = map[string]any{
+			"description": "Optional single selected companion on authenticated success only: Secure, HttpOnly, host-only, Path=/, explicit SameSite and Priority=High. Browser-session remember choice omits persistence; persistent expiry is bounded by the original session and five minutes. No original credential reissue; failed cache issuance emits nothing.",
+			"schema":      text(c.CompanionCache.MaximumCookieBytes),
+		}
+	}
 	if logout {
 		empty := object([]string{}, map[string]any{})
 		form := object([]string{}, map[string]any{})
@@ -120,6 +135,10 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 			responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Exact configured Secure/HttpOnly host-cookie deletion tuple on confirmed success only; no credential disclosure.", "schema": text(4096)}}
 			if c.CSRFCookie != nil {
 				responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)["description"] = "Separate exact host-cookie deletion fields for the HttpOnly session and selected browser-readable synchronizer cookie, only after confirmed success. Failure and unknown outcome clear neither; no token is accepted from the CSRF cookie as authority."
+			}
+			if c.CompanionCache != nil {
+				header := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+				header["description"] = header["description"].(string) + " The selected encrypted companion is also cleared in a separate Secure/HttpOnly host-cookie field with Priority=High only after the same native success. The companion is not signout authority; failure and unknown outcome preserve every selected cookie."
 			}
 		} else {
 			definition["description"] = description + " Bearer mode rejects X-CSRF-Token and csrf_token; ambient cookies confer no authority and are never deleted."

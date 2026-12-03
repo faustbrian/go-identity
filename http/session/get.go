@@ -39,6 +39,9 @@ type GetConfig struct {
 	// Sessions. Protected metadata and signout always use Sessions directly.
 	// A denial/error never triggers a second reader or transport fallback here.
 	ReadOnly SessionGetter
+	// CompanionCache explicitly opts ordinary cookie GET into an encrypted
+	// companion cookie. It does not replace the original session credential.
+	CompanionCache *GetCookieCacheConfig
 	// Anonymous optionally selects the distinct guest cookie/read profile for
 	// GET only. It never grants verified-user admission or changes signout.
 	Anonymous *AnonymousGetConfig
@@ -104,7 +107,8 @@ type Session struct {
 // Success is 200 authenticated metadata or enumeration-safe unauthenticated;
 // malformed input is 400, wrong host/realm 421, wrong path 404/method 405,
 // rate denial 429 with Retry-After, operational/cancellation failure 503.
-// Every response is no-store, nosniff JSON and never emits Set-Cookie. No read
+// Every response is no-store, nosniff JSON. Only an explicitly selected and
+// authenticated companion-cache GET may emit its one owned cookie. No read
 // updates activity, rotates credentials, refreshes authority or starts work in
 // a goroutine. The server retains body/connection cleanup and bounded writes.
 // This handler alone is not full feature/router/OpenAPI or browser qualification.
@@ -120,6 +124,7 @@ func NewGetHandler(c GetConfig) (http.Handler, error) {
 type GetState struct {
 	facts              identityhttp.NetworkFacts
 	credential         session.Credential
+	companionValue     string
 	present            bool
 	result             session.GetResult
 	principal          Principal
@@ -137,6 +142,7 @@ type readDelivery struct {
 	sessionVersion               string
 	protectSynchronizer          bool
 	synchronizer                 string
+	companionCookie              string
 	refusal                      []byte
 	status                       int
 }
@@ -190,9 +196,14 @@ func (e getFailure) Error() string { return "sessionhttp: " + e.code }
 // or retained. Hooks have no readable body. After-handler observes attempts,
 // not transaction commits.
 // Read response protections also cover hook short circuits: no-store/nosniff
-// JSON media type and no Set-Cookie. Hooks own their bounded JSON denial body.
+// JSON media type and only an explicitly selected owned companion Set-Cookie.
+// Hooks own their bounded JSON denial body.
 // Constructor validation performs no owner reads or rate admission.
 func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	companion, err := newCookieCompanion(c)
+	if err != nil {
+		return nil, err
+	}
 	transfer := c.Transferred
 	c.Transferred = nil
 	if transfer != nil && (len(middleware) != 0 || c.Transport != session.CredentialCookie) {
@@ -208,6 +219,9 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 	decode, err := newSessionReadDecoder(c, "/v1/session/get")
 	if err != nil {
 		return nil, err
+	}
+	if companion != nil {
+		decode = companion.decode(decode)
 	}
 	enricher, err := newGetEnricher(c.Enrichment)
 	if err != nil {
@@ -243,6 +257,9 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 			reader := SessionGetter(c.Sessions)
 			if c.ReadOnly != nil {
 				reader = c.ReadOnly
+			}
+			if companion != nil {
+				reader = requestCookieCompanion{companion: companion, value: state.companionValue}
 			}
 			return authenticateSessionWithReader(c, r, state, reader)
 		},
@@ -288,6 +305,9 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 					}
 				}
 				state.delivery.sessionVersion = strconv.FormatUint(spec.Version, 10)
+				if companion != nil {
+					state.delivery.companionCookie = companion.put(r.Context(), state.result)
+				}
 			} else if state.anonymous.Recognized {
 				guest, err := anonymousResponse(state.anonymous, state.anonymousPrincipal, c.Now())
 				if err != nil {
@@ -313,7 +333,12 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 	ordinary := &protectedPipeline{pipeline: handler, serve: func(handler http.Handler, w http.ResponseWriter, r *http.Request) {
 		delivery := &readDelivery{}
 		r = r.WithContext(context.WithValue(r.Context(), readDeliveryKey{}, delivery))
-		serveSessionCookiesChecked(handler, w, r, func() []string { return nil }, delivery)
+		serveSessionCookiesChecked(handler, w, r, func() []string {
+			if delivery.committed && !delivery.refused && delivery.status == http.StatusOK && delivery.companionCookie != "" {
+				return []string{delivery.companionCookie}
+			}
+			return nil
+		}, delivery)
 	}}
 	if transfer != nil {
 		return withTransferredTarget(ordinary, c, *transfer)

@@ -3388,7 +3388,8 @@
         "github.com/faustbrian/go-identity/http",
         "github.com/faustbrian/go-identity/session",
         "github.com/faustbrian/go-openapi/v2",
-        "github.com/faustbrian/go-rate-limit/v2"
+        "github.com/faustbrian/go-rate-limit/v2",
+        "github.com/faustbrian/go-secret-envelope/v2"
       ],
       "reverse_owned_dependencies": [],
       "external_runtime_dependencies": [],

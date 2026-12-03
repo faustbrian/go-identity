@@ -90,10 +90,11 @@ func NewSignOutHandler(c SignOutConfig) (http.Handler, error) {
 }
 
 type signOutAttempt struct {
-	out        SignOutResponse
-	attempted  bool
-	cookie     string
-	csrfCookie string
+	out             SignOutResponse
+	attempted       bool
+	cookie          string
+	csrfCookie      string
+	companionCookie string
 }
 type signOutAttemptKey struct{}
 
@@ -153,8 +154,25 @@ func (SignOutState) MarshalText() ([]byte, error) { return nil, session.ErrSecre
 // bodies; no hook can clear cookies without confirmed owner success. Shared
 // response policy preserves no-store/nosniff/JSON even on short circuits.
 func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	if _, err := NewGetHandler(c.GetConfig); err != nil {
+	base := c.GetConfig
+	base.CompanionCache = nil
+	if _, err := NewGetHandler(base); err != nil {
 		return nil, err
+	}
+	companion, err := newCookieCompanion(c.GetConfig)
+	if err != nil {
+		return nil, err
+	}
+	var companionDeletion string
+	if companion != nil {
+		deletion, err := companion.native.Deletion()
+		if err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		companionDeletion, err = deletion.HeaderValue()
+		if err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
 	}
 	if c.Transport == session.CredentialCookie {
 		if !c.CookieSignOut.Configured() || c.BearerSignOut != nil {
@@ -169,7 +187,7 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 	var csrfDeletion string
 	if c.CSRFCookie != nil {
 		selected, err := c.CSRFCookie.DeletionAttributes()
-		if err != nil || c.Transport != session.CredentialCookie || selected.Name == cookie.Name {
+		if err != nil || c.Transport != session.CredentialCookie || selected.Name == cookie.Name || companion != nil && selected.Name == companion.name {
 			return nil, identityhttp.ErrInvalidInput
 		}
 		csrfDeletion = selected.String()
@@ -199,6 +217,7 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 		}
 		attempt.cookie = ""
 		attempt.csrfCookie = ""
+		attempt.companionCookie = ""
 		attempt.out.SignedOut, attempt.out.ClearBearer = false, false
 		failure := getFailure{status: 503, code: "unavailable"}
 		if errors.Is(err, identityhttp.ErrInvalidInput) {
@@ -405,6 +424,7 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 				} else {
 					state.attempt.cookie = cookie.String()
 					state.attempt.csrfCookie = csrfDeletion
+					state.attempt.companionCookie = companionDeletion
 				}
 			} else {
 				if !result.ClearBearer || result.ClearCookie {
@@ -424,6 +444,16 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 		attempt := &signOutAttempt{out: SignOutResponse{CommitOutcome: "none"}}
 		if r != nil {
 			r = r.WithContext(context.WithValue(r.Context(), signOutAttemptKey{}, attempt))
+		}
+		if companionDeletion != "" {
+			delivery := &readDelivery{}
+			serveSessionCookiesChecked(handler, w, r, func() []string {
+				if !delivery.committed || delivery.refused || delivery.status != http.StatusOK || !attempt.out.SignedOut {
+					return nil
+				}
+				return []string{attempt.cookie, attempt.csrfCookie, attempt.companionCookie}
+			}, delivery)
+			return
 		}
 		serveSessionCookies(handler, w, r, func() []string { return []string{attempt.cookie, attempt.csrfCookie} })
 	}}, nil
@@ -448,6 +478,7 @@ func sendSignOut(w http.ResponseWriter, attempt *signOutAttempt, status int, cod
 	if err != nil {
 		attempt.cookie = ""
 		attempt.csrfCookie = ""
+		attempt.companionCookie = ""
 		response(w, 503, `{"error":"unavailable"}`)
 		return
 	}

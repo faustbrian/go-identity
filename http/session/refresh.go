@@ -61,7 +61,7 @@ type RefreshResponse struct {
 // is available. Only one error-free native commit may issue replacement
 // cookies. Configuration is validated without performing owner I/O.
 func NewRefreshHandler(c RefreshConfig) (http.Handler, error) {
-	if c.Transport != session.CredentialCookie || c.ReadOnly != nil || c.AccountSet != nil || len(c.CSRFKeys) == 0 || len(c.CSRFKeys) > 4 ||
+	if c.Transport != session.CredentialCookie || c.ReadOnly != nil || c.CompanionCache != nil || c.AccountSet != nil || len(c.CSRFKeys) == 0 || len(c.CSRFKeys) > 4 ||
 		c.CSRFKey.Version() == 0 || c.Rotation.Cookie != c.Cookie || c.Rotation.MaximumDuration > c.MaximumDuration {
 		return nil, identityhttp.ErrInvalidInput
 	}
