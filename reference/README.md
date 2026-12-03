@@ -37,6 +37,21 @@ No CSRF token is needed for the read. An Origin header, if present, must match
 the configured HTTPS origin. Status never grants download authority or starts
 the export, cancellation or erasure worker.
 
+## Opt-in HTTPS cancellation for the export owner
+
+Install the bounded cancellation migrations and construct a native
+`PrivacyExportCanceller`. Select `NewPrivacyExportCancelHTTPFeature` for
+cancellation alone, or set `Canceller` in the status or download feature
+configuration to use one contribution with the same shared rate owner.
+Omitting the selection leaves cancellation off.
+
+POST `/v1/privacy-export/cancel` with JSON `jobID` and `expectedVersion` from
+status. Use the same fresh password-session cookie, exact `Origin` and
+`X-CSRF-Token`. Do not send an `Idempotency-Key`. A successful response makes
+the export unavailable for download and reports durable cleanup separately.
+Repeat with current authority to recover the retained operation after an
+uncertain response. A pending result does not delete or attest to erasure.
+
 ## Opt-in deployment invalidation
 
 Select `StoreConfiguration.GlobalAuthorityAdvance` with the exact deployment

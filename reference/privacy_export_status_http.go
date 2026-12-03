@@ -20,6 +20,8 @@ type PrivacyExportStatusHTTPConfig struct {
 	Rate            *identityhttp.KeyedSecretRateLimiter
 	MaximumDuration time.Duration
 	Owner           *sessionpg.PrivacyExportStatusReader
+	// Canceller optionally adds cancellation without enabling download.
+	Canceller *sessionpg.PrivacyExportCanceller
 }
 
 // NewPrivacyExportStatusHTTPFeature selects status without enabling issuance
@@ -30,7 +32,17 @@ func NewPrivacyExportStatusHTTPFeature(c PrivacyExportStatusHTTPConfig) (identit
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: []identityhttp.OperationDescriptor{op}})
+	operations := []identityhttp.OperationDescriptor{op}
+	if c.Canceller != nil {
+		cancel, err := privacyExportCancelOperation(PrivacyExportCancelHTTPConfig{
+			Network: c.Network, Origin: c.Origin, Cookie: c.Cookie, Rate: c.Rate, MaximumDuration: c.MaximumDuration, Owner: c.Canceller,
+		})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, cancel)
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: operations})
 }
 
 func privacyExportStatusOperation(c PrivacyExportStatusHTTPConfig) (identityhttp.OperationDescriptor, error) {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select authenticated HTTPS export cancellation independently or alongside
+  status and download. Acknowledged cancellation never attests object erasure.
+
 - Select owner-authenticated HTTPS export status on its own or alongside
   issuance and download. Status remains disabled unless explicitly selected.
 

@@ -27,7 +27,7 @@ import (
 // This exercises the real selected HTTPS router in process, with native
 // session, issuance, atomic rate, grant, journal and portable archive owners.
 // It does not claim socket/browser interoperability or full export-worker coverage.
-func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire string, plaintext []byte, digest [32]byte) {
+func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire, csrfWire string, plaintext []byte, digest [32]byte) {
 	t.Helper()
 	if len(plaintext) == 0 || !json.Valid(plaintext) || digest != sha256.Sum256(plaintext) || cookieWire == "" {
 		t.Fatal("HTTP download requires the exact original canonical plaintext and cookie")
@@ -36,9 +36,8 @@ func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *dat
 	if err != nil || origin.Scheme != "https" || origin.Host == "" {
 		t.Fatal("HTTP download requires the original HTTPS origin", err)
 	}
-	csrfWire, err := issueRequest.CSRF.Reveal()
-	if err != nil {
-		t.Fatal("reveal original stored session synchronizer", err)
+	if csrfWire == "" {
+		t.Fatal("HTTP download requires the transferred original synchronizer")
 	}
 	for _, migration := range []ratepg.Migration{ratepg.SchemaMigration(), ratepg.AtomicSchemaMigration()} {
 		if _, err := pool.Raw().Exec(ctx, migration.Up); err != nil {

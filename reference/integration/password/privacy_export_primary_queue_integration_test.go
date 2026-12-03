@@ -45,6 +45,7 @@ func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *d
 		source = kernel.PreparationMigrationSource{Base: source, Version: first + 11}
 		source = kernel.AdmissionPreparationMigrationSource{Base: source, Version: first + 12}
 		source = kernel.CounterPreparationMigrationSource{Base: source, Version: first + 13}
+		source = kernel.PrivacyExportObjectCancellationMigrationSource{Base: source, Version: first + 14, ValidationVersion: first + 15}
 	}
 	history, err := source.Load(ctx)
 	if err != nil {

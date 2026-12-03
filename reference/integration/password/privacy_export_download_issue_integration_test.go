@@ -229,13 +229,24 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2`, stri
 		}
 	})
 	proveNativePrivacyDownloadIssueAdmission(t, ctx, pool, owner, cfg, req, issued)
-	proveNativePrivacyDownloadConsumption(t, ctx, pool, owner, statusOwner, cfg, req, issued, manifest, ciphertext, source.Session.Token())
+	csrfWire, err := csrf.Reveal()
+	if err != nil {
+		t.Fatal("transfer the original synchronizer to the browser fixture", err)
+	}
+	proveNativePrivacyDownloadConsumption(t, ctx, pool, owner, statusOwner, cfg, req, issued, manifest, ciphertext, source.Session.Token(), csrfWire)
+	proveNativePrivacyExportCancellation(t, ctx, pool, cfg, req, statusOwner, source.Session.Token(), csrfWire)
 	t.Run("revoked original cookie cannot rotate", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 			t.Fatal("revoke the original fixture session", err)
 		}
-		result, err := owner.Issue(ctx, req)
-		if err == nil || result.Proof != (capability.Proof{}) || result.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		admissions := 0
+		result, err := owner.IssueAdmitted(ctx, req, func(context.Context, sessionpg.PrivacyDownloadAdmission) error {
+			admissions++
+			return identity.ForbiddenError{}
+		})
+		// Native subject admission runs before inspecting the job. Cancellation
+		// must not mask a regression in the independent original-cookie gate.
+		if admissions != 0 || err == nil || result.Proof != (capability.Proof{}) || result.Receipt.Outcome == identity.CommitOutcomeCommitted {
 			t.Fatal("revoked browser issued a replacement proof", err)
 		}
 		status, err := statusOwner.Status(ctx, sessionpg.PrivacyExportStatusRequest{Source: req.Source, Origin: req.Origin, ExportID: req.ExportID})

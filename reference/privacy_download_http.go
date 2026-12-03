@@ -28,6 +28,8 @@ type PrivacyDownloadHTTPConfig struct {
 	// Status optionally adds the original-owner read to the same contribution.
 	// Nil leaves status unselected, even when downloads are enabled.
 	Status *sessionpg.PrivacyExportStatusReader
+	// Canceller separately opts in to the protected owner cancellation write.
+	Canceller *sessionpg.PrivacyExportCanceller
 }
 
 // NewPrivacyDownloadHTTPFeature composes exact, independently selectable issue
@@ -72,6 +74,15 @@ func NewPrivacyDownloadHTTPFeature(c PrivacyDownloadHTTPConfig) (identityhttp.Fe
 			return identityhttp.Feature{}, err
 		}
 		operations = append(operations, status)
+	}
+	if c.Canceller != nil {
+		cancel, err := privacyExportCancelOperation(PrivacyExportCancelHTTPConfig{
+			Network: c.Network, Origin: c.Origin, Cookie: c.Cookie, Rate: c.Rate, MaximumDuration: c.MaximumDuration, Owner: c.Canceller,
+		})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, cancel)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: operations})
 }
