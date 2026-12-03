@@ -3,7 +3,9 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"math"
@@ -21,6 +23,56 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+type integrationPrivacyStagedProbe struct {
+	*privacyCutProbe
+	absent, wrongCut, falseAbsence bool
+	overflowAttempts               *int
+}
+
+func (p *integrationPrivacyStagedProbe) CapturePrivacyExportCut(_ context.Context, w PrivacyExportCutWork) (uint64, error) {
+	_, _, _, err := w.Scope(p)
+	return p.position, err
+}
+
+func (p *integrationPrivacyStagedProbe) CapturePrivacyExportFragment(ctx context.Context, w PrivacyExportFragmentWork) (PrivacyExportFragmentCapture, error) {
+	if p.absent {
+		return PrivacyExportFragmentCapture{Position: p.position, Classification: identity.PrivacyExportFragmentNotApplicable}, nil
+	}
+	rows, err := w.Query(ctx, p, `SELECT content FROM test_privacy_source`)
+	if err != nil {
+		return PrivacyExportFragmentCapture{}, err
+	}
+	var content string
+	if !rows.Next() || rows.Scan(&content) != nil {
+		rows.Close()
+		return PrivacyExportFragmentCapture{}, identity.UnavailableError{}
+	}
+	rows.Close()
+	// Separate writes prove ordering without relying on cryptographic fields.
+	cut := len(content) / 2
+	for _, part := range []string{content[:cut], content[cut:]} {
+		if err := w.Stage(ctx, p, []byte(part)); err != nil {
+			return PrivacyExportFragmentCapture{}, err
+		}
+	}
+	if p.overflowAttempts != nil {
+		// Both contributors fit independently under a valid 1 MiB request;
+		// only their combined staged bytes exceed the shared budget.
+		(*p.overflowAttempts)++
+		if err := w.Stage(ctx, p, bytes.Repeat([]byte{'x'}, 550<<10)); err != nil {
+			return PrivacyExportFragmentCapture{}, err
+		}
+	}
+	result := PrivacyExportFragmentCapture{Position: p.position, Classification: identity.PrivacyExportFragmentData}
+	if p.wrongCut {
+		result.Position++
+	}
+	if p.falseAbsence {
+		result.Classification = identity.PrivacyExportFragmentNotApplicable
+	}
+	return result, nil
+}
 
 // Tests the private provisional SQL phase, not configured public execution,
 // native session/proof consumption, contributor cuts or a runnable export.
@@ -79,7 +131,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	privacy := PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}
-	next, err := migrations.NewRunner(LifecyclePositionMigrationSource{Base: privacy, Version: 13}, backend)
+	next, err := migrations.NewRunner(PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +159,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	request := func() identity.PrivacyExportRequestCommand {
 		c := identity.PrivacyExportRequestCommand{Binding: identity.CommandBinding{CommandID: identity.CommandID(canonical), TenantID: identity.TenantID(canonical), UserID: identity.UserID(canonical), ActorID: identity.ActorID(canonical), ActorKind: authorization.SubjectUser, OperationID: "identity.privacy-export.request", PolicyID: "privacy-policy", PolicyVersion: 1, SchemaID: "identity-privacy-export", SchemaVersion: 1, CorrelationID: canonical}, ExpectedIdentityVersion: 3, ExpectedAuthorityVersion: 4, ExpectedPrivacyEpoch: 1, SessionID: "session", SessionVersion: 1, MaximumBytes: 256 << 20, ArtifactTTL: 24 * time.Hour}
 		for _, owner := range identity.PrivacyExportContributorsV1() {
-			c.Projections = append(c.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: identity.PrivacyExportStagedSubjectV1})
+			c.Projections = append(c.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: identity.PrivacyExportSubjectJournalV1})
 		}
 		return c
 	}
@@ -196,6 +248,123 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return snapshot, key
 	}
+	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
+		const captured = `{"name":"original-private-fixture"}`
+		for _, mode := range []string{"terminal-denial", "aggregate-overflow", "wrong-cut", "false-absence", "commit"} {
+			reset()
+			c := request()
+			for i := range c.Projections {
+				c.Projections[i].ProjectionID = identity.PrivacyExportSubjectJournalV1
+			}
+			c.Projections[0].ProjectionID = identity.PrivacyExportStagedSubjectV1
+			c.Projections[1].ProjectionID = identity.PrivacyExportStagedSubjectV1
+			if mode == "aggregate-overflow" {
+				c.MaximumBytes = 1 << 20
+			}
+			w, tx := open(t, c)
+			// These test-only projections prove Work/ciphertext custody, not
+			// the production owners' source completeness or redaction policy.
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE test_privacy_source(content text NOT NULL) ON COMMIT DROP`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO test_privacy_source(content) VALUES($1)`, captured); err != nil {
+				t.Fatal(err)
+			}
+			checker := &privacyAdmissionProbe{}
+			checker.inspect = func(_ context.Context, h PrivacyExportAdmissionWork) error {
+				_, terminal, err := h.Command(checker)
+				if err == nil && terminal && mode == "terminal-denial" {
+					return identity.ForbiddenError{}
+				}
+				return err
+			}
+			contributors := []Contributor{checker}
+			var overflowAttempts int
+			for i, projection := range c.Projections {
+				probe := &privacyCutProbe{owner: projection.ContributorID, position: uint64(i + 11)}
+				if i < 2 {
+					staged := &integrationPrivacyStagedProbe{privacyCutProbe: probe,
+						absent: i == 1 && mode != "aggregate-overflow", wrongCut: i == 0 && mode == "wrong-cut", falseAbsence: i == 0 && mode == "false-absence"}
+					if mode == "aggregate-overflow" {
+						staged.overflowAttempts = &overflowAttempts
+					}
+					contributors = append(contributors, staged)
+				} else {
+					contributors = append(contributors, probe)
+				}
+			}
+			registry, err := NewContributorRegistry(contributors)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.state.registry = registry.state
+			key, err := identity.NewPrivacyExportEvidenceKey(7, [32]byte{1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cipher, err := newPrivacyExportFragmentCipher("fixture-v1", map[string][]byte{"fixture-v1": bytes.Repeat([]byte{189}, 32)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := stagePrivacyExportSnapshotWithFragments(ctx, w, c, key, cipher)
+			if mode != "commit" {
+				if err == nil || receipt.Status != "" || w.usable() == nil || tx.Rollback(ctx) != nil {
+					t.Fatalf("%s retained staged data or a live Work", mode)
+				}
+				if mode == "aggregate-overflow" && overflowAttempts != 2 {
+					t.Fatal("shared limit did not reach both individually bounded owners")
+				}
+				var jobs, fragments int
+				if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.privacy_export_jobs), (SELECT count(*) FROM identity.privacy_export_fragments)`).Scan(&jobs, &fragments); err != nil || jobs != 0 || fragments != 0 || readEpoch() != "1" {
+					t.Fatalf("%s left an externally visible prefix: %v", mode, err)
+				}
+				continue
+			}
+			if err != nil || receipt.Status != identity.PrivacyExportQueued {
+				t.Fatal("the original Work did not stage the mixed export", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE test_privacy_source SET content='changed after capture'`); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				cleanup, done := context.WithTimeout(context.Background(), time.Second)
+				defer done()
+				_, _ = pool.Raw().Exec(cleanup, `DELETE FROM identity.privacy_export_jobs WHERE export_id=$1`, string(receipt.Snapshot.ExportID))
+			})
+			snapshot, err := key.VerifySnapshotV1(receipt.Snapshot)
+			if err != nil || len(receipt.Snapshot.Contributors) != 23 {
+				t.Fatal("the complete registered snapshot was not retained", err)
+			}
+			var plaintext bytes.Buffer
+			fragment, err := readStagedPrivacyExportFragment(ctx, pool.Raw(), snapshot, c.Projections[0].ContributorID, cipher, c.MaximumBytes, &plaintext)
+			if err != nil || plaintext.String() != captured || fragment.Classification != identity.PrivacyExportFragmentData || fragment.ContentDigest != sha256.Sum256([]byte(captured)) || fragment.ObservedCheckpoint.Position != 11 {
+				t.Fatal("staged export did not reopen the exact original bytes", err)
+			}
+			plaintext.Reset()
+			fragment, err = readStagedPrivacyExportFragment(ctx, pool.Raw(), snapshot, c.Projections[1].ContributorID, cipher, c.MaximumBytes, &plaintext)
+			if err != nil || plaintext.Len() != 0 || fragment.Classification != identity.PrivacyExportFragmentNotApplicable || fragment.ContentDigest != sha256.Sum256(nil) || fragment.ObservedCheckpoint.Position != 12 {
+				t.Fatal("staged export did not retain explicit absence", err)
+			}
+			var exposed bool
+			if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.privacy_export_fragments WHERE position($1::bytea IN envelope)>0 OR position($2::bytea IN envelope)>0)`, []byte(captured[:len(captured)/2]), []byte(captured[len(captured)/2:])).Scan(&exposed); err != nil || exposed {
+				t.Fatal("staged storage exposed plaintext", err)
+			}
+			if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity.privacy_export_fragments WHERE export_id=$1 AND contributor_id=$2 AND ordinal=2`, string(receipt.Snapshot.ExportID), c.Projections[0].ContributorID); err != nil {
+				t.Fatal(err)
+			}
+			plaintext.Reset()
+			fragment, err = readStagedPrivacyExportFragment(ctx, pool.Raw(), snapshot, c.Projections[0].ContributorID, cipher, c.MaximumBytes, &plaintext)
+			if err == nil || fragment != (identity.PrivacyExportFragmentV1{}) {
+				t.Fatal("the interrupted stored fragment passed final validation")
+			}
+			if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity.privacy_export_jobs WHERE export_id=$1`, string(receipt.Snapshot.ExportID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	for _, variant := range []struct {
 		name         string
 		staged       bool
@@ -323,7 +492,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 				case "changed timestamp":
 					spec.RequestedAtMicroseconds++
 				case "changed projection":
-					spec.Cuts[0].ProjectionID = identity.PrivacyExportSubjectJournalV1
+					spec.Cuts[0].ProjectionID = identity.PrivacyExportStagedSubjectV1
 				case "changed captured position":
 					spec.Cuts[0].CheckpointPosition--
 				case "changed lifecycle sequence":

@@ -25,11 +25,13 @@ type PrivacyExportCutContributor interface {
 }
 
 type privacyCutCaptureState struct {
-	generation uint64
-	registry   *contributorRegistryState
-	admission  *privacyAdmissionProgress
-	active     bool
-	cuts       []identity.PrivacyExportContributorCutV1
+	generation       uint64
+	registry         *contributorRegistryState
+	admission        *privacyAdmissionProgress
+	active           bool
+	cuts             []identity.PrivacyExportContributorCutV1
+	fragmentSnapshot [32]byte
+	fragmentsSealed  bool
 }
 
 type privacyCutInvocation struct {

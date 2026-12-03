@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage encrypted, bounded privacy export fragments at an exact sealed cut in
+  the original PostgreSQL Work. No public admission or download is enabled.
+
 - Add configured operator-only deployment invalidation. An exact epoch advance
   commits the audit, lifecycle event, retained consumer snapshot and original
   recoverable receipt in one transaction.

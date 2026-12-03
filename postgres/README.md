@@ -2363,6 +2363,20 @@ metadata includes personal scope correlations, so restrict database access and
 apply the eventual legal-hold/erasure owner; do not log it. No worker or public
 admission API is activated by this migration or storage phase.
 
+After the job migration, `PrivacyExportFragmentMigrationSource` adds the
+private staged-subject store. An exact V1 staged owner must implement
+`PrivacyExportStagedContributor` under its existing cut registration. It
+reproduces the sealed checkpoint inside the original Work and submits its
+canonical redacted bytes in order. A checkpoint alone cannot stage a job.
+Each chunk and the explicit classification/length/digest metadata are
+encrypted, with the snapshot digest, contributor ID and ordinal authenticated
+by the local secret-envelope keyring. No plaintext is stored. The original
+Work's lifetime, the request byte budget and the storage chunk bounds all
+apply; sources must not open transactions or make remote calls. A missing
+fragment, wrong cut, false absence, failed encryption or terminal denial
+prevents the original transaction from committing. Keep keys available while
+retained fragments can be read. Staging grants no worker or download authority.
+
 The private success audit freezes the original tenant, user and command before
 allocation. After the terminal session check, the same Work binds the protected
 `identity.privacy_export.request` record to the allocated export ID and epoch.

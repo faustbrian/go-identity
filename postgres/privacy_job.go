@@ -13,16 +13,13 @@ import (
 // request. Its receipt remains provisional until the coordinator commits the
 // original proof, audit and lifecycle effects; it grants no worker authority.
 func stagePrivacyExportSnapshot(ctx context.Context, w Work, command identity.PrivacyExportRequestCommand, key identity.PrivacyExportEvidenceKey) (identity.PrivacyExportRequestReceipt, error) {
+	return stagePrivacyExportSnapshotWithFragments(ctx, w, command, key, nil)
+}
+
+func stagePrivacyExportSnapshotWithFragments(ctx context.Context, w Work, command identity.PrivacyExportRequestCommand, key identity.PrivacyExportEvidenceKey, cipher *privacyExportFragmentCipher) (identity.PrivacyExportRequestReceipt, error) {
 	zero := identity.PrivacyExportRequestReceipt{}
 	if err := w.usable(); err != nil {
 		return zero, err
-	}
-	// This phase can reproduce journal cuts only. A staged source needs
-	// immutable fragment bytes in this transaction, not just its position.
-	for _, projection := range command.Projections {
-		if projection.ProjectionID == identity.PrivacyExportStagedSubjectV1 {
-			return zero, w.fail(w.state.ctx, invalidPlan())
-		}
 	}
 	if err := runPrivacyExportAdmission(ctx, w, command, false); err != nil {
 		return zero, err
@@ -48,6 +45,9 @@ func stagePrivacyExportSnapshot(ctx context.Context, w Work, command identity.Pr
 	})
 	if err != nil {
 		return zero, w.fail(w.state.ctx, identity.UnavailableError{})
+	}
+	if err := stagePrivacyExportFragments(ctx, w, snapshot, cipher); err != nil {
+		return zero, err
 	}
 	receipt, err := persistPrivacyExportAllocation(ctx, w, command, snapshot, key)
 	if err != nil {
@@ -96,6 +96,9 @@ func persistPrivacyExportAllocation(ctx context.Context, w Work, c identity.Priv
 	for i, cut := range capture.cuts {
 		binding := record.Contributors[i]
 		if binding.ContributorID != cut.ContributorID || binding.ProjectionID != cut.ProjectionID || binding.Checkpoint.Position != cut.CheckpointPosition {
+			return fail(invalidWork())
+		}
+		if binding.ProjectionID == identity.PrivacyExportStagedSubjectV1 && (!capture.fragmentsSealed || capture.fragmentSnapshot != record.Digest) {
 			return fail(invalidWork())
 		}
 	}

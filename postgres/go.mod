@@ -13,6 +13,7 @@ require (
 	github.com/faustbrian/go-migrations/v3 v3.0.0-20261001014304-a461b18b6b24
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
+	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/jackc/pgx/v5 v5.11.0
 )
 
