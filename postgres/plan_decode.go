@@ -13,6 +13,9 @@ import (
 // Historical observation validates frozen bytes, not today's registry. It
 // grants neither participant ownership nor authority to resume execution.
 func decodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte) (CommandPlan, error) {
+	if binding.OperationID == privacyExportRequestOperation {
+		return decodePrivacyExportRequestPlan(binding, fingerprint, encoded)
+	}
 	if len(encoded) > 0 && encoded[0] == 0xa6 && bytes.HasPrefix(encoded[1:], cborText("base")) {
 		return decodeAccountLinkStatePlan(binding, fingerprint, encoded)
 	}

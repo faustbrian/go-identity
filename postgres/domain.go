@@ -365,6 +365,10 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		var before, after uint64
 		if lifecycle != nil {
 			before, after = lifecycle.BeforeVersion, lifecycle.AfterVersion
+		} else if plan.binding.OperationID == privacyExportRequestOperation && plan.capability != nil && w.state.lifecycle == nil {
+			// The protected audit describes the new export, not a lifecycle
+			// mutation of the user whose existing position was captured.
+			before, after = 0, 1
 		} else if w.state.directoryUserImport != nil && w.state.directoryUserImport.expectedVersion != 0 && w.state.lifecycle == nil {
 			// A mapping update does not manufacture a local lifecycle version.
 			before, after = w.state.directoryUserImport.expectedVersion, w.state.directoryUserImport.user.Version
@@ -539,6 +543,16 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if plan.feature != nil && usesStandardCapabilityExecution(plan.feature.Operation) {
 		if w.state.featureReceipt == nil || w.state.featureReceipt.Operation != plan.feature.Operation {
 			return invalidWork()
+		}
+		if err := c.runCapabilityExecution(w.state.ctx, w, true); err != nil {
+			return err
+		}
+	}
+	if plan.binding.OperationID == privacyExportRequestOperation {
+		// Audit/fragment staging can outlast an earlier positive sample. Use
+		// the same locked native session and original proof before terminalizing.
+		if err := checkPrivacyExportSession(w.state.ctx, w, w.state.privacyAdmission.command, true); err != nil {
+			return err
 		}
 		if err := c.runCapabilityExecution(w.state.ctx, w, true); err != nil {
 			return err

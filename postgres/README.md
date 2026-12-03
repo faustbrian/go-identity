@@ -2393,6 +2393,21 @@ expiry or capability IDs. A reserved or terminal issuance can still establish
 provenance for an exact retry; it is not permission to use a proof. No public
 reservation or execution path is enabled by preparing this declaration.
 
+`NewPrivacyExportUnitOfWork` is the opt-in native queue admission owner for
+`identity.NewPrivacyExportService`. It requires the real session, capability
+issuance and one-use, kernel and protected audit participants, and the exact
+selected V1 projection owners. It accepts only the root service's original
+opaque proof. The capability reservation, application and finalization share
+the claim, export, epoch, fragments, audit and terminal receipt transaction.
+A denied request rolls every prefix back; it does not reserve the proof in a
+separate durable transaction or fabricate a failure audit for a job that did
+not commit. Recovery requires exact unsigned intent and a current primary
+session, and does not renew or consume the proof. A scope-only recovery has no
+authority. The generic coordinator still cannot execute this command.
+Construction does not expose a route, issue privacy proofs, or run an export
+worker. The caller must install the selected privacy schemas and retain the
+evidence and wrapping keys for their historical lifetimes.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.

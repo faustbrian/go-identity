@@ -199,6 +199,9 @@ func cloneStoredProfile(p identity.UserProfile) identity.UserProfile {
 }
 
 func matchesDomainResult(w Work, result identity.CommandResult) bool {
+	if w.state.binding.OperationID == privacyExportRequestOperation {
+		return matchesPrivacyExportCommit(w, result)
+	}
 	if w.state.binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		owned := w.state.globalAuthorityAdvance
 		return owned != nil && result.Binding == w.state.binding && result.GlobalAuthorityAdvance != nil && *result.GlobalAuthorityAdvance == *owned

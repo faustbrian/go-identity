@@ -47,45 +47,22 @@ func allocatePrivacyExport(ctx context.Context, w Work, c identity.PrivacyExport
 	if err != nil {
 		return fail(invalidWork())
 	}
-	rows, err := w.Query(ctx, `SELECT tenant_id,user_id,status,version::text,authority_version::text,privacy_epoch::text,privacy_disposition
- FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, string(c.Binding.TenantID), string(c.Binding.UserID))
+	fence, err := readLockedPrivacyUser(ctx, w, c.Binding)
 	if err != nil {
 		return fail(err)
-	}
-	var tenant, user, status, version, authority, epoch, disposition string
-	if !rows.Next() {
-		err := rows.Err()
-		rows.Close()
-		if err != nil {
-			return zero, err
-		}
-		return fail(identity.ForbiddenError{})
-	}
-	if err = rows.Scan(&tenant, &user, &status, &version, &authority, &epoch, &disposition); err != nil {
-		rows.Close()
-		return zero, err
-	}
-	if rows.Next() {
-		rows.Close()
-		return fail(identity.UnavailableError{})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return zero, err
 	}
 	parse := func(raw string) (uint64, bool) {
 		n, e := strconv.ParseUint(raw, 10, 64)
 		return n, e == nil && n > 0 && strconv.FormatUint(n, 10) == raw
 	}
-	v, vok := parse(version)
-	a, aok := parse(authority)
-	p, pok := parse(epoch)
-	current := identity.User{ID: identity.UserID(user), TenantID: identity.TenantID(tenant), Status: identity.Status(status), Version: v}
-	if !vok || !aok || !pok || current.Validate(c.Binding.TenantID) != nil || current.ID != c.Binding.UserID || disposition != "idle" && disposition != "anonymization-pending" && disposition != "deletion-pending" {
+	v, vok := parse(fence.version)
+	a, aok := parse(fence.authority)
+	p, pok := parse(fence.epoch)
+	current := identity.User{ID: identity.UserID(fence.user), TenantID: identity.TenantID(fence.tenant), Status: identity.Status(fence.status), Version: v}
+	if !vok || !aok || !pok || current.Validate(c.Binding.TenantID) != nil || current.ID != c.Binding.UserID || fence.disposition != "idle" && fence.disposition != "anonymization-pending" && fence.disposition != "deletion-pending" {
 		return fail(identity.UnavailableError{})
 	}
-	if current.Status != identity.StatusActive || disposition != "idle" {
+	if current.Status != identity.StatusActive || fence.disposition != "idle" {
 		return fail(identity.ForbiddenError{})
 	}
 	if v != c.ExpectedIdentityVersion || a != c.ExpectedAuthorityVersion || p != c.ExpectedPrivacyEpoch || p == math.MaxUint64 {
@@ -108,7 +85,7 @@ func allocatePrivacyExport(ctx context.Context, w Work, c identity.PrivacyExport
 		return fail(identity.UnavailableError{})
 	}
 	changed, err := w.Exec(ctx, `UPDATE identity.users SET privacy_epoch=privacy_epoch+1
- WHERE tenant_id=$1 AND user_id=$2 AND privacy_epoch::text=$3 AND privacy_disposition='idle'`, string(c.Binding.TenantID), string(c.Binding.UserID), epoch)
+ WHERE tenant_id=$1 AND user_id=$2 AND privacy_epoch::text=$3 AND privacy_disposition='idle'`, string(c.Binding.TenantID), string(c.Binding.UserID), fence.epoch)
 	if err != nil {
 		return zero, err
 	}
@@ -119,6 +96,34 @@ func allocatePrivacyExport(ctx context.Context, w Work, c identity.PrivacyExport
 		lifecycleSequence: sequence, requestedAtMicroseconds: now.UnixMicro(), intentDigest: digest}
 	w.state.privacyAllocation = &result
 	return result, nil
+}
+
+type privacyUserFence struct{ tenant, user, status, version, authority, epoch, disposition string }
+
+func readLockedPrivacyUser(ctx context.Context, w Work, binding identity.CommandBinding) (privacyUserFence, error) {
+	rows, err := w.Query(ctx, `SELECT tenant_id,user_id,status,version::text,authority_version::text,privacy_epoch::text,privacy_disposition
+ FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, string(binding.TenantID), string(binding.UserID))
+	if err != nil {
+		return privacyUserFence{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return privacyUserFence{}, err
+		}
+		return privacyUserFence{}, identity.ForbiddenError{}
+	}
+	var fence privacyUserFence
+	if err := rows.Scan(&fence.tenant, &fence.user, &fence.status, &fence.version, &fence.authority, &fence.epoch, &fence.disposition); err != nil {
+		return privacyUserFence{}, err
+	}
+	if rows.Next() || string(binding.TenantID) != fence.tenant || string(binding.UserID) != fence.user {
+		return privacyUserFence{}, identity.UnavailableError{}
+	}
+	if err := rows.Err(); err != nil {
+		return privacyUserFence{}, err
+	}
+	return fence, nil
 }
 
 const privacyLifecycleSequenceSQL = `SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`

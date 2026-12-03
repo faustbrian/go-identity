@@ -168,14 +168,6 @@ func runPrivacyExportAdmission(ctx context.Context, w Work, c identity.PrivacyEx
 	if e != nil {
 		return fail(invalidWork())
 	}
-	entries, e := (&ContributorRegistry{state: w.state.registry}).selectContributors([]ContributorDescriptor{identifierAdmissionDescriptor()})
-	if e != nil {
-		return fail(invalidPlan())
-	}
-	p, ok := entries[0].contributor.(PrivacyExportAdmissionContributor)
-	if !ok || !sameParticipant(p, p) {
-		return fail(invalidPlan())
-	}
 	progress := w.state.privacyAdmission
 	if final {
 		a, r := w.state.privacyAllocation, w.state.privacyReceipt
@@ -191,10 +183,40 @@ func runPrivacyExportAdmission(ctx context.Context, w Work, c identity.PrivacyEx
 		w.state.privacyAdmission = progress
 	}
 	progress.active = true
-	s := &privacyAdmissionState{work: w, participant: p, command: progress.command, final: final, active: true}
+	defer func() { progress.active = false }()
+	if err := checkPrivacyExportSession(ctx, w, progress.command, final); err != nil {
+		return err
+	}
+	if final {
+		progress.finalDone = true
+	} else {
+		progress.initialDone = true
+	}
+	return nil
+}
+
+// checkPrivacyExportSession lends only the exact frozen intent to the existing
+// native session owner. Initial admission, terminalization and read-only
+// observation use the same primary freshness/authority checks.
+func checkPrivacyExportSession(ctx context.Context, w Work, command identity.PrivacyExportRequestCommand, final bool) (err error) {
+	if err = w.usable(); err != nil {
+		return err
+	}
+	fail := func(e error) error { return w.fail(w.state.ctx, e) }
+	if ctx == nil || w.state.registry == nil || w.state.binding != command.Binding {
+		return fail(invalidWork())
+	}
+	entries, e := (&ContributorRegistry{state: w.state.registry}).selectContributors([]ContributorDescriptor{identifierAdmissionDescriptor()})
+	if e != nil {
+		return fail(invalidPlan())
+	}
+	p, ok := entries[0].contributor.(PrivacyExportAdmissionContributor)
+	if !ok || !sameParticipant(p, p) {
+		return fail(invalidPlan())
+	}
+	s := &privacyAdmissionState{work: w, participant: p, command: command, final: final, active: true}
 	defer func() {
 		s.active = false
-		progress.active = false
 		if recover() != nil {
 			err = fail(identity.UnavailableError{})
 		}
@@ -209,13 +231,5 @@ func runPrivacyExportAdmission(ctx context.Context, w Work, c identity.PrivacyEx
 	if w.state.rows != nil {
 		return fail(identity.UnavailableError{})
 	}
-	if e = w.usable(); e != nil {
-		return e
-	}
-	if final {
-		progress.finalDone = true
-	} else {
-		progress.initialDone = true
-	}
-	return nil
+	return w.usable()
 }

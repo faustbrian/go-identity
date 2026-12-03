@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Queue an exact privacy request using one native transaction for proof
+  consumption, export storage, current-session checks, audit and command receipt.
+  Recover the original receipt through the live-session, unsigned intent path.
+
 - Stage encrypted, bounded privacy export fragments at an exact sealed cut in
   the original PostgreSQL Work. No public admission or download is enabled.
 

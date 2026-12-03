@@ -27,10 +27,22 @@ func stagePrivacyExportSnapshotWithFragments(ctx context.Context, w Work, comman
 	// The native session check freezes the signed projection selection. Use
 	// that copy for every remaining phase, including terminal session recheck.
 	command = w.state.privacyAdmission.command
-	allocation, err := allocatePrivacyExport(ctx, w, command)
-	if err != nil {
+	if _, err := allocatePrivacyExport(ctx, w, command); err != nil {
 		return zero, err
 	}
+	return finishPrivacyExportSnapshot(ctx, w, key, cipher)
+}
+
+func finishPrivacyExportSnapshot(ctx context.Context, w Work, key identity.PrivacyExportEvidenceKey, cipher *privacyExportFragmentCipher) (identity.PrivacyExportRequestReceipt, error) {
+	zero := identity.PrivacyExportRequestReceipt{}
+	if err := w.usable(); err != nil {
+		return zero, err
+	}
+	allocation, admission := w.state.privacyAllocation, w.state.privacyAdmission
+	if allocation == nil || admission == nil || !admission.initialDone || admission.active || admission.finalDone {
+		return zero, w.fail(w.state.ctx, invalidWork())
+	}
+	command := admission.command
 	cuts, err := capturePrivacyExportCuts(ctx, w, command)
 	if err != nil {
 		return zero, err
