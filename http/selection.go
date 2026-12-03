@@ -483,10 +483,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.select-active" || r.OperationID == "identity.session.container-enroll" || r.OperationID == "identity.session.container-rebind" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
-		// Transfer generation checks the original stored synchronizer in the
-		// same native transaction that issues a proof. Redemption instead
-		// requires the exact target flow cookie and has no source synchronizer.
-		if r.OperationID == "identity.session.transfer-generate" {
+		// Only issuance uses the original stored synchronizer; redemption
+		// uses its separately bound one-use proof and exact configured origin.
+		if r.OperationID == "identity.session.transfer-generate" || r.OperationID == "identity.privacy-export.download-capability-issue" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Browser-local last-method clear may use the current primary session's

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let trusted transports admit a verified original export subject and grant
+  before rotation, opening storage or spending the capability. The original
+  native methods and transaction authority are unchanged.
+
 - Stage a trusted portable privacy-download body before spending its grant.
   Failed staging leaves the grant unused; failed or uncertain spending
   closes the prepared body without returning it or its metadata.

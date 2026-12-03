@@ -4,11 +4,27 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
+
+// PrivacyDownloadAdmission carries the original authenticated subject. Only
+// download carries the exact verified original grant ID and signed lifetime.
+// It contains no cookie or capability bytes and conveys no authority itself.
+type PrivacyDownloadAdmission struct {
+	TenantID      identity.TenantID
+	UserID        identity.UserID
+	GrantID       string
+	GrantLifetime time.Duration
+}
+
+// PrivacyDownloadAdmit is a trusted synchronous policy callback. The native
+// owner invokes it within its deadline and outside locked Work. Any callback
+// error prevents the protected effect and is returned to the trusted caller.
+type PrivacyDownloadAdmit func(context.Context, PrivacyDownloadAdmission) error
 
 // PrivacyDownloadStager is a trusted server decryptor. It borrows ciphertext
 // synchronously and must authenticate the complete portable plaintext against
@@ -41,10 +57,24 @@ func (PrivacyDownloadPreparedResult) MarshalJSON() ([]byte, error) {
 // protected use transaction. Failed staging leaves the proof unused; a
 // denied or uncertain use never releases the body or plaintext metadata.
 func (g *PrivacyDownloader) DownloadCurrentPrepared(ctx context.Context, req PrivacyDownloadCurrentRequest, stager PrivacyDownloadStager) (PrivacyDownloadPreparedResult, error) {
+	return g.downloadCurrentPrepared(ctx, req, stager, nil)
+}
+
+// DownloadCurrentPreparedAdmitted requires admission after verifying the exact
+// original grant, but before opening storage, staging or protected spending.
+// A refusal transfers no reader or metadata and leaves the grant unused.
+func (g *PrivacyDownloader) DownloadCurrentPreparedAdmitted(ctx context.Context, req PrivacyDownloadCurrentRequest, stager PrivacyDownloadStager, admit PrivacyDownloadAdmit) (PrivacyDownloadPreparedResult, error) {
+	if admit == nil {
+		return PrivacyDownloadPreparedResult{}, session.ErrInvalidInput
+	}
+	return g.downloadCurrentPrepared(ctx, req, stager, admit)
+}
+
+func (g *PrivacyDownloader) downloadCurrentPrepared(ctx context.Context, req PrivacyDownloadCurrentRequest, stager PrivacyDownloadStager, admit PrivacyDownloadAdmit) (PrivacyDownloadPreparedResult, error) {
 	if nilIssueDependency(stager) {
 		return PrivacyDownloadPreparedResult{}, session.ErrInvalidInput
 	}
-	out, err := g.download(ctx, req.downloadRequest(), privacyDownloadResolveCurrent, stager)
+	out, err := g.download(ctx, req.downloadRequest(), privacyDownloadResolveCurrent, stager, admit)
 	result := PrivacyDownloadPreparedResult{Receipt: out.receipt}
 	if err != nil {
 		return result, err

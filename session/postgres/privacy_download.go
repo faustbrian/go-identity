@@ -190,8 +190,14 @@ func redactPrivacyDownloadStreamError(err error) error {
 // ciphertext. I/O on the external storage provider never runs in SQL Work.
 // A caller must not retry a command after an uncertain result expecting bytes.
 func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadRequest) (PrivacyDownloadResult, error) {
-	out, err := g.download(ctx, req, privacyDownloadRequireGeneration, nil)
+	out, err := g.download(ctx, req, privacyDownloadRequireGeneration, nil, nil)
 	return out.ciphertextResult(), err
+}
+
+// MatchesBrowser reports whether the configured origin and audience match
+// exactly. It is a startup composition check, not session or grant authority.
+func (g *PrivacyDownloader) MatchesBrowser(origin, audience string) bool {
+	return g != nil && g.source != nil && g.config.Origin == origin && g.config.Audience == audience
 }
 
 // DownloadCurrent performs the same protected use and audit, sourcing the
@@ -199,11 +205,11 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 // from an input field or the proof. A successful result is still ciphertext
 // for a trusted decryptor, never a browser response.
 func (g *PrivacyDownloader) DownloadCurrent(ctx context.Context, req PrivacyDownloadCurrentRequest) (PrivacyDownloadResult, error) {
-	out, err := g.download(ctx, req.downloadRequest(), privacyDownloadResolveCurrent, nil)
+	out, err := g.download(ctx, req.downloadRequest(), privacyDownloadResolveCurrent, nil, nil)
 	return out.ciphertextResult(), err
 }
 
-func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadRequest, mode privacyDownloadGenerationMode, stager PrivacyDownloadStager) (out privacyDownloadOutcome, err error) {
+func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadRequest, mode privacyDownloadGenerationMode, stager PrivacyDownloadStager, admit PrivacyDownloadAdmit) (out privacyDownloadOutcome, err error) {
 	var executing identity.CommandBinding
 	var ciphertextSource io.ReadCloser
 	var staged io.ReadCloser
@@ -271,6 +277,18 @@ func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadReq
 	}, req.Proof)
 	if err != nil {
 		return out, err
+	}
+	if admit != nil {
+		if err := admit(ctx, PrivacyDownloadAdmission{
+			TenantID: binding.TenantID, UserID: binding.UserID,
+			GrantID: spec.ID, GrantLifetime: spec.ExpiresAt.Sub(spec.IssuedAt),
+		}); err != nil {
+			return out, err
+		}
+		now := cfg.Source.Validation.Clock.Now()
+		if ctx.Err() != nil || requireFreshPrivacyDownloadSession(observed, now) != nil || !now.Before(spec.ExpiresAt) {
+			return out, identity.ForbiddenError{}
+		}
 	}
 	_, ciphertext, ok := archive.StorageBinding()
 	if !ok || ciphertext.ByteLength == 0 || ciphertext.ByteLength > math.MaxInt64 {

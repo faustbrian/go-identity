@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit privacy export issuance and download through the existing shared
+  secret limits, using trusted ingress and verified subject/grant scope.
+
 - Register the opt-in durable last-login read and three keyed preference
   routes. Preference changes require the original stored synchronizer and
   reject trailers, including those populated after the router clones a request.

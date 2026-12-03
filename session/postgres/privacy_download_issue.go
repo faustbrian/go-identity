@@ -56,6 +56,12 @@ type PrivacyDownloadIssuer struct {
 	config PrivacyDownloadIssuerConfig
 }
 
+// MatchesBrowser reports whether the configured origin and audience match
+// exactly. It is a startup composition check, not session or grant authority.
+func (g *PrivacyDownloadIssuer) MatchesBrowser(origin, audience string) bool {
+	return g != nil && g.source != nil && g.config.Origin == origin && g.config.Audience == audience
+}
+
 // NewPrivacyDownloadIssuer composes the original native owners without I/O.
 // The selected cohort has password-authenticated, non-organization sessions.
 // Other cohorts fail closed rather than dropping a required authority check.
@@ -128,7 +134,21 @@ func (PrivacyDownloadIssueResult) MarshalJSON() ([]byte, error) {
 // an unused download grant under the existing native coordinator. Each call
 // is a new issue attempt; an ambiguous outcome never returns a proof or retries
 // signing. This method has no caller-supplied retry key.
-func (g *PrivacyDownloadIssuer) Issue(ctx context.Context, req PrivacyDownloadIssueRequest) (out PrivacyDownloadIssueResult, err error) {
+func (g *PrivacyDownloadIssuer) Issue(ctx context.Context, req PrivacyDownloadIssueRequest) (PrivacyDownloadIssueResult, error) {
+	return g.issue(ctx, req, nil)
+}
+
+// IssueAdmitted requires a trusted subject admission after authenticating the
+// original cookie and CSRF, before grant generation and rotation. A refusal
+// leaves the current grant untouched. Nil admission is invalid.
+func (g *PrivacyDownloadIssuer) IssueAdmitted(ctx context.Context, req PrivacyDownloadIssueRequest, admit PrivacyDownloadAdmit) (PrivacyDownloadIssueResult, error) {
+	if admit == nil {
+		return PrivacyDownloadIssueResult{}, session.ErrInvalidInput
+	}
+	return g.issue(ctx, req, admit)
+}
+
+func (g *PrivacyDownloadIssuer) issue(ctx context.Context, req PrivacyDownloadIssueRequest, admit PrivacyDownloadAdmit) (out PrivacyDownloadIssueResult, err error) {
 	var executing identity.CommandBinding
 	defer func() {
 		if recover() != nil {
@@ -170,6 +190,14 @@ func (g *PrivacyDownloadIssuer) Issue(ctx context.Context, req PrivacyDownloadIs
 	}}
 	if err := (&IssueExecutor{authorize: cfg.Authorization, clock: cfg.Source.Validation.Clock}).allow(ctx, caller); err != nil {
 		return out, err
+	}
+	if admit != nil {
+		if err := admit(ctx, PrivacyDownloadAdmission{TenantID: binding.TenantID, UserID: binding.UserID}); err != nil {
+			return out, err
+		}
+		if err := ctx.Err(); err != nil {
+			return out, readError(ctx, err)
+		}
 	}
 	grantID, err := identity.NewSubjectID()
 	if err != nil {
