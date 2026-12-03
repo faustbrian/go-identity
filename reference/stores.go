@@ -700,6 +700,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		sessionCache = state.features.session.cache
 	}
 	if state.features != nil {
+		state.features.sessionTransfer.close()
 		state.features.providerDiscovery.close()
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()

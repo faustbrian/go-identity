@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt the verified password-browser graph into session transfer between two
+  HTTPS origins on the same tenant. Install the selected PostgreSQL transfer
+  history, then open a target flow, generate once, redeem once, and read the
+  response-only bearer at that target without ordinary session fallback.
+
 - Opt in to a host-only last-login method hint for direct email/password
   signin. Advisory read/check and authenticated clear share the session graph.
 

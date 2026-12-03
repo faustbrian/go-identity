@@ -87,6 +87,7 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	sessionTransfer              *sessionTransferState
 	providerDiscovery            *providerDiscoveryState
 	socialOAuth                  *socialOAuthState
 	oauthProxyPreview            *oauthProxyPreviewState
@@ -614,6 +615,13 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	migrationConfig.singleSessionRevocation = sessionOwner != nil
 	migrationConfig.sessionRotation = sessionOwner != nil && sessionOwner.refresh != nil
+	sessionTransfer, err := composeSessionTransfer(c, d, sessionOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	if sessionTransfer != nil {
+		migrationConfig.preauthIssue = true
+	}
 	socialOAuthOwner, err := composeSocialOAuth(c, d, sessionOwner, evaluator)
 	if err != nil {
 		return err
@@ -1119,6 +1127,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		s.features.verificationSessionLineage = c.PasswordSignup.VerificationSessionLineage
 	}
 	s.features.session = sessionOwner
+	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.oauthProxyPreview = oauthProxyPreview

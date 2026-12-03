@@ -36,6 +36,9 @@ type HTTPSessionConfiguration struct {
 	// and clear routes. It requires the matching browser email/password
 	// signin and an application that presents the configured notice.
 	LastLoginMethod *session.LastLoginMethodCookieCodec
+	// Transfer selects the same-audience cross-origin browser transfer profile.
+	// Nil leaves the two transfer routes and target-only bearer read unselected.
+	Transfer *HTTPSessionTransferConfiguration
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -66,7 +69,8 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
 		return nil, invalid
 	}
-	h.Refresh = nil // The native owner holds the validated immutable selection.
+	h.Refresh = nil  // The native owner holds the validated immutable selection.
+	h.Transfer = nil // Native transfer owners retain their frozen selection.
 	switch h.Transport {
 	case session.CredentialCookie:
 		if owner.cookie == nil || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 128 {
@@ -144,6 +148,9 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		Cookie: owner.config.Cookie, Now: time.Now, MaximumDuration: owner.config.MaximumDuration,
 		Enrichment: h.config.Enrichment,
 	}, TrustedOrigins: h.config.TrustedOrigins}
+	if transfer := s.state.features.sessionTransfer; transfer != nil {
+		c.Transferred = &sessionhttp.TransferredGetSelection{Origin: transfer.target, Sessions: transfer.reader}
+	}
 	if owner.cache != nil {
 		c.ReadOnly, err = f.Sessions()
 		if err != nil {
@@ -215,6 +222,7 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		get := c.GetConfig
 		get.Anonymous = nil
 		get.Enrichment = nil
+		get.Transferred = nil
 		refresh, err := sessionhttp.NewRefreshOperation(sessionhttp.RefreshConfig{
 			GetConfig: get, Executor: selected.executor, Rotation: selected.rotation,
 			CSRFKey: selected.csrfKey, CSRFKeys: selected.csrfKeys, CSRFCookie: selected.csrfCookie,
@@ -236,6 +244,11 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		}
 		ops = append(ops, methods.Operations()...)
 	}
+	transfer, err := s.sessionTransferOperations(network)
+	if err != nil {
+		return nil, err
+	}
+	ops = append(ops, transfer...)
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)
 	}

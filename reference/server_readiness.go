@@ -454,8 +454,11 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			}
 		}
 	}
-	issuanceSchema, issuanceConstraint, oneTapSchema := "", "", ""
+	issuanceSchema, issuanceConstraint, oneTapSchema, transferSchema := "", "", "", ""
 	if f := state.features; f != nil {
+		if f.session != nil && f.session.transferHistory != nil {
+			transferSchema = f.session.transferHistory.schema
+		}
 		if f.oneTap != nil && f.oneTap.complete != nil {
 			oneTapSchema = f.oneTap.session.Schema
 		}
@@ -471,10 +474,12 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			issuanceSchema, issuanceConstraint = f.socialOAuth.signin.sessionSchema, "session_issuances.session_issuances_purpose_oauth_v1"
 		}
 	}
-	if issuanceConstraint != "" || oneTapSchema != "" {
+	if issuanceConstraint != "" || oneTapSchema != "" || transferSchema != "" {
 		for i := range guards {
 			constraintName := issuanceConstraint
-			if oneTapSchema != "" && guards[i].schema == oneTapSchema {
+			if transferSchema != "" && guards[i].schema == transferSchema {
+				constraintName = transferSessionIssuanceConstraint
+			} else if oneTapSchema != "" && guards[i].schema == oneTapSchema {
 				constraintName = oneTapSessionIssuanceConstraint
 			} else if issuanceConstraint == "" || guards[i].schema != issuanceSchema {
 				continue

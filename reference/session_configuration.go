@@ -38,17 +38,22 @@ type SessionConfiguration struct {
 	// Passkey admits the explicitly configured native passkey issuer into common
 	// reads and signout. False retains the separate Passkeys handle only.
 	Passkey bool
+	// TransferIssuancePredecessor selects the exact installed, validated
+	// issuance purpose constraint that transfer extends. Retain it when
+	// disabling HTTP transfer; forward migration history is not a feature flag.
+	TransferIssuancePredecessor string
 }
 
 type sessionState struct {
-	reader         *session.SessionService
-	cache          *sessionCacheState
-	bearer         *session.SignOutService
-	cookie         *session.CookieSignOutService
-	revoke         *sessionpg.RevokeOneExecutor
-	config         sessionpg.SignOutServiceConfig
-	readerAudience string
-	refresh        *sessionRefreshState
+	reader          *session.SessionService
+	cache           *sessionCacheState
+	bearer          *session.SignOutService
+	cookie          *session.CookieSignOutService
+	revoke          *sessionpg.RevokeOneExecutor
+	config          sessionpg.SignOutServiceConfig
+	readerAudience  string
+	refresh         *sessionRefreshState
+	transferHistory *sessionTransferHistory
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -202,6 +207,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	if predecessor := c.Session.TransferIssuancePredecessor; predecessor != "" {
+		state.transferHistory = &sessionTransferHistory{schema: e.Repository.Schema, predecessor: predecessor}
+	}
 	if len(c.Session.CSRFKeys) > 0 {
 		var executor *sessionpg.CookieRevokeOneExecutor
 		switch {

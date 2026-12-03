@@ -2677,6 +2677,36 @@ explicit consuming issuer selection. `Session.Passkey` additionally opts the
 configured native passkey issuer into the same common read/logout owner,
 including independently selected HTTP session routes; it defaults to false.
 
+`HTTPSession.Transfer` opts the verified password-browser graph into transfer
+between two distinct HTTPS hostnames mapped to the same tenant. The original
+password/pre-auth origin is the source. Configure the target origin, target
+flow-cookie key and retained keys, capability issuer for the **session**
+audience, and original preparation/output encryption custody. The transfer
+issuer is not the registration email issuer. Use the existing Reference
+migration runner before enabling traffic. `Session.TransferIssuancePredecessor`
+must match the selected installed purpose constraint. Retain this history
+selection after installation, including when `HTTPSession.Transfer` is disabled.
+
+1. On the target, `POST /v1/session/preauth-issue` with
+   `{"method":"transfer-target"}`. Retain the target host's flow cookie and
+   the returned flow ID. It issues no session or device cookie.
+2. On the source, `POST /v1/session/transfer-generate` with `{"flowID":"…"}`,
+   the source session cookie, exact Origin, `X-CSRF-Token` and one
+   `Idempotency-Key`. Carry the returned proof privately to the target, not in
+   a URL or log.
+3. On the target, `POST /v1/session/transfer-consume` with the flow ID and proof,
+   the original target flow cookie, exact Origin and a separate retry key for
+   this command. Only the first acknowledged commit returns a bearer in JSON.
+4. Present that bearer to the target's `GET /v1/session/get`. The child keeps
+   the source lifetime and has no refresh, cookie or ordinary/cache fallback.
+   The existing source cookie remains unchanged.
+
+For retry, send the same original input and key while the original credentials
+are verifiable. A known replay returns only command metadata. A lost response
+does not authorize redelivery. Disabling `HTTPSession.Transfer` removes both
+transfer routes, their OpenAPI operations and the target-only GET profile without
+rolling back the retained schema or breaking the ordinary session routes.
+
 `MagicLink` selects native request and optional explicit consumption. Supply
 versioned issuer/custody keys, address normalization, exact trusted origins and
 callbacks, original browser-flow keys, delivery template/endpoint and bounded

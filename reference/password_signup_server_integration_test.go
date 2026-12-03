@@ -342,6 +342,7 @@ type signupGraphExtensions struct {
 	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionRefresh              bool
+	sessionTransfer             bool
 	oauthDevice                 bool
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
@@ -595,7 +596,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -620,6 +621,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
 	if extensions.sessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
+	}
+	if extensions.sessionTransfer {
+		selectedAuthorization = referenceSessionTransferPolicy{}
 	}
 	var adminSessionListPolicy *referenceAdminSessionListPolicy
 	if extensions.adminSessionListHTTP {
@@ -911,6 +915,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}}
 	if extensions.sessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
+	}
+	if extensions.sessionTransfer {
+		configureReferenceSessionTransfer(t, &c)
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -1934,8 +1941,11 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
+	}
+	if extensions.sessionTransfer {
+		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "transfer-target.example", TenantID: otpTenant})
 	}
 	if extensions.oauthProxyPreview {
 		config.HTTP.Network.Limits.MaximumBodyBytes = referenceOAuthProxyPreviewBodyLimit
@@ -1983,6 +1993,14 @@ END $$`); err != nil {
 	}
 	if extensions.sessionRefresh {
 		wantOperations++
+	}
+	for _, operation := range []string{"identity.session.transfer-generate", "identity.session.transfer-consume"} {
+		if seen[operation] != extensions.sessionTransfer {
+			t.Fatal("transfer OpenAPI selection differs from configured HTTP", operation)
+		}
+		if extensions.sessionTransfer {
+			wantOperations++
+		}
 	}
 	if seen["identity.admin.session-list"] != (c.HTTPAdminSessionList != nil) {
 		t.Fatal("administrator session list OpenAPI selection differs from configured HTTP")
@@ -2485,7 +2503,15 @@ END $$`); err != nil {
 	}
 	network.StartTLS()
 	client := network.Client()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview {
+	var transferSource, transferTarget referenceTransferTLSEndpoint
+	if extensions.sessionTransfer {
+		sourceClient := *client
+		transferSource = referenceTransferTLSEndpoint{Client: &sourceClient, Base: network.URL, Origin: origin}
+		target := httptest.NewTLSServer(server.Handler())
+		t.Cleanup(target.Close)
+		transferTarget = referenceTransferTLSEndpoint{Client: target.Client(), Base: target.URL, Origin: referenceTransferTarget}
+	}
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
 	}
 	client.Timeout = 5 * time.Second
@@ -3489,6 +3515,25 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.sessionRefresh {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, cookies, csrf)
+		}
+	}
+	if extensions.sessionTransfer {
+		attributes, e := c.Session.Native.Cookie.DeletionAttributes()
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if ready := server.Readiness(ctx); !ready.Ready {
+				t.Fatal("selected transfer history not ready", ready.Failures)
+			}
+			proveReferenceSessionTransferTLS(t, ctx, transferSource, transferTarget, otpTenant, user, attributes.Name, cookies, csrf)
+			if err := stores.Close(ctx); err != nil {
+				t.Fatal("close enabled transfer graph", err)
+			}
+			disabled := *c.HTTPSession
+			disabled.Transfer = nil
+			c.HTTPSession = &disabled
+			proveReferenceTransferRoutesDisabled(t, ctx, c, deps, config, workerConfigs)
 		}
 	}
 	if extensions.oauthDevice {

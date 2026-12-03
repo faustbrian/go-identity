@@ -133,6 +133,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.sessionTransferMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.directorySyncMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -208,6 +212,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		retainAtomic := s.state.httpRate != nil && s.state.httpRate.atomicAdmission
 		if f := s.state.features; f != nil {
 			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil ||
+				f.session != nil && f.session.transferHistory != nil ||
 				f.impersonation != nil && f.impersonation.admin != nil ||
 				f.userStatusAdministration != nil && f.userStatusAdministration.http != nil
 		}
