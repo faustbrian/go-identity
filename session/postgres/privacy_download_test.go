@@ -34,7 +34,7 @@ func TestPrivacyDownloadCiphertextErrorsDoNotRevealTheObjectLocator(t *testing.T
 	} {
 		t.Run(variant.name, func(t *testing.T) {
 			storage := privacyDownloadFaultReader{read: variant.err, close: variant.err}
-			result := privacyDownloadCiphertext{reader: storage, closer: storage}
+			result := privacyDownloadStream{reader: storage, closer: storage}
 			buf := make([]byte, 10)
 			n, readErr := result.Read(buf)
 			if n != len(buf) || string(buf) != "ciphertext" || !errors.Is(readErr, variant.want) || strings.Contains(readErr.Error(), privateName) {

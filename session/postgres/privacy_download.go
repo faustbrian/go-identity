@@ -154,17 +154,17 @@ const (
 	privacyDownloadResolveCurrent
 )
 
-type privacyDownloadCiphertext struct {
+type privacyDownloadStream struct {
 	reader io.Reader
 	closer io.Closer
 }
 
-func (c privacyDownloadCiphertext) Read(dst []byte) (int, error) {
+func (c privacyDownloadStream) Read(dst []byte) (int, error) {
 	n, err := c.reader.Read(dst)
 	return n, redactPrivacyDownloadStreamError(err)
 }
 
-func (c privacyDownloadCiphertext) Close() error {
+func (c privacyDownloadStream) Close() error {
 	return redactPrivacyDownloadStreamError(c.closer.Close())
 }
 
@@ -190,7 +190,8 @@ func redactPrivacyDownloadStreamError(err error) error {
 // ciphertext. I/O on the external storage provider never runs in SQL Work.
 // A caller must not retry a command after an uncertain result expecting bytes.
 func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadRequest) (PrivacyDownloadResult, error) {
-	return g.download(ctx, req, privacyDownloadRequireGeneration)
+	out, err := g.download(ctx, req, privacyDownloadRequireGeneration, nil)
+	return out.ciphertextResult(), err
 }
 
 // DownloadCurrent performs the same protected use and audit, sourcing the
@@ -198,23 +199,24 @@ func (g *PrivacyDownloader) Download(ctx context.Context, req PrivacyDownloadReq
 // from an input field or the proof. A successful result is still ciphertext
 // for a trusted decryptor, never a browser response.
 func (g *PrivacyDownloader) DownloadCurrent(ctx context.Context, req PrivacyDownloadCurrentRequest) (PrivacyDownloadResult, error) {
-	return g.download(ctx, PrivacyDownloadRequest{Source: req.Source, Origin: req.Origin, ExportID: req.ExportID, Proof: req.Proof}, privacyDownloadResolveCurrent)
+	out, err := g.download(ctx, req.downloadRequest(), privacyDownloadResolveCurrent, nil)
+	return out.ciphertextResult(), err
 }
 
-func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadRequest, mode privacyDownloadGenerationMode) (out PrivacyDownloadResult, err error) {
+func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadRequest, mode privacyDownloadGenerationMode, stager PrivacyDownloadStager) (out privacyDownloadOutcome, err error) {
 	var executing identity.CommandBinding
+	var ciphertextSource io.ReadCloser
 	var staged io.ReadCloser
 	defer func() {
 		if recover() != nil {
-			out, err = PrivacyDownloadResult{}, session.ErrUnavailable
+			out, err = privacyDownloadOutcome{}, session.ErrUnavailable
 			if executing.CommandID != "" {
-				out.Receipt = privacyDownloadUnknown(executing)
+				out.receipt = privacyDownloadUnknown(executing)
 				err = identity.UnknownCommitError{CommandID: executing.CommandID}
 			}
 		}
-		if !nilIssueDependency(staged) {
-			_ = staged.Close()
-		}
+		_ = closePrivacyDownloadStream(staged)
+		_ = closePrivacyDownloadStream(ciphertextSource)
 	}()
 	_, exportErr := identity.ParsePrivacyExportJobID(string(req.ExportID))
 	if g == nil || g.source == nil || ctx == nil || req.Origin != g.config.Origin || req.Source.Credential.Kind() != session.CredentialCookie || exportErr != nil ||
@@ -274,12 +276,39 @@ func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadReq
 	if !ok || ciphertext.ByteLength == 0 || ciphertext.ByteLength > math.MaxInt64 {
 		return out, session.ErrUnavailable
 	}
-	staged, err = cfg.Storage.OpenPrivacyDownloadArchive(ctx, archive)
+	ciphertextSource, err = cfg.Storage.OpenPrivacyDownloadArchive(ctx, archive)
 	if err != nil {
 		return out, readError(ctx, err)
 	}
-	if nilIssueDependency(staged) {
+	if nilIssueDependency(ciphertextSource) {
 		return out, session.ErrUnavailable
+	}
+	outputBytes := ciphertext.ByteLength
+	if stager == nil {
+		staged, ciphertextSource = ciphertextSource, nil
+	} else {
+		now := cfg.Source.Validation.Clock.Now()
+		if ctx.Err() != nil || requireFreshPrivacyDownloadSession(observed, now) != nil || !now.Before(spec.ExpiresAt) {
+			return out, identity.ForbiddenError{}
+		}
+		manifest := plaintext.Manifest.Record()
+		if manifest.ArchiveByteLength == 0 || manifest.ArchiveByteLength > math.MaxInt64 || manifest.ArchiveDigest == ([32]byte{}) {
+			return out, session.ErrUnavailable
+		}
+		input := privacyDownloadBorrowedCiphertext{reader: io.LimitReader(ciphertextSource, int64(ciphertext.ByteLength))}
+		staged, err = stager.StagePrivacyDownload(ctx, plaintext, input)
+		if err != nil {
+			return out, readError(ctx, err)
+		}
+		if nilIssueDependency(staged) {
+			return out, session.ErrUnavailable
+		}
+		sourceToClose := ciphertextSource
+		ciphertextSource = nil
+		if err := closePrivacyDownloadStream(sourceToClose); err != nil {
+			return out, readError(ctx, err)
+		}
+		outputBytes = manifest.ArchiveByteLength
 	}
 	now := cfg.Source.Validation.Clock.Now()
 	if ctx.Err() != nil || requireFreshPrivacyDownloadSession(observed, now) != nil || !now.Before(spec.ExpiresAt) {
@@ -295,20 +324,20 @@ func (g *PrivacyDownloader) download(ctx context.Context, req PrivacyDownloadReq
 		return out, err
 	}
 	executing = binding
-	out.Receipt, err = p.execute(ctx, coordinator, registry, now)
+	out.receipt, err = p.execute(ctx, coordinator, registry, now)
 	if err != nil {
 		return out, err
 	}
-	if out.Receipt.Binding != binding || out.Receipt.Outcome != identity.CommitOutcomeCommitted || out.Receipt.Feature == nil ||
-		out.Receipt.Feature.Operation != op || out.Receipt.Feature.BeforeVersion != generation || out.Receipt.Feature.AfterVersion != generation || !p.applied {
+	if out.receipt.Binding != binding || out.receipt.Outcome != identity.CommitOutcomeCommitted || out.receipt.Feature == nil ||
+		out.receipt.Feature.Operation != op || out.receipt.Feature.BeforeVersion != generation || out.receipt.Feature.AfterVersion != generation || !p.applied {
 		return out, session.ErrUnavailable
 	}
 	now = cfg.Source.Validation.Clock.Now()
 	if ctx.Err() != nil || requireFreshPrivacyDownloadSession(observed, now) != nil || !now.Before(spec.ExpiresAt) {
 		return out, identity.ForbiddenError{}
 	}
-	out.Ciphertext = privacyDownloadCiphertext{reader: io.LimitReader(staged, int64(ciphertext.ByteLength)), closer: staged}
-	out.ByteLength, out.plaintext, staged = ciphertext.ByteLength, plaintext, nil
+	out.body = privacyDownloadStream{reader: io.LimitReader(staged, int64(outputBytes)), closer: staged}
+	out.byteLength, out.plaintext, staged = outputBytes, plaintext, nil
 	return out, nil
 }
 

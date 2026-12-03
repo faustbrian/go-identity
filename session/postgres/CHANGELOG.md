@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage a trusted portable privacy-download body before spending its grant.
+  Failed staging leaves the grant unused; failed or uncertain spending
+  closes the prepared body without returning it or its metadata.
+
 - Accept a job-only native download request against the current primary
   generation. Return trusted decryption metadata only after the same one-use
   capability and protected audit commit; no HTTP route is enabled.
