@@ -109,7 +109,16 @@ func anonymousUpgradeConfiguration(t *testing.T, f publicAnonymousFixture, targe
 }
 
 func TestNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests(t *testing.T) {
-	f := newPublicAnonymousFixture(t)
+	testNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests(t, publicAnonymousFixtureOptions{})
+}
+
+func TestNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuestsTracked(t *testing.T) {
+	testNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests(t, publicAnonymousFixtureOptions{trackLifecyclePositions: true})
+}
+
+func testNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests(t *testing.T, options publicAnonymousFixtureOptions) {
+	t.Helper()
+	f := newPublicAnonymousFixture(t, options)
 	signin := f.fresh()
 	guestResult, err := f.service.Signin(f.ctx, signin)
 	if err != nil {
@@ -139,6 +148,20 @@ func TestNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests
 	key, _ := identity.NewIdempotencyKey([]byte("native-anonymous-upgrade-original"))
 	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(guest.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(upgradeTargetID)}, Action: "identity.anonymous.upgrade", Resource: authorization.Resource{Type: "anonymous", ID: authorization.ResourceID(guest.UserID)}}}
 	r := anonymous.UpgradeRequest{TenantID: guest.TenantID, TargetSession: target.bearer, TargetProof: proof, TargetCSRF: target.csrf, Guest: credential, GuestCSRF: guestResult.CSRFToken, Plan: anonymous.MergePlan{Source: source, Target: identity.SubjectID(upgradeTargetID)}, Remember: guest.Remember, Caller: caller, Origin: signin.Origin, Network: signin.Network, Device: signin.Device, IdempotencyKey: key}
+	var before, committed anonymousUpgradePositions
+	if options.trackLifecyclePositions {
+		// Existing-account fixture rows predate this command. Establish only a
+		// missing fixture baseline; never repair or replace a native increment.
+		if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.lifecycle_positions(tenant_id,user_id,position)
+SELECT tenant_id,user_id,1 FROM identity.users WHERE tenant_id=$1 AND user_id IN ($2,$3)
+ON CONFLICT (tenant_id,user_id) DO NOTHING`, string(r.TenantID), string(guest.UserID), string(upgradeTargetID)); err != nil {
+			t.Fatal("tracked source/target fixture baselines", err)
+		}
+		before = readAnonymousUpgradePositions(t, f, guest.UserID)
+		if before.source <= 0 || before.target <= 0 {
+			t.Fatal("source and permanent target must both be tracked before the upgrade", before)
+		}
+	}
 	var upgrader anonymous.Upgrader = service
 	out, err := upgrader.Upgrade(f.ctx, r)
 	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Replayed || out.Preparation.CommandID == "" || out.Recovery.CommandID == "" || out.Preparation.CommandID == out.Recovery.CommandID || out.Session.Token == (session.Token{}) || out.CSRFToken == (session.CSRFToken{}) {
@@ -150,6 +173,10 @@ func TestNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests
 			}
 		}
 		t.Fatal("actual native upgrade failed to commit/deliver", err, out.Outcome)
+	}
+	if options.trackLifecyclePositions {
+		assertAnonymousUpgradePositionCommit(t, f, guest.UserID, before, out)
+		committed = readAnonymousUpgradePositions(t, f, guest.UserID)
 	}
 	permanent, err := out.Session.Session.Bindings()
 	original, _ := target.record.Bindings()
@@ -186,8 +213,80 @@ func TestNativePublicAnonymousUpgradePreservesPermanentTargetAndRevokesAllGuests
 	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Replayed || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) {
 		t.Fatal("original two-command recovery lost outcome or redelivered", err)
 	}
+	if options.trackLifecyclePositions {
+		if got := readAnonymousUpgradePositions(t, f, guest.UserID); got != committed {
+			t.Errorf("recovery advanced source/target positions: got %+v, want %+v", got, committed)
+		}
+	}
 	replayed, err := fresh.Upgrade(f.ctx, r)
 	if err != nil || replayed.Outcome != identity.CommitOutcomeCommitted || !replayed.Replayed || replayed.Recovery != out.Recovery || replayed.Session.Token != (session.Token{}) || replayed.CSRFToken != (session.CSRFToken{}) {
 		t.Fatal("terminal upgrade replay reexecuted or disclosed credential", err)
+	}
+	if options.trackLifecyclePositions {
+		if got := readAnonymousUpgradePositions(t, f, guest.UserID); got != committed {
+			t.Errorf("exact replay advanced source/target positions: got %+v, want %+v", got, committed)
+		}
+	}
+}
+
+type anonymousUpgradePositions struct {
+	source, target int64
+}
+
+func readAnonymousUpgradePositions(t *testing.T, f publicAnonymousFixture, source identity.UserID) anonymousUpgradePositions {
+	t.Helper()
+	var got anonymousUpgradePositions
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT source.position::bigint,target.position::bigint
+FROM identity.lifecycle_positions source JOIN identity.lifecycle_positions target ON target.tenant_id=source.tenant_id
+WHERE source.tenant_id=$1 AND source.user_id=$2 AND target.user_id=$3`, "AAAAAAAAAAAAAAAAAAAAAQ", string(source), string(upgradeTargetID)).Scan(&got.source, &got.target); err != nil {
+		t.Fatal("read tracked source and permanent target", err)
+	}
+	return got
+}
+
+func assertAnonymousUpgradePositionCommit(t *testing.T, f publicAnonymousFixture, source identity.UserID, before anonymousUpgradePositions, out anonymous.UpgradeResult) {
+	t.Helper()
+	var preparationEvents, upgradeEvents int64
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT
+count(*) FILTER (WHERE metadata->>'identity.command_id'=$2 AND topic='anonymous.upgrade.prepared.v1'
+ AND convert_from(payload,'UTF8')::jsonb->>'user_id'=$4),
+count(*) FILTER (WHERE metadata->>'identity.command_id'=$3 AND topic='anonymous.upgraded.v1'
+ AND convert_from(payload,'UTF8')::jsonb->>'user_id'=$4
+ AND convert_from(payload,'UTF8')::jsonb->>'subject_type'='anonymous'
+ AND convert_from(payload,'UTF8')::jsonb->>'subject_id'=$5)
+FROM public.outbox_messages WHERE metadata->>'identity.tenant_id'=$1
+ AND metadata->>'identity.command_id' IN ($2,$3)`, string(out.Recovery.TenantID), string(out.Preparation.CommandID), string(out.Recovery.CommandID), string(upgradeTargetID), string(source)).Scan(&preparationEvents, &upgradeEvents); err != nil {
+		t.Fatal("read actual preparation and upgrade lifecycle bindings", err)
+	}
+	if preparationEvents != 1 || upgradeEvents != 1 {
+		t.Fatalf("permanent-target preparation/final lifecycle bindings: got %d/%d, want 1/1", preparationEvents, upgradeEvents)
+	}
+	// UpgradeService commits the preparation command before its final command
+	// (upgrade_service.go). Exclude its actual retained event, not an assumed
+	// increment, when checking the final command's permanent-target effect.
+	got := readAnonymousUpgradePositions(t, f, source)
+	if got.source != before.source+1 {
+		t.Errorf("final upgrade did not advance anonymous source exactly once: got %d, want %d", got.source, before.source+1)
+	}
+	if got.target-preparationEvents != before.target+1 {
+		t.Errorf("final upgrade did not advance permanent target exactly once: got %d after excluding %d preparation event, want %d", got.target, preparationEvents, before.target+1)
+	}
+	id, err := base64.RawURLEncoding.DecodeString(string(out.Recovery.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sameCommit bool
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT source.xmin=receipt.xmin AND target.xmin=receipt.xmin
+FROM anonymous_store.upgrades receipt
+JOIN identity.lifecycle_positions source ON source.tenant_id=receipt.tenant_id AND source.user_id=receipt.user_id
+JOIN identity.lifecycle_positions target ON target.tenant_id=receipt.tenant_id AND target.user_id=receipt.target_user_id
+WHERE receipt.tenant_id=$1 AND receipt.command_id=$2 AND receipt.user_id=$3 AND receipt.target_user_id=$4`, string(out.Recovery.TenantID), id, string(source), string(upgradeTargetID)).Scan(&sameCommit); err != nil {
+		t.Fatal("read final receipt and lifecycle position transaction", err)
+	}
+	if !sameCommit {
+		t.Error("source and permanent target positions were not written atomically with the final upgrade receipt")
+	}
+	if out.Recovery.UserID != upgradeTargetID || out.Recovery.RecordID != string(source) {
+		t.Error("tracked upgrade changed permanent-target receipt binding")
 	}
 }

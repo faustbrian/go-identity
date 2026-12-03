@@ -56,8 +56,19 @@ type publicAnonymousFixture struct {
 	evidence   risk.EvidenceKey
 }
 
-func newPublicAnonymousFixture(t *testing.T) publicAnonymousFixture {
+type publicAnonymousFixtureOptions struct {
+	trackLifecyclePositions bool
+}
+
+func newPublicAnonymousFixture(t *testing.T, options ...publicAnonymousFixtureOptions) publicAnonymousFixture {
 	t.Helper()
+	var selected publicAnonymousFixtureOptions
+	if len(options) > 1 {
+		t.Fatal("one public anonymous fixture configuration required")
+	}
+	if len(options) == 1 {
+		selected = options[0]
+	}
 	const tenant = "AAAAAAAAAAAAAAAAAAAAAQ"
 	// These fixed roles are created only in the task-owned isolated cluster.
 	// Register first so fixture database cleanup runs before role cleanup.
@@ -115,6 +126,20 @@ func newPublicAnonymousFixture(t *testing.T) publicAnonymousFixture {
 			}
 			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
 				t.Fatal("selected public signin history", err)
+			}
+		}
+	}
+	if selected.trackLifecyclePositions {
+		history, err := (kernel.LifecyclePositionMigrationSource{Base: kernel.MigrationSource{}, Version: 58}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range history {
+			if step.Version() != 58 {
+				continue
+			}
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("actual lifecycle position history", err)
 			}
 		}
 	}
@@ -177,6 +202,7 @@ func newPublicAnonymousFixture(t *testing.T) publicAnonymousFixture {
 	cookiePolicy, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-guest", SameSite: http.SameSiteStrictMode})
 	keys, _ := keyring.New(map[string][]byte{"anonymous-input": bytes.Repeat([]byte{39}, 32)})
 	config := anonymouspg.SigninConfig{Repository: anonymouspg.Config{Schema: "anonymous_store", MaximumDuration: 3 * time.Second}, Sessions: sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}, Profile: sessionpg.AnonymousAdmissionConfig{GlobalAuthorityID: "anonymous-deployment", PolicyNamespace: "guests", Audience: "service-a"}, Policy: policy, ConfigurationID: "anonymous-native-v1", PolicyID: "anonymous-signin", DisplayNameField: "name", Fields: fields, FieldSchema: schema, FlowKeys: []session.DigestKey{flowKey}, Origins: []string{"https://example.test"}, CallbackURLs: []string{""}, RequestKeys: requestKeys, IntentKey: [32]byte{40}, ActiveEnvelopeKeyID: "anonymous-input", Risk: risk.AuthenticationAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: "anonymous-risk-v1", Keys: []risk.EvidenceKey{evidence}}, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {41}}, QueryPolicy: &query, AdmissionPolicy: &query}, Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: 2 * time.Second, LookupKey: lookupKey, TokenSize: 32, Cookie: cookiePolicy}, CSRF: csrfKey}
+	config.Coordinator.TrackLifecyclePositions = selected.trackLifecyclePositions
 	service, err := anonymouspg.NewSigninService(pool, config, keys)
 	if err != nil {
 		t.Fatal("native public signin composition", err)
