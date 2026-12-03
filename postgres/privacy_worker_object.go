@@ -32,7 +32,8 @@ func NewPrivacyExportWorkerObjectID() (PrivacyExportWorkerObjectID, error) {
 // reservation was observed under a live lease. It does not publish an
 // object, advance the job, or replace a future primary-authority recheck.
 type PrivacyExportWorkerObjectReservation struct {
-	value PrivacyExportWorkerObjectReservationRecord
+	value  PrivacyExportWorkerObjectReservationRecord
+	sealed bool
 }
 
 // PrivacyExportWorkerObjectReservationRecord contains private storage
@@ -48,6 +49,13 @@ type PrivacyExportWorkerObjectReservationRecord struct {
 // Record returns committed reservation metadata; the zero value fails closed.
 func (o PrivacyExportWorkerObjectReservation) Record() (PrivacyExportWorkerObjectReservationRecord, bool) {
 	return o.value, o.value.Generation != 0
+}
+
+// AlreadySealed reports that the exact reservation already held a seal when
+// recovered under the live lease. The worker must recover the original
+// ciphertext, never create a replacement if storage is missing.
+func (o PrivacyExportWorkerObjectReservation) AlreadySealed() bool {
+	return o.sealed
 }
 
 func (PrivacyExportWorkerObjectReservation) Format(s fmt.State, _ rune) {
@@ -69,7 +77,8 @@ func (PrivacyExportWorkerObjectReservationRecord) MarshalJSON() ([]byte, error) 
 // ReserveObject stores one private identifier for the exact live job
 // generation before storage I/O. It locks and verifies current identity,
 // original admission, exact job and lease. A same-ID retry returns original
-// custody unchanged; a different ID cannot replace it. The job stays running.
+// custody unchanged, even after sealing; a different ID cannot replace it.
+// The job stays running, and a recovered seal does not authorize another write.
 func (s *PrivacyExportWorkerStore) ReserveObject(ctx context.Context, lease PrivacyExportWorkerLease, id PrivacyExportWorkerObjectID) (PrivacyExportWorkerObjectReservation, error) {
 	var zero PrivacyExportWorkerObjectReservation
 	supplied, ok := lease.Record()
@@ -118,7 +127,7 @@ func (s *PrivacyExportWorkerStore) ReserveObject(ctx context.Context, lease Priv
 	if _, err := privacyWorkerFragmentReadDeadline(stored.record, finished, started); err != nil {
 		return zero, err
 	}
-	if finished.Before(now) || result.ReservedAt.After(finished) {
+	if finished.Before(now) || result.value.ReservedAt.After(finished) {
 		return zero, identity.UnavailableError{}
 	}
 	if err := mutating.Err(); err != nil {
@@ -132,7 +141,7 @@ func (s *PrivacyExportWorkerStore) ReserveObject(ctx context.Context, lease Priv
 			return zero, err
 		}
 	}
-	return PrivacyExportWorkerObjectReservation{value: result}, nil
+	return result, nil
 }
 
 // matchesPrivacyWorkerLease conserves the worker's exact immutable receipt
@@ -146,10 +155,13 @@ func matchesPrivacyWorkerLease(stored privacyWorkerJob, supplied PrivacyExportWo
 		record.MaximumBytes == supplied.MaximumBytes && record.ArtifactTTL == supplied.ArtifactTTL
 }
 
-func reservePrivacyWorkerObjectRow(ctx context.Context, tx pgx.Tx, lease PrivacyExportWorkerLeaseRecord, id PrivacyExportWorkerObjectID, earliest time.Time) (PrivacyExportWorkerObjectReservationRecord, bool, error) {
-	var zero PrivacyExportWorkerObjectReservationRecord
+func reservePrivacyWorkerObjectRow(ctx context.Context, tx pgx.Tx, lease PrivacyExportWorkerLeaseRecord, id PrivacyExportWorkerObjectID, earliest time.Time) (PrivacyExportWorkerObjectReservation, bool, error) {
+	var zero PrivacyExportWorkerObjectReservation
 	job, snapshot := lease.Job, lease.Snapshot.Record()
-	result := PrivacyExportWorkerObjectReservationRecord{Job: job, ObjectID: id, Generation: lease.Generation, ObjectReferenceDigest: sha256.Sum256([]byte(id))}
+	result := PrivacyExportWorkerObjectReservation{value: PrivacyExportWorkerObjectReservationRecord{
+		Job: job, ObjectID: id, Generation: lease.Generation, ObjectReferenceDigest: sha256.Sum256([]byte(id)),
+	}}
+	record := &result.value
 	expiry := lease.LeaseUntil
 	if lease.Deadline.Before(expiry) {
 		expiry = lease.Deadline
@@ -157,30 +169,31 @@ func reservePrivacyWorkerObjectRow(ctx context.Context, tx pgx.Tx, lease Privacy
 	generation := strconv.FormatUint(lease.Generation, 10)
 	epoch := strconv.FormatUint(snapshot.PrivacyEpoch, 10)
 	err := tx.QueryRow(ctx, insertPrivacyWorkerObjectSQL, string(job.TenantID), string(job.UserID), string(job.ExportID), generation,
-		string(id), result.ObjectReferenceDigest[:], snapshot.Digest[:], epoch, string(lease.ClaimID), earliest, expiry).Scan(&result.ReservedAt)
+		string(id), record.ObjectReferenceDigest[:], snapshot.Digest[:], epoch, string(lease.ClaimID), earliest, expiry).Scan(&record.ReservedAt)
 	changed := err == nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		var foundID, claim, status, foundEpoch string
 		var referenceDigest, snapshotDigest []byte
 		err := tx.QueryRow(ctx, readPrivacyWorkerObjectSQL, string(job.ExportID), generation, string(job.TenantID), string(job.UserID)).Scan(
-			&foundID, &referenceDigest, &snapshotDigest, &foundEpoch, &claim, &result.ReservedAt, &status)
+			&foundID, &referenceDigest, &snapshotDigest, &foundEpoch, &claim, &record.ReservedAt, &status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zero, false, identity.ConflictError{}
 		}
 		if err != nil {
 			return zero, false, readFailure(ctx, err)
 		}
-		if foundID != string(id) || claim != string(lease.ClaimID) || status != "staging" || foundEpoch != epoch ||
-			!bytes.Equal(referenceDigest, result.ObjectReferenceDigest[:]) || !bytes.Equal(snapshotDigest, snapshot.Digest[:]) {
+		if foundID != string(id) || claim != string(lease.ClaimID) || (status != "staging" && status != "sealed") || foundEpoch != epoch ||
+			!bytes.Equal(referenceDigest, record.ObjectReferenceDigest[:]) || !bytes.Equal(snapshotDigest, snapshot.Digest[:]) {
 			return zero, false, identity.ConflictError{}
 		}
+		result.sealed = status == "sealed"
 	} else if err != nil {
 		return zero, false, readFailure(ctx, err)
 	}
-	if !postgresExactTime(result.ReservedAt) || result.ReservedAt.UnixMicro() < snapshot.RequestedAtMicroseconds || !result.ReservedAt.Before(expiry) {
+	if !postgresExactTime(record.ReservedAt) || record.ReservedAt.UnixMicro() < snapshot.RequestedAtMicroseconds || !record.ReservedAt.Before(expiry) {
 		return zero, false, identity.UnavailableError{}
 	}
-	result.ReservedAt = result.ReservedAt.UTC()
+	record.ReservedAt = record.ReservedAt.UTC()
 	return result, changed, nil
 }
 

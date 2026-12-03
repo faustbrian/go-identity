@@ -26,7 +26,7 @@ func provePrivacyObjectSeal(t *testing.T, ctx context.Context, pool *database.Po
 		t.Fatal("seal fixture requires a committed original lease")
 	}
 	reserved, ok := reservation.Record()
-	if !ok || reserved.Job != leased.Job || reserved.Generation != leased.Generation {
+	if !ok || reservation.AlreadySealed() || reserved.Job != leased.Job || reserved.Generation != leased.Generation {
 		t.Fatal("seal fixture requires the exact retained reservation")
 	}
 	job := leased.Job
@@ -220,6 +220,14 @@ FROM identity.privacy_export_objects WHERE tenant_id=$1 AND user_id=$2 AND expor
 		t.Fatal("object seal published or terminalized the job", err)
 	}
 	objectBefore, workerBefore, countBefore = readCustody(t)
+	t.Run("retry reopens the original reservation after the seal committed", func(t *testing.T) {
+		reopened, err := store.ReserveObject(ctx, lease, reserved.ObjectID)
+		record, ok := reopened.Record()
+		if err != nil || !ok || !reopened.AlreadySealed() || !matchesReservation(record) {
+			t.Fatal("original worker could not recover the reservation preceding its committed seal", err)
+		}
+		assertUnchanged(t)
+	})
 	t.Run("derived exact retry retains original committed seal", func(t *testing.T) {
 		retry, err := store.SealRenderedObject(ctx, lease, reservation, rendered, ciphertext)
 		recorded, ok := retry.Record()

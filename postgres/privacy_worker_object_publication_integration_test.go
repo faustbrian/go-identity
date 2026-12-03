@@ -122,6 +122,9 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(key.TenantID), strin
 		ready := status
 		ready.Status, ready.ObjectState = identity.PrivacyExportReady, "published"
 		checkNativePrivacyExportStatus(t, ctx, store, sealed.Reservation.Job, ready)
+		if out, err := store.ReserveObject(ctx, lease, sealed.Reservation.ObjectID); err == nil || out != (PrivacyExportWorkerObjectReservation{}) {
+			t.Fatal("reservation recovery reopened a published job for writing", err)
+		}
 		for sample := range 3 {
 			started := time.Now()
 			retry, err := store.PublishObject(ctx, lease, seal)

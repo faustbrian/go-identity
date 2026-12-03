@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover an exact sealed reservation under its live worker lease after a
+  lost seal acknowledgement. Report existing custody without reopening
+  writes or producing a new reservation.
+
 - Derive the archive manifest from the exact retained admission and original
   reservation when sealing a rendered export. The worker no longer needs to
   carry the original admission receipt or calculate expiry across a restart.

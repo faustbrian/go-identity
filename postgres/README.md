@@ -2456,6 +2456,12 @@ same object only; another ID cannot replace it. A known reservation is
 authority. Object custody prevents deletion of its job until the owning
 erasure workflow resolves it.
 
+A same-ID retry under the exact live lease also recovers the original
+reservation if `SealRenderedObject` or `SealObject` committed but acknowledgement
+was lost. When `AlreadySealed` is true, authenticate the existing ciphertext;
+never recreate it if storage is missing. This recovery cannot reopen a
+published, cancelled or expired job.
+
 After both `PrivacyExportObjectSealMigrationSource` versions are installed,
 call `SealObject` with the original reservation, exact live lease, verified
 manifest and the trusted storage writer's acknowledged ciphertext receipt.
