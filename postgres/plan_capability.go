@@ -48,10 +48,14 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return nil
 	}
 	mfa := mfaCompletionPurpose(binding.OperationID) && plan.Purpose == "identity.mfa.complete"
-	if plan.MaxUses != 1 || plan.ReplayKeyVersion == 0 || plan.ProofFingerprint == ([32]byte{}) || !mfa && plan.Purpose != capability.Purpose(binding.OperationID) || !postgresExactTime(plan.ExpiresAt) {
+	if !mfa && plan.Purpose != capability.Purpose(binding.OperationID) || !validCapabilityConsumptionInput(*plan) {
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case "identity.session.transfer-consume":
+		if !validSessionTransferConsumeBinding(binding) {
+			return invalidPlan()
+		}
 	case "identity.oauth-server.session-token":
 		if !validOAuthSessionTokenBinding(binding) {
 			return invalidPlan()
@@ -98,10 +102,19 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 			return invalidPlan()
 		}
 	}
-	if _, err := capability.NewReference(plan.CapabilityID, plan.Purpose, plan.ReplayDigest, plan.ExpiresAt); err != nil {
-		return invalidPlan()
-	}
 	return nil
+}
+
+func validCapabilityConsumptionInput(plan CapabilityPlan) bool {
+	if plan.MaxUses != 1 || plan.ReplayKeyVersion == 0 || plan.ProofFingerprint == ([32]byte{}) || !postgresExactTime(plan.ExpiresAt) {
+		return false
+	}
+	_, err := capability.NewReference(plan.CapabilityID, plan.Purpose, plan.ReplayDigest, plan.ExpiresAt)
+	return err == nil
+}
+
+func validSessionTransferConsumeBinding(b identity.CommandBinding) bool {
+	return b.ValidateFor(SessionTransferConsumeRegistration().Operation) == nil && b.ActorKind == authorization.SubjectUser && string(b.ActorID) == string(b.UserID)
 }
 
 func validOAuthSessionTokenBinding(b identity.CommandBinding) bool {

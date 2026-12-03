@@ -121,6 +121,16 @@ func SessionTransferGenerateRegistration() FeatureRegistration {
 	}
 }
 
+// SessionTransferConsumeRegistration selects the native owner for a
+// proof-authenticated self-user transition from an exact original session.
+// The registration is not admission to the source session or target flow.
+func SessionTransferConsumeRegistration() FeatureRegistration {
+	return FeatureRegistration{
+		Operation:   identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.transfer-consume", SchemaID: "session-transfer-consume", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		Contributor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.transfer-consumption", Version: 1},
+	}
+}
+
 // Username and phone own their workflows, not another password proof engine. Keep
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
@@ -222,6 +232,10 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	transfer := SessionTransferGenerateRegistration()
 	if op.OperationID == transfer.Operation.OperationID || op.SchemaID == transfer.Operation.SchemaID {
 		return op == transfer.Operation && d == transfer.Contributor
+	}
+	redemption := SessionTransferConsumeRegistration()
+	if op.OperationID == redemption.Operation.OperationID || op.SchemaID == redemption.Operation.SchemaID {
+		return op == redemption.Operation && d == redemption.Contributor
 	}
 	// Anonymous creation can mutate kernel rows only through the closed owning
 	// seam. A schema alias must not bypass its creation/commit/recovery guards.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit exact session transfer redemption using the existing one-use
+  participant. A prepared native child requires final authority checks;
+  historical recovery matches the original capability and returns metadata.
+
 - Preserve the original session-transfer outcome while its proof preparation
   is pending or aborted, before a final issuance plan has attached.
 

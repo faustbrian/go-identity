@@ -73,6 +73,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return nil
 	}
+	if plan.Feature != nil && plan.Feature.Operation == SessionTransferConsumeRegistration().Operation {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || spec.Operation != plan.Feature.Operation || !validSessionTransferConsumePlan(spec.Binding, plan) {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if plan.Feature != nil && sessionProofGeneration(plan.Feature.Operation) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
@@ -280,10 +288,16 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 // Feature operations with a fixed one-use profile. MFA selects one-use by its
 // validated plan, rather than by operation alone.
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
-	return op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
+	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation()
+}
+
+// These features use the existing capability participant directly. Other
+// consumers have typed extra effects or additional capability slots.
+func usesStandardCapabilityExecution(op identity.FeatureOperation) bool {
+	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op)
 }
 
 func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fingerprint [32]byte, p CommandPlan, preparation bool) (*admittedKernelPlan, error) {
@@ -322,6 +336,12 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	if p.Feature.Operation == oauthSessionTokenOperation() {
 		_, final := feature.contributor.(FeatureCommitContributor)
 		if !final || !validOAuthSessionTokenPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if p.Feature.Operation == SessionTransferConsumeRegistration().Operation {
+		_, final := feature.contributor.(FeatureCommitContributor)
+		if !final || !validSessionTransferConsumePlan(b, p) {
 			return nil, invalidPlan()
 		}
 	}
@@ -552,7 +572,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
-		} else if oauthCallbackDenialSelected(p.Feature.Operation) || p.Feature.Operation == oauthSessionTokenOperation() {
+		} else if usesStandardCapabilityExecution(p.Feature.Operation) {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
 				return nil, invalidPlan()
 			}
@@ -947,6 +967,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, e
 		}
 	}
+	if p.feature.Operation == SessionTransferConsumeRegistration().Operation {
+		if e := c.checkPreparedAdmission(w); e != nil {
+			return result, w.fail(ctx, e)
+		}
+	}
 	if p.capability != nil {
 		if providerSigninConsumptionOperation(p.feature.Operation) {
 			if e := prepareProviderSigninConsumption(ctx, w); e != nil {
@@ -960,7 +985,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			if e := c.applySSOBreakGlassConsumption(ctx, w); e != nil {
 				return result, e
 			}
-		} else if oauthCallbackDenialSelected(p.feature.Operation) || p.feature.Operation == oauthSessionTokenOperation() {
+		} else if usesStandardCapabilityExecution(p.feature.Operation) {
 			if e := c.runCapabilityExecution(ctx, w, false); e != nil {
 				return result, e
 			}

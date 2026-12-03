@@ -170,7 +170,7 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 	refreshPending := observed.state != nil && *observed.state == "pending" &&
 		oauthProviderRefreshPreparationClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	relayIssue := ssoSAMLLogoutRelayIssueClaim(claimRequest{purpose: observed.purpose, feature: feature})
-	transfer := feature != nil && *feature == SessionTransferGenerateRegistration().Operation
+	transfer := feature != nil && (*feature == SessionTransferGenerateRegistration().Operation || *feature == SessionTransferConsumeRegistration().Operation)
 	selected := refreshPending || relayIssue || transfer || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
@@ -420,6 +420,15 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 			// never an issued proof inferred from unattached ciphertext.
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
 			if err != nil || *observed.preparationProfile != 3 || !validSessionProofGenerationPlan(binding, plan) || plan.CapabilityIssuance != nil {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
+		if *feature == SessionTransferConsumeRegistration().Operation {
+			// Transfer reserves neither the target browser nor the proof during
+			// entropy-only preparation. No final attachment means no effect began.
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 3 || !validSessionTransferConsumePlan(binding, plan) {
 				return CommandPlan{}, false, identity.UnavailableError{}
 			}
 			return plan, true, nil

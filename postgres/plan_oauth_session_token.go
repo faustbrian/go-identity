@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -14,8 +15,19 @@ import (
 // protected feature declaration; it cannot issue another capability or borrow
 // another profile's generation, delivery, or authentication phases.
 func validOAuthSessionTokenPlan(b identity.CommandBinding, p CommandPlan) bool {
+	return p.Feature != nil && p.Feature.Operation == oauthSessionTokenOperation() && validOAuthSessionTokenBinding(b) && validProtectedSingleProofPlan(b, p)
+}
+
+func validSessionTransferConsumePlan(b identity.CommandBinding, p CommandPlan) bool {
+	r := SessionTransferConsumeRegistration()
+	return p.Feature != nil && *p.Feature == r && validSessionTransferConsumeBinding(b) &&
+		p.SubjectType == "session" && p.Lifecycle != nil && *p.Lifecycle == (LifecyclePlan{EventType: "session.transfer.consumed.v1", AfterVersion: 1}) &&
+		validProtectedSingleProofPlan(b, p)
+}
+
+func validProtectedSingleProofPlan(b identity.CommandBinding, p CommandPlan) bool {
 	owner := ContributorDescriptor{Owner: "capability/postgres", ContractID: "capability.one-use", Version: 1}
-	if p.Feature == nil || p.Feature.Operation != oauthSessionTokenOperation() || !validOAuthSessionTokenBinding(b) || p.SubjectType == "" {
+	if p.SubjectType == "" {
 		return false
 	}
 	if p.Capability == nil || validateCapabilityPlan(b, p.Capability) != nil || p.CommandCounters == nil || len(p.Contributors) != 6 || p.Contributors[5] != owner {
@@ -27,8 +39,21 @@ func validOAuthSessionTokenPlan(b identity.CommandBinding, p CommandPlan) bool {
 	return true
 }
 
-func encodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
-	if !validOAuthSessionTokenPlan(b, p) {
+// Both fixed profiles wrap the same nonrecursive command-counter declaration.
+// Select the discriminant from the closed binding, never from untrusted wire.
+func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
+	if validOAuthSessionTokenBinding(b) {
+		return "identity-oauth-session-token-proof-v1", true
+	}
+	if validSessionTransferConsumeBinding(b) {
+		return "identity-session-transfer-proof-v1", true
+	}
+	return "", false
+}
+
+func encodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
+	profile, ok := protectedSingleProofProfile(b)
+	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) {
 		return nil, invalidPlan()
 	}
 	owner := p.Contributors[5]
@@ -39,7 +64,7 @@ func encodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, p Comma
 		return nil, err
 	}
 	encoded := cborMap(map[string][]byte{
-		"base": cborBytes(wire), "profile": cborText("identity-oauth-session-token-proof-v1"), "version": cborUint(1),
+		"base": cborBytes(wire), "profile": cborText(profile), "version": cborUint(1),
 		"capability":  encodeCapabilityPlan(p.Capability),
 		"contributor": cborMap(map[string][]byte{"owner": cborText(owner.Owner), "contract_id": cborText(owner.ContractID), "version": cborUint(uint64(owner.Version))}),
 	})
@@ -49,9 +74,10 @@ func encodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, p Comma
 	return encoded, nil
 }
 
-func decodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, data []byte) (CommandPlan, error) {
+func decodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, data []byte) (CommandPlan, error) {
 	fail := func() (CommandPlan, error) { return CommandPlan{}, identity.UnavailableError{} }
-	if len(data) == 0 || len(data) > 65536 {
+	profile, selected := protectedSingleProofProfile(b)
+	if !selected || len(data) == 0 || len(data) > 65536 {
 		return fail()
 	}
 	r := planReader{attributeReader: attributeReader{data: data}, ok: true}
@@ -69,12 +95,12 @@ func decodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, data []
 	}
 	r.data = r.data[int(n):]
 	r.key("profile")
-	r.consume(cborText("identity-oauth-session-token-proof-v1"))
+	r.consume(cborText(profile))
 	r.key("version")
 	r.consume(cborUint(1))
 	r.key("capability")
 	r.expect(5, 7)
-	p := &CapabilityPlan{Purpose: "identity.oauth-server.session-token"}
+	p := &CapabilityPlan{Purpose: capability.Purpose(b.OperationID)}
 	r.key("purpose")
 	r.consume(cborText(string(p.Purpose)))
 	r.key("max_uses")
@@ -95,7 +121,7 @@ func decodeOAuthSessionTokenPlan(b identity.CommandBinding, fp [32]byte, data []
 		return fail()
 	}
 	base.Capability, base.Contributors = p, append(base.Contributors, owner)
-	canonical, err := encodeOAuthSessionTokenPlan(b, fp, base)
+	canonical, err := encodeProtectedSingleProofPlan(b, fp, base)
 	if err != nil || !bytes.Equal(canonical, data) {
 		return fail()
 	}

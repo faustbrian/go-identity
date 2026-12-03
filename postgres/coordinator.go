@@ -189,6 +189,9 @@ func (Reservation) MarshalJSON() ([]byte, error) {
 // the call. A replay is rebound to its stored retained-key fingerprint inside
 // ReserveCommand, never assigned a new fingerprint after key rotation.
 func (c *Coordinator) PrepareCommandPlan(binding identity.CommandBinding, command identity.Command, plan CommandPlan) (CommandPlan, error) {
+	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID {
+		return CommandPlan{}, invalidPlan()
+	}
 	_, snapshot, _, err := c.prepare(binding, command, plan)
 	return snapshot, err
 }
@@ -337,6 +340,11 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 	// These native browser paths must pass gated preparation before obtaining
 	// Work. A caller-supplied plan cannot substitute for original admission.
 	if plan.SignupCaptchaRequired || plan.CaptchaEvidence != nil && plan.Feature != nil && captchaSignupOperation(plan.Feature.Operation) {
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
+	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID {
+		// The prepared attachment owns this reservation. The ordinary entry
+		// point would commit a capability reservation without the frozen child.
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}
 	if binding.OperationID == oauthProxyStartPurpose || binding.OperationID == oauthProxyForwardPurpose || binding.OperationID == ssoSAMLSigninPurpose || binding.OperationID == ssoSAMLIDPConfirmationPurpose || binding.OperationID == oneTapStartPurpose {

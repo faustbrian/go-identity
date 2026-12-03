@@ -508,6 +508,9 @@ func resetAuthenticationPreparation(p CommandPlan) bool {
 // material, never introduce or replace its authentication input. The closed
 // plan codec and native owner still validate the complete envelope.
 func consumptionAuthenticationPreparation(p CommandPlan) bool {
+	if p.Feature != nil && *p.Feature == SessionTransferConsumeRegistration() {
+		return p.Capability != nil && p.Capability.Purpose == "identity.session.transfer-consume" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
+	}
 	if p.Feature != nil && p.Feature.Operation == oauthSessionTokenOperation() {
 		return p.Capability != nil && p.Capability.Purpose == "identity.oauth-server.session-token" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
 	}
@@ -525,6 +528,10 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if original.Feature != nil && *original.Feature == SessionTransferConsumeRegistration() &&
+		(!validSessionTransferConsumePlan(b, original) || !validSessionTransferConsumePlan(b, final)) {
+		return false
+	}
 	if original.Feature != nil && sessionProofGeneration(original.Feature.Operation) &&
 		(!validSessionProofGenerationPlan(b, original) || !validSessionProofGenerationPlan(b, final) || final.CapabilityIssuance == nil) {
 		return false
@@ -1041,6 +1048,11 @@ func (c *Coordinator) checkPreparedAdmission(w Work) error {
 	p, plan := r.preparation, r.plan
 	if plan != nil && plan.feature != nil {
 		op := plan.feature.Operation
+		if op == SessionTransferConsumeRegistration().Operation && (p == nil || p.generation == 0 || len(p.ciphertext) == 0 || len(p.ciphertext) > maximumPreparationCiphertext || r.executionRequest == nil) {
+			// Transfer may stage only the original prepared child, never a new
+			// child chosen through the command's ordinary execution entry point.
+			return invalidPreparation()
+		}
 		preparedRelayIssue := op == SSOSAMLLogoutRelayIssueOperation() && (p != nil || r.executionRequest != nil)
 		gated := credentialResetSelected(op) || op == magicLinkConsumeOperation() || providerSigninConsumptionOperation(op) ||
 			op == SSOOIDCExplicitLinkStartOperation() || op == SSOOAuth2SigninStartOperation() || op == SSOSAMLSigninStartOperation() || plan.mfaCompletion != nil
