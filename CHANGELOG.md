@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind one-use privacy download capability metadata to the exact sealed
+  artifact, publication generation, origin, audience and session. The
+  metadata helpers do not issue or consume a capability or authorize download.
+
 - Render the fixed eight-section portable privacy JSON with closed field
   profiles, exact source-fragment digests and a bounded plaintext result.
 
