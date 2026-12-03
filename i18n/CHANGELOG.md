@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- Reproduce the original locale journal fragment through the authenticated
+  privacy-export worker lease without reading a newer locale as a fallback.
+
 - Capture the locale journal's V1 position in the original native privacy
   Work. Preserve existing checkpoint bytes and reconstruct earlier locale
-  fragments from their exact retained updates. Export-worker wiring is pending.
+  fragments from their exact retained updates.
 
 - Add an opt-in authenticated PostgreSQL locale-preference profile using the
   existing kernel Work/journal, native password session/CSRF and current policy.

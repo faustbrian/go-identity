@@ -340,9 +340,10 @@ coordinate kernel retry retention. For a selected native export graph,
 subject journal. It borrows the exact locked subject from the privacy Work;
 registration alone cannot read locale data or run an export. V1 position 1
 is the empty journal; later positions are the committed local checkpoint plus
-one, with no rewrite of existing history. Historical fragments use the exact
-retained update or fail, never the current locale. Worker and destructive
-cascade integration remain pending.
+one, with no rewrite of existing history. The primary export worker can
+reproduce the selected fragment through `ReadJournal` while its lease is
+current. The contributor uses the exact retained update or fails, never the
+current locale. The destructive cascade remains pending.
 
 An exact **committed** retry is historical disclosure, not another acceptance or
 write. The native store reads the kernel's immutable original scope/receipt and

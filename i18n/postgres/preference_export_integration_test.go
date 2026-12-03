@@ -11,7 +11,17 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/i18n"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
+
+func TestPreferenceExportJournalDeniesWithoutPrimaryWork(t *testing.T) {
+	owner := NewPreferenceExportCutContributor()
+	var noLease kernel.PrivacyExportJournalWork
+	result, err := owner.ReadPrivacyExportJournal(t.Context(), noLease)
+	if err == nil || result != (kernel.PrivacyExportFragmentCapture{}) {
+		t.Fatal("locale owner without a primary worker invocation returned fragment custody")
+	}
+}
 
 func TestPreferenceExportFragmentBindsTheActualRecordedCut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)

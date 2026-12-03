@@ -15,12 +15,12 @@ import (
 
 const preferenceExportOwner = "identity/i18n"
 
-// PreferenceExportCutContributor reads the locale journal's V1 position in
-// the original locked privacy request. It exposes no private read, export
-// worker or erasure authority. The unconstructed value cannot register.
+// PreferenceExportCutContributor captures the locale journal's V1 position
+// during the locked privacy request and later reproduces that exact history
+// under borrowed primary worker authority. It does not publish or erase.
 type PreferenceExportCutContributor struct{ initialized bool }
 
-var _ kernel.PrivacyExportCutContributor = (*PreferenceExportCutContributor)(nil)
+var _ kernel.PrivacyExportJournalContributor = (*PreferenceExportCutContributor)(nil)
 
 // NewPreferenceExportCutContributor supplies the semantic i18n projection
 // owner for an explicitly selected privacy graph. It uses no resources and
@@ -65,9 +65,41 @@ func (q preferenceExportCutQuery) Query(ctx context.Context, sql string, args ..
 	return q.work.Query(ctx, q.participant, sql, args...)
 }
 
-// readPreferenceExportFragment is a storage projection, not permission to read
-// an export. The future worker must pass its authenticated, retained snapshot
-// and its current primary fence, never a request-supplied scope or position.
+// ReadPrivacyExportJournal reopens only the exact retained history selected by
+// the primary worker. A missing retained update is not an empty locale.
+func (p *PreferenceExportCutContributor) ReadPrivacyExportJournal(ctx context.Context, w kernel.PrivacyExportJournalWork) (kernel.PrivacyExportFragmentCapture, error) {
+	var zero kernel.PrivacyExportFragmentCapture
+	if p == nil || !p.initialized || ctx == nil {
+		return zero, i18n.PreferenceInputError{}
+	}
+	snapshot, maximum, err := w.Scope(p)
+	if err != nil {
+		return zero, err
+	}
+	fragment, content, err := readPreferenceExportFragment(ctx, preferenceExportJournalQuery{w, p}, snapshot, maximum)
+	if err != nil {
+		return zero, err
+	}
+	defer clear(content)
+	if fragment.Classification == identity.PrivacyExportFragmentData {
+		if err := w.Stage(ctx, p, content); err != nil {
+			return zero, err
+		}
+	}
+	return kernel.PrivacyExportFragmentCapture{Position: fragment.ObservedCheckpoint.Position, Classification: fragment.Classification}, nil
+}
+
+type preferenceExportJournalQuery struct {
+	work        kernel.PrivacyExportJournalWork
+	participant *PreferenceExportCutContributor
+}
+
+func (q preferenceExportJournalQuery) Query(ctx context.Context, sql string, args ...any) (*kernel.WorkRows, error) {
+	return q.work.Query(ctx, q.participant, sql, args...)
+}
+
+// readPreferenceExportFragment reopens history at the supplied original cut.
+// Only the primary's live borrowed Work establishes worker authority.
 func readPreferenceExportFragment[R preferenceExportRows](ctx context.Context, q preferenceExportQuery[R], snapshot identity.PrivacyExportSnapshotV1, maximumBytes uint64) (identity.PrivacyExportFragmentV1, []byte, error) {
 	var zero identity.PrivacyExportFragmentV1
 	binding, selected := snapshot.Contributor(preferenceExportOwner)
