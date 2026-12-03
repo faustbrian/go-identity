@@ -17,10 +17,11 @@ import (
 const (
 	nativePrivacyWorkerRaceProfile    = "privacy-export-worker"
 	nativePrivacyWorkerLostAckProfile = "privacy-export-worker-lost-ack"
+	nativePrivacyLocaleJournalProfile = "privacy-export-locale-journal"
 )
 
 func nativePrivacyWorkerProfile(profile string) bool {
-	return profile == nativePrivacyWorkerRaceProfile || profile == nativePrivacyWorkerLostAckProfile || profile == nativePrivacyDownloadIssueProfile
+	return profile == nativePrivacyWorkerRaceProfile || profile == nativePrivacyWorkerLostAckProfile || profile == nativePrivacyDownloadIssueProfile || profile == nativePrivacyLocaleJournalProfile
 }
 
 func TestNativePrivacyExportWorkerLeaseIntegration(t *testing.T) {

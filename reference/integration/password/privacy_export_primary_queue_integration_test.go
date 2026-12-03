@@ -27,6 +27,10 @@ func TestNativePrivacyExportQueueFromPasswordIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-queue")
 }
 
+func TestNativePrivacyExportLocaleJournalIntegration(t *testing.T) {
+	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyLocaleJournalProfile)
+}
+
 func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *database.Pool, profile string) {
 	t.Helper()
 	const first = 410
@@ -79,6 +83,10 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 	owners := []kernel.Contributor{domain, audit, issuer, capabilitypg.NewParticipant(), sessions}
 	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true}
 	for _, projection := range intent.Projections {
+		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/i18n" {
+			owners = append(owners, prepareNativePrivacyLocaleJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID))
+			continue
+		}
 		if projection.ContributorID == staged.owner {
 			owners = append(owners, staged)
 			continue
@@ -194,6 +202,11 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		t.Fatal("exact replay changed the queued export", err)
 	}
 	readEffects(1, 1, 2, 2)
+	if profile == nativePrivacyLocaleJournalProfile {
+		t.Run("worker returns the captured locale after a newer preference", func(t *testing.T) {
+			proveNativePrivacyLocaleJournal(t, ctx, pool, key, intent, queued.ExportID, registry)
+		})
+	}
 	if profile == nativePrivacyDownloadIssueProfile {
 		admission, err := native.RecoverPrivacyExport(ctx, intent)
 		if err != nil || admission.PrivacyExport == nil || admission.PrivacyExport.Snapshot.ExportID != queued.ExportID {
