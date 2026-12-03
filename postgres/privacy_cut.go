@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -28,6 +29,7 @@ type privacyCutCaptureState struct {
 	registry   *contributorRegistryState
 	admission  *privacyAdmissionProgress
 	active     bool
+	cuts       []identity.PrivacyExportContributorCutV1
 }
 
 type privacyCutInvocation struct {
@@ -79,7 +81,7 @@ func (h PrivacyExportCutWork) usable(p PrivacyExportCutContributor) error {
 	if err := s.work.usable(); err != nil {
 		return err
 	}
-	if !s.active || !sameParticipant(p, s.participant) || !currentPrivacyCutCapture(s.work, s.allocation, s.capture) {
+	if !s.active || !sameParticipant(p, s.participant) || !boundPrivacyCutCapture(s.work, s.allocation, s.capture) || !s.capture.active {
 		return h.deny()
 	}
 	return nil
@@ -113,8 +115,8 @@ func (h PrivacyExportCutWork) Query(ctx context.Context, p PrivacyExportCutContr
 	return rows, nil
 }
 
-func currentPrivacyCutCapture(w Work, allocation *privacyAllocation, capture *privacyCutCaptureState) bool {
-	if allocation == nil || capture == nil || !capture.active || w.state.privacyAllocation != allocation || allocation.cutCapture != capture || w.state.generation != capture.generation || w.state.registry != capture.registry || w.state.privacyReceipt != nil {
+func boundPrivacyCutCapture(w Work, allocation *privacyAllocation, capture *privacyCutCaptureState) bool {
+	if allocation == nil || capture == nil || w.state.privacyAllocation != allocation || allocation.cutCapture != capture || w.state.generation != capture.generation || w.state.registry != capture.registry || w.state.privacyReceipt != nil {
 		return false
 	}
 	admission := capture.admission
@@ -195,7 +197,10 @@ func capturePrivacyExportCuts(ctx context.Context, w Work, c identity.PrivacyExp
 		}
 		result = append(result, identity.PrivacyExportContributorCutV1{ContributorID: projections[i].ContributorID, ProjectionID: projections[i].ProjectionID, CheckpointPosition: position})
 	}
-	return result, nil
+	// Retain the successful vector on the original Work. The caller may build
+	// a snapshot from its copy but cannot change the comparison at persistence.
+	capture.cuts = result
+	return slices.Clone(result), nil
 }
 
 func invokePrivacyExportCut(ctx context.Context, invocation *privacyCutInvocation) (uint64, error) {

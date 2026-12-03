@@ -11,9 +11,9 @@ import (
 
 // persistPrivacyExportAllocation stores immutable admission metadata in the
 // same Work that allocated its epoch. No caller can enlist this private phase.
-// MAC verification establishes integrity only: the eventual protected owner
-// must capture all cuts and enforce native session/proof/policy plus required
-// audit/lifecycle effects before the sole coordinator may commit. Staging this
+// The MAC verifies integrity, while the original Work independently verifies
+// every captured position. The eventual protected owner must still enforce
+// proof/policy and required audit/lifecycle effects before commit. Staging this
 // row alone must never unlock a worker. No bearer or secret is stored here.
 func persistPrivacyExportAllocation(ctx context.Context, w Work, c identity.PrivacyExportRequestCommand, snapshot identity.PrivacyExportSnapshotV1, key identity.PrivacyExportEvidenceKey) (identity.PrivacyExportRequestReceipt, error) {
 	zero := identity.PrivacyExportRequestReceipt{}
@@ -29,6 +29,10 @@ func persistPrivacyExportAllocation(ctx context.Context, w Work, c identity.Priv
 	if err != nil || digest != a.intentDigest || !snapshot.Valid() {
 		return fail(invalidWork())
 	}
+	capture := a.cutCapture
+	if !boundPrivacyCutCapture(w, a, capture) || capture.active || len(capture.cuts) == 0 || capture.admission.command.Proof.EnvelopeDigest() != c.Proof.EnvelopeDigest() {
+		return fail(invalidWork())
+	}
 	record := snapshot.Record()
 	if _, err := key.VerifySnapshotV1(record); err != nil {
 		return fail(invalidWork())
@@ -36,8 +40,12 @@ func persistPrivacyExportAllocation(ctx context.Context, w Work, c identity.Priv
 	if record.ExportID != a.exportID || record.TenantID != c.Binding.TenantID || record.SubjectID != c.Binding.UserID || record.CommandID != c.Binding.CommandID || record.IdentityVersion != a.identityVersion || record.PrivacyEpoch != a.privacyEpoch || record.RequestedAtMicroseconds != a.requestedAtMicroseconds {
 		return fail(invalidWork())
 	}
-	for i, projection := range c.Projections {
-		if record.Contributors[i].ContributorID != projection.ContributorID || record.Contributors[i].ProjectionID != projection.ProjectionID {
+	if len(record.Contributors) != len(capture.cuts) {
+		return fail(invalidWork())
+	}
+	for i, cut := range capture.cuts {
+		binding := record.Contributors[i]
+		if binding.ContributorID != cut.ContributorID || binding.ProjectionID != cut.ProjectionID || binding.Checkpoint.Position != cut.CheckpointPosition {
 			return fail(invalidWork())
 		}
 	}

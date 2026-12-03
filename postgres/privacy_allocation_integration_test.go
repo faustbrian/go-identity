@@ -140,17 +140,46 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return got
 	}
-	seal := func(t *testing.T, c identity.PrivacyExportRequestCommand, a privacyAllocation, change func(*identity.PrivacyExportSnapshotSpecV1)) (identity.PrivacyExportSnapshotV1, identity.PrivacyExportEvidenceKey) {
+	allocateAndCapture := func(t *testing.T, w Work, c identity.PrivacyExportRequestCommand, capture bool) (privacyAllocation, []identity.PrivacyExportContributorCutV1) {
+		t.Helper()
+		// Instrument only private phase custody. These synthetic owners do not
+		// establish real session authority, fragment provenance or queued admission.
+		contributors := []Contributor{&privacyAdmissionProbe{}}
+		for i, projection := range c.Projections {
+			contributors = append(contributors, &privacyCutProbe{owner: projection.ContributorID, position: math.MaxUint64 - uint64(i)})
+		}
+		registry, err := NewContributorRegistry(contributors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.state.registry = registry.state
+		if err := runPrivacyExportAdmission(ctx, w, c, false); err != nil {
+			t.Fatal(err)
+		}
+		a, err := allocatePrivacyExport(ctx, w, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !capture {
+			var cuts []identity.PrivacyExportContributorCutV1
+			for i, projection := range c.Projections {
+				cuts = append(cuts, identity.PrivacyExportContributorCutV1{ContributorID: projection.ContributorID, ProjectionID: projection.ProjectionID, CheckpointPosition: math.MaxUint64 - uint64(i)})
+			}
+			return a, cuts
+		}
+		cuts, err := capturePrivacyExportCuts(ctx, w, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, cuts
+	}
+	seal := func(t *testing.T, c identity.PrivacyExportRequestCommand, a privacyAllocation, cuts []identity.PrivacyExportContributorCutV1, change func(*identity.PrivacyExportSnapshotSpecV1)) (identity.PrivacyExportSnapshotV1, identity.PrivacyExportEvidenceKey) {
 		t.Helper()
 		key, err := identity.NewPrivacyExportEvidenceKey(7, [32]byte{1})
 		if err != nil {
 			t.Fatal(err)
 		}
-		spec := identity.PrivacyExportSnapshotSpecV1{ExportID: a.exportID, TenantID: c.Binding.TenantID, SubjectID: c.Binding.UserID, CommandID: c.Binding.CommandID, IdentityVersion: a.identityVersion, PrivacyEpoch: a.privacyEpoch, LifecycleSequence: 9, RequestedAtMicroseconds: a.requestedAtMicroseconds}
-		// Synthetic cuts test storage integrity only, never owner cut provenance.
-		for _, projection := range c.Projections {
-			spec.Cuts = append(spec.Cuts, identity.PrivacyExportContributorCutV1{ContributorID: projection.ContributorID, ProjectionID: projection.ProjectionID, CheckpointPosition: math.MaxUint64})
-		}
+		spec := identity.PrivacyExportSnapshotSpecV1{ExportID: a.exportID, TenantID: c.Binding.TenantID, SubjectID: c.Binding.UserID, CommandID: c.Binding.CommandID, IdentityVersion: a.identityVersion, PrivacyEpoch: a.privacyEpoch, LifecycleSequence: 9, RequestedAtMicroseconds: a.requestedAtMicroseconds, Cuts: cuts}
 		if change != nil {
 			change(&spec)
 		}
@@ -164,11 +193,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		reset()
 		c := request()
 		w, tx := open(t, c)
-		a, err := allocatePrivacyExport(ctx, w, c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot, key := seal(t, c, a, nil)
+		a, cuts := allocateAndCapture(t, w, c, true)
+		snapshot, key := seal(t, c, a, cuts, nil)
 		receipt, err := persistPrivacyExportAllocation(ctx, w, c, snapshot, key)
 		if err != nil || receipt.Status != identity.PrivacyExportQueued || receipt.Snapshot.PrivacyEpoch != 2 {
 			t.Fatal("snapshot not persisted", err)
@@ -181,15 +207,12 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			t.Fatal("rollback left job or epoch", err)
 		}
 	})
-	for _, name := range []string{"no allocation", "wrong key", "changed command", "changed timestamp", "changed projection", "changed intent", "duplicate", "changed identity", "changed authority", "changed epoch", "destruction after allocation"} {
+	for _, name := range []string{"no allocation", "no capture", "wrong key", "changed command", "changed timestamp", "changed projection", "changed captured position", "changed intent", "duplicate", "changed identity", "changed authority", "changed epoch", "destruction after allocation"} {
 		t.Run("storage denies "+name, func(t *testing.T) {
 			reset()
 			c := request()
 			w, tx := open(t, c)
-			a, err := allocatePrivacyExport(ctx, w, c)
-			if err != nil {
-				t.Fatal(err)
-			}
+			a, cuts := allocateAndCapture(t, w, c, name != "no capture")
 			change := func(spec *identity.PrivacyExportSnapshotSpecV1) {
 				switch name {
 				case "changed command":
@@ -198,9 +221,11 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 					spec.RequestedAtMicroseconds++
 				case "changed projection":
 					spec.Cuts[0].ProjectionID = identity.PrivacyExportSubjectJournalV1
+				case "changed captured position":
+					spec.Cuts[0].CheckpointPosition--
 				}
 			}
-			snapshot, key := seal(t, c, a, change)
+			snapshot, key := seal(t, c, a, cuts, change)
 			if name == "no allocation" {
 				w.state.privacyAllocation = nil
 			}
@@ -236,17 +261,18 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			if readEpoch() != "1" {
 				t.Fatal("failed storage advanced epoch")
 			}
+			var count int
+			if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.privacy_export_jobs`).Scan(&count); err != nil || count != 0 {
+				t.Fatal("failed storage left a queued row", err)
+			}
 		})
 	}
 	t.Run("committed bytes reconstruct without changing snapshot", func(t *testing.T) {
 		reset()
 		c := request()
 		w, tx := open(t, c)
-		a, err := allocatePrivacyExport(ctx, w, c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot, key := seal(t, c, a, nil)
+		a, cuts := allocateAndCapture(t, w, c, true)
+		snapshot, key := seal(t, c, a, cuts, nil)
 		want, err := persistPrivacyExportAllocation(ctx, w, c, snapshot, key)
 		if err != nil {
 			t.Fatal(err)
@@ -274,11 +300,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		c.ExpectedPrivacyEpoch = 2
 		w, tx = open(t, c)
-		a, err = allocatePrivacyExport(ctx, w, c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snapshot, key = seal(t, c, a, nil)
+		a, cuts = allocateAndCapture(t, w, c, true)
+		snapshot, key = seal(t, c, a, cuts, nil)
 		if got, err := persistPrivacyExportAllocation(ctx, w, c, snapshot, key); err == nil || got.Status != "" || w.usable() == nil {
 			t.Fatal("command ID rebound to a second job")
 		}
