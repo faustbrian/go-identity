@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to the private deployment authority operator. It uses the installed
+  native migration and commits through the existing primary, audit and outbox
+  owners without exposing an HTTP operation or granting tenant authority.
+
 - Opt ordinary browser sessions into an encrypted companion cache for GET.
   Keep the original credential and validity bound; native signout clears both
   selected cookie scopes only after success.

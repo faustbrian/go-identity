@@ -157,6 +157,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.globalAuthorityAdvanceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	if f := s.state.features; f != nil && f.migrations.requiredSSO {
 		return requiredSSOMigrationCatalog(ctx, catalog, f.migrations.passwordSigninSchema)
 	}

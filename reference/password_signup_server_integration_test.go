@@ -345,6 +345,7 @@ type signupGraphExtensions struct {
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
+	deploymentAuthority         bool
 	sessionTransfer             bool
 	sessionAccountSets          bool
 	oauthDevice                 bool
@@ -950,6 +951,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if proof := extensions.sessionCookieCompanion; proof != nil {
 		proof.configure(t, &c)
+	}
+	if extensions.deploymentAuthority {
+		configureReferenceDeploymentAuthority(t, &c)
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -1898,6 +1902,17 @@ END $$`); err != nil {
 		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationRequired)
 	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
+	if extensions.deploymentAuthority {
+		steps := 0
+		for _, step := range migrationRequest.Plan.Steps {
+			if step.Owner == "identity/postgres" && step.ID == "1500_identity_global_authority_cascade" {
+				steps++
+			}
+		}
+		if steps != 1 || features.Initialize(ctx) == nil {
+			t.Fatal("operator startup did not require the planned authority history")
+		}
+	}
 	if extensions.oauthDeviceBaseInstalled {
 		assertReferenceDeviceSuffixPlan(t, migrationRequest.Plan)
 	}
@@ -2046,6 +2061,9 @@ END $$`); err != nil {
 		if advertised != (extensions.sessionCookieCompanion != nil) {
 			t.Fatal("companion cookie OpenAPI selection differs from configured HTTP")
 		}
+	}
+	if seen[identity.GlobalAuthorityAdvanceOperation] {
+		t.Fatal("private deployment operator appeared in the HTTP contract")
 	}
 	if extensions.sessionAccountSets {
 		wantOperations++
@@ -3607,6 +3625,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if ready := server.Readiness(ctx); !ready.Ready {
 				t.Fatal("companion cache changed Reference readiness", ready.Failures)
+			}
+			if extensions.deploymentAuthority {
+				proveReferenceDeploymentAuthority(t, ctx, f.pool, c, features, client, network.URL, origin, cookies, proof.primary.reads.Load)
+				return
 			}
 			proof.prove(t, ctx, c, client, network.URL, origin, user, cookies, csrf)
 		}

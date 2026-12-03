@@ -1,5 +1,28 @@
 # Identity reference composition
 
+## Opt-in deployment invalidation
+
+Select `StoreConfiguration.GlobalAuthorityAdvance` with the exact deployment
+already selected by the primary identity graph, a distinct control-plane
+journal partition, a provisioned operator service account and its dedicated
+platform policy. Supply the immutable cleanup contract versions for
+`postgres.GlobalAuthorityAdvanceConsumers`. Do not pass an application user,
+tenant administrator, HTTP body or tenant policy as the operator's identity.
+
+Plan and apply the added `identity_global_authority` history through the
+existing `identity/postgres` owner before `FeatureSet.Initialize`. Initialization
+checks the selected migration and existing authorization, audit and outbox
+histories; it never applies them. Keep `RetainGlobalAuthorityAdvanceHistory`
+when turning off an installed operator. No HTTP route or OpenAPI operation
+is exposed, whether or not the native operator is selected.
+
+`FeatureSet.GlobalAuthorityAdvance()` borrows the graph's lifetime. Its
+`Advance` and `Recover` methods use authenticated operator context and return
+the native scoped receipt. A committed advance denies old epochs on primary
+admission; an already issued cache entry keeps only its original, unextended
+validity bound. Cleanup is pending until its owners acknowledge it. This
+operation does not retire signing keys or enable the stateless profile.
+
 ## Opt-in native browser account sets
 
 Select `Session.AccountSetHistory` to install the native membership and effect

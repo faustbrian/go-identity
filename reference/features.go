@@ -87,6 +87,9 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	globalAuthorityAdvance              *kernel.GlobalAuthorityAdvanceService
+	retainGlobalAuthorityAdvanceHistory bool
+
 	sessionTransfer              *sessionTransferState
 	providerDiscovery            *providerDiscoveryState
 	socialOAuth                  *socialOAuthState
@@ -190,6 +193,9 @@ type featureState struct {
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
+	if err := validateGlobalAuthorityAdvanceSelection(c); err != nil {
+		return err
+	}
 	if err := validateUserStatusAdministrationSelection(c); err != nil {
 		return err
 	}
@@ -653,6 +659,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	userStatusOwner, err := composeUserStatusAdministration(c, d)
+	if err != nil {
+		return err
+	}
+	globalAuthorityAdvance, err := composeGlobalAuthorityAdvance(c, d)
 	if err != nil {
 		return err
 	}
@@ -1146,6 +1156,8 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.httpOrganization = httpOrganization
 	s.features.impersonation = impersonationOwner
 	s.features.userStatusAdministration = userStatusOwner
+	s.features.globalAuthorityAdvance = globalAuthorityAdvance
+	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
 	s.features.adminSessionList = adminSessionList
 	s.features.adminSessionRevoke = adminSessionRevoke
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
@@ -1347,6 +1359,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if s.features.globalAuthorityAdvance != nil {
+		if err := (StoreSet{state: s}).checkGlobalAuthorityAdvanceStartup(w); err != nil {
+			return err
+		}
+	}
 	if owner := s.features.oauthWorkload; owner != nil {
 		if err := owner.initialize(w, StoreSet{state: s}); err != nil {
 			return err

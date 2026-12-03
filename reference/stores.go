@@ -15,6 +15,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpostgres "github.com/faustbrian/go-identity/risk/postgres"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
@@ -39,6 +40,12 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// GlobalAuthorityAdvance selects a private platform operator for this
+	// graph's exact deployment. It never mounts an HTTP route.
+	GlobalAuthorityAdvance *kernel.GlobalAuthorityAdvanceServiceConfig
+	// RetainGlobalAuthorityAdvanceHistory keeps the installed native history
+	// visible without enabling the operator handle.
+	RetainGlobalAuthorityAdvanceHistory bool
 	// UserStatusAdministration selects authenticated native ban and unban.
 	// It does not select HTTP routes or lifecycle cleanup consumers.
 	UserStatusAdministration *UserStatusAdministrationConfiguration
