@@ -100,21 +100,22 @@ type CreateUserCommand struct {
 // bounded named typed input for exhaustive feature-adapter schema mapping. It
 // grants no generic callback, transaction, receipt or execution authority.
 type Command struct {
-	create              *CreateUserCommand
-	update              *UpdateUserCommand
-	profile             *ProfileUpdateCommand
-	status              *UserStatusCommand
-	unlink              *AccountUnlinkCommand
-	link                *AccountLinkCommand
-	accountCounters     *AccountLinkCounterContext
-	linkPreparation     *accountLinkPreparationState
-	unlinkPreparation   *accountUnlinkPreparationState
-	identifier          *IdentifierCommand
-	identifierProof     *capability.Proof
-	feature             *featureCommandState
-	privacy             *PrivacyExportRequestCommand
-	privacyProof        *capability.Proof
-	directoryUserImport *DirectoryUserImportCommand
+	create                 *CreateUserCommand
+	update                 *UpdateUserCommand
+	profile                *ProfileUpdateCommand
+	status                 *UserStatusCommand
+	unlink                 *AccountUnlinkCommand
+	link                   *AccountLinkCommand
+	accountCounters        *AccountLinkCounterContext
+	linkPreparation        *accountLinkPreparationState
+	unlinkPreparation      *accountUnlinkPreparationState
+	identifier             *IdentifierCommand
+	identifierProof        *capability.Proof
+	feature                *featureCommandState
+	privacy                *PrivacyExportRequestCommand
+	privacyProof           *capability.Proof
+	directoryUserImport    *DirectoryUserImportCommand
+	globalAuthorityAdvance *GlobalAuthorityAdvanceCommandSpec
 }
 
 // NewUserCreationCommand validates and snapshots a creation's structural input.
@@ -207,6 +208,9 @@ type CommandResult struct {
 	// DirectoryUserImport is exclusive committed source-mapping metadata, not
 	// authority or a lifecycle transition. Nil preserves historical JSON bytes.
 	DirectoryUserImport *DirectoryUserImportReceipt `json:",omitempty"`
+	// GlobalAuthorityAdvance is the exact deployment epoch and pending cascade
+	// admission. It never authenticates a caller or acknowledges cleanup.
+	GlobalAuthorityAdvance *GlobalAuthorityAdvanceReceipt `json:",omitempty"`
 }
 
 // Validate checks the closed receipt shape, immutable operation binding,
@@ -241,6 +245,9 @@ type RecoveryQuery struct {
 }
 
 func validCommandBinding(b CommandBinding) bool {
+	if b.OperationID == GlobalAuthorityAdvanceOperation {
+		return validGlobalAuthorityAdvanceBinding(b)
+	}
 	if !validCommandRecordBinding(b) {
 		return false
 	}
@@ -267,6 +274,9 @@ func cloneUpdates(updates []AttributeUpdate) []AttributeUpdate {
 }
 
 func (r CommandResult) valid() bool {
+	if r.GlobalAuthorityAdvance != nil || r.Binding.OperationID == GlobalAuthorityAdvanceOperation {
+		return validGlobalAuthorityAdvanceResult(r)
+	}
 	if r.DirectoryUserImport != nil || r.Binding.OperationID == DirectoryUserImportOperation {
 		return validDirectoryUserImportResult(r)
 	}

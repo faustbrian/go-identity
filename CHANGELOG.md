@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a closed deployment authority command and typed pending-cleanup receipt.
+  The command does not use a user or anonymous flow as its target.
+
 - Add the closed directory-user import command and receipt. They bind the
   configured source and authority expectations, preserve the canonical user
   ID, and keep source ordering separate from local lifecycle versions.
