@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read the current browser account set through its container credential.
+  The routing projection retains the original expiry and never authenticates
+  a member.
+
 - Enroll and switch independently authenticated browser accounts through the
   native journal. Preserve original sessions and return metadata only on retry.
 

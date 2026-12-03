@@ -16,6 +16,12 @@ its synchronizer. Later enrollment and selection require both original cookie
 sessions and their separate synchronizers. Full sets deny new membership
 without eviction.
 
+`ReadContainer` authenticates the original container credential against the
+primary and returns only the current member routing projection with the
+container's original absolute expiry. It does not authenticate a member,
+renew a deadline, change the selection, or choose another account. Consumers
+must prove the selected member's original session independently.
+
 `SelectActive` compares the original expected set version and changes only the
 locator. Both sessions keep their own user, family and deadline. Ordinary
 revocation remains independent, and this profile never chooses another account
