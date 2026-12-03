@@ -427,6 +427,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("claim original durable staged job", err)
 		}
+		fragments := make(map[string]identity.PrivacyExportFragmentV1)
+		payloads := make(map[string][]byte)
 		for owner, expected := range map[string]string{
 			"identity":       `[{"id":"` + canonical + `","status":"active","name":"Original Profile"}]`,
 			"identity/email": `[{"identifier_id":"email-fixture","kind":"email","value":"owner@example.test","verified":true,"primary":true,"verified_at":"2026-03-01T08:00:00Z"}]`,
@@ -437,7 +439,10 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			if err != nil || content.String() != expected || fragment.ContentDigest != sha256.Sum256([]byte(expected)) || fragment.ObservedCheckpoint.Position != 9 {
 				t.Fatal("leased worker did not reopen the scoped original bytes", owner, err)
 			}
+			fragments[owner] = fragment
+			payloads[owner] = content.Bytes()
 		}
+		provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer

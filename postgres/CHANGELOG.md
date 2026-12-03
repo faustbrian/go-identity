@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read exact private export fragment rows with bounded allocation and
+  strict framing. Verify the retained native profile and both contacts
+  against the published portable renderer and sealed manifest.
+
 - Stage the native identity's ID, active status, and optional built-in name
   at the tracked privacy cut, excluding raw image URLs and attributes.
 

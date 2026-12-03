@@ -57,6 +57,8 @@ github.com/faustbrian/go-identity v0.0.0-20261203073657-51c26192d058 h1:HGzwzLfY
 github.com/faustbrian/go-identity v0.0.0-20261203073657-51c26192d058/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity v0.0.0-20261203121346-12852f235337 h1:j8RmTpJecSAOEUoa4w85G4F7IO/gDAN8ziDaGb9I2aY=
 github.com/faustbrian/go-identity v0.0.0-20261203121346-12852f235337/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
+github.com/faustbrian/go-identity v0.0.0-20261203133616-6a42eb7d16ef h1:DyZQyaq9MWzAqVr8uj91/SUwrH/nUDIFm7LnMmrJNCY=
+github.com/faustbrian/go-identity v0.0.0-20261203133616-6a42eb7d16ef/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-migrations/v2 v2.0.0 h1:ipOKc3CA0p8vL5GPVh6xISQUfLiPCBfD6nT8stuWfUo=
