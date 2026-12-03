@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: dc766c02baefab3b9ebd86b897891b9ea505518ea19363e2b1e083183375a514
-// risk/native_operations.json SHA-256: c6fb8db1f8a9afbc3662efc9a8c216ee03dc7d5188dc0b50b60f595ddb24e6ba
+// risk/native_operations.json SHA-256: 1c90b1d96b27aa7ed8327ddbe529161cd2617d17572fc77c2d3d2a888bbbd56e
 package risk
 
 import "time"
@@ -291,6 +291,7 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.scim.user-search":                             DefaultDeny,
 	"identity.session.bearer-authorize":                     DefaultDeny,
 	"identity.session.bearer-issue":                         DefaultDeny,
+	"identity.session.container-enroll":                     Privileged,
 	"identity.session.get":                                  StateNeutralRead,
 	"identity.session.last-method-check":                    DefaultDeny,
 	"identity.session.last-method-clear":                    DefaultDeny,
@@ -302,7 +303,7 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.session.revoke-all":                           DefaultDeny,
 	"identity.session.revoke-one":                           DefaultDeny,
 	"identity.session.revoke-other":                         DefaultDeny,
-	"identity.session.select-active":                        DefaultDeny,
+	"identity.session.select-active":                        Privileged,
 	"identity.session.signout":                              DefaultDeny,
 	"identity.session.transfer-consume":                     Privileged,
 	"identity.session.transfer-generate":                    Privileged,

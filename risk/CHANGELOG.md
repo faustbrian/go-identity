@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use separate protected counter scopes for browser account enrollment and
+  active account selection.
+
 - Reserve separate privileged counters for the exact target transfer
   redemption command. A counter plan does not authenticate a proof or browser.
 
