@@ -28,11 +28,13 @@ func TestPrivacyExportPreparationRequiresOriginalProofAndReplayVersion(t *testin
 	for _, variant := range []struct {
 		name            string
 		metadataOnly    bool
+		foreignJournal  bool
 		change          func(*privacyProofSourceProbe)
 		reads, prepares int
 		permitted       bool
 	}{
 		{name: "original issued proof", reads: 1, prepares: 1, permitted: true},
+		{name: "generic user creation origin", foreignJournal: true, reads: 1},
 		{name: "metadata only", metadataOnly: true},
 		{name: "foreign issuance owner", change: func(p *privacyProofSourceProbe) { p.foreign = true }},
 		{name: "missing durable origin", reads: 1, change: func(p *privacyProofSourceProbe) { p.readError = identity.ForbiddenError{} }},
@@ -65,7 +67,16 @@ func TestPrivacyExportPreparationRequiresOriginalProofAndReplayVersion(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator := &Coordinator{pool: pool, registry: registry, maximumDuration: time.Second}
+			observed := privacyPasswordOriginObservation(t, spec, "AwMDAwMDAwMDAwMDAwMDAw", nil)
+			if variant.foreignJournal {
+				observed.purpose = "identity.user.create"
+			}
+			coordinator := &Coordinator{pool: pool, registry: registry, maximumDuration: time.Second, commandRead: func(_ context.Context, id identity.CommandID) (commandObservation, error) {
+				if id != probe.origin {
+					t.Fatal("foreign origin read")
+				}
+				return observed, nil
+			}}
 			got, err := coordinator.preparePrivacyExportCapability(t.Context(), input)
 			if variant.permitted {
 				if err != nil || got != plan || validateCapabilityPlan(spec.Binding, &got) != nil {

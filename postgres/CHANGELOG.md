@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require the committed native password verification origin for queued privacy
+  export proofs. Generic issuance cannot establish fresh-human admission.
+
 - Queue an exact privacy request using one native transaction for proof
   consumption, export storage, current-session checks, audit and command receipt.
   Recover the original receipt through the live-session, unsigned intent path.

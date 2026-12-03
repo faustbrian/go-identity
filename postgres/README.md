@@ -2397,7 +2397,10 @@ reservation or execution path is enabled by preparing this declaration.
 `identity.NewPrivacyExportService`. It requires the real session, capability
 issuance and one-use, kernel and protected audit participants, and the exact
 selected V1 projection owners. It accepts only the root service's original
-opaque proof. The capability reservation, application and finalization share
+opaque proof. Before opening Work, it matches the durable capability origin
+to the committed native password verification journal for the same human and
+exact issued child. Generic issuance, including user creation, is not fresh
+human admission. The capability reservation, application and finalization share
 the claim, export, epoch, fragments, audit and terminal receipt transaction.
 A denied request rolls every prefix back; it does not reserve the proof in a
 separate durable transaction or fabricate a failure audit for a job that did

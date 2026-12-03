@@ -27,8 +27,9 @@ func validNativePrivacyCapabilityBinding(binding identity.CommandBinding) bool {
 }
 
 // preparePrivacyExportCapability resolves the signed command's original
-// cryptographic custody before opening Work. It performs only one provenance
-// read, then freezes the proven retained replay version. It cannot reserve,
+// cryptographic custody before opening Work. The native capability row and
+// committed password-verification journal must agree on original issuance.
+// Only then does it freeze the proven retained replay version. It cannot reserve,
 // consume, issue, renew or transfer the original proof. The capability
 // participant must still enforce current primary state in the transaction.
 func (c *Coordinator) preparePrivacyExportCapability(ctx context.Context, command identity.Command) (plan CapabilityPlan, err error) {
@@ -75,6 +76,9 @@ func (c *Coordinator) preparePrivacyExportCapability(ctx context.Context, comman
 	envelope := request.Proof.EnvelopeDigest()
 	if _, err := identity.ParseCommandID(string(origin)); err != nil || origin == request.Binding.CommandID || replayVersion == 0 || envelope == ([32]byte{}) || grant.EnvelopeDigest() != envelope {
 		return zero, identity.ForbiddenError{}
+	}
+	if err := c.requirePrivacyExportPasswordOrigin(bounded, request, origin, replayVersion); err != nil {
+		return zero, err
 	}
 	plan, err = issuer.PreparePrivacyExportConsumption(bounded, command, proof, replayVersion)
 	if err != nil {
