@@ -368,7 +368,7 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || p.Feature == nil || p.Feature.Operation != s.Operation || p.Delivery != nil || preparationProtected(p) || p.SubjectType == "" || validateOrganizationInvitationOriginCommand(original, p) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
-	if s.Operation == oauthSessionTokenPrepareOperation() && !validOAuthSessionTokenPreparationPlan(s.Binding, p) {
+	if sessionProofGeneration(s.Operation) && !validSessionProofGenerationPlan(s.Binding, p) {
 		return q, nil, nil, invalidPreparation()
 	}
 	if ssoEnterpriseStartSelected(p) && !validSSOEnterpriseStart(s.Binding, p) {
@@ -459,13 +459,30 @@ func preparationProtected(p CommandPlan) bool {
 	return p.IdentifierAdmission != nil || p.Capability != nil && !consumptionAuthenticationPreparation(p) || p.CapabilityIssuance != nil || p.OTP != nil && p.MFACompletion == nil && !otpFactorPreparation(p) && !phone || p.RiskEvidence != nil && !phone && !phoneResetRequestPreparation(p) || p.CaptchaEvidence != nil || p.CaptchaReplayReservation
 }
 
-// SI-10 prepares only the anti-replay proof for the distinct consuming exchange.
-// It retains privileged admission without consuming another proof, selecting a
-// recipient or introducing a second authentication/generation workflow.
-func validOAuthSessionTokenPreparationPlan(b identity.CommandBinding, p CommandPlan) bool {
-	if p.Feature == nil || p.Feature.Operation != oauthSessionTokenPrepareOperation() ||
-		p.Feature.Contributor != (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) ||
-		b.ValidateFor(oauthSessionTokenPrepareOperation()) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) ||
+func sessionProofGeneration(op identity.FeatureOperation) bool {
+	return op == oauthSessionTokenPrepareOperation() || op == SessionTransferGenerateRegistration().Operation
+}
+
+// Both flows prepare a one-use proof for a separate consuming operation. They
+// retain privileged self-user admission and cannot consume another proof or
+// select a different recipient. Each exact native owner fences its session.
+func validSessionProofGenerationPlan(b identity.CommandBinding, p CommandPlan) bool {
+	if p.Feature == nil {
+		return false
+	}
+	var purpose string
+	var owner ContributorDescriptor
+	switch p.Feature.Operation {
+	case oauthSessionTokenPrepareOperation():
+		purpose = "identity.oauth-server.session-token"
+		owner = ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}
+	case SessionTransferGenerateRegistration().Operation:
+		purpose = "identity.session.transfer-consume"
+		owner = SessionTransferGenerateRegistration().Contributor
+	default:
+		return false
+	}
+	if p.Feature.Contributor != owner || b.ValidateFor(p.Feature.Operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) ||
 		p.SubjectType == "" || p.Lifecycle == nil || p.CommandCounters == nil || p.CommandCounters.PolicyVersion == 0 || p.CommandCounters.Fingerprint == ([32]byte{}) {
 		return false
 	}
@@ -475,7 +492,7 @@ func validOAuthSessionTokenPreparationPlan(b identity.CommandBinding, p CommandP
 		return false
 	}
 	i := p.CapabilityIssuance
-	return i == nil || validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && i.Grants[0].Purpose == "identity.oauth-server.session-token" &&
+	return i == nil || validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && string(i.Grants[0].Purpose) == purpose &&
 		i.RegistrationUserID == "" && i.ResetRecipientUserID == "" && i.MagicLinkRecipientUserID == "" && i.MFAContinuationUserID == ""
 }
 
@@ -508,8 +525,8 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
-	if original.Feature != nil && original.Feature.Operation == oauthSessionTokenPrepareOperation() &&
-		(!validOAuthSessionTokenPreparationPlan(b, original) || !validOAuthSessionTokenPreparationPlan(b, final) || final.CapabilityIssuance == nil) {
+	if original.Feature != nil && sessionProofGeneration(original.Feature.Operation) &&
+		(!validSessionProofGenerationPlan(b, original) || !validSessionProofGenerationPlan(b, final) || final.CapabilityIssuance == nil) {
 		return false
 	}
 	if oauthProxyStartSelected(original) && (!validOAuthProxyStartPlan(b, original) || !validOAuthProxyStartPlan(b, final) || final.CapabilityIssuance == nil) {
@@ -572,7 +589,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		selectedIssuance := final.MFAContinuation != nil || i.RegistrationUserID != "" || i.ResetRecipientUserID != "" || i.MagicLinkRecipientUserID != "" ||
 			validManagedEmailIssuance(b, final) || validOrganizationInvitationIssuance(b, final) || phoneResetRequestPreparation(final) ||
 			validAnonymousUpgradePreparation(b, final) || validOAuthRPInitiation(b, final) || validOAuthProxyStartPlan(b, final) || validOneTapStartPlan(b, final) ||
-			validSSOEnterpriseStart(b, final) || validSSOSAMLLogoutRelayIssuePlan(b, final) || validOAuthSessionTokenPreparationPlan(b, final)
+			validSSOEnterpriseStart(b, final) || validSSOSAMLLogoutRelayIssuePlan(b, final) || validSessionProofGenerationPlan(b, final)
 		if !selectedIssuance || !validRegistrationIssuance(b, final) || !validResetRecipientIssuance(b, final) || !validMagicLinkRecipientIssuance(b, final) || !validMFAContinuationIssuance(b, final) {
 			return false
 		}

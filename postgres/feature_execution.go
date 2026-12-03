@@ -73,10 +73,10 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return nil
 	}
-	if plan.Feature != nil && plan.Feature.Operation == oauthSessionTokenPrepareOperation() {
+	if plan.Feature != nil && sessionProofGeneration(plan.Feature.Operation) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
-		if !ok || !final || spec.Operation != oauthSessionTokenPrepareOperation() || !validOAuthSessionTokenPreparationPlan(spec.Binding, plan) || plan.CapabilityIssuance == nil {
+		if !ok || !final || spec.Operation != plan.Feature.Operation || !validSessionProofGenerationPlan(spec.Binding, plan) || plan.CapabilityIssuance == nil {
 			return invalidPlan()
 		}
 	}
@@ -325,9 +325,9 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
-	if p.Feature.Operation == oauthSessionTokenPrepareOperation() {
+	if sessionProofGeneration(p.Feature.Operation) {
 		_, final := feature.contributor.(FeatureCommitContributor)
-		if !final || !validOAuthSessionTokenPreparationPlan(b, p) || preparation && p.CapabilityIssuance != nil || !preparation && p.CapabilityIssuance == nil {
+		if !final || !validSessionProofGenerationPlan(b, p) || preparation && p.CapabilityIssuance != nil || !preparation && p.CapabilityIssuance == nil {
 			return nil, invalidPlan()
 		}
 	}

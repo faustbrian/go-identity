@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the exact native session-transfer proof preparation with frozen
+  self-user scope, one-use issuance and a required final authority check.
+
 - Enable the configured native directory-user importer. It uses the existing
   PostgreSQL coordinator for current deployment, tenant and actor authority,
   source ordering, audit, initial lifecycle notification and exact receipt

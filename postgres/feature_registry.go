@@ -111,6 +111,16 @@ func oauthSessionTokenPrepareOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.session-token-prepare", SchemaID: "identity.oauth-server.session-token-prepare.native-session-access-proof-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+// SessionTransferGenerateRegistration selects the native session owner for a
+// self-user transfer request against an exact source session. Registration is
+// not authentication or permission to issue a capability.
+func SessionTransferGenerateRegistration() FeatureRegistration {
+	return FeatureRegistration{
+		Operation:   identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.transfer-generate", SchemaID: "session-transfer-generate", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		Contributor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.transfer", Version: 1},
+	}
+}
+
 // Username and phone own their workflows, not another password proof engine. Keep
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
@@ -208,6 +218,10 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	}
 	if op.OperationID == "identity.oauth-server.session-token-prepare" {
 		return op == oauthSessionTokenPrepareOperation() && d == (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1})
+	}
+	transfer := SessionTransferGenerateRegistration()
+	if op.OperationID == transfer.Operation.OperationID || op.SchemaID == transfer.Operation.SchemaID {
+		return op == transfer.Operation && d == transfer.Contributor
 	}
 	// Anonymous creation can mutate kernel rows only through the closed owning
 	// seam. A schema alias must not bypass its creation/commit/recovery guards.
