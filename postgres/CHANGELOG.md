@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read the redacted status of the exact privacy-export job and its current
+  object generation from the original authenticated primary records. The read
+  reports a retained erasure operation without touching archive storage.
+
 - Resolve the current generation of an authenticated ready privacy export
   without a browser-supplied version. Trusted server decryption can use the
   original verified snapshot, manifest, and admission byte limit.

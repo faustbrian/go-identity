@@ -437,6 +437,8 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			t.Fatal(err)
 		}
 		job := PrivacyExportWorkerJobKey{TenantID: c.Binding.TenantID, UserID: c.Binding.UserID, ExportID: receipt.Snapshot.ExportID}
+		wantStatus := identity.PrivacyExportStatusResult{ExportID: job.ExportID, Version: 1, Status: identity.PrivacyExportQueued, Contributors: []identity.ContributorReceipt{}, ErasureStatus: identity.PrivacyExportErasureNotRequired}
+		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
 		claim, err := NewPrivacyExportWorkerClaimID()
 		if err != nil {
 			t.Fatal(err)
@@ -445,7 +447,12 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		if err != nil {
 			t.Fatal("claim original durable staged job", err)
 		}
+		leased, _ := lease.Record()
+		wantStatus.Status, wantStatus.Version = identity.PrivacyExportRunning, leased.Generation
+		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
 		reservation := provePrivacyObjectReservation(t, ctx, pool, store, lease)
+		wantStatus.ObjectState = "staging"
+		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
 		fragments := make(map[string]identity.PrivacyExportFragmentV1)
 		payloads := make(map[string][]byte)
 		for owner, expected := range map[string]string{
@@ -463,7 +470,7 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			payloads[owner] = content.Bytes()
 		}
 		manifest := provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
-		sealed := provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
+		sealed, sealedManifest := provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer
@@ -493,7 +500,7 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=3 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
 			t.Fatal("restore fixture identity fence before publication", err)
 		}
-		provePrivacyObjectPublication(t, ctx, pool, store, lease, sealed)
+		provePrivacyObjectPublication(t, ctx, pool, store, lease, sealed, sealedManifest)
 	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`

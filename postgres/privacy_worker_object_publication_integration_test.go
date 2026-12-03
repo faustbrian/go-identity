@@ -13,13 +13,24 @@ import (
 
 // Compose with the original authenticated primary job/manifest integration.
 // This proves the database decision only; no storage I/O occurs here.
-func provePrivacyObjectPublication(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, seal PrivacyExportWorkerObjectSeal) {
+func provePrivacyObjectPublication(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, seal PrivacyExportWorkerObjectSeal, manifestRecord identity.PrivacyExportSealedManifestRecordV1) {
 	t.Helper()
 	sealed, ok := seal.Record()
 	if !ok {
 		t.Fatal("publication fixture requires an actual committed seal")
 	}
 	job := sealed.Reservation.Job
+	publicReceipts := make([]identity.ContributorReceipt, 0, len(manifestRecord.Fragments))
+	for _, fragment := range manifestRecord.Fragments {
+		receipt := identity.ContributorReceipt{Owner: fragment.ContributorID, Digest: fragment.ContentDigest, Status: identity.ContributorCompleted}
+		if fragment.Classification == identity.PrivacyExportFragmentNotApplicable {
+			receipt.Status, receipt.OmissionReason = identity.ContributorOmitted, "not-applicable"
+		}
+		publicReceipts = append(publicReceipts, receipt)
+	}
+	status := identity.PrivacyExportStatusResult{ExportID: job.ExportID, Version: sealed.Reservation.Generation, Status: identity.PrivacyExportRunning, ObjectState: "sealed",
+		Contributors: publicReceipts, ExpiresAt: time.UnixMicro(manifestRecord.ExpiresAtMicroseconds).UTC(), ErasureStatus: identity.PrivacyExportErasureNotRequired}
+	checkNativePrivacyExportStatus(t, ctx, store, job, status)
 	read := func(t *testing.T) (string, string, string, *time.Time, *string, *string) {
 		t.Helper()
 		var jobState, objectState, manifest string
@@ -106,6 +117,9 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(key.TenantID), strin
 		if job != "ready" || object != "published" || manifest != digest || at == nil || !at.Equal(original.PublishedAt) || operation != nil || generation != nil {
 			t.Fatal("ready and published do not agree on the exact immutable seal")
 		}
+		ready := status
+		ready.Status, ready.ObjectState = identity.PrivacyExportReady, "published"
+		checkNativePrivacyExportStatus(t, ctx, store, sealed.Reservation.Job, ready)
 		for sample := range 3 {
 			started := time.Now()
 			retry, err := store.PublishObject(ctx, lease, seal)
@@ -139,5 +153,9 @@ WHERE tenant_id=$1 AND user_id=$2`, string(job.TenantID), string(job.UserID)); e
 		if err != nil || !ok || copy != first {
 			t.Fatal("retry resurrected an object or changed its erasure operation", err)
 		}
+		pending := status
+		pending.Status, pending.ObjectState, pending.ErasureStatus = identity.PrivacyExportCancelled, "erasure-pending", identity.PrivacyExportErasurePending
+		pending.ErasureOperation = &identity.PrivacyExportErasureOperation{OperationID: first.ErasureOperationID, Generation: first.ErasureGeneration, ReconciliationRequired: true}
+		checkNativePrivacyExportStatus(t, ctx, store, sealed.Reservation.Job, pending)
 	})
 }

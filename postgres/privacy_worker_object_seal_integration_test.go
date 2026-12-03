@@ -19,7 +19,7 @@ import (
 // Compose retained plaintext metadata with real primary custody. The ciphertext
 // receipt is an opaque component fixture at the trusted storage-writer seam;
 // this test performs no encryption, external storage, publication or download.
-func provePrivacyObjectSeal(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation, receipt identity.PrivacyExportRequestReceipt, key identity.PrivacyExportEvidenceKey, spec identity.PrivacyExportSealedManifestSpecV1) PrivacyExportWorkerObjectSeal {
+func provePrivacyObjectSeal(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation, receipt identity.PrivacyExportRequestReceipt, key identity.PrivacyExportEvidenceKey, spec identity.PrivacyExportSealedManifestSpecV1) (PrivacyExportWorkerObjectSeal, identity.PrivacyExportSealedManifestRecordV1) {
 	t.Helper()
 	leased, ok := lease.Record()
 	if !ok {
@@ -296,5 +296,5 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 		})
 	}
 	assertUnchanged(t)
-	return sealed
+	return sealed, manifestRecord
 }
