@@ -16,6 +16,7 @@ type options struct {
 	localCapture                                   bool
 	passwordReset                                  bool
 	passwordChange                                 bool
+	emailOTP                                       bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -35,6 +36,7 @@ func parseOptions(args []string) (options, error) {
 	flags.BoolVar(&out.localCapture, "local-capture", false, "explicit local file-delivery profile, never a production mode")
 	flags.BoolVar(&out.passwordReset, "password-reset", false, "explicit emailed-capability reset profile")
 	flags.BoolVar(&out.passwordChange, "password-change", false, "explicit fresh-password verification and revoke-all change profile")
+	flags.BoolVar(&out.emailOTP, "email-otp", false, "explicit local email sign-in code profile")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || !out.localCapture || out.directory == "" || len(out.directory) > 4096 || len(out.dsnFile) > 4096 {
 		return options{}, errLocalProfile
 	}
@@ -57,6 +59,9 @@ func parseOptions(args []string) (options, error) {
 		out.address = net.JoinHostPort("127.0.0.1", port)
 	}
 	if out.operation == "exercise-reset" && !out.passwordReset || out.operation == "exercise-change" && !out.passwordChange || out.operation == "reconcile-audits" && !out.passwordReset && !out.passwordChange {
+		return options{}, errLocalProfile
+	}
+	if out.emailOTP && (out.passwordReset || out.passwordChange || (out.operation != "migrate" && out.operation != "serve")) {
 		return options{}, errLocalProfile
 	}
 	if out.operation != "init" && out.operation != "exercise" && out.operation != "exercise-reset" && out.operation != "exercise-change" && out.dsnFile == "" {

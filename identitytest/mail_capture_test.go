@@ -51,6 +51,24 @@ func TestVerificationMailCaptureRejectsAmbiguousCurrentCandidates(t *testing.T) 
 	}
 }
 
+func TestVerificationMailCaptureDoesNotIgnoreMalformedCodeMail(t *testing.T) {
+	for name, fixture := range map[string]struct{ subject, body string }{
+		"wrong subject":  {"Other", "001234"},
+		"short code":     {"Verification", "01234"},
+		"long code":      {"Verification", "0012345"},
+		"non-ASCII code": {"Verification", "１２３４５６"},
+		"padded code":    {"Verification", "001234\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directory := privateVerificationMailbox(t)
+			writeVerificationMail(t, directory, "link.json", "person@example.invalid", verificationEndpoint+"?token=current", time.Now().Add(time.Minute))
+			writeMailProfile(t, directory, "bad-code.json", "person@example.invalid", fixture.subject, fixture.body, time.Now().Add(time.Minute))
+			result, err := newVerificationCapture(t, directory).Wait(context.Background(), verificationRequest("person@example.invalid"))
+			assertNoCapturedCredential(t, result, err)
+		})
+	}
+}
+
 func TestVerificationMailCaptureRejectsUnpermittedLinks(t *testing.T) {
 	for name, body := range map[string]string{
 		"scheme":             "http://127.0.0.1:8443/email/confirm?token=credential",
@@ -267,10 +285,11 @@ func TestVerificationMailCaptureCleanupInvalidatesWaitsAndCapturedTokens(t *test
 		if err != nil {
 			t.Fatal("capture before cleanup", err)
 		}
-		for _, value := range []any{capture, &capture, captured, &captured} {
+		request := verificationRequest("person@example.invalid")
+		for _, value := range []any{capture, &capture, captured, &captured, request, &request} {
 			for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
 				printed := fmt.Sprintf(format, value)
-				if !strings.Contains(printed, "[REDACTED]") || strings.Contains(printed, "private-candidate") || strings.Contains(printed, directory) {
+				if !strings.Contains(printed, "[REDACTED]") || strings.Contains(printed, "private-candidate") || strings.Contains(printed, "person@example.invalid") || strings.Contains(printed, directory) {
 					t.Fatal("capture formatting disclosed fixture information")
 				}
 			}

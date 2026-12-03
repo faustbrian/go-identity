@@ -84,6 +84,11 @@ type VerificationMailRequest struct {
 	CallbackURL string
 }
 
+// Format keeps recipient and callback custody out of diagnostics.
+func (VerificationMailRequest) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "identitytest.VerificationMailRequest([REDACTED])")
+}
+
 // CapturedVerification holds a single current captured credential. Formatting
 // is always redacted. Token is its only credential accessor; do not log its
 // return value. Copies share the capture's cleanup lifetime, not server state.
@@ -127,7 +132,8 @@ func (CapturedVerification) Format(s fmt.State, _ rune) {
 // ignores wrong-recipient and expired deliveries, rejects malformed/unsafe mail
 // and multiple current exact-recipient candidates, and returns a zero result on
 // failure. Only the canonical expected endpoint with exactly one nonempty token
-// query parameter is accepted. No mail or server state is changed. Cancellation
+// query parameter is accepted; recognized native baseline sign-in code mail is
+// ignored. No mail or server state is changed. Cancellation
 // retains errors.Is compatibility without reflecting caller-controlled causes.
 func (c VerificationMailCapture) Wait(ctx context.Context, req VerificationMailRequest) (CapturedVerification, error) {
 	if !testing.Testing() || ctx == nil || c.state == nil {
@@ -181,50 +187,69 @@ func (s *verificationMailState) check(ctx context.Context) error {
 }
 
 func (s *verificationMailState) scan(ctx context.Context, recipient string, callback *url.URL) (CapturedVerification, error) {
+	var candidate CapturedVerification
+	err := s.scanMessages(ctx, recipient, func(message capturedMailMessage) error {
+		if baselineSigninCode(message) {
+			return nil
+		}
+		token, err := verificationToken(message.Body, callback)
+		if err != nil || candidate.token != "" {
+			return identity.ConflictError{}
+		}
+		candidate = CapturedVerification{state: s, token: token, validUntil: message.ValidUntil}
+		return nil
+	})
+	if err != nil {
+		return CapturedVerification{}, err
+	}
+	return candidate, nil
+}
+
+type capturedMailMessage struct {
+	Recipient  string    `json:"recipient"`
+	Subject    string    `json:"subject"`
+	Body       string    `json:"body"`
+	ValidUntil time.Time `json:"validUntil"`
+}
+
+func (s *verificationMailState) scanMessages(ctx context.Context, recipient string, visit func(capturedMailMessage) error) error {
 	directory, err := s.root.Open(".")
 	if err != nil {
-		return CapturedVerification{}, identity.UnavailableError{}
+		return identity.UnavailableError{}
 	}
 	info, statErr := directory.Stat()
 	entries, readErr := directory.ReadDir(maximumCapturedMailEntries + 1)
 	closeErr := directory.Close()
 	if statErr != nil || !privateMailDirectory(info) || (readErr != nil && readErr != io.EOF) || closeErr != nil || len(entries) > maximumCapturedMailEntries {
-		return CapturedVerification{}, identity.UnavailableError{}
+		return identity.UnavailableError{}
 	}
-	var candidate CapturedVerification
 	for _, entry := range entries {
 		if err := s.check(ctx); err != nil {
-			return CapturedVerification{}, err
+			return err
 		}
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		data, err := readCapturedVerification(s.root, entry.Name())
-		var message struct {
-			Recipient  string    `json:"recipient"`
-			Body       string    `json:"body"`
-			ValidUntil time.Time `json:"validUntil"`
-		}
+		data, err := readCapturedMail(s.root, entry.Name())
+		var message capturedMailMessage
 		if err != nil || json.Unmarshal(data, &message) != nil {
-			return CapturedVerification{}, identity.UnavailableError{}
+			return identity.UnavailableError{}
 		}
 		if message.Recipient != recipient || !message.ValidUntil.After(time.Now()) {
 			continue
 		}
-		token, err := verificationToken(message.Body, callback)
-		if err != nil || candidate.token != "" {
-			return CapturedVerification{}, identity.ConflictError{}
+		if err := visit(message); err != nil {
+			return err
 		}
-		candidate = CapturedVerification{state: s, token: token, validUntil: message.ValidUntil}
 	}
-	return candidate, nil
+	return nil
 }
 
 func privateMailDirectory(info os.FileInfo) bool {
 	return info != nil && info.IsDir() && info.Mode().Perm()&0077 == 0
 }
 
-func readCapturedVerification(root *os.Root, name string) ([]byte, error) {
+func readCapturedMail(root *os.Root, name string) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil || !privateMailFile(before) {
 		return nil, identity.UnavailableError{}

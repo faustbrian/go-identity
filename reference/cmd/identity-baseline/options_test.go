@@ -5,6 +5,23 @@ import (
 	"testing"
 )
 
+func TestBaselineEmailOTPUsesTheDedicatedLocalProfile(t *testing.T) {
+	for _, operation := range []string{"serve", "migrate"} {
+		args := []string{operation, "--local-capture", "--directory", "private-run", "--dsn-file", "private-dsn"}
+		ordinary, err := parseOptions(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := parseOptions(append(args, "--email-otp"))
+		if err != nil || ordinary.emailOTP || !selected.emailOTP || migrationRequestName(selected) == migrationRequestName(ordinary) {
+			t.Fatal("email OTP reused the default profile or migration request", err)
+		}
+		if _, err := parseOptions(append(args, "--email-otp", "--password-change")); err == nil {
+			t.Fatal("combined profile selected without a qualified migration history")
+		}
+	}
+}
+
 func TestBaselinePasswordChangeRequiresExplicitSelection(t *testing.T) {
 	for _, operation := range []string{"serve", "migrate", "exercise-change"} {
 		args := []string{operation, "--local-capture", "--password-change", "--directory", "private-run"}

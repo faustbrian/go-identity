@@ -7,8 +7,39 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 )
 
+func TestBaselineEmailOTPAdmissionIsOptInAndOriginalActorBound(t *testing.T) {
+	selected, err := baselineAuthorization(options{emailOTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unselected, err := baselineAuthorization(options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []authorization.Action{"identity.otp.send", "identity.otp.signin"} {
+		request := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: baselineTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: baselineActor}, Action: action, Resource: authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(action)}}}
+		if decision, err := selected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Allow {
+			t.Fatal("selected email signin admission denied", action, err)
+		}
+		if decision, err := unselected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Deny {
+			t.Fatal("unselected email signin admission allowed", action, err)
+		}
+		request.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: "original-flow"}
+		if decision, err := selected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Allow {
+			t.Fatal("selected native original-flow lookup denied", action, err)
+		}
+		if decision, err := unselected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Deny {
+			t.Fatal("unselected native original-flow lookup allowed", action, err)
+		}
+		request.Request.Subject.ID = "other-service"
+		if decision, err := selected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Deny {
+			t.Fatal("different actor gained email signin admission", action, err)
+		}
+	}
+}
+
 func TestBaselineChangeAdmitsOnlyItsNativeRequestAndSelfScope(t *testing.T) {
-	selected, err := baselineAuthorization(false, true)
+	selected, err := baselineAuthorization(options{passwordChange: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +47,7 @@ func TestBaselineChangeAdmitsOnlyItsNativeRequestAndSelfScope(t *testing.T) {
 	if decision, err := selected.Decide(t.Context(), request); err != nil || decision.Outcome != authorization.Allow {
 		t.Fatal("authenticated native password-change admission denied")
 	}
-	unselected, err := baselineAuthorization(false)
+	unselected, err := baselineAuthorization(options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +71,7 @@ func TestBaselineChangeAdmitsOnlyItsNativeRequestAndSelfScope(t *testing.T) {
 }
 
 func TestBaselinePolicyIsRevisionAndTenantFenced(t *testing.T) {
-	service, err := baselineAuthorization(false)
+	service, err := baselineAuthorization(options{})
 	if err != nil {
 		t.Fatal(err)
 	}

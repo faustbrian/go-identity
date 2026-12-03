@@ -19,7 +19,7 @@ const (
 // This is the selected application's finite policy, evaluated by the existing
 // authorization engine. Native owners still prove current account, credential,
 // original-flow and session ownership inside their protected transactions.
-type baselineEvaluator struct{ reset, change bool }
+type baselineEvaluator struct{ reset, change, emailOTP bool }
 
 func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
 	deny := authorization.Decision{Outcome: authorization.Deny}
@@ -38,6 +38,10 @@ func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Reques
 			allow = r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) || r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != "" || r.Resource.Type == "identity.user" && r.Resource.ID != ""
 		case "identity.user.create", "identity.email.verification-confirm":
 			allow = r.Resource.Type == "identity.user" && r.Resource.ID != ""
+		case "identity.otp.send":
+			allow = e.emailOTP && (r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) || r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != "")
+		case "identity.otp.signin", "identity.otp.signin.recover":
+			allow = e.emailOTP && (r.Resource.Type == "identity.request-admission" && r.Resource.ID == "identity.otp.signin" || (r.Resource.Type == "identity.anonymous-flow" || r.Resource.Type == "identity.user") && r.Resource.ID != "")
 		case "identity.password.reset-request", "identity.password.reset-request.recover":
 			allow = e.reset && (r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) || r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != "" || r.Resource.Type == "identity.user" && r.Resource.ID != "")
 		case "identity.password.reset-complete", "identity.password.reset-complete.recover", "identity.password.reset-inspect":
@@ -59,9 +63,8 @@ func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Reques
 	return deny, nil
 }
 
-func baselineAuthorization(reset bool, change ...bool) (authorization.Service, error) {
-	selected := len(change) == 1 && change[0]
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "local-baseline", Revision: 9, Evaluator: &baselineEvaluator{reset: reset, change: selected}})
+func baselineAuthorization(o options) (authorization.Service, error) {
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "local-baseline", Revision: 9, Evaluator: &baselineEvaluator{reset: o.passwordReset, change: o.passwordChange, emailOTP: o.emailOTP}})
 	if err != nil {
 		return nil, errLocalProfile
 	}

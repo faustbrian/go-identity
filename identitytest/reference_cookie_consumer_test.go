@@ -19,11 +19,63 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
+func TestReferenceConsumerRequiresExactSelectedSigninPath(t *testing.T) {
+	for _, selected := range []referenceDriverSigninProfile{referenceDriverPasswordSignin, referenceDriverEmailOTPSignin} {
+		path, err := referenceDriverSigninPath(selected)
+		if err != nil {
+			t.Fatal("supported signin profile missing its exact path")
+		}
+		for _, route := range []string{"/v1/password/signin", "/v1/otp/signin", "/v1/otp/signin/recover", "/v1/password/signin/recover", "/v1/otp/send", "/v1/otp/%73ignin", path + "?", path + "?token=private"} {
+			request, err := http.NewRequest(http.MethodPost, "https://127.0.0.1:8443"+route, nil)
+			if err != nil {
+				t.Fatal("synthetic route request could not be constructed")
+			}
+			if referenceConsumerSigninRequestMatches(request, selected) != (route == path) {
+				t.Fatal("consumer did not require the exact route of its selected signin profile")
+			}
+		}
+		request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:8443"+path, nil)
+		if err != nil || referenceConsumerSigninRequestMatches(request, selected) {
+			t.Fatal("consumer accepted a non-POST signin response")
+		}
+		request, err = http.NewRequest(http.MethodPost, "http://127.0.0.1:8443"+path, nil)
+		if err != nil || referenceConsumerSigninRequestMatches(request, selected) {
+			t.Fatal("consumer accepted a non-HTTPS signin response")
+		}
+	}
+	if referenceConsumerSigninRequestMatches(nil, referenceDriverPasswordSignin) {
+		t.Fatal("consumer accepted an absent original request")
+	}
+	request, err := http.NewRequest(http.MethodPost, "https://127.0.0.1:8443/v1/password/signin", nil)
+	if err != nil || referenceConsumerSigninRequestMatches(request, referenceDriverSigninProfile(255)) {
+		t.Fatal("consumer accepted an unsupported signin profile")
+	}
+}
+
+func TestReferenceConsumerSigninFailureDiagnosticsAreFinite(t *testing.T) {
+	for _, test := range []struct{ body, want string }{
+		{`{"error":"unavailable"}`, "unavailable"},
+		{`{"error":"origin_denied"}`, "origin_denied"},
+		{`{"error":"invalid_request"}`, "invalid_request"},
+		{`{"error":"private-credential-or-recipient"}`, "unclassified"},
+		{`{"error":""}`, "unclassified"},
+		{`{invalid private body`, "unclassified"},
+	} {
+		response := &http.Response{Header: make(http.Header), Body: io.NopCloser(strings.NewReader(test.body))}
+		response.Header.Set("Content-Type", "application/json")
+		response.Header.Set("Cache-Control", "no-store")
+		response.Header.Set("X-Content-Type-Options", "nosniff")
+		if got := referenceConsumerSigninFailureKind(response); got != test.want {
+			t.Fatal("signin diagnostics did not retain only a finite allowed public error kind")
+		}
+	}
+}
+
 // referenceCookieConsumerInput is supplied by an external consumer that has
-// already driven real Reference signup, delivered verification and password
-// signin. Signin is the untouched *http.Response returned by Client's verified TLS
-// transport, with Body still open. No field accepts a fabricated session token
-// or a response reconstructed from cookies. ExpectedUserID comes from the
+// already driven real Reference signup, delivered verification and its selected
+// password or email OTP signin. Signin is the untouched *http.Response returned
+// by Client's verified TLS transport, with Body still open. No field accepts a
+// fabricated session token or a response reconstructed from cookies. ExpectedUserID comes from the
 // public verification-confirm response, never a private database query.
 //
 // Client and its transport remain caller-owned; the assertion copies the client
@@ -36,10 +88,12 @@ type referenceCookieConsumerInput struct {
 	CookiePolicy     session.CookiePolicy
 	ExpectedTenantID identity.TenantID
 	ExpectedUserID   identity.UserID
+	SigninProfile    referenceDriverSigninProfile
 }
 
 // These are assertion-only projections of the public JSON fields in
-// http/password.SigninResponse and http/session.GetResponse/SignOutResponse.
+// http/password.SigninResponse, http/otp.SigninResponse and
+// http/session.GetResponse/SignOutResponse.
 // Keeping projections here introduces no HTTP-module dependency or alternate
 // workflow. The owning HTTP types remain authoritative.
 type referenceSigninProjection struct {
@@ -94,12 +148,15 @@ func assertReferenceCookieConsumer(t testing.TB, ctx context.Context, in referen
 		t.Fatal("original signin did not use a verified TLS connection")
 	}
 	u := response.Request.URL
-	if u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.EscapedPath() != "/v1/password/signin" || response.Request.Method != http.MethodPost {
-		t.Fatal("original response did not come from the selected password signin route")
+	if !referenceConsumerSigninRequestMatches(response.Request, in.SigninProfile) {
+		t.Fatal("original response did not come from the exact selected signin route")
 	}
 	origin := url.URL{Scheme: "https", Host: u.Host, Path: "/"}
-	if response.Request.Header.Get("Origin") != "https://"+u.Host || response.StatusCode != http.StatusOK {
-		t.Fatal("original signin did not succeed under its selected HTTPS origin")
+	if response.Request.Header.Get("Origin") != "https://"+u.Host {
+		t.Fatal("original signin did not retain the selected HTTPS origin")
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("original signin failed: status=%d error=%s", response.StatusCode, referenceConsumerSigninFailureKind(response))
 	}
 	// This proof uses a normal verifying TLS transport, not a RoundTripper that
 	// manufactures owner responses. The actual provider-I/O fake belongs only to
@@ -179,6 +236,38 @@ func assertReferenceCookieConsumer(t testing.TB, ctx context.Context, in referen
 	}
 	if len(result.Jar.Cookies(&origin)) != 0 {
 		t.Fatal("native signout did not clear the adopted client cookie")
+	}
+}
+
+func referenceConsumerSigninRequestMatches(request *http.Request, profile referenceDriverSigninProfile) bool {
+	path, err := referenceDriverSigninPath(profile)
+	if err != nil || request == nil || request.URL == nil {
+		return false
+	}
+	u := request.URL
+	if request.Method != http.MethodPost || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return false
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" {
+		return false
+	}
+	return u.Path == path
+}
+
+func referenceConsumerSigninFailureKind(response *http.Response) string {
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if readReferenceConsumerJSON(response, &failure) != nil {
+		return "unclassified"
+	}
+	// These are the finite public failure kinds in http/otp/wire.go and
+	// http/password/signin.go, never arbitrary server or credential text.
+	switch failure.Error {
+	case "invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "denied", "conflict", "in_progress":
+		return failure.Error
+	default:
+		return "unclassified"
 	}
 }
 

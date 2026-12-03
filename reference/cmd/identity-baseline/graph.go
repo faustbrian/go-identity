@@ -92,7 +92,7 @@ func buildBaseline(ctx context.Context, o options, secrets credentials, pool *da
 func composeBaseline(ctx context.Context, o options, secrets credentials, pool *database.Pool, sender delivery.Sender, outbound http.RoundTripper) (_ *baselineGraph, err error) {
 	key := func(name string) [32]byte { return secrets.Keys[name] }
 	bytes := func(name string) []byte { k := key(name); return append([]byte(nil), k[:]...) }
-	authorize, err := baselineAuthorization(o.passwordReset, o.passwordChange)
+	authorize, err := baselineAuthorization(o)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +273,9 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 	}
 	configured.PasswordSignin = &reference.PasswordSigninConfiguration{Native: signin, PreAuth: preauth}
 	configured.HTTPPasswordSignin = &reference.HTTPPasswordSigninConfiguration{ActorID: baselineActor, PolicyRevision: 9}
+	if o.emailOTP {
+		configured.HTTPEmailSignin = &reference.HTTPEmailSigninConfiguration{ActorID: baselineActor, PolicyRevision: 9, TargetID: "login", Address: addressPolicy}
+	}
 	configured.PasswordSignup = &reference.PasswordSignupConfiguration{
 		Native: passwordpg.SignupConfig{
 			Repository: signin.Repository, Registration: password.RegistrationPolicy{Enabled: true, RequireVerifiedEmail: true, MinimumBytes: 12, MaximumBytes: 128}, ConfigurationID: "local-signup-v1", PolicyID: "password-signup", Fields: fields, FieldSchema: schema, Address: address, SelectUser: func(ctx context.Context) (identity.UserID, error) {

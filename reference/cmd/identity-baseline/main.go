@@ -172,6 +172,8 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 
 func migrationRequestName(o options) string {
 	switch {
+	case o.emailOTP:
+		return "migration-request-email-otp.json"
 	case o.passwordReset && o.passwordChange:
 		return "migration-request-reset-change.json"
 	case o.passwordChange:
