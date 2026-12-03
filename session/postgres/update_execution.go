@@ -31,6 +31,7 @@ type UpdateExecutorConfig struct {
 type UpdateExecutor struct {
 	owned    *IssueExecutor
 	sessions *session.SessionService
+	cookie   *cookieUpdateProfile
 }
 
 var _ session.UpdateExecutor = (*UpdateExecutor)(nil)
@@ -45,7 +46,7 @@ func NewUpdateExecutor(pool *database.Pool, c UpdateExecutorConfig) (*UpdateExec
 	if err != nil {
 		return nil, err
 	}
-	return &UpdateExecutor{owned, c.Sessions}, nil
+	return &UpdateExecutor{owned: owned, sessions: c.Sessions}, nil
 }
 
 // ExecuteUpdate checks original opaque admission and current exact policy,
@@ -53,7 +54,14 @@ func NewUpdateExecutor(pool *database.Pool, c UpdateExecutorConfig) (*UpdateExec
 // Work. Original absolute validity bounds the transaction and final commit.
 // Exact replays observe history, never reapply. Post-entry ambiguity/panics
 // never prove rollback; known commitment survives ancillary metadata errors.
-func (e *UpdateExecutor) ExecuteUpdate(ctx context.Context, request session.UpdateCommandRequest) (out session.UpdateExecution, err error) {
+func (e *UpdateExecutor) ExecuteUpdate(ctx context.Context, request session.UpdateCommandRequest) (session.UpdateExecution, error) {
+	if e != nil && e.cookie != nil {
+		return e.executeCookieUpdate(ctx, request)
+	}
+	return e.executeUpdate(ctx, request)
+}
+
+func (e *UpdateExecutor) executeUpdate(ctx context.Context, request session.UpdateCommandRequest) (out session.UpdateExecution, err error) {
 	entered := false
 	var b identity.CommandBinding
 	defer func() {
@@ -67,6 +75,9 @@ func (e *UpdateExecutor) ExecuteUpdate(ctx context.Context, request session.Upda
 	}()
 	if ctx == nil || e == nil || e.owned == nil || e.sessions == nil {
 		return out, session.ErrInvalidInput
+	}
+	if _, protected := request.CookieProof(); protected != (e.owned.native.cookieUpdate != nil) {
+		return out, session.ErrCSRFDenied
 	}
 	if err = request.Validate(e.sessions, e.owned.clock.Now()); err != nil {
 		return out, err

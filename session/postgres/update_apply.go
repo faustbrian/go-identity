@@ -20,6 +20,10 @@ func (r *Repository) applyUpdate(ctx context.Context, w kernel.Work, native sess
 	if !ok {
 		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
 	}
+	_, successorProofErr := u.Successor.CSRFState().Bindings()
+	if (successorProofErr == nil) != (r.cookieUpdate != nil) {
+		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
+	}
 	source, _ := u.Source.Bindings()
 	next, _ := u.Successor.Bindings()
 	b, feature, transition, err := w.FeatureScope(r)
@@ -54,7 +58,13 @@ func (r *Repository) applyUpdate(ctx context.Context, w kernel.Work, native sess
 	if err != nil {
 		return identity.FeatureReceipt{}, admissionError(bounded, err)
 	}
-	if err = RequireSession(bounded, w, Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}, u.Source); err != nil {
+	primary := Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}
+	if r.cookieUpdate != nil {
+		err = RequireCSRF(bounded, w, primary, u.Source, r.cookieUpdate.token, r.cookieUpdate.key)
+	} else {
+		err = RequireSession(bounded, w, primary, u.Source)
+	}
+	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	now, err := w.DatabaseTime(bounded)
@@ -72,8 +82,8 @@ func (r *Repository) applyUpdate(ctx context.Context, w kernel.Work, native sess
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	// Only the session version/vector changes. No digest trigger, refresh,
-	// activity or expiry update is needed for non-authoritative display text.
+	// The indexed credential and lifetime remain unchanged. The optional
+	// replacement synchronizer digest uses the same canonical record CAS.
 	n, err := w.Exec(bounded, `UPDATE `+r.schema+`.sessions SET version=$1::numeric,record=$2::jsonb WHERE tenant_id=$3 AND user_id=$4 AND session_id=$5 AND version=$6::numeric AND state='active' AND record=$7::jsonb`, strconv.FormatUint(next.Version, 10), string(after), string(b.TenantID), string(b.UserID), b.RecordID, strconv.FormatUint(source.Version, 10), string(before))
 	if err != nil {
 		return identity.FeatureReceipt{}, err

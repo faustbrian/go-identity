@@ -28,6 +28,12 @@ func MapUpdateRequest(request session.UpdateCommandRequest) (identity.Command, e
 		identity.FeatureField{Name: "caller.valid-until", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: request.ValidUntil().UTC().Format(storedTimeLayout)}},
 		identity.FeatureField{Name: "caller.transport", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(request.Transport())}},
 	)
+	if next, err := u.Successor.CSRFState().Bindings(); err == nil {
+		p.Fields = append(p.Fields,
+			identity.FeatureField{Name: "metadata.csrf.key-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(next.KeyVersion)}},
+			identity.FeatureField{Name: "metadata.csrf.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: next.Digest[:]}},
+		)
+	}
 	result, err := identity.NewFeatureCommand(p)
 	if err != nil {
 		return identity.Command{}, err
@@ -51,7 +57,7 @@ func nativeUpdateIntent(command identity.Command) (session.SessionCommand, time.
 	}
 	source := p
 	source.Fields = nil
-	values := make(map[string]identity.FeatureValue, 3)
+	values := make(map[string]identity.FeatureValue, 5)
 	for _, f := range p.Fields {
 		if strings.HasPrefix(f.Name, "metadata.") || strings.HasPrefix(f.Name, "caller.") {
 			values[f.Name] = f.Value
@@ -64,7 +70,7 @@ func nativeUpdateIntent(command identity.Command) (session.SessionCommand, time.
 		return fail()
 	}
 	b, original, err := nativeSessionRecord(mapped, session.UpdateOperation())
-	if err != nil || len(values) != 3 {
+	if err != nil || len(values) != 3 && len(values) != 5 {
 		return fail()
 	}
 	label, l := values["metadata.label"]
@@ -74,13 +80,31 @@ func nativeUpdateIntent(command identity.Command) (session.SessionCommand, time.
 	if !l || !d || !k || label.Kind != identity.FeatureText || deadline.Kind != identity.FeatureText || transport.Kind != identity.FeatureUint64 || err != nil || !sessionReadTime(until) || until.UTC().Format(storedTimeLayout) != deadline.Text || transport.Uint64 != uint64(session.CredentialCookie) && transport.Uint64 != uint64(session.CredentialBearer) {
 		return fail()
 	}
-	native, err := session.NewUpdateCommand(b, original, label.Text)
-	if err != nil {
-		return fail()
-	}
 	s, _ := original.Bindings()
 	life, err := original.Lifetime(s.LastActivityAt)
 	if err != nil || !until.After(s.IssuedAt) || until.After(life.ExpiresAt) {
+		return fail()
+	}
+	var native session.SessionCommand
+	if len(values) == 3 {
+		native, err = session.NewUpdateCommand(b, original, label.Text)
+	} else {
+		key, keyOK := values["metadata.csrf.key-version"]
+		digest, digestOK := values["metadata.csrf.digest"]
+		if !keyOK || !digestOK || transport.Uint64 != uint64(session.CredentialCookie) || key.Kind != identity.FeatureUint64 ||
+			key.Uint64 == 0 || key.Uint64 > uint64(^uint32(0)) || digest.Kind != identity.FeatureBytes || len(digest.Bytes) != 32 {
+			return fail()
+		}
+		state, stateErr := session.NewCSRFState(session.CSRFStateSpec{
+			Binding:    session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version + 1},
+			KeyVersion: uint32(key.Uint64), Digest: [32]byte(digest.Bytes),
+		})
+		if stateErr != nil {
+			return fail()
+		}
+		native, err = session.NewUpdateCommandWithCSRF(b, original, label.Text, state)
+	}
+	if err != nil {
 		return fail()
 	}
 	return native, until, session.CredentialKind(transport.Uint64), nil

@@ -51,7 +51,12 @@ func scanUpdate(row rotationScanner, b identity.CommandBinding, l kernel.Lifecyc
 	}
 	// A digest is sufficient for historical label intent; label plaintext is
 	// not duplicated in terminal evidence or needed for outcome-only recovery.
-	native, err := session.NewUpdateCommand(b, source, "")
+	var native session.SessionCommand
+	if state := successor.CSRFState(); state == (session.CSRFState{}) {
+		native, err = session.NewUpdateCommand(b, source, "")
+	} else {
+		native, err = session.NewUpdateCommandWithCSRF(b, source, "", state)
+	}
 	if err != nil {
 		return out, err
 	}

@@ -54,6 +54,7 @@ type Repository struct {
 	cleanupBatch               uint32
 	preAuthIssue               *preAuthIssueProfile
 	cookieRevoke               *revokeCSRFInput
+	cookieUpdate               *revokeCSRFInput
 	revokeAdmission            *SingleFactorSessionAdmissionConfig
 	revokeMFAMagicLink         *MagicLinkAdmissionConfig
 	revokeMFAPassword          *IdentifierAdmissionConfig

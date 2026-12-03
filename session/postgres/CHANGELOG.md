@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run protected cookie label updates through the existing primary CAS,
+  audit and recovery transaction. Persist only the version-bound replacement
+  proof digest; neither the original nor replacement raw proof enters storage.
+
 - Preserve the original primary admission deadline in the account slot
   custody read, so later transport work cannot renew that authority window.
 
