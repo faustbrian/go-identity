@@ -102,6 +102,34 @@ after proof expiry without consuming it. No caller may treat either validation
 method as proof of authorization, actual commit, cut provenance or publication.
 Those facts still require the platform-owned service and locked durable adapter.
 
+## Sealed artifact metadata
+
+After independently validating the actual redacted fragment bytes and canonical
+archive, the trusted worker calls `SealExportManifestV1` with the original
+queued receipt and the retained snapshot evidence key. The manifest authenticates
+all 23 fragment records in snapshot order, including proven absence. It records
+the digest and length of the canonical archive before encryption, envelope 1 and
+the positive encryption key version, the digest of the opaque storage reference,
+and creation and exclusive expiry as UTC Unix microseconds. The archive and the
+sum of canonical fragment lengths each fit the original admission bound. Expiry
+is creation plus the admitted TTL; reconstruction never renews it.
+
+The V1 HMAC-SHA-256 domain is `identity-privacy-export-manifest-v1` followed by
+a zero byte. The deterministic CBOR tuple is schema major/minor, export/tenant/
+subject IDs, privacy epoch, evidence-key version, snapshot and intent digests,
+then three definite arrays: original expected authority version, previous
+privacy epoch, maximum bytes and TTL in microseconds; archive metadata in the
+order above; and the ordered fragment records. Each fragment follows its struct
+field order, with each checkpoint encoded as a major/minor/position tuple. IDs
+and enums are text, digests are byte strings, and integer encoding is minimal.
+The resulting MAC is the record's `Digest`; it is not part of this tuple.
+
+Persist `Record()` explicitly and use `VerifyExportManifestV1` on reconstruction.
+The opaque value refuses JSON serialization; the record is sensitive and must
+not be logged. Verification does not read archive bytes or establish current
+primary authority, committed publication, erasure or permission to download.
+The durable worker/download owner must check those boundaries separately.
+
 ## Adoption
 
 Trusted secret composition supplies `NewPrivacyExportEvidenceKey(version,

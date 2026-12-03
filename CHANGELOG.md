@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Authenticate complete privacy export artifact metadata against the original
+  queued receipt and all ordered fragments. The sealed record does not grant
+  publication or download rights.
+
 - Add a closed deployment authority command and typed pending-cleanup receipt.
   The command does not use a user or anonymous flow as its target.
 

@@ -180,6 +180,11 @@ privacy epoch. No worker, download, erasure or lifecycle completion is inferred.
 Those owned workflows and adapters remain implementation work. See
 [the profile](docs/privacy-snapshot.md) for exact tuples and adoption limits.
 
+Workers can seal and reconstruct `PrivacyExportSealedManifestV1` against the
+original queued receipt. It authenticates every ordered fragment and the
+archive, encryption, object-reference digest and expiry metadata. It grants
+no publication or download authority and contains no storage reference.
+
 `PrivacyExportService` now admits configured human-only request proofs through
 the existing `UnitOfWork` and recovers exact intent without an expired bearer.
 It preserves known commit outcomes, verifies recorded evidence-key versions and

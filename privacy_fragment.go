@@ -56,7 +56,7 @@ func (s PrivacyExportSnapshotV1) ValidateFragment(f PrivacyExportFragmentV1, can
 	}
 	r := s.record
 	b, exists := s.Contributor(f.ContributorID)
-	if !exists || f.ExportID != r.ExportID || f.TenantID != r.TenantID || f.SubjectID != r.SubjectID || f.CommandID != r.CommandID || f.PrivacyEpoch != r.PrivacyEpoch || f.EvidenceKeyVersion != r.EvidenceKeyVersion || f.SnapshotDigest != r.Digest || f.ContractMajor != b.ContractMajor || f.ContractMinor != b.ContractMinor || f.ProjectionID != b.ProjectionID || f.ScopeKeyDigest != b.ScopeKeyDigest || f.RequestedCheckpoint != b.Checkpoint || f.ObservedCheckpoint != b.Checkpoint || f.SchemaMajor != 1 || f.SchemaMinor != 0 {
+	if !exists || !matchesPrivacyFragmentV1(r, b, f) {
 		return ErrInvalidPrivacyExportFragment
 	}
 	switch f.Classification {
@@ -75,6 +75,14 @@ func (s PrivacyExportSnapshotV1) ValidateFragment(f PrivacyExportFragmentV1, can
 		return ErrInvalidPrivacyExportFragment
 	}
 	return nil
+}
+
+func matchesPrivacyFragmentV1(r *PrivacyExportSnapshotRecordV1, b PrivacyExportContributorBindingV1, f PrivacyExportFragmentV1) bool {
+	return f.ExportID == r.ExportID && f.TenantID == r.TenantID && f.SubjectID == r.SubjectID && f.CommandID == r.CommandID &&
+		f.PrivacyEpoch == r.PrivacyEpoch && f.EvidenceKeyVersion == r.EvidenceKeyVersion && f.SnapshotDigest == r.Digest &&
+		f.ContributorID == b.ContributorID && f.ContractMajor == b.ContractMajor && f.ContractMinor == b.ContractMinor &&
+		f.ProjectionID == b.ProjectionID && f.ScopeKeyDigest == b.ScopeKeyDigest &&
+		f.RequestedCheckpoint == b.Checkpoint && f.ObservedCheckpoint == b.Checkpoint && f.SchemaMajor == 1 && f.SchemaMinor == 0
 }
 
 func (PrivacyExportFragmentV1) Format(s fmt.State, _ rune) {
