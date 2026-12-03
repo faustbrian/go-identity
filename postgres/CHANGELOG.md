@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the native single-use privacy-download transaction profile. It rechecks
+  a separately staged, authenticated ciphertext observation before commit and
+  records the protected completion audit without changing the publication.
+
 - Add a protected native download-grant issuance plan. Only the exact session
   participant can select the current ready archive in its existing Work, and
   it must recheck the original publication before commit. No download is enabled.

@@ -23,7 +23,7 @@ import (
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
 	// PrivacyExportDownloadGeneration is the unchanged publication version
-	// selected by the exact audit-only download issuance profile.
+	// selected by an exact audit-only download issuance or consumption profile.
 	PrivacyExportDownloadGeneration uint64
 	// SSOBreakGlassPolicyVersion is the unchanged enforcement revision of an
 	// audit-only recovery operation. PrepareCommandPlan derives it from the

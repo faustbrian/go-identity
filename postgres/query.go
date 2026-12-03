@@ -324,9 +324,9 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 		// A locally valid successor is not this command's declared transition.
 		// Compare against immutable history, never today's aggregate or registry.
 		if feature != nil {
-			if privacyDownloadIssuanceSelected(plan.Feature) {
+			if privacyDownloadAuditOnlySelected(plan.Feature) {
 				version := plan.PrivacyExportDownloadGeneration
-				if version == 0 || !validPrivacyDownloadIssuancePlan(binding, plan) ||
+				if version == 0 || !(validPrivacyDownloadIssuancePlan(binding, plan) || validPrivacyDownloadConsumptionPlan(binding, plan)) ||
 					result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}
 				}

@@ -138,6 +138,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if op.OperationID == privacyDownloadIssuanceID {
 		return op == PrivacyExportDownloadIssuanceOperation() && d == PrivacyExportDownloadIssuanceDescriptor()
 	}
+	if op.OperationID == privacyDownloadPurpose {
+		return op == PrivacyExportDownloadOperation() && d == PrivacyExportDownloadDescriptor()
+	}
 	if op.OperationID == ssoBreakGlassIssueID {
 		return op == SSOBreakGlassIssueOperation() && d == SSOBreakGlassIssueDescriptor()
 	}

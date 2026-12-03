@@ -112,6 +112,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return owner.ValidateSSOBreakGlassConsumption(command, *plan.Capability)
 	}
+	if privacyDownloadConsumptionSelected(plan.Feature) {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || spec.Operation != plan.Feature.Operation || !validPrivacyDownloadConsumptionPlan(spec.Binding, plan) {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOOIDCExplicitLinkStartOperation() {
 		_, admission := phase.(FeatureAdmissionPreparationContributor)
 		_, final := phase.(FeatureCommitContributor)
@@ -291,13 +299,13 @@ func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
-		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation()
+		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation()
 }
 
 // These features use the existing capability participant directly. Other
 // consumers have typed extra effects or additional capability slots.
 func usesStandardCapabilityExecution(op identity.FeatureOperation) bool {
-	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op)
+	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || op == PrivacyExportDownloadOperation()
 }
 
 func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fingerprint [32]byte, p CommandPlan, preparation bool) (*admittedKernelPlan, error) {
@@ -412,6 +420,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		_, final := feature.contributor.(FeatureCommitContributor)
 		if !gated || !prepared || !final || !validPrivacyDownloadIssuanceBase(b, p) ||
 			preparation && p.CapabilityIssuance != nil || !preparation && !validPrivacyDownloadIssuancePlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if privacyDownloadConsumptionSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validPrivacyDownloadConsumptionPlan(b, p) {
 			return nil, invalidPlan()
 		}
 	}
@@ -1049,7 +1062,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		return result, w.fail(ctx, invalidPlan())
 	}
 	var before, after uint64
-	if privacyDownloadIssuanceSelected(p.feature) {
+	if privacyDownloadAuditOnlySelected(p.feature) {
 		if !w.state.privacyDownloadArtifact.manifest.Valid() || w.state.privacyDownloadArtifact.generation != p.privacyDownloadGeneration {
 			return result, w.fail(ctx, invalidWork())
 		}
@@ -1239,6 +1252,12 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 			return w.fail(w.state.ctx, identity.ForbiddenError{})
 		}
 	}
+	if privacyDownloadConsumptionSelected(w.state.feature) {
+		plan := w.state.execution.reservation.plan
+		if !w.state.privacyDownloadCommitChecked || plan.capability == nil || !w.state.privacyDownloadArtifact.checkedAt.Before(plan.capability.ExpiresAt) {
+			return w.fail(w.state.ctx, identity.ForbiddenError{})
+		}
+	}
 	// A bounded native final read can still span credential expiry. Fence
 	// successor authority after that work, not before it, without renewing
 	// the original recipient or proof observation.
@@ -1307,13 +1326,13 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
-		} else if privacyDownloadIssuanceSelected(p.feature) && class == "committed" {
+		} else if privacyDownloadAuditOnlySelected(p.feature) && class == "committed" {
 			before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
 		} else if breakGlassConsumeSelected(p.feature) && class == "committed" {
 			// Successful use proves the bound policy revision without changing it.
 			// A denial does not establish that the expected revision is current.
 			before, after = p.ssoBreakGlassPolicyVersion, p.ssoBreakGlassPolicyVersion
-		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadIssuanceSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
+		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadAuditOnlySelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
 		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)

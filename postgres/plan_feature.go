@@ -38,7 +38,8 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.Feature != nil && sessionAccountSetRegistration(p.Feature.Operation) != (FeatureRegistration{}) && (proofBase || !validSessionAccountSetPlan(binding, p)) {
 		return nil, invalidPlan()
 	}
-	if !proofBase && p.Feature != nil && (p.Feature.Operation == oauthSessionTokenOperation() || p.Feature.Operation.OperationID == SessionTransferConsumeRegistration().Operation.OperationID) {
+	if !proofBase && p.Feature != nil && (p.Feature.Operation == oauthSessionTokenOperation() || p.Feature.Operation.OperationID == SessionTransferConsumeRegistration().Operation.OperationID ||
+		binding.OperationID == privacyDownloadPurpose || binding.SchemaID == PrivacyExportDownloadOperation().SchemaID) {
 		return encodeProtectedSingleProofPlan(binding, fingerprint, p)
 	}
 	if p.SignupCaptchaRequired && !signupCaptchaProfile(binding, p) {
@@ -46,8 +47,10 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	denialOnly := p.SCIMBulkDenial != 0
 	privacyDownloadIssue := binding.OperationID == privacyDownloadIssuanceID || binding.SchemaID == PrivacyExportDownloadIssuanceOperation().SchemaID
+	privacyDownloadConsume := binding.OperationID == privacyDownloadPurpose || binding.SchemaID == PrivacyExportDownloadOperation().SchemaID
 	if privacyDownloadIssue && (proofBase || !validPrivacyDownloadIssuanceBase(binding, p)) ||
-		!privacyDownloadIssue && p.PrivacyExportDownloadGeneration != 0 {
+		privacyDownloadConsume && (!proofBase || !validPrivacyDownloadConsumptionBase(binding, p)) ||
+		!privacyDownloadIssue && !privacyDownloadConsume && p.PrivacyExportDownloadGeneration != 0 {
 		return nil, invalidPlan()
 	}
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
@@ -154,7 +157,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -232,8 +235,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
-	if privacyDownloadIssue {
+	if privacyDownloadIssue || privacyDownloadConsume {
 		fields["profile"] = cborText(privacyDownloadIssuanceProfile)
+		if privacyDownloadConsume {
+			fields["profile"] = cborText(privacyDownloadConsumptionBaseProfile)
+		}
 		fields["subject_type"] = cborText(p.SubjectType)
 		fields["publication_generation"] = cborUint(p.PrivacyExportDownloadGeneration)
 		return cborMap(fields), nil

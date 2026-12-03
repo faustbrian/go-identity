@@ -15,7 +15,8 @@ func decodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, en
 }
 
 func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte, proofBase bool) (CommandPlan, error) {
-	if !proofBase && (binding.OperationID == oauthSessionTokenOperation().OperationID && binding.SchemaID == oauthSessionTokenOperation().SchemaID || binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID) {
+	if !proofBase && (binding.OperationID == oauthSessionTokenOperation().OperationID && binding.SchemaID == oauthSessionTokenOperation().SchemaID || binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID ||
+		binding.OperationID == privacyDownloadPurpose || binding.SchemaID == PrivacyExportDownloadOperation().SchemaID) {
 		return decodeProtectedSingleProofPlan(binding, fingerprint, encoded)
 	}
 	if !proofBase && binding.OperationID == ssoBreakGlassConsumeID {
@@ -103,6 +104,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
 	breakGlassConsume := fields == 8 && proofBase && validSSOBreakGlassConsumeBinding(binding)
 	privacyDownloadIssue := fields == 8 && !proofBase && privacyDownloadIssuanceBinding(binding)
+	privacyDownloadConsume := fields == 8 && proofBase && validPrivacyDownloadConsumptionBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -194,6 +196,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		}
 	} else if privacyDownloadIssue {
 		r.consume(cborText(privacyDownloadIssuanceProfile))
+	} else if privacyDownloadConsume {
+		r.consume(cborText(privacyDownloadConsumptionBaseProfile))
 	} else if breakGlassConsume {
 		r.consume(cborText(ssoBreakGlassConsumeBaseProfile))
 	} else if breakGlassIssue {
@@ -214,7 +218,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -236,7 +240,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume {
 		contributors = 3
 	}
 	if otpProfile {
@@ -264,7 +268,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		r.key("policy_version")
 		p.SSOBreakGlassPolicyVersion = r.number(math.MaxUint64 - 1)
 	}
-	if privacyDownloadIssue {
+	if privacyDownloadIssue || privacyDownloadConsume {
 		r.key("publication_generation")
 		p.PrivacyExportDownloadGeneration = r.number(math.MaxUint64)
 	}

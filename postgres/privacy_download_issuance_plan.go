@@ -32,7 +32,11 @@ func PrivacyExportDownloadIssuanceDescriptor() ContributorDescriptor {
 }
 
 func privacyDownloadIssuanceBinding(b identity.CommandBinding) bool {
-	if b.ValidateFor(PrivacyExportDownloadIssuanceOperation()) != nil || b.ActorKind != authorization.SubjectUser ||
+	return privacyDownloadBinding(b, PrivacyExportDownloadIssuanceOperation())
+}
+
+func privacyDownloadBinding(b identity.CommandBinding, operation identity.FeatureOperation) bool {
+	if b.ValidateFor(operation) != nil || b.ActorKind != authorization.SubjectUser ||
 		string(b.ActorID) != string(b.UserID) || b.AnonymousFlowID != "" {
 		return false
 	}
@@ -48,13 +52,18 @@ func privacyDownloadIssuanceSelected(f *FeatureRegistration) bool {
 
 func validPrivacyDownloadIssuanceBase(b identity.CommandBinding, p CommandPlan) bool {
 	return privacyDownloadIssuanceBinding(b) && privacyDownloadIssuanceSelected(p.Feature) &&
-		p.Feature.Contributor == PrivacyExportDownloadIssuanceDescriptor() && p.PrivacyExportDownloadGeneration != 0 &&
+		p.Feature.Contributor == PrivacyExportDownloadIssuanceDescriptor() && p.Capability == nil &&
+		validPrivacyDownloadAuditOnlyShape(p, privacyDownloadIssuanceAudit)
+}
+
+func validPrivacyDownloadAuditOnlyShape(p CommandPlan, action string) bool {
+	return p.PrivacyExportDownloadGeneration != 0 &&
 		p.SubjectType == "privacy_export" && p.Lifecycle == nil && len(p.Audits) == 1 &&
-		p.Audits[0].EventType == privacyDownloadIssuanceAudit && p.Audits[0].RetentionClass == "protected" && p.Audits[0].EventIndex == 0 &&
+		p.Audits[0].EventType == action && p.Audits[0].RetentionClass == "protected" && p.Audits[0].EventIndex == 0 &&
 		p.Audits[0].Required && p.SCIMBulkDenial == 0 && p.SCIMUserUpdate == nil && p.APIKeyVerification == nil &&
 		p.OrganizationInvitationOrigin == nil && p.MFACompletion == nil && p.MFAContinuation == nil && p.MagicLinkRegistration == nil &&
 		p.PasskeyRegistration == nil && !p.SignupAcceptance && !p.SignupCaptchaRequired && !p.MagicLinkRequestAcceptance &&
-		p.IdentifierAdmission == nil && p.Delivery == nil && p.Capability == nil && p.AccountLinkState == nil && p.OTP == nil &&
+		p.IdentifierAdmission == nil && p.Delivery == nil && p.AccountLinkState == nil && p.OTP == nil &&
 		p.RiskEvidence == nil && p.CaptchaEvidence == nil && p.CommandCounters == nil && !p.CaptchaReplayReservation
 }
 

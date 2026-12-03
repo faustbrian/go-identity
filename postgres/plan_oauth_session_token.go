@@ -39,7 +39,7 @@ func validProtectedSingleProofPlan(b identity.CommandBinding, p CommandPlan) boo
 	return true
 }
 
-// Both fixed profiles wrap the same nonrecursive command-counter declaration.
+// Fixed profiles wrap an exact nonrecursive native declaration.
 // Select the discriminant from the closed binding, never from untrusted wire.
 func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
 	if validOAuthSessionTokenBinding(b) {
@@ -48,17 +48,24 @@ func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
 	if validSessionTransferConsumeBinding(b) {
 		return "identity-session-transfer-proof-v1", true
 	}
+	if validPrivacyDownloadConsumptionBinding(b) {
+		return privacyDownloadConsumptionProofProfile, true
+	}
 	return "", false
 }
 
 func encodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
 	profile, ok := protectedSingleProofProfile(b)
-	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) {
+	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) {
 		return nil, invalidPlan()
 	}
-	owner := p.Contributors[5]
+	ownerIndex := 5
+	if profile == privacyDownloadConsumptionProofProfile {
+		ownerIndex = 3
+	}
+	owner := p.Contributors[ownerIndex]
 	base := p
-	base.Capability, base.Contributors = nil, p.Contributors[:5]
+	base.Capability, base.Contributors = nil, p.Contributors[:ownerIndex]
 	wire, err := encodeFeaturePlanMode(b, fp, base, true)
 	if err != nil {
 		return nil, err
@@ -84,9 +91,12 @@ func decodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, data
 	r.expect(5, 5)
 	r.key("base")
 	n, ok := r.head(2)
-	// The fixed nine-field counter-backed base prevents nested proof or
-	// generation envelopes from recursing through the historical decoder.
-	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) || r.data[0] != 0xa9 {
+	// Each exact flat base rejects nested proof or generation envelopes.
+	baseMap := byte(0xa9)
+	if profile == privacyDownloadConsumptionProofProfile {
+		baseMap = 0xa8
+	}
+	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) || r.data[0] != baseMap {
 		return fail()
 	}
 	base, err := decodeFeaturePlanMode(b, fp, r.data[:int(n)], true)

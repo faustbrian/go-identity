@@ -22,6 +22,21 @@ func provePrivacyDownloadReadySelection(t *testing.T, ctx context.Context, pool 
 	t.Helper()
 	sealed, _ := seal.Record()
 	original, _ := lease.Record()
+	t.Run("observe exact private ciphertext before protected spending", func(t *testing.T) {
+		call, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		observed, err := ObservePrivacyDownloadArchive(call, pool, store.config.EvidenceKeys, original.Job, original.Generation)
+		if err != nil {
+			t.Fatal("observe the exact published ciphertext", err)
+		}
+		object, ciphertext, ok := observed.StorageBinding()
+		if !ok || object != sealed.Reservation.ObjectID || ciphertext != sealed.Ciphertext || observed.Manifest().Record().Digest != sealed.ManifestDigest {
+			t.Fatal("private storage observation did not retain the sealed object and receipt")
+		}
+		if stale, err := ObservePrivacyDownloadArchive(call, pool, store.config.EvidenceKeys, original.Job, original.Generation+1); err == nil || stale.Manifest().Valid() {
+			t.Fatal("a substituted generation yielded a private artifact", err)
+		}
+	})
 	other, err := identity.NewSubjectID()
 	if err != nil {
 		t.Fatal("foreign ready-artifact scope setup", err)

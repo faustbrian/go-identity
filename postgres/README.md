@@ -2470,6 +2470,15 @@ authenticated ready archive through `Work.RequireReadyPrivacyDownload`. The
 participant still owns fresh session, policy and signed-claim checks. This
 Work does not disclose object custody, issue a grant on its own or serve a download.
 
+`ObservePrivacyDownloadArchive` separately returns authenticated storage
+metadata to a trusted native downloader for private ciphertext staging. It
+does not authorize an output or spend a grant. For `PrivacyExportDownloadOperation`,
+the exact registered participant must use `Work.RequireObservedPrivacyDownload`
+on apply and final commit; a substituted generation, manifest, storage receipt
+or invalidated publication aborts the same Work. The existing one-use
+participant and protected completion audit commit together. Release no bytes
+on failure, replay or an unknown acknowledgement. No route is enabled here.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain
