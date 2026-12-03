@@ -2371,8 +2371,11 @@ defaults keep explicit-column old creation/read paths compatible. No destructive
 down is supported. Resetting the epoch would resurrect prior export authority.
 
 The private native allocation phase locks the exact user row, rejects blocked,
-pending-anonymization/deletion, stale or overflowing authority, samples primary
-time after locking, generates a random export ID and advances only privacy epoch
+pending-anonymization/deletion, stale or overflowing authority, and reads the
+exact committed lifecycle sequence after locking. An unknown sequence denies
+allocation. Storage accepts only the captured sequence, even under a valid
+snapshot MAC. Allocation samples primary time after locking, generates a
+random export ID and advances only privacy epoch
 inside the existing Work. All failures poison that Work. No transaction is opened
 or closed by allocation; rollback removes its entire provisional prefix.
 

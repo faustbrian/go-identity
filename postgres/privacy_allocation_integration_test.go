@@ -78,7 +78,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version,authority_version) VALUES($1,$1,'active',3,4),('imported','01ARZ3NDEKTSV4RRFFQ69G5FAV','banned',18446744073709551615,18446744073709551615)`, canonical); err != nil {
 		t.Fatal(err)
 	}
-	next, err := migrations.NewRunner(PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}, backend)
+	privacy := PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}
+	next, err := migrations.NewRunner(LifecyclePositionMigrationSource{Base: privacy, Version: 13}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +114,12 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	reset := func() {
 		t.Helper()
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='active',version=3,authority_version=4,privacy_epoch=1,privacy_disposition='idle' WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal(err)
+		}
+		// Seed the position owned by prior native Work; this fixture tests
+		// capture/storage, not the lifecycle writer or public job admission.
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.lifecycle_positions(tenant_id,user_id,position) VALUES($1,$1,9)
+ ON CONFLICT (tenant_id,user_id) DO UPDATE SET position=EXCLUDED.position`, canonical); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +203,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		a, cuts := allocateAndCapture(t, w, c, true)
 		snapshot, key := seal(t, c, a, cuts, nil)
 		receipt, err := persistPrivacyExportAllocation(ctx, w, c, snapshot, key)
-		if err != nil || receipt.Status != identity.PrivacyExportQueued || receipt.Snapshot.PrivacyEpoch != 2 {
+		if err != nil || receipt.Status != identity.PrivacyExportQueued || receipt.Snapshot.PrivacyEpoch != 2 || receipt.Snapshot.LifecycleSequence != 9 {
 			t.Fatal("snapshot not persisted", err)
 		}
 		if err := tx.Rollback(ctx); err != nil {
@@ -207,7 +214,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			t.Fatal("rollback left job or epoch", err)
 		}
 	})
-	for _, name := range []string{"no allocation", "no capture", "wrong key", "changed command", "changed timestamp", "changed projection", "changed captured position", "changed intent", "duplicate", "changed identity", "changed authority", "changed epoch", "destruction after allocation"} {
+	for _, name := range []string{"no allocation", "no capture", "wrong key", "changed command", "changed timestamp", "changed projection", "changed captured position", "changed lifecycle sequence", "changed intent", "duplicate", "changed identity", "changed authority", "changed epoch", "destruction after allocation"} {
 		t.Run("storage denies "+name, func(t *testing.T) {
 			reset()
 			c := request()
@@ -223,6 +230,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 					spec.Cuts[0].ProjectionID = identity.PrivacyExportSubjectJournalV1
 				case "changed captured position":
 					spec.Cuts[0].CheckpointPosition--
+				case "changed lifecycle sequence":
+					spec.LifecycleSequence++
 				}
 			}
 			snapshot, key := seal(t, c, a, cuts, change)
@@ -267,6 +276,23 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			}
 		})
 	}
+	t.Run("unknown lifecycle frontier cannot allocate", func(t *testing.T) {
+		reset()
+		if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal(err)
+		}
+		c := request()
+		w, tx := open(t, c)
+		if got, err := allocatePrivacyExport(ctx, w, c); err == nil || got != (privacyAllocation{}) || w.usable() == nil {
+			t.Fatal("an absent lifecycle sequence authorized an export allocation", err)
+		}
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if readEpoch() != "1" {
+			t.Fatal("a missing lifecycle sequence advanced the privacy epoch")
+		}
+	})
 	t.Run("committed bytes reconstruct without changing snapshot", func(t *testing.T) {
 		reset()
 		c := request()
@@ -445,13 +471,16 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=$2::text::numeric,authority_version=$2::text::numeric,privacy_epoch=$3::text::numeric WHERE tenant_id=$1`, canonical, max, before); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.lifecycle_positions SET position=$2::text::numeric WHERE tenant_id=$1 AND user_id=$1`, canonical, max); err != nil {
+			t.Fatal(err)
+		}
 		c := request()
 		c.ExpectedIdentityVersion = math.MaxUint64
 		c.ExpectedAuthorityVersion = math.MaxUint64
 		c.ExpectedPrivacyEpoch = math.MaxUint64 - 1
 		w, tx := open(t, c)
 		got, err := allocatePrivacyExport(ctx, w, c)
-		if err != nil || got.privacyEpoch != math.MaxUint64 || got.identityVersion != math.MaxUint64 || got.authorityVersion != math.MaxUint64 {
+		if err != nil || got.privacyEpoch != math.MaxUint64 || got.identityVersion != math.MaxUint64 || got.authorityVersion != math.MaxUint64 || got.lifecycleSequence != math.MaxUint64 {
 			t.Fatal("full-width counters narrowed", err)
 		}
 		if err := tx.Commit(ctx); err != nil {

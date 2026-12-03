@@ -37,7 +37,7 @@ func persistPrivacyExportAllocation(ctx context.Context, w Work, c identity.Priv
 	if _, err := key.VerifySnapshotV1(record); err != nil {
 		return fail(invalidWork())
 	}
-	if record.ExportID != a.exportID || record.TenantID != c.Binding.TenantID || record.SubjectID != c.Binding.UserID || record.CommandID != c.Binding.CommandID || record.IdentityVersion != a.identityVersion || record.PrivacyEpoch != a.privacyEpoch || record.RequestedAtMicroseconds != a.requestedAtMicroseconds {
+	if record.ExportID != a.exportID || record.TenantID != c.Binding.TenantID || record.SubjectID != c.Binding.UserID || record.CommandID != c.Binding.CommandID || record.IdentityVersion != a.identityVersion || record.PrivacyEpoch != a.privacyEpoch || record.LifecycleSequence != a.lifecycleSequence || record.RequestedAtMicroseconds != a.requestedAtMicroseconds {
 		return fail(invalidWork())
 	}
 	if len(record.Contributors) != len(capture.cuts) {

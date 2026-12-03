@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -58,6 +59,36 @@ ANALYZE identity.users; ANALYZE identity.lifecycle_positions;`} {
 					t.Fatal("position mutation lost its point-index access", got)
 				}
 				t.Log(got)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, tenant, user string
+		present            bool
+	}{
+		{"privacy read existing", "tenant-0", "user-32000", true},
+		{"privacy read untracked", "tenant-7", "user-31999", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var position string
+			err := pool.Raw().QueryRow(ctx, privacyLifecycleSequenceSQL, tc.tenant, tc.user).Scan(&position)
+			if tc.present && (err != nil || position != "1") || !tc.present && !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatal("privacy read selected a different subject frontier", err)
+			}
+			for range 3 {
+				rows, err := pool.Raw().Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+privacyLifecycleSequenceSQL, tc.tenant, tc.user)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan := strings.Join(lines, "\n")
+				if !strings.Contains(plan, "Index Scan using lifecycle_positions_pkey") || strings.Contains(plan, "Seq Scan") {
+					t.Fatal("privacy position lookup lost its exact point index", plan)
+				}
+				t.Log(plan)
 			}
 		})
 	}

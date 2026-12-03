@@ -17,6 +17,7 @@ import (
 type privacyAllocation struct {
 	exportID                                        identity.PrivacyExportJobID
 	identityVersion, authorityVersion, privacyEpoch uint64
+	lifecycleSequence                               uint64
 	requestedAtMicroseconds                         int64
 	intentDigest                                    [32]byte
 	cutCapture                                      *privacyCutCaptureState
@@ -28,7 +29,8 @@ func (privacyAllocation) Format(s fmt.State, verb rune) {
 
 // allocatePrivacyExport is private native storage inside the sole Work. It
 // locks the exact user aggregate before primary time, checks every expected
-// version and destructive disposition, generates the export ID and advances
+// version and destructive disposition, observes the committed lifecycle
+// sequence after the lock, generates the export ID and advances
 // only privacy epoch. It never opens/closes a transaction or caches authority.
 // Failure poisons Work even if a future caller ignores the error. Public
 // privacy execution remains closed until the complete protected owner exists.
@@ -89,6 +91,12 @@ func allocatePrivacyExport(ctx context.Context, w Work, c identity.PrivacyExport
 	if v != c.ExpectedIdentityVersion || a != c.ExpectedAuthorityVersion || p != c.ExpectedPrivacyEpoch || p == math.MaxUint64 {
 		return fail(identity.ConflictError{})
 	}
+	// Start a fresh primary statement after taking the identity lock. A join
+	// in the locking statement could retain a snapshot from before a lock wait.
+	sequence, err := lockedPrivacyLifecycleSequence(ctx, w)
+	if err != nil {
+		return fail(err)
+	}
 	// No transaction-start timestamp or pre-lock wall time may stand in for the
 	// primary observation after a concurrent lifecycle writer releases its lock.
 	now, err := w.DatabaseTime(ctx)
@@ -107,7 +115,43 @@ func allocatePrivacyExport(ctx context.Context, w Work, c identity.PrivacyExport
 	if changed != 1 {
 		return fail(identity.ConflictError{})
 	}
-	result := privacyAllocation{exportID: id, identityVersion: v, authorityVersion: a, privacyEpoch: p + 1, requestedAtMicroseconds: now.UnixMicro(), intentDigest: digest}
+	result := privacyAllocation{exportID: id, identityVersion: v, authorityVersion: a, privacyEpoch: p + 1,
+		lifecycleSequence: sequence, requestedAtMicroseconds: now.UnixMicro(), intentDigest: digest}
 	w.state.privacyAllocation = &result
 	return result, nil
+}
+
+const privacyLifecycleSequenceSQL = `SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`
+
+// Only the allocation phase calls this after its exact user lock. No position
+// means the native writer cohort has not established a visible frontier for
+// this user; never fall back to a timestamp, epoch or aggregate version.
+func lockedPrivacyLifecycleSequence(ctx context.Context, w Work) (uint64, error) {
+	binding := w.state.binding
+	rows, err := w.Query(ctx, privacyLifecycleSequenceSQL, string(binding.TenantID), string(binding.UserID))
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, identity.UnavailableError{}
+	}
+	var raw string
+	if err := rows.Scan(&raw); err != nil {
+		return 0, err
+	}
+	if rows.Next() {
+		return 0, identity.UnavailableError{}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	sequence, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || sequence == 0 || strconv.FormatUint(sequence, 10) != raw {
+		return 0, identity.UnavailableError{}
+	}
+	return sequence, nil
 }
