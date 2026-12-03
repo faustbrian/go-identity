@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer explicit HTTPS issue and one-use download operations for ready privacy
+  exports, with original cookie custody and verified JSON-only delivery.
+
 - Expose explicitly selected original-cookie routes to read durable
   last-login state, opt in, clear an observation, and withdraw consent.
   Preference retries return only the original command outcome.
