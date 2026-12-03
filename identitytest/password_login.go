@@ -154,11 +154,19 @@ func validatePasswordLogin(req PasswordLoginRequest) (*url.URL, *http.Transport,
 
 func validateLoginClient(client *http.Client, origin string) (*url.URL, *http.Transport, error) {
 	invalid := identity.InvalidInputError{Field: "login"}
-	if client == nil || len(origin) > 256 {
+	if client == nil {
 		return nil, nil, invalid
 	}
 	jar, ok := client.Jar.(*cookiejar.Jar)
 	if !ok || jar == nil {
+		return nil, nil, invalid
+	}
+	return validateVerifiedLoopbackClient(client, origin)
+}
+
+func validateVerifiedLoopbackClient(client *http.Client, origin string) (*url.URL, *http.Transport, error) {
+	invalid := identity.InvalidInputError{Field: "login"}
+	if client == nil || len(origin) > 256 {
 		return nil, nil, invalid
 	}
 	transport, ok := client.Transport.(*http.Transport)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive public organization creation with an existing disposable session bearer
+  and original request key. Return the native response without using cookies.
+
 - Drive real password verification and keyed replacement with the original
   authenticated browser and synchronizer. Return the native change response
   so consumers can assert commitment and predecessor revocation.

@@ -265,6 +265,28 @@ target. It sends a replacement only after committed verification, using the
 original session, synchronizer and change key. Keep the final native response
 and do not log its request. A nil error does not mean the change committed.
 
+## Create an organization as a test user
+
+Use the isolated Reference runtime with organization creation selected and
+a current disposable native session bearer. Cookie custody is not required
+and is never used by this helper:
+
+```go
+response, err := identitytest.IdentitytestOrganizationCreate(t, ctx, identitytest.OrganizationCreateRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: fixtureBearer,
+    Name: "Test organization", Slug: uniqueSlug, RequestKey: uniqueCreateKey,
+})
+if err != nil {
+    t.Fatal("organization create did not return a response")
+}
+defer response.Body.Close()
+// Assert the native commit outcome before using the organization ID.
+```
+
+The helper sends one request, does not mint a bearer, and does not retry an
+unknown outcome. Keep the exact key and inputs if the test intentionally
+exercises a replay. Do not log the response request or its bearer.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

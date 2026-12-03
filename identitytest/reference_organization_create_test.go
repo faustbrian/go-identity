@@ -1,0 +1,123 @@
+package identitytest_test
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"testing"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/identitytest"
+)
+
+// TestReferenceOrganizationCreateLoopback is the child entry point of the
+// isolated Reference fixture. The host obtains both current bearer credentials
+// from its real verified users and passes them only through the input pipe.
+func TestReferenceOrganizationCreateLoopback(t *testing.T) {
+	if os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_STDIN") != "1" {
+		t.Skip("no isolated Reference organization fixture supplied")
+	}
+	var fixture struct {
+		Origin, Certificate, OwnerBearer, OutsiderBearer, Owner, Tenant string
+	}
+	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
+	defer clear(wire)
+	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, &fixture) != nil || fixture.OwnerBearer == "" || fixture.OutsiderBearer == "" || fixture.OwnerBearer == fixture.OutsiderBearer || fixture.Owner == "" || fixture.Tenant == "" {
+		t.Fatal("invalid isolated organization fixture input")
+	}
+	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
+	trust := x509.NewCertPool()
+	if err != nil || !trust.AppendCertsFromPEM([]byte(fixture.Certificate)) {
+		t.Fatal("invalid Reference loopback trust")
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13},
+		MaxConnsPerHost: 2, MaxIdleConns: 2, TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
+	t.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Transport: transport, Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var nonce [12]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		t.Fatal("cannot generate isolated organization name")
+	}
+	key := "identitytest-org-" + hex.EncodeToString(nonce[:])
+	request := identitytest.OrganizationCreateRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
+		Name: "Isolated organization fixture", Slug: key, RequestKey: key}
+	type outcome struct {
+		Committed      bool               `json:"committed"`
+		CommitOutcome  string             `json:"commitOutcome"`
+		CommandID      identity.CommandID `json:"commandID"`
+		OrganizationID string             `json:"organizationID"`
+		BeforeVersion  uint64             `json:"beforeVersion"`
+		AfterVersion   uint64             `json:"afterVersion"`
+		Recovery       *struct {
+			CommandID identity.CommandID `json:"commandID"`
+			UserID    string             `json:"userID"`
+			TenantID  string             `json:"tenantID"`
+		} `json:"recovery"`
+	}
+	create := func() outcome {
+		t.Helper()
+		response, err := identitytest.IdentitytestOrganizationCreate(t, ctx, request)
+		if err != nil {
+			t.Fatal("native organization create dialog did not return a response")
+		}
+		var result outcome
+		if readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 ||
+			!result.Committed || result.CommitOutcome != "committed" || result.BeforeVersion != 0 || result.AfterVersion != 1 || result.Recovery == nil ||
+			result.Recovery.CommandID != result.CommandID || result.Recovery.UserID != fixture.Owner || result.Recovery.TenantID != fixture.Tenant {
+			t.Fatalf("native organization create did not commit for the original actor (HTTP %d)", response.StatusCode)
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil {
+			t.Fatal("native command ID is not canonical")
+		}
+		if _, err := identity.ParseSubjectID(result.OrganizationID); err != nil {
+			t.Fatal("native organization ID is not canonical")
+		}
+		return result
+	}
+	first, replay := create(), create()
+	if first.CommandID != replay.CommandID || first.OrganizationID != replay.OrganizationID {
+		t.Fatal("replay did not return the same committed organization and command")
+	}
+	for _, reader := range []struct {
+		bearer string
+		owner  bool
+	}{{fixture.OwnerBearer, true}, {fixture.OutsiderBearer, false}} {
+		get, err := http.NewRequestWithContext(ctx, http.MethodGet, origin.String()+"/v1/organization/get?organizationID="+url.QueryEscape(first.OrganizationID), nil)
+		if err != nil {
+			t.Fatal("cannot construct exact organization read")
+		}
+		get.Header.Set("Authorization", "Bearer "+reader.bearer)
+		response, err := client.Do(get)
+		if err != nil {
+			t.Fatal("real Reference organization read failed")
+		}
+		var read struct {
+			Organization *struct {
+				ID, Name, Slug string
+				Version        uint64
+			} `json:"organization"`
+		}
+		if readReferenceConsumerJSON(response, &read) != nil || len(response.Cookies()) != 0 {
+			t.Fatal("invalid native organization read response")
+		}
+		if reader.owner {
+			if response.StatusCode != http.StatusOK || read.Organization == nil || read.Organization.ID != first.OrganizationID ||
+				read.Organization.Name != request.Name || read.Organization.Slug != request.Slug || read.Organization.Version != 1 {
+				t.Fatal("owner could not read the committed native organization")
+			}
+		} else if (response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusNotFound) || read.Organization != nil {
+			t.Fatal("native read did not deny the nonmember")
+		}
+	}
+}
