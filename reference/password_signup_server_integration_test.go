@@ -2007,6 +2007,13 @@ END $$`); err != nil {
 	if extensions.sessionAccountSets {
 		wantOperations++
 	}
+	enrollmentSelected := c.HTTPSession != nil && c.HTTPSession.AccountEnrollment
+	if seen["identity.session.container-enroll"] != enrollmentSelected {
+		t.Fatal("account-set enrollment OpenAPI selection differs from configured HTTP")
+	}
+	if enrollmentSelected {
+		wantOperations++
+	}
 	for _, operation := range []string{"identity.session.transfer-generate", "identity.session.transfer-consume"} {
 		if seen[operation] != extensions.sessionTransfer {
 			t.Fatal("transfer OpenAPI selection differs from configured HTTP", operation)

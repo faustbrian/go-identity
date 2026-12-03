@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose explicitly selected HTTPS account enrollment. Two real password
+  sessions can enroll and switch using their delivered original slot cookies,
+  without native application calls or a replaced session.
+
 - Opt in to selected account reads and logout. Confirmed logout clears only
   the selected slot; explicitly choosing a surviving account restores it.
 

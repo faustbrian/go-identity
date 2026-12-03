@@ -69,6 +69,32 @@ func (s *accountSelectionHTTPState) operation(network identityhttp.NetworkConfig
 	return op, nil
 }
 
+func (s *accountSelectionHTTPState) enrollment(network identityhttp.NetworkConfig, native *sessionpg.AccountSetExecutor, ordinary session.CookiePolicy) (identityhttp.OperationDescriptor, error) {
+	if native == nil {
+		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	selected := s.readSelection(native)
+	op, err := sessionhttp.NewAccountSetEnrollmentOperation(sessionhttp.AccountSetEnrollmentConfig{Network: network, Origin: s.origin, Audience: s.audience,
+		BootstrapKey: s.key, SessionCookie: ordinary, Rate: s.rate, Now: s.now, MaximumDuration: s.duration,
+		ReadContainer: selected.ReadContainer,
+		Enroll: func(ctx context.Context, in sessionhttp.AccountSetEnrollmentInput) (sessionhttp.AccountSetEnrollmentResult, error) {
+			out, err := native.Enroll(ctx, sessionpg.EnrollAccountSetRequest{
+				Browser:                  sessionpg.AccountSetBrowser{Scope: in.Scope, Credential: in.Credential, Network: in.Network},
+				Current:                  sessionpg.AccountSetMemberRequest{Session: in.Current, CSRF: in.CurrentCSRF},
+				Joining:                  sessionpg.AccountSetMemberRequest{Session: in.Joining, CSRF: in.JoiningCSRF},
+				ExpectedJoiningSessionID: in.ExpectedJoiningSessionID,
+				ExpectedCurrentSessionID: in.ExpectedCurrentSessionID,
+				ExpectedSetVersion:       in.ExpectedSetVersion,
+				IdempotencyKey:           in.IdempotencyKey,
+			})
+			return sessionhttp.AccountSetEnrollmentResult{Receipt: out.Receipt, Replayed: out.Replayed, Set: out.Set, Session: out.Session, ExpiresAt: out.ExpiresAt}, err
+		}})
+	if err != nil {
+		return identityhttp.OperationDescriptor{}, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	return op, nil
+}
+
 func (s *accountSelectionHTTPState) readSelection(native *sessionpg.AccountSetExecutor) sessionhttp.GetAccountSetSelection {
 	return sessionhttp.GetAccountSetSelection{Origin: s.origin, Audience: s.audience, BootstrapKey: s.key,
 		ReadContainer: func(ctx context.Context, scope session.SessionSetScope, credential session.SessionSetCredential) (session.SessionSet, time.Time, error) {

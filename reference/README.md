@@ -38,6 +38,16 @@ does not fall back; the browser can explicitly choose a surviving own slot
 using that slot's original synchronizer and the current set version. Keep
 ordinary-cookie refresh unselected when enabling `AccountSessions`.
 
+Set `HTTPSession.AccountEnrollment` in that selected profile to add the public
+enrollment route. Open the password flow and sign in, then send the genuine
+ordinary session and its stored synchronizer to `POST /v1/session/container/enroll`
+with `joiningSessionID`, `expectedSetVersion: 0`, and an `Idempotency-Key`.
+Use the returned slot and container ID for switching. For a second sign-in,
+preserve the first assigned slot and its synchronizer, and present them as the
+original caller alongside the second ordinary session and its synchronizer.
+Enroll the current ordinary cookie before another sign-in replaces it. Only a
+fresh committed enrollment delivers a slot cookie; retry never redelivers it.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

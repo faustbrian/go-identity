@@ -47,6 +47,9 @@ type HTTPSessionConfiguration struct {
 	// signout. An inactive selected account never falls back to a sibling.
 	// This cannot coexist with ordinary-cookie refresh.
 	AccountSessions bool
+	// AccountEnrollment selects the original password-cookie enrollment route.
+	// It requires the complete account-selected session profile.
+	AccountEnrollment bool
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -76,6 +79,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	}
 	h := *c.HTTPSession
 	if h.AccountSessions && (!h.AccountSelection || owner.refresh != nil) {
+		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
+	}
+	if h.AccountEnrollment && !h.AccountSessions {
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
@@ -283,6 +289,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 			return nil, err
 		}
 		ops = append(ops, op)
+		if h.config.AccountEnrollment {
+			enroll, err := h.accountSelection.enrollment(network, owner.accountSets, owner.config.Cookie)
+			if err != nil {
+				return nil, err
+			}
+			ops = append(ops, enroll)
+		}
 	}
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)

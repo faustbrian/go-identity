@@ -66,6 +66,7 @@ func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration
 	c.HTTPPreAuth.AccountSetBootstrapKey = &bootstrap
 	c.HTTPSession.AccountSelection = true
 	c.HTTPSession.AccountSessions = true
+	c.HTTPSession.AccountEnrollment = true
 }
 
 func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) (sessionpg.AccountSetBrowser, *http.Cookie) {
@@ -159,6 +160,7 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	httpSession := *c.HTTPSession
 	httpSession.AccountSelection = false
 	httpSession.AccountSessions = false
+	httpSession.AccountEnrollment = false
 	c.HTTPSession = &httpSession
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
@@ -191,15 +193,14 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 		t.Fatal("retaining the migration activated the disabled native owner", err)
 	}
 	doc := string(server.OpenAPI().JSON())
-	if strings.Contains(doc, "__Host-identity-account-set") || strings.Contains(doc, "/v1/session/select-active") {
+	if strings.Contains(doc, "__Host-identity-account-set") || strings.Contains(doc, "/v1/session/select-active") || strings.Contains(doc, "/v1/session/container/enroll") {
 		t.Fatal("retained account-set history advertised a disabled bootstrap cookie")
 	}
 }
 
 // proveReferenceAccountSetGenuineSessions consumes the existing HTTPS signup
-// graph and its ordinary password/session owners. The caller composes the selected
-// graph policy and supplies a fresh server-selected browser container;
-// the scenario provisions members natively before testing the public selector.
+// graph and its ordinary password/session owners. The same browser carries the
+// sealed marker and the two original slot cookies delivered by HTTP enrollment.
 func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, container *http.Cookie, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
 	if executor == nil || client == nil || !strings.HasPrefix(base, "https://") || browser.Scope.Origin != origin || browser.Scope.TenantID != otpTenant {
@@ -284,26 +285,15 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 			t.Fatal("account-set command lost its exact committed CAS transition")
 		}
 	}
-	enrolled, err := executor.Enroll(ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Joining: firstMember, IdempotencyKey: key("enroll-first")})
-	if err != nil {
-		t.Fatal("first original enrollment failed", err)
+	firstSlot, secondSlot, containerID := enrollReferenceAccountSetBrowser(t, ctx, &transport, base, origin, container, first, second)
+	if containerID != browser.Scope.ContainerID {
+		t.Fatal("public enrollment did not use the server-selected container")
 	}
-	assertCommit(enrolled, 0, 1)
-	initial, err := enrolled.Set.Bindings()
-	wantMembers := []session.SessionSetMember{{SessionID: firstSpec.SessionID, FamilyID: firstSpec.FamilyID, UserID: firstSpec.UserID, Slot: 1}}
-	if err != nil || initial.Scope() != browser.Scope || initial.Version != 1 || initial.ActiveSessionID != firstSpec.SessionID || !reflect.DeepEqual(initial.Members, wantMembers) || !reflect.DeepEqual(enrolled.Session, originalFirst) || enrolled.ExpiresAt.IsZero() {
-		t.Fatal("first enrollment replaced original session custody or locator")
+	wantMembers := []session.SessionSetMember{
+		{SessionID: firstSpec.SessionID, FamilyID: firstSpec.FamilyID, UserID: firstSpec.UserID, Slot: 1},
+		{SessionID: secondSpec.SessionID, FamilyID: secondSpec.FamilyID, UserID: secondSpec.UserID, Slot: 2},
 	}
-	appended, err := executor.Enroll(ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Current: firstMember, Joining: secondMember, ExpectedSetVersion: 1, IdempotencyKey: key("enroll-second")})
-	if err != nil {
-		t.Fatal("second genuine account enrollment failed", err)
-	}
-	assertCommit(appended, 1, 2)
-	joined, err := appended.Set.Bindings()
-	wantMembers = append(wantMembers, session.SessionSetMember{SessionID: secondSpec.SessionID, FamilyID: secondSpec.FamilyID, UserID: secondSpec.UserID, Slot: 2})
-	if err != nil || joined.Scope() != browser.Scope || joined.Version != 2 || joined.ActiveSessionID != firstSpec.SessionID || !reflect.DeepEqual(joined.Members, wantMembers) || !reflect.DeepEqual(appended.Session, originalSecond) || !appended.ExpiresAt.Equal(enrolled.ExpiresAt) {
-		t.Fatal("second enrollment changed active original, existing member or container deadline")
-	}
+	assertOriginals()
 	choose := sessionpg.SelectAccountSetRequest{Browser: browser, Current: firstMember, Target: secondMember, Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: secondSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("select-second")}}
 	for _, currentCSRF := range []bool{true, false} {
 		bad := choose
@@ -330,8 +320,8 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 	}
 	assertCommit(selected, 2, 3)
 	active, err := selected.Set.Bindings()
-	if err != nil || active.Scope() != browser.Scope || active.Version != 3 || active.ActiveSessionID != secondSpec.SessionID || !reflect.DeepEqual(active.Members, wantMembers) || !reflect.DeepEqual(selected.Session, originalSecond) || !selected.ExpiresAt.Equal(enrolled.ExpiresAt) {
-		t.Fatal("selection changed members, returned another target or renewed the container")
+	if err != nil || active.Scope() != browser.Scope || active.Version != 3 || active.ActiveSessionID != secondSpec.SessionID || !reflect.DeepEqual(active.Members, wantMembers) || !reflect.DeepEqual(selected.Session, originalSecond) || selected.ExpiresAt.IsZero() {
+		t.Fatal("selection changed members, returned another target or omitted the original deadline")
 	}
 	replayed, err := executor.SelectActive(ctx, choose)
 	if err != nil || !replayed.Replayed || !reflect.DeepEqual(replayed.Receipt, selected.Receipt) || replayed.Set != (session.SessionSet{}) || replayed.Session != (session.Session{}) || !replayed.ExpiresAt.IsZero() {
@@ -344,14 +334,13 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 	}
 	assertCommit(unchanged, 3, 3)
 	confirmed, err := unchanged.Set.Bindings()
-	if err != nil || !reflect.DeepEqual(confirmed, active) || !reflect.DeepEqual(unchanged.Session, originalSecond) || !unchanged.ExpiresAt.Equal(enrolled.ExpiresAt) {
+	if err != nil || !reflect.DeepEqual(confirmed, active) || !reflect.DeepEqual(unchanged.Session, originalSecond) || !unchanged.ExpiresAt.Equal(selected.ExpiresAt) {
 		t.Fatal("current-account selection changed the exact durable selection or its deadline")
 	}
-	// This crosses real HTTPS and the native journal. The fixture controls the
-	// two original cookie slots because public enrollment is a separate profile.
+	// Public selection uses only the original slot cookies HTTP delivered.
 	callSelection := func(caller, target organizationTestHuman, slot uint8, version uint64, requestKey, targetCSRF string) (int, map[string]any) {
 		t.Helper()
-		body := fmt.Sprintf(`{"containerID":%q,"targetSessionID":%q,"expectedSetVersion":%d}`, browser.Scope.ContainerID, target.sessionID, version)
+		body := fmt.Sprintf(`{"containerID":%q,"targetSessionID":%q,"expectedSetVersion":%d}`, containerID, target.sessionID, version)
 		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/select-active", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -363,8 +352,10 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 		r.Header.Set("X-CSRF-Token", caller.csrf)
 		r.Header.Set("X-Account-Set-Target-CSRF", targetCSRF)
 		r.AddCookie(container)
-		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: first.cookies[0].Value})
-		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: second.cookies[0].Value})
+		r.AddCookie(firstSlot)
+		if secondSlot != nil {
+			r.AddCookie(secondSlot)
+		}
 		response, err := transport.Do(r)
 		if err != nil {
 			t.Fatal("reference account selection failed", err)
@@ -458,9 +449,9 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 		// A valid ordinary first-account cookie is deliberately ambient. It
 		// must not silently authenticate or sign out once a set is selected.
 		r.AddCookie(first.cookies[0])
-		r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: first.cookies[0].Value})
+		r.AddCookie(firstSlot)
 		if includeSecond {
-			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: second.cookies[0].Value})
+			r.AddCookie(secondSlot)
 		}
 		res, err := transport.Do(r)
 		if err != nil {
@@ -501,6 +492,7 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signedOut) != nil || !signedOut.SignedOut || signedOut.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Cookies()[0].Name != "__Host-identity-account-slot-2" || response.Cookies()[0].MaxAge != -1 {
 		t.Fatal("selected-account signout did not commit and clear only its slot", response.StatusCode)
 	}
+	secondSlot = nil
 	assertSelected(false, organizationTestHuman{})
 	status, restored := callSelection(first, first, 1, 5, "genuine-https-account-set-restore", first.csrf)
 	if status != http.StatusOK || restored["sessionID"] != first.sessionID || restored["cookieSlot"] != float64(1) || restored["setVersion"] != float64(6) {
