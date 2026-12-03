@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the original session-transfer outcome while its proof preparation
+  is pending or aborted, before a final issuance plan has attached.
+
 - Admit the exact native session-transfer proof preparation with frozen
   self-user scope, one-use issuance and a required final authority check.
 

@@ -413,6 +413,16 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 			}
 			return plan, true, nil
 		}
+		if *feature == SessionTransferGenerateRegistration().Operation {
+			// Transfer preparation has no session or capability side effect until
+			// the final plan attaches. Expose only its original protected start,
+			// never an issued proof inferred from unattached ciphertext.
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 3 || !validSessionProofGenerationPlan(binding, plan) || plan.CapabilityIssuance != nil {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
 		if oauthRegistrationPreparationSelected(*feature) {
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
 			if err != nil || !validOAuthRegistrationPreparation(binding, plan) || plan.Feature.Operation != *feature {

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/go-audit"
 	"github.com/faustbrian/go-authorization/v3"
@@ -162,5 +163,41 @@ func TestSessionTransferGenerateRequiresPreparedExecutionAndFinalFence(t *testin
 	}
 	if err := validateFeatureCommand(&owner, command, final); err == nil {
 		t.Fatal("final command omitted its final authority fence")
+	}
+}
+
+func TestSessionTransferGenerateObservesOriginalUnattachedPreparation(t *testing.T) {
+	b, initial, final := transferPreparationTestPlans(t)
+	fp := [32]byte{1}
+	declaration, err := encodeFeaturePlan(b, fp, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := encodeFeaturePlan(b, fp, final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := initial.Feature.Operation
+	claim, err := prepareClaim(featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op}), fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	until, state, profile := now.Add(time.Second), "pending", int16(3)
+	observation := commandObservation{tenant: string(b.TenantID), purpose: b.OperationID, scope: claim.safeFields, fingerprint: fp[:], state: &state, until: &until, now: now, preparationProfile: &profile, declaration: declaration}
+	q, _ := queryInputs(b)
+	receipt, err := commandReceipt(q, observation, nil)
+	if err != nil || receipt.Binding != b || receipt.Outcome != identity.CommitOutcomeInProgress || receipt.RetryAfter != time.Second {
+		t.Error("an exact concurrent retry lost the original command's pending outcome", err)
+	}
+	bad := []commandObservation{observation, observation, observation}
+	bad[0].declaration = issued
+	ordinary := int16(4)
+	bad[1].preparationProfile = &ordinary
+	bad[2].declaration = nil
+	for _, candidate := range bad {
+		if receipt, err := commandReceipt(q, candidate, nil); err == nil || receipt.Outcome != identity.CommitOutcomeInvalid {
+			t.Fatal("foreign or already issued preparation was accepted as an original")
+		}
 	}
 }
