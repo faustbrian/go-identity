@@ -1516,6 +1516,10 @@
   locked Work using frozen projection choices and scoped, expiring read handles.
   Missing owners or incomplete cuts fail closed. No export job is activated.
 
+- Add the forward-only empty user lifecycle-position table. Applied migrations,
+  existing users and outbox records are unchanged. Tracking is not enabled by
+  installing this migration.
+
 - Add bounded native privacy job/snapshot persistence tied to the same Work's
   allocation and frozen intent. Preserve sealed bytes, retained key version and
   full-width cuts; reject stale eligibility, duplicate staging and command-ID
