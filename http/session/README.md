@@ -479,6 +479,28 @@ Errors are fixed redacted codes: malformed 400, denied 403, conflict/in-progress
 409, rate 429 with Retry-After, and operational/ambiguous/canceled 503. Host,
 path and method errors follow the read profile. All responses are no-store.
 
+## Durable last-login preferences
+
+`NewDurableLastLoginMethodFeature(DurableLastLoginMethodConfig{...})` explicitly
+selects the separate durable self-preference profile. Its GET
+`/v1/session/last-method-durable-read` returns `consented`, `observed` and an
+optional `method`; one optional `method` query also returns `matches` for actual
+observations only. Its three POST routes end in `last-method-durable-opt-in`,
+`last-method-durable-clear` and `last-method-durable-withdraw`, accept JSON `{}`,
+and require the original primary cookie, exact mapped HTTPS Origin, current
+stored-session `X-CSRF-Token` and one `Idempotency-Key` (1..256 HTTP-token bytes).
+Combine these Operations with other session selections under the same feature.
+
+The borrowed `DurableLastLoginMethodOwner` authenticates and authorizes current
+self access and calls the synchronous bounded quota callback once before private
+state reads or keyed command mapping. Changes enforce stored CSRF in their native
+transaction. The shared `SafeRateLimiter` applies IP and authenticated-subject
+budgets together; this does not establish a preauthentication storage-work budget.
+Read delivery retains the original native `ValidUntil`; command replies contain
+only original outcome metadata, never renewed authentication or current consent.
+Every response is no-store and emits no cookie or synchronizer. This feature
+does not enable the separate host-local hint-cookie profile or record signins.
+
 ## Adoption, tradeoffs and FAQ
 
 Use one rate limiter per process/deployment namespace across selected routes.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose explicitly selected original-cookie routes to read durable
+  last-login state, opt in, clear an observation, and withdraw consent.
+  Preference retries return only the original command outcome.
+
 - Opt ordinary cookie sessions into the encrypted companion cache for GET.
   Keep the original credential, owner and validity deadline; clear the
   companion only after the existing native signout succeeds.
