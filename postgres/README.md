@@ -2543,13 +2543,15 @@ is unfinished. Worker, publication, download and recovery composition remain wor
 position table without changing existing rows. Install it first, then select
 `CoordinatorConfig.TrackLifecyclePositions` across the whole writer cohort.
 Trackers count the existing persisted lifecycle events for an actual native
-user under the original coordinator lock. Paired and triple events count
-separately, while the same committed command never advances twice. A failed
-outbox or terminal result cannot leave a position behind. Existing event bytes
-and outbox ordering keys are unchanged. The position starts at the first event
-after activation; it is not reconstructed historical event order. Mixed/off
-writers cannot establish a trusted export position. This does not enable
-privacy admission or create an independent event log.
+user under the original coordinator lock. A tracked native session writer also
+marks the selected user for the terminal update when the original command's
+events do not already count that user. Paired and triple events still count
+separately, while an exact command replay does not advance the position. A
+failed outbox or terminal result cannot leave a position behind. Existing event
+bytes and outbox ordering keys are unchanged. Positions start after activation;
+they do not reconstruct history. Mixed/off writers cannot establish a trusted
+export position. Tracking does not enable privacy admission or create an
+independent event log.
 
 `KernelAuthorityKeys` derives canonical version-one keys for kernel-owned
 global, tenant and user lifecycle dimensions. Session admission must compare

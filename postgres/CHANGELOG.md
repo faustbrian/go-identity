@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Count a tracked native session issuance for its actual user when the
+  original anonymous command has no user in the lifecycle envelope. The
+  terminal position update preserves outbox events and command identity.
+
 - Reproduce an exact historical privacy-export cut through its registered
   journal owner under the original primary lease. Bound private output and
   reject changed authority or unproved absence without granting publication.

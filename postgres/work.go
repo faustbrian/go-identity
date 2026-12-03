@@ -122,6 +122,7 @@ type workState struct {
 	privacyDownloadArtifact          readyPrivacyDownloadArtifact
 	privacyDownloadCommitChecked     bool
 	privacyExportCancellationApplied bool
+	issuedSessionPositionSubject     identity.UserID
 }
 
 // newWork is private: only the sole coordinator may call it after verifying
@@ -336,6 +337,7 @@ func invalidateWork(w Work) {
 	w.state.featureCommitCommand = nil
 	w.state.featureApplyCommand = nil
 	w.state.featureCommitting = false
+	w.state.issuedSessionPositionSubject = ""
 	w.state.ssoOIDCExplicitLink = nil
 	w.state.passkeyRemoval = nil
 	w.state.emailVerification = nil

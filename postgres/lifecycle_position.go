@@ -67,9 +67,20 @@ func writeLifecyclePositions(w Work, events []StagedLifecycle) error {
 			subjectCounts[event.UserID]++
 		}
 	}
+	// An anonymous command's outbox event may have no user even though its
+	// native session insert belongs to a verified user. Count that effect
+	// exactly once, without changing counts already backed by actual events.
+	issuedSubject := w.state.issuedSessionPositionSubject
+	if issuedSubject != "" && subjectCounts[issuedSubject] == 0 {
+		subjectCounts[issuedSubject] = 1
+	}
 	for user, count := range subjectCounts {
-		if _, err := w.Exec(w.state.ctx, advanceLifecyclePositionSQL, string(binding.TenantID), string(user), count); err != nil {
+		updated, err := w.Exec(w.state.ctx, advanceLifecyclePositionSQL, string(binding.TenantID), string(user), count)
+		if err != nil {
 			return w.fail(w.state.ctx, err)
+		}
+		if user == issuedSubject && updated != 1 {
+			return w.fail(w.state.ctx, invalidLifecycle())
 		}
 	}
 	return nil
