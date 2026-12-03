@@ -144,7 +144,7 @@ func (r *Repository) writeIssuedSession(ctx context.Context, w kernel.Work, b id
 	if n != 1 {
 		return identity.ConflictError{}
 	}
-	return nil
+	return w.StageSessionIssuanceSubject(ctx, b, s.TenantID, s.UserID)
 }
 
 // This retained evidence complements the keyed journal; it never reconstructs

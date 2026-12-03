@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Attribute tracked session issuance to the selected user in the original
+  terminal checkpoint transaction. Preserve anonymous sign-in command,
+  audit and event scope.
+
 - Cancel supported exports using the original fresh password cookie and stored
   CSRF. Keyless retries recover existing cleanup without granting deletion.
 
