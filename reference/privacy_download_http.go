@@ -25,6 +25,9 @@ type PrivacyDownloadHTTPConfig struct {
 	MaximumDuration time.Duration
 	Issuer          *sessionpg.PrivacyDownloadIssuer
 	Downloader      *PortablePrivacyDownloader
+	// Status optionally adds the original-owner read to the same contribution.
+	// Nil leaves status unselected, even when downloads are enabled.
+	Status *sessionpg.PrivacyExportStatusReader
 }
 
 // NewPrivacyDownloadHTTPFeature composes exact, independently selectable issue
@@ -60,6 +63,15 @@ func NewPrivacyDownloadHTTPFeature(c PrivacyDownloadHTTPConfig) (identityhttp.Fe
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err
+	}
+	if c.Status != nil {
+		status, err := privacyExportStatusOperation(PrivacyExportStatusHTTPConfig{
+			Network: c.Network, Origin: c.Origin, Cookie: c.Cookie, Rate: c.Rate, MaximumDuration: c.MaximumDuration, Owner: c.Status,
+		})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, status)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: operations})
 }

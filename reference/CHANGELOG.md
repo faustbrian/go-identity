@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select owner-authenticated HTTPS export status on its own or alongside
+  issuance and download. Status remains disabled unless explicitly selected.
+
 - Explicitly compose the two HTTPS operations for already-ready privacy exports
   using native issue, secret rate admission and one-use verified JSON delivery.
 

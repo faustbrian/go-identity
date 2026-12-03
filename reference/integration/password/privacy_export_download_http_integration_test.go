@@ -27,7 +27,7 @@ import (
 // This exercises the real selected HTTPS router in process, with native
 // session, issuance, atomic rate, grant, journal and portable archive owners.
 // It does not claim socket/browser interoperability or full export-worker coverage.
-func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire string, plaintext []byte, digest [32]byte) {
+func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire string, plaintext []byte, digest [32]byte) {
 	t.Helper()
 	if len(plaintext) == 0 || !json.Valid(plaintext) || digest != sha256.Sum256(plaintext) || cookieWire == "" {
 		t.Fatal("HTTP download requires the exact original canonical plaintext and cookie")
@@ -98,6 +98,7 @@ func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *dat
 	if err != nil || document.Version() != "3.1.1" || len(document.Operations()) != 2 {
 		t.Fatal("compose native documented security router", err)
 	}
+	proveSelectedPrivacyExportHTTPStatus(t, ctx, policy, config, router, statusOwner, issueRequest, cookieWire, atomicCount)
 	const issuePath = "/v1/privacy-export/download-capability-issue"
 	const downloadPath = "/v1/privacy-export/download"
 	var metadata struct {

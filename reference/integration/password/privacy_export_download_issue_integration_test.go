@@ -97,6 +97,7 @@ func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *da
 	}
 	req := sessionpg.PrivacyDownloadIssueRequest{Source: session.GetRequest{TenantID: intent.Binding.TenantID, Credential: cookie}, CSRF: csrf,
 		Origin: cfg.Origin, ExportID: manifest.Record().ExportID, PublicationGeneration: 1}
+	statusOwner := proveNativePrivacyExportOwnerStatus(t, ctx, pool, cfg, req)
 	for _, variant := range []struct {
 		name   string
 		change func(*sessionpg.PrivacyDownloadIssueRequest)
@@ -228,7 +229,7 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2`, stri
 		}
 	})
 	proveNativePrivacyDownloadIssueAdmission(t, ctx, pool, owner, cfg, req, issued)
-	proveNativePrivacyDownloadConsumption(t, ctx, pool, owner, cfg, req, issued, manifest, ciphertext, source.Session.Token())
+	proveNativePrivacyDownloadConsumption(t, ctx, pool, owner, statusOwner, cfg, req, issued, manifest, ciphertext, source.Session.Token())
 	t.Run("revoked original cookie cannot rotate", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 			t.Fatal("revoke the original fixture session", err)
@@ -236,6 +237,10 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2`, stri
 		result, err := owner.Issue(ctx, req)
 		if err == nil || result.Proof != (capability.Proof{}) || result.Receipt.Outcome == identity.CommitOutcomeCommitted {
 			t.Fatal("revoked browser issued a replacement proof", err)
+		}
+		status, err := statusOwner.Status(ctx, sessionpg.PrivacyExportStatusRequest{Source: req.Source, Origin: req.Origin, ExportID: req.ExportID})
+		if !errors.Is(err, session.ErrUnauthenticated) || status.ExportID != "" || status.Version != 0 || status.Contributors != nil || status.ErasureOperation != nil {
+			t.Fatal("revoked original cookie read export status", err)
 		}
 	})
 }

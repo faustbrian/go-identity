@@ -21,6 +21,22 @@ published archives. It does not configure export workers, retention, or erasure.
 Do not treat an interrupted or ambiguous download as an unused grant. Obtain
 a new capability for a later download; replay never returns the archive.
 
+## Opt-in HTTPS status for the export owner
+
+Construct a native `PrivacyExportStatusReader` with the same primary archive
+configuration, fresh ordinary password-cookie profile and exact HTTPS origin.
+Select `NewPrivacyExportStatusHTTPFeature` for status alone, or set
+`PrivacyDownloadHTTPConfig.Status` to include it in the same contribution as
+the downloads. Omitting both selections leaves status off.
+
+GET `/v1/privacy-export/status?jobID=<jobID>` with the original session cookie
+returns the retained version, job state, optional object state, contributor
+receipts, and cleanup state. Use that version as `expectedVersion` when issuing
+a download grant.
+No CSRF token is needed for the read. An Origin header, if present, must match
+the configured HTTPS origin. Status never grants download authority or starts
+the export, cancellation or erasure worker.
+
 ## Opt-in deployment invalidation
 
 Select `StoreConfiguration.GlobalAuthorityAdvance` with the exact deployment
