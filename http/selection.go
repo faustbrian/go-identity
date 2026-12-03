@@ -472,9 +472,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.session.signout" || r.OperationID == "identity.password.change") && (r.CSRFOrigin.Mode == CSRFNone || r.CSRFOrigin.Mode == CSRFSessionState) {
 			csrfMatches = true
 		}
-		// Refresh rotates the original session and its stored synchronizer together.
-		// It has no bearer, Referer, or independently aged synchronizer profile.
-		if r.OperationID == "identity.session.refresh" {
+		// Refresh and browser label updates replace the original session's stored
+		// synchronizer with their versioned mutation. Neither wire profile accepts
+		// bearer, Referer or an independently aged synchronizer.
+		if r.OperationID == "identity.session.refresh" || r.OperationID == "identity.session.update" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Account switching, enrollment and slot rebind validate original

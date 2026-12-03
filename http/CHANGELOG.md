@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require the exact stored original-session synchronizer profile for selected
+  browser label updates; the canonical keyed POST and safe rate policy remain.
+
 - Register browser slot rebind as an unkeyed stored-CSRF operation, with
   fresh shared IP and authenticated-subject admission.
 
