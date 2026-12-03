@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage the native identity's ID, active status, and optional built-in name
+  at the tracked privacy cut, excluding raw image URLs and attributes.
+
 - Reopen exact encrypted staged privacy fragments under the current worker
   lease and original primary expiry, without renewing worker custody or
   publishing partial bytes.

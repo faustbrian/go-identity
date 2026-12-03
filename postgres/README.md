@@ -2445,6 +2445,13 @@ identifier values and verification metadata for that exact cut. Other kinds,
 retirement metadata, credentials and provider secrets never enter the fragment.
 These adapters do not enable an export or download route.
 
+`NewIdentityPrivacyExportContributor` selects the same staged profile for
+the native identity owner. It returns the original active identity ID and
+the optional built-in name. A missing profile does not make the subject
+not-applicable. Raw image URLs, which may contain query credentials, and
+attributes with no portable schema are excluded. The same tracked-writer
+requirement applies to identity and profile mutations.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.

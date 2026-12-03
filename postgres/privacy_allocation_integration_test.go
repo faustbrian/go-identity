@@ -302,10 +302,23 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		return snapshot, key
 	}
-	t.Run("actual staged identifier rows preserve scoped original values", func(t *testing.T) {
+	t.Run("actual staged identity and identifier rows preserve scoped original values", func(t *testing.T) {
 		reset()
 		const email = "owner@example.test"
 		const phone = "+15550001111"
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.user_profiles (tenant_id,user_id,name,image) VALUES
+ ($1,$1,'Original Profile','https://profile.example.test/icon?fixture=excluded'),
+ ('imported','01ARZ3NDEKTSV4RRFFQ69G5FAV','Other profile','')`, canonical); err != nil {
+			t.Fatal("seed scoped profile rows", err)
+		}
+		t.Cleanup(func() {
+			cleanup, done := context.WithTimeout(context.Background(), time.Second)
+			defer done()
+			if _, err := pool.Raw().Exec(cleanup, `DELETE FROM identity.user_profiles WHERE (tenant_id,user_id) IN
+ (($1,$1),('imported','01ARZ3NDEKTSV4RRFFQ69G5FAV'))`, canonical); err != nil {
+				t.Error("clean up fixture profiles", err)
+			}
+		})
 		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identifiers
  (tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version,verified_at)
  VALUES($1,$1,'email-fixture','email',$2,'',true,true,1,2,1,'2026-03-01 08:00:00+00'),
@@ -327,6 +340,9 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
 			switch projection.ContributorID {
+			case "identity":
+				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
+				participants = append(participants, NewIdentityPrivacyExportContributor())
 			case "identity/email":
 				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
 				participants = append(participants, NewEmailPrivacyExportContributor())
@@ -372,7 +388,9 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			defer done()
 			_, _ = pool.Raw().Exec(cleanup, `DELETE FROM identity.privacy_export_jobs WHERE export_id=$1`, string(receipt.Snapshot.ExportID))
 		})
-		// Later storage values differ; only the original encrypted cut is reopened.
+		// Change underlying fixture values without changing the user version to
+		// prove the worker reopens the encrypted cut, not current tables. A
+		// real profile write also advances the user version, denied below.
 		later, err := pool.Raw().Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -383,6 +401,9 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		}
 		if _, err := later.Exec(ctx, `UPDATE identity.identifiers SET canonical_value='new@example.test' WHERE tenant_id=$1 AND user_id=$1 AND identifier_id='email-fixture'`, canonical); err != nil {
 			t.Fatal("change identifier after captured cut", err)
+		}
+		if _, err := later.Exec(ctx, `UPDATE identity.user_profiles SET name='Later Profile' WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal("change profile after captured cut", err)
 		}
 		if _, err := later.Exec(ctx, `UPDATE identity.lifecycle_positions SET position=position+1 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
 			t.Fatal("advance fixture frontier", err)
@@ -407,6 +428,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			t.Fatal("claim original durable staged job", err)
 		}
 		for owner, expected := range map[string]string{
+			"identity":       `[{"id":"` + canonical + `","status":"active","name":"Original Profile"}]`,
 			"identity/email": `[{"identifier_id":"email-fixture","kind":"email","value":"owner@example.test","verified":true,"primary":true,"verified_at":"2026-03-01T08:00:00Z"}]`,
 			"identity/phone": `[{"identifier_id":"phone-fixture","kind":"phone","value":"+15550001111","verified":false,"primary":false}]`,
 		} {
@@ -426,7 +448,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		wrong := lease
 		wrong.value.Generation++
 		assertDenied(wrong, "identity/email", c.MaximumBytes)
-		assertDenied(lease, "identity", c.MaximumBytes) // Journal, never stage fallback.
+		assertDenied(lease, "authorization", c.MaximumBytes) // Journal, never stage fallback.
 		assertDenied(lease, "identity/email", 2)
 		expired := lease
 		if err := pool.Raw().QueryRow(ctx, `UPDATE identity.privacy_export_jobs SET worker_lease_until=requested_at+interval '1 microsecond'
@@ -434,6 +456,14 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			t.Fatal("expire fixture custody", err)
 		}
 		assertDenied(expired, "identity/email", c.MaximumBytes)
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=4 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
+			t.Fatal("advance original identity fence", err)
+		}
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.privacy_export_jobs SET worker_lease_until=$4
+ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), string(job.UserID), string(job.ExportID), lease.value.LeaseUntil); err != nil {
+			t.Fatal("restore live fixture lease to isolate identity version", err)
+		}
+		assertDenied(lease, "identity", c.MaximumBytes)
 	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`
