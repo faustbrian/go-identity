@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define keyed HTTP transfer redemption, with original metadata-only retries
+  and no additional use of the proof. Charge the shared secret IP budget
+  before either selected transfer operation reaches native authority.
+
 - Admit the active-session stored synchronizer for browser-local last-method
   clear. This does not select the route or change the read profiles.
 

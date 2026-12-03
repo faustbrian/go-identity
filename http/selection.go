@@ -477,6 +477,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Transfer generation checks the original stored synchronizer in the
+		// same native transaction that issues a proof. Redemption instead
+		// requires the exact target flow cookie and has no source synchronizer.
+		if r.OperationID == "identity.session.transfer-generate" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Browser-local last-method clear may use the current primary session's
 		// stored synchronizer, without a separate age bound or an origin-only
 		// fallback. Its read and middleware operations keep canonical policy.

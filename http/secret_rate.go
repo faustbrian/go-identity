@@ -209,6 +209,23 @@ func (l *KeyedSecretRateLimiter) AdmitInspectionIP(ctx context.Context, facts Ne
 	return l.admitSecretBuckets(ctx, facts, "", "", 0, correlation, true, false)
 }
 
+// AdmitSessionTransferIP charges the shared secret IP budget before any
+// session or proof authority lookup. No submitted retry key can make an
+// unauthenticated attempt free. The native transfer owner separately binds
+// and charges the verified command and subject inside the protected work.
+func (l *KeyedSecretRateLimiter) AdmitSessionTransferIP(ctx context.Context, facts NetworkFacts, operation string) (AuthRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] ||
+		(operation != "identity.session.transfer-generate" && operation != "identity.session.transfer-consume") {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return AuthRateResult{}, ErrRateUnavailable
+	}
+	correlation := l.digest("session-transfer-ip", l.config.Namespace, string(facts.TenantID()), operation, string(command))
+	return l.admitSecretBuckets(ctx, facts, "", "", 0, correlation, true, false)
+}
+
 // AdmitInspectionSubject atomically charges subject10/10m and original
 // challenge5/lifetime after the same attempt's successful AdmitInspectionIP.
 // The shared challenge-source metadata shape is reused, not rate.verify limits.

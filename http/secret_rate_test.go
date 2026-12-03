@@ -120,6 +120,29 @@ func TestKeyedSecretRateMapsFixedAtomicPolicyAndOriginalKey(t *testing.T) {
 	}
 }
 
+func TestSessionTransferIPAdmissionCountsEachIngressWithoutSubject(t *testing.T) {
+	l, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	commands := make(map[string]bool)
+	var sharedBucket string
+	for _, operation := range []string{"identity.session.transfer-generate", "identity.session.transfer-consume", "identity.session.transfer-consume"} {
+		out, err := l.AdmitSessionTransferIP(t.Context(), facts, operation)
+		debit := backend.last
+		if err != nil || !out.Allowed || len(debit.Requests) != 1 || debit.CommandID == "" || commands[debit.CommandID] {
+			t.Fatal("an unauthenticated ingress did not receive a fresh, IP-only debit", err)
+		}
+		commands[debit.CommandID] = true
+		bucket := debit.Requests[0]
+		if bucket.Policy.Capacity() != 10 || bucket.Policy.Period() != 10*time.Minute || bucket.Policy.Consistency() != ratelimit.ConsistencyStrong || bucket.Policy.FailureMode() != ratelimit.FailClosed || sharedBucket != "" && sharedBucket != bucket.Key.String() {
+			t.Fatal("transfer bypassed the canonical shared secret IP budget")
+		}
+		sharedBucket = bucket.Key.String()
+	}
+	if _, err := l.AdmitSessionTransferIP(t.Context(), facts, "identity.password.change"); !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != 3 {
+		t.Fatal("a non-transfer command selected the transfer-only ingress")
+	}
+}
+
 func TestPasskeyRemovalRepeatProfileRetainsOriginalKeyRateCustody(t *testing.T) {
 	l, b := secretLimiter(t)
 	r := secretRequest(t)
