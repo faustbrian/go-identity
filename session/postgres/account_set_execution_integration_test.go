@@ -169,10 +169,15 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 				}
 			}
 			for attempt := 0; attempt < 2; attempt++ {
+				started := restart.config.Execution.Clock.Now()
 				out, err := restart.ReadMemberCustody(ctx, browser, wantSpec.SessionID, input)
+				finished := restart.config.Execution.Clock.Now()
 				if err != nil || wantSlot == 0 || out.Slot != wantSlot || !reflect.DeepEqual(out.Session, want) ||
 					!equalAccountSets(out.Set, added.Set) || !out.ExpiresAt.Equal(got.ExpiresAt) {
 					t.Fatal("read recovery replaced an original mapping, session or absolute deadline", err)
+				}
+				if !out.AdmissionExpiresAt.After(started) || out.AdmissionExpiresAt.After(finished.Add(20*time.Second)) {
+					t.Fatal("read recovery dropped or renewed the original primary acceptance window")
 				}
 			}
 		}

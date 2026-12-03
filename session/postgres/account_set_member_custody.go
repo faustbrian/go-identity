@@ -11,12 +11,14 @@ import (
 // AccountSetMemberCustody is credential-free metadata for one original
 // browser member's retained slot. Session is the original primary record, not
 // a reusable admission or authentication grant. ExpiresAt is the container's
-// unchanged absolute expiry, not a new lifetime for either the set or member.
+// unchanged absolute expiry. AdmissionExpiresAt is the original primary
+// read's exclusive acceptance deadline, not a new lifetime for either owner.
 type AccountSetMemberCustody struct {
-	Set       session.SessionSet
-	Session   session.Session
-	Slot      uint8
-	ExpiresAt time.Time
+	Set                session.SessionSet
+	Session            session.Session
+	Slot               uint8
+	ExpiresAt          time.Time
+	AdmissionExpiresAt time.Time
 }
 
 func (AccountSetMemberCustody) Format(f fmt.State, _ rune) {
@@ -82,5 +84,6 @@ func (e *AccountSetExecutor) ReadMemberCustody(ctx context.Context, browser Acco
 	if !now.Before(expiresAt) || originalAdmission.Admission.ValidateAt(now) != nil {
 		return AccountSetMemberCustody{}, session.ErrSessionSetForbidden
 	}
-	return AccountSetMemberCustody{Set: set, Session: originalAdmission.Admission.Session, Slot: slot, ExpiresAt: expiresAt}, nil
+	return AccountSetMemberCustody{Set: set, Session: originalAdmission.Admission.Session, Slot: slot,
+		ExpiresAt: expiresAt, AdmissionExpiresAt: originalAdmission.Admission.ValidUntil()}, nil
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the original primary admission deadline in the account slot
+  custody read, so later transport work cannot renew that authority window.
+
 - Find an enrolled browser's original immutable slot through fresh primary
   container, ordinary-session and stored synchronizer custody. A historical
   enrollment receipt cannot stand in for those credentials.
