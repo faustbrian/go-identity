@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Store and reopen exact encrypted export objects in a private local root.
+  The store does not overwrite existing bytes or turn an uncertain sync into
+  a successful acknowledgement. Object custody grants no download authority.
+
 - Add private streaming privacy archive encryption and verification with a
   fresh file key wrapped by the configured envelope service. This does not
   install object storage or enable an export or download route.
