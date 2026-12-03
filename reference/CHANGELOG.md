@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add private removal and durable absence checks for the exact local staging
+  and archive names. Lost sync acknowledgement remains uncertain. This
+  collaborator does not authorize or start erasure.
+
 - Store and reopen exact encrypted export objects in a private local root.
   The store does not overwrite existing bytes or turn an uncertain sync into
   a successful acknowledgement. Object custody grants no download authority.
