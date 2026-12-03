@@ -38,7 +38,7 @@ func provePrivacyObjectSeal(t *testing.T, ctx context.Context, pool *database.Po
 		t.Fatal("seal fixture lost its live reservation window")
 	}
 	spec.ObjectReferenceDigest = reserved.ObjectReferenceDigest
-	spec.CreatedAtMicroseconds = now.UnixMicro()
+	spec.CreatedAtMicroseconds = reserved.ReservedAt.UnixMicro()
 	spec.ExpiresAtMicroseconds = spec.CreatedAtMicroseconds + receipt.ArtifactTTL.Microseconds()
 	manifest, err := key.SealExportManifestV1(receipt, spec)
 	if err != nil {
@@ -163,9 +163,23 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 		})
 	}
 
+	rendered := PrivacyExportWorkerRenderedArtifact{
+		Archive:   identity.PrivacyExportPortableArchiveV1{ByteLength: spec.ArchiveByteLength, Digest: spec.ArchiveDigest},
+		Fragments: spec.Fragments, EncryptionKeyVersion: spec.EncryptionKeyVersion,
+	}
+	t.Run("derived seal rejects a changed retained contributor", func(t *testing.T) {
+		wrong := rendered
+		wrong.Fragments = append([]identity.PrivacyExportFragmentV1(nil), rendered.Fragments...)
+		wrong.Fragments[0].ObservedCheckpoint.Position++
+		out, err := store.SealRenderedObject(ctx, lease, reservation, wrong, ciphertext)
+		if _, ok := out.Record(); err == nil || ok {
+			t.Fatal("derived seal accepted a different observed checkpoint")
+		}
+		assertUnchanged(t)
+	})
 	started := time.Now()
-	sealed, err := store.SealObject(ctx, lease, reservation, manifest, ciphertext)
-	t.Logf("first native SealObject elapsed=%s, including committed primary transaction; built manifest and trusted writer receipt already supplied", time.Since(started))
+	sealed, err := store.SealRenderedObject(ctx, lease, reservation, rendered, ciphertext)
+	t.Logf("first native SealRenderedObject elapsed=%s, including committed primary transaction and retained manifest derivation", time.Since(started))
 	if err != nil {
 		t.Fatal("seal exact retained archive under original live admission", err)
 	}
@@ -206,6 +220,14 @@ FROM identity.privacy_export_objects WHERE tenant_id=$1 AND user_id=$2 AND expor
 		t.Fatal("object seal published or terminalized the job", err)
 	}
 	objectBefore, workerBefore, countBefore = readCustody(t)
+	t.Run("derived exact retry retains original committed seal", func(t *testing.T) {
+		retry, err := store.SealRenderedObject(ctx, lease, reservation, rendered, ciphertext)
+		recorded, ok := retry.Record()
+		if err != nil || !ok || recorded.ManifestDigest != sealedRecord.ManifestDigest || !recorded.SealedAt.Equal(sealedRecord.SealedAt) || recorded.Ciphertext != ciphertext {
+			t.Fatal("derived exact retry changed the original seal or time", err)
+		}
+		assertUnchanged(t)
+	})
 	t.Run("exact seal retry retains original sealed time", func(t *testing.T) {
 		for sample := range 3 {
 			started := time.Now()

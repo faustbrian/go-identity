@@ -27,6 +27,24 @@ type PrivacyExportWorkerCiphertextReceipt struct {
 	Digest     [32]byte
 }
 
+// PrivacyExportWorkerRenderedArtifact is the trusted renderer's completed
+// portable archive metadata and exact ordered fragment receipts. The worker
+// supplies the wrapping key version, not the original admission or expiry.
+// Do not mutate Fragments during sealing. It contains no archive bytes.
+type PrivacyExportWorkerRenderedArtifact struct {
+	Archive              identity.PrivacyExportPortableArchiveV1
+	Fragments            []identity.PrivacyExportFragmentV1
+	EncryptionKeyVersion uint32
+}
+
+func (PrivacyExportWorkerRenderedArtifact) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("[REDACTED privacy export rendered artifact]"))
+}
+
+func (PrivacyExportWorkerRenderedArtifact) MarshalJSON() ([]byte, error) {
+	return nil, invalidPrivacyWorkerInput()
+}
+
 // PrivacyExportWorkerObjectSeal is an opaque committed seal. The zero value
 // is invalid; even a valid seal is not current publication authority.
 type PrivacyExportWorkerObjectSeal struct {
@@ -69,10 +87,28 @@ func (PrivacyExportWorkerObjectSealRecord) MarshalJSON() ([]byte, error) {
 // Same-object exact retries preserve the original seal. No provider I/O or
 // job-ready transition occurs, and invalid or uncertain custody is withheld.
 func (s *PrivacyExportWorkerStore) SealObject(ctx context.Context, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation, manifest identity.PrivacyExportSealedManifestV1, ciphertext PrivacyExportWorkerCiphertextReceipt) (PrivacyExportWorkerObjectSeal, error) {
+	if !manifest.Valid() {
+		return PrivacyExportWorkerObjectSeal{}, invalidPrivacyWorkerInput()
+	}
+	return s.sealObject(ctx, lease, reservation, ciphertext, manifest, nil)
+}
+
+// SealRenderedObject authenticates the trusted writer's completed artifact
+// against the original retained admission. It derives the manifest and
+// exclusive expiry from the primary reservation time and admitted lifetime,
+// so an exact retry cannot extend the lifetime or replace the seal. As with
+// SealObject, the writer must first durably install the exact ciphertext.
+// This operation does not perform storage I/O or publish the job.
+func (s *PrivacyExportWorkerStore) SealRenderedObject(ctx context.Context, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation, rendered PrivacyExportWorkerRenderedArtifact, ciphertext PrivacyExportWorkerCiphertextReceipt) (PrivacyExportWorkerObjectSeal, error) {
+	return s.sealObject(ctx, lease, reservation, ciphertext, identity.PrivacyExportSealedManifestV1{}, &rendered)
+}
+
+func (s *PrivacyExportWorkerStore) sealObject(ctx context.Context, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation,
+	ciphertext PrivacyExportWorkerCiphertextReceipt, manifest identity.PrivacyExportSealedManifestV1, rendered *PrivacyExportWorkerRenderedArtifact) (PrivacyExportWorkerObjectSeal, error) {
 	var zero PrivacyExportWorkerObjectSeal
 	supplied, ok := lease.Record()
 	reserved, hasReservation := reservation.Record()
-	if s == nil || s.pool == nil || ctx == nil || !ok || !hasReservation || !manifest.Valid() || !supplied.Snapshot.Valid() ||
+	if s == nil || s.pool == nil || ctx == nil || !ok || !hasReservation || !supplied.Snapshot.Valid() ||
 		!validPrivacyWorkerClaim(supplied.Job, supplied.ClaimID) || reserved.Job != supplied.Job || reserved.Generation != supplied.Generation ||
 		reserved.ObjectReferenceDigest != sha256.Sum256([]byte(reserved.ObjectID)) || !postgresExactTime(reserved.ReservedAt) {
 		return zero, invalidPrivacyWorkerInput()
@@ -97,6 +133,18 @@ func (s *PrivacyExportWorkerStore) SealObject(ctx context.Context, lease Privacy
 	}
 	if !matchesPrivacyWorkerLease(stored, supplied) {
 		return zero, identity.ConflictError{}
+	}
+	if rendered != nil {
+		created := reserved.ReservedAt.UnixMicro()
+		manifest, err = stored.evidenceKey.SealExportManifestV1(stored.admission, identity.PrivacyExportSealedManifestSpecV1{
+			Fragments: rendered.Fragments, ArchiveDigest: rendered.Archive.Digest, ArchiveByteLength: rendered.Archive.ByteLength,
+			EncryptionEnvelopeVersion: 1, EncryptionKeyVersion: rendered.EncryptionKeyVersion,
+			ObjectReferenceDigest: reserved.ObjectReferenceDigest, CreatedAtMicroseconds: created,
+			ExpiresAtMicroseconds: created + stored.admission.ArtifactTTL.Microseconds(),
+		})
+		if err != nil {
+			return zero, err
+		}
 	}
 	proof := manifest.Record()
 	if err := validatePrivacyWorkerSeal(stored, reserved, proof, ciphertext); err != nil {

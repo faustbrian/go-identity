@@ -2464,6 +2464,13 @@ admission. If a commit acknowledgement is lost, retry the same manifest and
 receipt; neither can replace an existing seal. `sealed` is still private and
 does not make the job ready. Existing `staging` rows need no backfill.
 
+Workers with the complete verified portable archive can instead call
+`SealRenderedObject` after durably installing the exact ciphertext. It uses
+the retained primary admission and the reservation's creation time to derive
+the authenticated manifest and exclusive lifetime. An exact retry neither
+requires the original admission receipt from the worker nor extends expiry.
+`SealObject` still accepts the existing separately authenticated manifest.
+
 After both `PrivacyExportObjectPublicationMigrationSource` versions are
 installed, the trusted worker can pass the exact lease and committed seal to
 `PublishObject`. It locks the primary identity and job, reauthenticates the

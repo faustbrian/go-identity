@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Derive the archive manifest from the exact retained admission and original
+  reservation when sealing a rendered export. The worker no longer needs to
+  carry the original admission receipt or calculate expiry across a restart.
+
 - Recover exact scheduled erasure for both abandoned staging reservations and
   sealed archives. Retain the original generation, snapshot and claim before
   contacting trusted storage; a lost acknowledgement is not proof of erasure.
