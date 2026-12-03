@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore a lost original slot cookie through fresh primary possession and
+  stored CSRF, without replaying enrollment or renewing either deadline.
+
 - Enroll an original browser session into an opted-in account set over HTTPS.
   Only fresh committed enrollment delivers its assigned original slot cookie;
   same-key command replay returns metadata only.

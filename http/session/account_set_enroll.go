@@ -80,12 +80,6 @@ type accountSetEnrollAttempt struct {
 	caller  uint8
 }
 
-type accountSetEnrollDeliveryKey struct{}
-type accountSetEnrollDelivery struct {
-	check  readDelivery
-	cookie string
-}
-
 // NewAccountSetEnrollmentOperation adds an original session to its browser
 // container without minting another session. Only an acknowledged fresh
 // commit projects that original into its native-assigned cookie slot.
@@ -142,19 +136,7 @@ func NewAccountSetEnrollmentOperation(c AccountSetEnrollmentConfig) (identityhtt
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		delivery := &accountSetEnrollDelivery{}
-		if r != nil {
-			r = r.WithContext(context.WithValue(r.Context(), accountSetEnrollDeliveryKey{}, delivery))
-		}
-		serveSessionCookiesChecked(pipeline, w, r, func() []string {
-			if !delivery.check.committed || delivery.check.refused || delivery.check.status != http.StatusOK {
-				return nil
-			}
-			return []string{delivery.cookie}
-		}, &delivery.check)
-	})
-	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/session", OperationID: accountSetEnrollOperation, Handler: h,
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/session", OperationID: accountSetEnrollOperation, Handler: protectAccountSetSlotDelivery(pipeline),
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
 	if err == nil {
 		op.Wire = accountSetEnrollmentWire(cookie.Name)
@@ -334,7 +316,7 @@ func sendAccountSetEnrollment(w http.ResponseWriter, ctx context.Context, now fu
 			break
 		}
 	}
-	delivery, ok := ctx.Value(accountSetEnrollDeliveryKey{}).(*accountSetEnrollDelivery)
+	delivery, ok := ctx.Value(accountSetSlotDeliveryKey{}).(*accountSetSlotDelivery)
 	at := now()
 	if !ok || slot == 0 || !accountSetCurrent(at, out.ExpiresAt) || ctx.Err() != nil {
 		unavailable()

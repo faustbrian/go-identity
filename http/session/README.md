@@ -18,6 +18,15 @@ command ID and outcome; discard neither the original cookie nor synchronizer
 on a timeout or unknown outcome. Enroll the current ordinary session before
 another sign-in can replace that ordinary cookie.
 
+Select `NewAccountSetRebindOperation` separately to restore a lost slot cookie.
+Only the sealed marker, the still-held ordinary original cookie and its matching
+`X-CSRF-Token` can recover that original's slot. Send `sessionID` to
+`POST /v1/session/container/rebind`; a request key or enrollment receipt
+is not accepted as authentication. The response returns only `containerID`,
+`sessionID`, `setVersion`, and `cookieSlot`; any cookie uses the same original
+bearer and lifetime. Rebind does not change selection or membership and cannot
+recover an ordinary cookie that is no longer held.
+
 ## Pending account-set browser custody
 
 `NewPreAuthFeatureWithAccountSet` opts the named `password` method at the

@@ -1,11 +1,33 @@
 package sessionhttp
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/faustbrian/go-identity/session"
 )
+
+type accountSetSlotDeliveryKey struct{}
+type accountSetSlotDelivery struct {
+	check  readDelivery
+	cookie string
+}
+
+func protectAccountSetSlotDelivery(pipeline http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		delivery := &accountSetSlotDelivery{}
+		if r != nil {
+			r = r.WithContext(context.WithValue(r.Context(), accountSetSlotDeliveryKey{}, delivery))
+		}
+		serveSessionCookiesChecked(pipeline, w, r, func() []string {
+			if !delivery.check.committed || delivery.check.refused || delivery.check.status != http.StatusOK {
+				return nil
+			}
+			return []string{delivery.cookie}
+		}, &delivery.check)
+	})
+}
 
 // The caller must freshly admit this exact request-presented original bearer
 // and its authoritative record before projecting enrollment custody. This does
