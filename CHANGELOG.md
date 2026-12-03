@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the native archive erasure consumer and exact original operation
+  custody. Distinguish an unsealed staging reservation from a verified seal;
+  a pending or unknown result does not attest physical erasure.
+
 - Render portable privacy JSON directly from the original contributor readers.
   Merge bounded rows in section order and deny archive evidence if any retained
   source is missing, reordered or different.
