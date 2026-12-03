@@ -2438,6 +2438,15 @@ only. It rejects expired custody, changed authority, journal cuts, and
 oversized or invalid bytes. The processor must discard all private output on
 any error. The read does not renew the lease or expose a download.
 
+For a journal cut, call `PrivacyExportWorkerStore.ReadJournal` with the
+deployment's immutable contributor registry and the original contributor ID.
+The registered `PrivacyExportJournalContributor` borrows the same primary
+transaction and exclusive lease deadline. It must reproduce the observed
+historical position, never consult mutable current data as a fallback, and
+explicitly distinguish proved absence from failure. The worker verifies scope,
+position, classification and privately staged length and digest. Its caller
+must discard output on error; the read does not publish or grant downloads.
+
 After the optional `PrivacyExportObjectMigrationSource` is installed,
 `ReserveObject` records the original private opaque reference under the exact
 live lease before sending storage I/O. The first object ID owns that worker

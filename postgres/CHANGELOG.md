@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reproduce an exact historical privacy-export cut through its registered
+  journal owner under the original primary lease. Bound private output and
+  reject changed authority or unproved absence without granting publication.
+
 - Expose the exact leased staged-fragment read to trusted export processors.
   Retain older wrapping keys across rotation and stage privately; reading does
   not extend the worker lease or make an archive downloadable.

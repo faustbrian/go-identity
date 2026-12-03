@@ -344,6 +344,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		})
 		seedPrivacyOAuthPortableAccountFixture(t, ctx, pool, canonical)
 		c := request()
+		journalProbe := &privacyWorkerJournalProbe{}
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
 			switch projection.ContributorID {
@@ -359,6 +360,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			case "identity/oauth":
 				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
 				participants = append(participants, NewOAuthAccountPrivacyExportContributor())
+			case "authorization":
+				participants = append(participants, journalProbe)
 			default:
 				participants = append(participants, &privacyCutProbe{owner: projection.ContributorID, position: 1})
 			}
@@ -450,6 +453,7 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		leased, _ := lease.Record()
 		wantStatus.Status, wantStatus.Version = identity.PrivacyExportRunning, leased.Generation
 		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
+		provePrivacyWorkerJournal(t, ctx, store, lease, registry, journalProbe)
 		reservation := provePrivacyObjectReservation(t, ctx, pool, store, lease)
 		wantStatus.ObjectState = "staging"
 		checkNativePrivacyExportStatus(t, ctx, store, job, wantStatus)
@@ -520,6 +524,11 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			t.Fatal("restore live fixture lease to isolate identity version", err)
 		}
 		assertDenied(lease, "identity", c.MaximumBytes)
+		beforeJournal := journalProbe.reads
+		var staleJournal bytes.Buffer
+		if fragment, err := store.ReadJournal(ctx, lease, registry, "authorization", c.MaximumBytes, &staleJournal); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || staleJournal.Len() != 0 || journalProbe.reads != beforeJournal {
+			t.Fatal("changed primary identity invoked a journal contributor or released fragment evidence", err)
+		}
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=3 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
 			t.Fatal("restore fixture identity fence before publication", err)
 		}

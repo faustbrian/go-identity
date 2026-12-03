@@ -90,14 +90,18 @@ func readStagedPrivacyExportFragment(ctx context.Context, q privacyFragmentReade
 	if rows.Err() != nil || ctx.Err() != nil {
 		return zero, privacyFragmentReadFailure(ctx)
 	}
+	return privacyWorkerFragmentMetadata(record, binding, header), nil
+}
+
+func privacyWorkerFragmentMetadata(record identity.PrivacyExportSnapshotRecordV1, binding identity.PrivacyExportContributorBindingV1, header privacyFragmentHeader) identity.PrivacyExportFragmentV1 {
 	return identity.PrivacyExportFragmentV1{
 		ExportID: record.ExportID, TenantID: record.TenantID, SubjectID: record.SubjectID, CommandID: record.CommandID,
 		PrivacyEpoch: record.PrivacyEpoch, EvidenceKeyVersion: record.EvidenceKeyVersion, SnapshotDigest: record.Digest,
-		ContributorID: owner, ContractMajor: binding.ContractMajor, ContractMinor: binding.ContractMinor,
+		ContributorID: binding.ContributorID, ContractMajor: binding.ContractMajor, ContractMinor: binding.ContractMinor,
 		ProjectionID: binding.ProjectionID, ScopeKeyDigest: binding.ScopeKeyDigest,
 		RequestedCheckpoint: binding.Checkpoint, ObservedCheckpoint: binding.Checkpoint, SchemaMajor: 1,
 		Classification: header.Classification, ContentLength: header.Length, ContentDigest: header.Digest,
-	}, nil
+	}
 }
 
 func decodePrivacyFragmentHeader(encoded []byte, maximumBytes uint64) (privacyFragmentHeader, bool) {

@@ -97,23 +97,23 @@ func TestPrivacyWorkerFragmentRequiresExactRetainedLeaseAndStagedOwner(t *testin
 		t.Run(name, func(t *testing.T) {
 			current, supplied := stored, original
 			change(&current, &supplied)
-			if limit, err := privacyWorkerFragmentLimit(current, supplied, "identity/email", 80); err == nil || limit != 0 {
+			if limit, err := privacyWorkerFragmentLimit(current, supplied, "identity/email", identity.PrivacyExportStagedSubjectV1, 80); err == nil || limit != 0 {
 				t.Fatal("noncurrent lease admitted staged bytes", err)
 			}
 		})
 	}
 	for _, owner := range []string{"identity/password", "unknown", ""} {
-		if limit, err := privacyWorkerFragmentLimit(stored, original, owner, 80); err == nil || limit != 0 {
+		if limit, err := privacyWorkerFragmentLimit(stored, original, owner, identity.PrivacyExportStagedSubjectV1, 80); err == nil || limit != 0 {
 			t.Fatal("non-staged contributor admitted", err)
 		}
 	}
 	for _, maximum := range []uint64{0, 1<<30 + 1} {
-		if limit, err := privacyWorkerFragmentLimit(stored, original, "identity/email", maximum); err == nil || limit != 0 {
+		if limit, err := privacyWorkerFragmentLimit(stored, original, "identity/email", identity.PrivacyExportStagedSubjectV1, maximum); err == nil || limit != 0 {
 			t.Fatal("invalid caller budget admitted", err)
 		}
 	}
 	for _, maximum := range []uint64{1, 80, 100, 101, 1 << 30} {
-		limit, err := privacyWorkerFragmentLimit(stored, original, "identity/email", maximum)
+		limit, err := privacyWorkerFragmentLimit(stored, original, "identity/email", identity.PrivacyExportStagedSubjectV1, maximum)
 		if err != nil || limit != min(maximum, original.MaximumBytes) {
 			t.Fatal("caller or retained admission limit was enlarged", err)
 		}
@@ -145,5 +145,20 @@ func TestPrivacyWorkerFragmentDeadlineAccountsForPrimaryReadLatency(t *testing.T
 		if _, err := privacyWorkerFragmentReadDeadline(record, now, started); err == nil {
 			t.Fatal("exclusive expiry or pre-admission primary time admitted")
 		}
+	}
+}
+
+// Uninitialized or deserialized handles must not select authority, run a
+// query, or copy any bytes into a processor's sink.
+func TestPrivacyJournalWorkZeroDeniesEveryEffect(t *testing.T) {
+	var zero PrivacyExportJournalWork
+	if snapshot, maximum, err := zero.Scope(nil); err == nil || snapshot.Valid() || maximum != 0 {
+		t.Fatal("zero journal work selected a scope")
+	}
+	if rows, err := zero.Query(t.Context(), nil, "SELECT 1"); err == nil || rows != nil {
+		t.Fatal("zero journal work opened a query")
+	}
+	if err := zero.Stage(t.Context(), nil, []byte("fixture")); err == nil {
+		t.Fatal("zero journal work accepted content")
 	}
 }

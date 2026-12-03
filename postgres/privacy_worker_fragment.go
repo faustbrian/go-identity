@@ -73,17 +73,32 @@ func (r *PrivacyExportWorkerFragmentReader) ReadStaged(ctx context.Context, leas
 // error, including errors after the final chunk. Success is not publication or
 // download authority and does not renew or otherwise change the lease.
 func (s *PrivacyExportWorkerStore) readStagedFragment(ctx context.Context, lease PrivacyExportWorkerLease, owner string, cipher *privacyExportFragmentCipher, maximumBytes uint64, sink io.Writer) (identity.PrivacyExportFragmentV1, error) {
+	if cipher == nil || cipher.crypto == nil || sink == nil {
+		return identity.PrivacyExportFragmentV1{}, invalidPrivacyWorkerInput()
+	}
+	return s.readLeasedFragment(ctx, lease, owner, identity.PrivacyExportStagedSubjectV1, maximumBytes,
+		func(ctx context.Context, tx pgx.Tx, snapshot identity.PrivacyExportSnapshotV1, limit uint64) (identity.PrivacyExportFragmentV1, error) {
+			return readStagedPrivacyExportFragment(ctx, tx, snapshot, owner, cipher, limit, sink)
+		})
+}
+
+type readPrivacyWorkerFragment func(context.Context, pgx.Tx, identity.PrivacyExportSnapshotV1, uint64) (identity.PrivacyExportFragmentV1, error)
+
+// readLeasedFragment owns the authority, lifetime and transaction shared by
+// staged and journal reproduction. The inner read receives only the original
+// primary snapshot and the point-in-time lease's remaining budget.
+func (s *PrivacyExportWorkerStore) readLeasedFragment(ctx context.Context, lease PrivacyExportWorkerLease, owner string, projection identity.PrivacyExportProjectionV1, maximumBytes uint64, read readPrivacyWorkerFragment) (identity.PrivacyExportFragmentV1, error) {
 	var zero identity.PrivacyExportFragmentV1
 	record, valid := lease.Record()
 	if s == nil || s.pool == nil || s.pool.Raw() == nil || ctx == nil || !valid ||
 		!validPrivacyWorkerClaim(record.Job, record.ClaimID) || !record.Snapshot.Valid() ||
-		maximumBytes == 0 || maximumBytes > 1<<30 || cipher == nil || cipher.crypto == nil || sink == nil {
+		maximumBytes == 0 || maximumBytes > 1<<30 {
 		return zero, invalidPrivacyWorkerInput()
 	}
 	// This preliminary projection check grants no authority; the primary
 	// read-back must still authenticate the original admission and exact lease.
 	binding, selected := record.Snapshot.Contributor(owner)
-	if !selected || binding.ProjectionID != identity.PrivacyExportStagedSubjectV1 {
+	if !selected || binding.ProjectionID != projection {
 		return zero, identity.ErrInvalidPrivacyExportFragment
 	}
 	bounded, cancel := context.WithTimeout(ctx, s.config.MaximumDuration)
@@ -101,7 +116,7 @@ func (s *PrivacyExportWorkerStore) readStagedFragment(ctx context.Context, lease
 	if err != nil {
 		return zero, err
 	}
-	limit, err := privacyWorkerFragmentLimit(stored, record, owner, maximumBytes)
+	limit, err := privacyWorkerFragmentLimit(stored, record, owner, projection, maximumBytes)
 	if err != nil {
 		return zero, err
 	}
@@ -119,7 +134,7 @@ func (s *PrivacyExportWorkerStore) readStagedFragment(ctx context.Context, lease
 	}
 	reading, stop := context.WithDeadline(bounded, deadline)
 	defer stop()
-	fragment, err := readStagedPrivacyExportFragment(reading, tx, stored.record.Snapshot, owner, cipher, limit, sink)
+	fragment, err := read(reading, tx, stored.record.Snapshot, limit)
 	if err != nil {
 		return zero, err
 	}
@@ -145,7 +160,7 @@ func (s *PrivacyExportWorkerStore) readStagedFragment(ctx context.Context, lease
 // privacyWorkerFragmentLimit compares the immutable captured lease with the
 // primary read-back. The authenticated snapshot digest covers its entire
 // identity, epoch, original command and contributor vector, not just the job ID.
-func privacyWorkerFragmentLimit(stored privacyWorkerJob, supplied PrivacyExportWorkerLeaseRecord, owner string, maximumBytes uint64) (uint64, error) {
+func privacyWorkerFragmentLimit(stored privacyWorkerJob, supplied PrivacyExportWorkerLeaseRecord, owner string, projection identity.PrivacyExportProjectionV1, maximumBytes uint64) (uint64, error) {
 	if maximumBytes == 0 || maximumBytes > 1<<30 || !supplied.Snapshot.Valid() {
 		return 0, invalidPrivacyWorkerInput()
 	}
@@ -157,7 +172,7 @@ func privacyWorkerFragmentLimit(stored privacyWorkerJob, supplied PrivacyExportW
 		return 0, identity.UnavailableError{}
 	}
 	binding, selected := record.Snapshot.Contributor(owner)
-	if !selected || binding.ProjectionID != identity.PrivacyExportStagedSubjectV1 {
+	if !selected || binding.ProjectionID != projection {
 		return 0, identity.ErrInvalidPrivacyExportFragment
 	}
 	return min(maximumBytes, record.MaximumBytes), nil
