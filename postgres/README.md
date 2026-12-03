@@ -2462,6 +2462,14 @@ instead retains an erasure request or an encrypted legal hold. Recover an
 unknown acknowledgement with the same lease and seal. This result is private
 metadata, not a download capability or proof of physical erasure.
 
+`PrivacyExportDownloadIssuanceOperation` opts into the closed native issuance
+plan. It requires the exact session participant and one protected audit; it
+does not advance the publication generation or emit a lifecycle event. During
+original admission, apply and final commit, the participant selects the same
+authenticated ready archive through `Work.RequireReadyPrivacyDownload`. The
+participant still owns fresh session, policy and signed-claim checks. This
+Work does not disclose object custody, issue a grant on its own or serve a download.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain

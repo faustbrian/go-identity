@@ -146,13 +146,17 @@ func (s *PrivacyExportWorkerStore) SealObject(ctx context.Context, lease Privacy
 }
 
 func validatePrivacyWorkerSeal(job privacyWorkerJob, reservation PrivacyExportWorkerObjectReservationRecord, manifest identity.PrivacyExportSealedManifestRecordV1, ciphertext PrivacyExportWorkerCiphertextReceipt) error {
+	_, err := authenticatePrivacyWorkerSeal(job, reservation, manifest, ciphertext)
+	return err
+}
+
+func authenticatePrivacyWorkerSeal(job privacyWorkerJob, reservation PrivacyExportWorkerObjectReservationRecord, manifest identity.PrivacyExportSealedManifestRecordV1, ciphertext PrivacyExportWorkerCiphertextReceipt) (identity.PrivacyExportSealedManifestV1, error) {
 	if manifest.ObjectReferenceDigest != reservation.ObjectReferenceDigest || manifest.CreatedAtMicroseconds < reservation.ReservedAt.UnixMicro() ||
 		ciphertext.Digest == ([32]byte{}) || ciphertext.Digest == sha256.Sum256(nil) || ciphertext.ByteLength <= manifest.ArchiveByteLength ||
 		ciphertext.ByteLength > job.admission.MaximumBytes {
-		return invalidPrivacyWorkerInput()
+		return identity.PrivacyExportSealedManifestV1{}, invalidPrivacyWorkerInput()
 	}
-	_, err := job.evidenceKey.VerifyExportManifestV1(job.admission, manifest)
-	return err
+	return job.evidenceKey.VerifyExportManifestV1(job.admission, manifest)
 }
 
 func privacyWorkerSealDeadline(lease PrivacyExportWorkerLeaseRecord, manifest identity.PrivacyExportSealedManifestRecordV1, now, started time.Time) (time.Time, error) {

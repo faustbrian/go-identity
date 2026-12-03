@@ -162,6 +162,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	}
 	result := CommandPlan{Contributors: descriptors, Audits: append([]AuditPlan(nil), p.audits...), Digest: p.digest, CaptchaReplayReservation: p.captchaReplay, SignupAcceptance: p.signupAcceptance}
 	result.SignupCaptchaRequired = p.signupCaptchaRequired
+	result.PrivacyExportDownloadGeneration = p.privacyDownloadGeneration
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
@@ -372,6 +373,8 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		} else if w.state.directoryUserImport != nil && w.state.directoryUserImport.expectedVersion != 0 && w.state.lifecycle == nil {
 			// A mapping update does not manufacture a local lifecycle version.
 			before, after = w.state.directoryUserImport.expectedVersion, w.state.directoryUserImport.user.Version
+		} else if privacyDownloadIssuanceSelected(plan.feature) && w.state.lifecycle == nil {
+			before, after = plan.privacyDownloadGeneration, plan.privacyDownloadGeneration
 		} else if !breakGlassAuditOnlySelected(plan.feature) || w.state.lifecycle != nil {
 			return invalidPlan()
 		} else if breakGlassConsumeSelected(plan.feature) {
@@ -634,7 +637,8 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		before := "0"
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
-		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
+			!privacyDownloadIssuanceSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

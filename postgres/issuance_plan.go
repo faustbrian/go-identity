@@ -160,11 +160,12 @@ func validMFAContinuationIssuance(b identity.CommandBinding, p CommandPlan) bool
 // forbidden. No second journal or alternative history authority is introduced.
 func encodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan, encode func(identity.CommandBinding, [32]byte, CommandPlan) ([]byte, error)) ([]byte, error) {
 	breakGlassIssue := validSSOBreakGlassIssuePlan(b, p)
-	if !validCapabilityIssuancePlan(p.CapabilityIssuance) || !validRegistrationIssuance(b, p) || !validResetRecipientIssuance(b, p) || !validPhoneResetRequestIssuance(b, p) || !validMagicLinkRecipientIssuance(b, p) || !validMFAContinuationIssuance(b, p) || p.Lifecycle == nil && !breakGlassIssue || len(p.Contributors) == 0 || p.Contributors[len(p.Contributors)-1] != p.CapabilityIssuance.Contributor {
+	privacyDownloadIssue := validPrivacyDownloadIssuancePlan(b, p)
+	if !validCapabilityIssuancePlan(p.CapabilityIssuance) || !validRegistrationIssuance(b, p) || !validResetRecipientIssuance(b, p) || !validPhoneResetRequestIssuance(b, p) || !validMagicLinkRecipientIssuance(b, p) || !validMFAContinuationIssuance(b, p) || p.Lifecycle == nil && !breakGlassIssue && !privacyDownloadIssue || len(p.Contributors) == 0 || p.Contributors[len(p.Contributors)-1] != p.CapabilityIssuance.Contributor {
 		return nil, invalidPlan()
 	}
 	for _, grant := range p.CapabilityIssuance.Grants {
-		if grant.Purpose == ssoBreakGlassConsumeID && !breakGlassIssue {
+		if grant.Purpose == ssoBreakGlassConsumeID && !breakGlassIssue || grant.Purpose == privacyDownloadPurpose && !privacyDownloadIssue {
 			return nil, invalidPlan()
 		}
 	}

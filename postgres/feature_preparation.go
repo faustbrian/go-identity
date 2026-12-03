@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -524,10 +525,19 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 	// Enterprise start likewise retains its admission-gated declaration
 	// through terminal state issuance and temporary output erasure.
 	return p.CommandCounters != nil || p.SignupCaptchaRequired || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
+		privacyDownloadIssuanceSelected(p.Feature) ||
 		p.Feature != nil && (p.Feature.Operation == SSOEnterpriseGrantRefreshOperation() || p.Feature.Operation == SSOSAMLLogoutRelayIssueOperation())
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if privacyDownloadIssuanceSelected(original.Feature) {
+		return original.CapabilityIssuance == nil && validPrivacyDownloadIssuanceBase(b, original) &&
+			validPrivacyDownloadIssuancePlan(b, final) && *original.Feature == *final.Feature &&
+			original.PrivacyExportDownloadGeneration == final.PrivacyExportDownloadGeneration &&
+			slices.Equal(original.Audits, final.Audits) && len(final.Contributors) == len(original.Contributors)+1 &&
+			slices.Equal(original.Contributors, final.Contributors[:len(original.Contributors)]) &&
+			final.Contributors[len(original.Contributors)] == final.CapabilityIssuance.Contributor
+	}
 	if original.Feature != nil && *original.Feature == SessionTransferConsumeRegistration() &&
 		(!validSessionTransferConsumePlan(b, original) || !validSessionTransferConsumePlan(b, final)) {
 		return false
@@ -795,7 +805,13 @@ func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, or
 	if err := configureKernelWork(ctx, w); err != nil {
 		return err
 	}
-	return c.invokeFeatureInputAdmission(ctx, w, original, p)
+	if err := c.invokeFeatureInputAdmission(ctx, w, original, p); err != nil {
+		return err
+	}
+	if privacyDownloadIssuanceSelected(p.feature) && !w.state.privacyDownloadArtifact.manifest.Valid() {
+		return w.fail(ctx, invalidWork())
+	}
+	return nil
 }
 
 func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte) error {

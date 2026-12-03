@@ -324,7 +324,13 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 		// A locally valid successor is not this command's declared transition.
 		// Compare against immutable history, never today's aggregate or registry.
 		if feature != nil {
-			if breakGlassAuditOnlySelected(plan.Feature) {
+			if privacyDownloadIssuanceSelected(plan.Feature) {
+				version := plan.PrivacyExportDownloadGeneration
+				if version == 0 || !validPrivacyDownloadIssuancePlan(binding, plan) ||
+					result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+			} else if breakGlassAuditOnlySelected(plan.Feature) {
 				version := plan.SSOBreakGlassPolicyVersion
 				if version == 0 || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}

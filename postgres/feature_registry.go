@@ -135,6 +135,9 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
+	if op.OperationID == privacyDownloadIssuanceID {
+		return op == PrivacyExportDownloadIssuanceOperation() && d == PrivacyExportDownloadIssuanceDescriptor()
+	}
 	if op.OperationID == ssoBreakGlassIssueID {
 		return op == SSOBreakGlassIssueOperation() && d == SSOBreakGlassIssueDescriptor()
 	}

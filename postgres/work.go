@@ -118,6 +118,9 @@ type workState struct {
 	scimBulkSkip              *scimBulkSkipPhase
 	scimBulkReconciliation    *scimBulkReconciliationAudit
 	scimStandalonePreparation *scimStandalonePreparation
+
+	privacyDownloadArtifact      readyPrivacyDownloadArtifact
+	privacyDownloadCommitChecked bool
 }
 
 // newWork is private: only the sole coordinator may call it after verifying

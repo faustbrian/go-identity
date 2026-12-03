@@ -115,6 +115,7 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(key.TenantID), strin
 				t.Fatal("exact publication read-back changed the original outcome", err)
 			}
 		}
+		provePrivacyDownloadReadySelection(t, ctx, pool, store, lease, seal, original.PublishedAt)
 	})
 	t.Run("advanced primary privacy epoch denies and schedules the exact object", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET privacy_epoch=privacy_epoch+1

@@ -45,6 +45,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	denialOnly := p.SCIMBulkDenial != 0
+	privacyDownloadIssue := binding.OperationID == privacyDownloadIssuanceID || binding.SchemaID == PrivacyExportDownloadIssuanceOperation().SchemaID
+	if privacyDownloadIssue && (proofBase || !validPrivacyDownloadIssuanceBase(binding, p)) ||
+		!privacyDownloadIssue && p.PrivacyExportDownloadGeneration != 0 {
+		return nil, invalidPlan()
+	}
 	breakGlassIssue := binding.OperationID == ssoBreakGlassIssueID
 	breakGlassConsume := binding.OperationID == ssoBreakGlassConsumeID
 	if breakGlassConsume && !proofBase {
@@ -149,7 +154,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -227,6 +232,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if privacyDownloadIssue {
+		fields["profile"] = cborText(privacyDownloadIssuanceProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["publication_generation"] = cborUint(p.PrivacyExportDownloadGeneration)
+		return cborMap(fields), nil
+	}
 	if breakGlassConsume {
 		fields["profile"] = cborText(ssoBreakGlassConsumeBaseProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
@@ -336,6 +347,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	}
 	snapshot := CommandPlan{Contributors: append([]ContributorDescriptor(nil), p.Contributors...), Audits: append([]AuditPlan(nil), p.Audits...), Capability: p.Capability, SubjectType: p.SubjectType, CaptchaReplayReservation: p.CaptchaReplayReservation, SignupAcceptance: p.SignupAcceptance}
 	snapshot.SignupCaptchaRequired = p.SignupCaptchaRequired
+	snapshot.PrivacyExportDownloadGeneration = p.PrivacyExportDownloadGeneration
 	snapshot.APIKeyVerification = cloneAPIKeyVerificationPlan(p.APIKeyVerification)
 	snapshot.SSOBreakGlassPolicyVersion = p.SSOBreakGlassPolicyVersion
 	snapshot.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption)

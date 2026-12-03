@@ -102,6 +102,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
 	breakGlassConsume := fields == 8 && proofBase && validSSOBreakGlassConsumeBinding(binding)
+	privacyDownloadIssue := fields == 8 && !proofBase && privacyDownloadIssuanceBinding(binding)
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -191,6 +192,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if privacyDownloadIssue {
+		r.consume(cborText(privacyDownloadIssuanceProfile))
 	} else if breakGlassConsume {
 		r.consume(cborText(ssoBreakGlassConsumeBaseProfile))
 	} else if breakGlassIssue {
@@ -211,7 +214,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -233,7 +236,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue {
 		contributors = 3
 	}
 	if otpProfile {
@@ -260,6 +263,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if (breakGlassIssue || breakGlassConsume) && fields == 8 {
 		r.key("policy_version")
 		p.SSOBreakGlassPolicyVersion = r.number(math.MaxUint64 - 1)
+	}
+	if privacyDownloadIssue {
+		r.key("publication_generation")
+		p.PrivacyExportDownloadGeneration = r.number(math.MaxUint64)
 	}
 	if captchaUseProfile || otpProfile {
 		tail := fields - 8

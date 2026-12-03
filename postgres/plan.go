@@ -22,6 +22,9 @@ import (
 // admission profile; it is not sufficient for a future successful mutation
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
+	// PrivacyExportDownloadGeneration is the unchanged publication version
+	// selected by the exact audit-only download issuance profile.
+	PrivacyExportDownloadGeneration uint64
 	// SSOBreakGlassPolicyVersion is the unchanged enforcement revision of an
 	// audit-only recovery operation. PrepareCommandPlan derives it from the
 	// bound command. Other operations must leave it zero.
@@ -161,7 +164,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	if binding.OperationID == privacyExportRequestOperation {
 		return encodePrivacyExportRequestPlan(binding, fingerprint, plan)
 	}
-	if plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
+	if plan.PrivacyExportDownloadGeneration != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
 		return nil, invalidPlan()
 	}
 	if plan.AccountLinkState != nil {
@@ -255,6 +258,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // admittedKernelPlan never escapes the coordinator boundary. It freezes only
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
+	privacyDownloadGeneration  uint64
 	ssoBreakGlassPolicyVersion uint64
 	ssoBreakGlassConsumption   *SSOBreakGlassConsumeIntent
 	scimBulkDenial             FeatureFailureCode

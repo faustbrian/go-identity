@@ -77,12 +77,16 @@ func (s *PrivacyExportWorkerStore) readWorkerJob(ctx context.Context, tx pgx.Tx,
 }
 
 func (s *PrivacyExportWorkerStore) authenticatePrivacyWorkerAdmission(job privacyWorkerJob, receipt identity.PrivacyExportRequestReceipt, receiptWire, digest []byte) (privacyWorkerJob, error) {
+	return authenticatePrivacyWorkerAdmission(s.config.EvidenceKeys, job, receipt, receiptWire, digest)
+}
+
+func authenticatePrivacyWorkerAdmission(keys []identity.PrivacyExportEvidenceKey, job privacyWorkerJob, receipt identity.PrivacyExportRequestReceipt, receiptWire, digest []byte) (privacyWorkerJob, error) {
 	var zero privacyWorkerJob
 	encoded, err := json.Marshal(receipt)
 	if err != nil || !bytes.Equal(receiptWire, encoded) || !bytes.Equal(digest, receipt.Snapshot.Digest[:]) {
 		return zero, identity.UnavailableError{}
 	}
-	for _, key := range s.config.EvidenceKeys {
+	for _, key := range keys {
 		snapshot, err := key.VerifySnapshotV1(receipt.Snapshot)
 		if err == nil {
 			job.record.Snapshot = snapshot

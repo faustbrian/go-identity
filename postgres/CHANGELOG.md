@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a protected native download-grant issuance plan. Only the exact session
+  participant can select the current ready archive in its existing Work, and
+  it must recheck the original publication before commit. No download is enabled.
+
 - Capture OAuth-owned linked account IDs and provider names at the original
   tracked privacy cut. Enterprise accounts and provider credential data
   never enter the exported account rows.

@@ -169,6 +169,10 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 	}
 	v, payload := d.plan.Grants[index], grant.Payload()
 	subject := string(w.state.binding.UserID)
+	if privacyDownloadIssuanceSelected(w.state.feature) &&
+		(!w.state.featureApplying || !matchesReadyPrivacyDownloadGrant(w.state.privacyDownloadArtifact, payload)) {
+		return w.fail(w.state.ctx, identity.ForbiddenError{})
+	}
 	if w.state.binding.OperationID == ssoBreakGlassIssueID {
 		if w.state.featureApplyCommand == nil {
 			return w.fail(w.state.ctx, invalidWork())

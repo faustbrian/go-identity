@@ -406,6 +406,15 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
+	if privacyDownloadIssuanceSelected(p.Feature) {
+		_, gated := feature.contributor.(FeatureInputAdmissionContributor)
+		_, prepared := feature.contributor.(FeaturePreparationContributor)
+		_, final := feature.contributor.(FeatureCommitContributor)
+		if !gated || !prepared || !final || !validPrivacyDownloadIssuanceBase(b, p) ||
+			preparation && p.CapabilityIssuance != nil || !preparation && !validPrivacyDownloadIssuancePlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
 	if p.APIKeyVerification != nil {
 		if _, ok := feature.contributor.(APIKeyVerificationContributor); !ok {
 			return nil, invalidPlan()
@@ -818,7 +827,8 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		copy := *p.Capability
 		proof = &copy
 	}
-	return &admittedKernelPlan{ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
+	return &admittedKernelPlan{privacyDownloadGeneration: p.PrivacyExportDownloadGeneration,
+		ssoBreakGlassPolicyVersion: p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
 }
 
 // ApplyFeature invokes only the frozen exact native adapter once through Work.
@@ -1039,7 +1049,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		return result, w.fail(ctx, invalidPlan())
 	}
 	var before, after uint64
-	if breakGlassIssueSelected(p.feature) {
+	if privacyDownloadIssuanceSelected(p.feature) {
+		if !w.state.privacyDownloadArtifact.manifest.Valid() || w.state.privacyDownloadArtifact.generation != p.privacyDownloadGeneration {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
+	} else if breakGlassIssueSelected(p.feature) {
 		intent, ok := decodeSSOBreakGlassIssue(command)
 		if !ok || intent.PolicyVersion != p.ssoBreakGlassPolicyVersion {
 			return result, w.fail(ctx, invalidPlan())
@@ -1218,6 +1233,12 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	if err := w.usable(); err != nil {
 		return err
 	}
+	if privacyDownloadIssuanceSelected(w.state.feature) {
+		if !w.state.privacyDownloadCommitChecked || w.state.issuance == nil || len(w.state.issuance.plan.Grants) != 1 ||
+			!w.state.privacyDownloadArtifact.checkedAt.Before(w.state.issuance.plan.Grants[0].ExpiresAt) {
+			return w.fail(w.state.ctx, identity.ForbiddenError{})
+		}
+	}
 	// A bounded native final read can still span credential expiry. Fence
 	// successor authority after that work, not before it, without renewing
 	// the original recipient or proof observation.
@@ -1286,11 +1307,13 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
+		} else if privacyDownloadIssuanceSelected(p.feature) && class == "committed" {
+			before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
 		} else if breakGlassConsumeSelected(p.feature) && class == "committed" {
 			// Successful use proves the bound policy revision without changing it.
 			// A denial does not establish that the expected revision is current.
 			before, after = p.ssoBreakGlassPolicyVersion, p.ssoBreakGlassPolicyVersion
-		} else if !breakGlassAuditOnlySelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
+		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadIssuanceSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
 		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)
