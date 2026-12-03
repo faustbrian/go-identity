@@ -12,9 +12,28 @@ existed before the original proof. An absent, withdrawn or mismatched row is
 not recreated. A delayed older success cannot replace a more recent method.
 
 Retention is calculated from the original authenticated proof time, not commit
-or recovery time. Recovery is observational. This effect does not establish
-consent, add a read or clear route, or erase data from retained user tombstones;
-application activation requires the owning preference and lifecycle paths.
+or recovery time. Recovery is observational. The signin effect never grants
+consent. It also never adds an HTTP route.
+
+For durable user preferences, install `LastLoginMethodPreferenceMigrationSource`
+and `LastLoginMethodErasureMigrationSource` after the validated base storage.
+Use `NewLastLoginMethodPreferenceExecutor` for an explicitly selected ordinary
+password cookie profile. Pass it an intent prepared by the same primary session
+service. It checks the current user, credential, policy and the state-named
+synchronizer inside the original command transaction. Opt-in grants consent
+for the selected notice, clear preserves consent, and withdrawal deletes that
+preference. A successful response or recovery acknowledges the command; it does
+not return a new session or prove the preference still exists.
+
+Use `session.NewLastLoginMethodReader` with the native repository for authorized
+self-read. The repository alone is a structural adapter and does not authorize
+its caller. The clear cutoff prevents older proofs from repopulating the hint,
+including while an older supported password binary is running. Terminal account
+updates erase all of that user's tracking namespaces in the same transaction;
+physical deletion still uses the scoped foreign key. Before selecting the
+terminal-erasure migration, verify every identity-terminalizing role has schema
+`USAGE`, table `DELETE`, and `SELECT` on the tenant and user key columns. The
+migration adds no grants; an unselected installation has no such dependency.
 
 ## Browser account-set commands
 

@@ -764,6 +764,10 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 					csrfKey, makeStrict := newStrictBrowser(t)
 					testOwnedCookieUpdate(t, ctx, pool, reader, ownedConfig, cookie, csrfKey, makeStrict)
 				})
+				t.Run("strict cookie last-login preferences", func(t *testing.T) {
+					csrfKey, makeStrict := newStrictBrowser(t)
+					testNativeLastLoginMethodPreferences(t, ctx, pool, reader, ownedConfig, csrfKey, makeStrict)
+				})
 				// Current lifecycle state wins over original sign-in proof metadata.
 				t.Run("current credential lifecycle denies active cookie", func(t *testing.T) {
 					if got, e := restarted.Get(ctx, input); e != nil || !got.Authenticated {

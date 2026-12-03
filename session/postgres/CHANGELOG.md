@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add primary last-login reads and original-cookie preference commands for
+  explicit consent, clear and withdrawal. Bound delayed signin writers by a
+  clear cutoff and erase every tracking namespace on terminal user updates.
+
 - Correlate browser label commands with the existing durable request key.
   A retry using current stored proof recovers only the original outcome.
 
