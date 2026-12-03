@@ -4,7 +4,9 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"io"
+	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -45,23 +47,29 @@ type SessionConfiguration struct {
 	// AccountSetHistory retains the optional account-set and effect tables.
 	// Keep it selected after installation even when AccountSets is disabled.
 	AccountSetHistory bool
+	// DeviceHistory selects the shared session label and inventory history.
+	// Keep it selected after installation even when inventory routes are off.
+	DeviceHistory bool
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
 }
 
 type sessionState struct {
-	reader           *session.SessionService
-	cache            *sessionCacheState
-	bearer           *session.SignOutService
-	cookie           *session.CookieSignOutService
-	revoke           *sessionpg.RevokeOneExecutor
-	config           sessionpg.SignOutServiceConfig
-	readerAudience   string
-	refresh          *sessionRefreshState
-	transferHistory  *sessionTransferHistory
-	accountSets      *sessionpg.AccountSetExecutor
-	accountSetSchema string
+	reader              *session.SessionService
+	cache               *sessionCacheState
+	bearer              *session.SignOutService
+	cookie              *session.CookieSignOutService
+	revoke              *sessionpg.RevokeOneExecutor
+	config              sessionpg.SignOutServiceConfig
+	readerAudience      string
+	refresh             *sessionRefreshState
+	transferHistory     *sessionTransferHistory
+	accountSets         *sessionpg.AccountSetExecutor
+	accountSetSchema    string
+	deviceHistorySchema string
+	selfDevices         *session.ListService
+	selfDevicesClock    func() time.Time
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -220,6 +228,29 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.AccountSetHistory {
 		state.accountSetSchema = e.Repository.Schema
+	}
+	if c.Session.DeviceHistory {
+		state.deviceHistorySchema = e.Repository.Schema
+	}
+	if h := c.HTTPSession; h != nil && h.SelfDeviceInventory {
+		if !c.Session.DeviceHistory || h.Transport != session.CredentialCookie || h.AccountSessions {
+			return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
+		}
+		maximum := min(n.MaximumDuration, 5*time.Second)
+		if e.Repository.MaximumDuration > maximum {
+			return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
+		}
+		pages, err := sessionpg.NewRepository(d.PostgreSQL, e.Repository)
+		if err != nil {
+			return nil, err
+		}
+		state.selfDevices, err = session.NewListService(reader, pages, session.ListConfig{
+			Authorization: e.Authorization, PolicyRevision: authorization.Revision(e.PolicyVersion), MaximumDuration: maximum,
+		})
+		if err != nil {
+			return nil, err
+		}
+		state.selfDevicesClock = e.Clock.Now
 	}
 	state.accountSets, err = composeSessionAccountSets(c, d)
 	if err != nil {

@@ -342,6 +342,7 @@ type signupGraphExtensions struct {
 	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionRefresh              bool
+	sessionSelfDeviceList       bool
 	sessionTransfer             bool
 	sessionAccountSets          bool
 	oauthDevice                 bool
@@ -620,6 +621,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	selectedReset := c.PasswordReset
 	selectedResetHTTP := c.HTTPPasswordReset
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
+	if extensions.sessionSelfDeviceList {
+		selectedAuthorization = referenceSelfSessionListPolicy{}
+	}
 	if extensions.sessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
 	}
@@ -925,6 +929,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionAccountSets {
 		configureReferenceAccountSets(t, &c, origin)
+	}
+	if extensions.sessionSelfDeviceList {
+		c.Session.DeviceHistory = true
+		c.HTTPSession.SelfDeviceInventory = true
 	}
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
@@ -2003,6 +2011,12 @@ END $$`); err != nil {
 	}
 	if seen["identity.session.select-active"] != extensions.sessionAccountSets {
 		t.Fatal("account-set selector OpenAPI selection differs from configured HTTP")
+	}
+	if seen["identity.session.list"] != extensions.sessionSelfDeviceList {
+		t.Fatal("self-device inventory OpenAPI selection differs from configured HTTP")
+	}
+	if extensions.sessionSelfDeviceList {
+		wantOperations++
 	}
 	if extensions.sessionAccountSets {
 		wantOperations++
@@ -3544,6 +3558,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, cookies, csrf)
 		}
 	}
+	if extensions.sessionSelfDeviceList {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, _ string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if ready := server.Readiness(ctx); !ready.Ready {
+				t.Fatal("selected device inventory history not ready", ready.Failures)
+			}
+			proveReferenceSelfSessionList(t, ctx, client, network.URL, cookies, fresh)
+		}
+	}
 	if extensions.sessionTransfer {
 		attributes, e := c.Session.Native.Cookie.DeletionAttributes()
 		if e != nil {
@@ -3692,6 +3714,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.passwordRecovery)
+	if extensions.sessionSelfDeviceList {
+		if err := stores.Close(ctx); err != nil {
+			t.Fatal("close enabled inventory graph", err)
+		}
+		proveReferenceSelfDeviceInventoryDisabled(t, ctx, c, deps, config, workerConfigs)
+	}
 	if enforcementAdmission != nil && !enforcementAdmission.proven {
 		t.Fatal("selected external enforcement admission consumer was skipped")
 	}

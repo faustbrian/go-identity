@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to own-session inventory over HTTPS using the existing primary and
+  retained device history. Responses do not renew or replace the session.
+
 - Opt in to fresh browser-slot recovery. After a lost enrollment response,
   restore only the original cookie in its original native-assigned slot.
 

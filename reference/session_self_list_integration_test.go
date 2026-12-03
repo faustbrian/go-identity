@@ -1,0 +1,284 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/reference"
+)
+
+func TestReferencePostgresSelfSessionList(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionSelfDeviceList: true})
+}
+
+func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
+	t.Helper()
+	httpSession := *c.HTTPSession
+	httpSession.SelfDeviceInventory = false
+	c.HTTPSession = &httpSession
+	stores, err := reference.ComposeStores(c, deps)
+	if err != nil {
+		t.Fatal("compose graph with the inventory route disabled", err)
+	}
+	t.Cleanup(func() {
+		bounded, stop := context.WithTimeout(context.Background(), time.Second)
+		defer stop()
+		if err := stores.Close(bounded); err != nil {
+			t.Error(err)
+		}
+	})
+	providers, err := reference.ComposeProviders(stores)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := reference.ComposeWorkers(stores, providers, workers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := reference.ComposeFeatures(stores, providers, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := reference.NewServer(config, deps, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Retain the already installed history without rerunning migrations.
+	if err := features.Initialize(ctx); err != nil {
+		t.Fatal("initialize retained device history", err)
+	}
+	if ready := server.Readiness(ctx); !ready.Ready {
+		t.Fatal("disabling inventory removed readiness on the installed history", ready.Failures)
+	}
+	if bytes.Contains(server.OpenAPI().JSON(), []byte("/v1/session/list")) {
+		t.Fatal("disabled inventory route is advertised")
+	}
+	listener := httptest.NewTLSServer(server.Handler())
+	defer listener.Close()
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, listener.URL+"/v1/session/list?limit=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := listener.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Body.Close()
+	if w.StatusCode != http.StatusNotFound || len(w.Cookies()) != 0 {
+		t.Fatal("disabled inventory route responded", w.StatusCode)
+	}
+}
+
+type referenceSelfSessionListPolicy struct{}
+
+func (referenceSelfSessionListPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	r := c.Request
+	if string(r.Tenant) == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Action == "identity.session.list" && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID) {
+		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+	}
+	return (referenceRegistrationPolicy{}).Decide(ctx, c)
+}
+
+type referenceSelfSessionListDevice struct {
+	SessionID  string    `json:"sessionID"`
+	Label      string    `json:"label"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	Current    bool      `json:"current"`
+	Inactive   bool      `json:"inactive"`
+}
+
+func proveReferenceSelfSessionList(t *testing.T, ctx context.Context, client *http.Client, base string, original []*http.Cookie, fresh func(...string) ([]*http.Cookie, string)) {
+	t.Helper()
+	endpoint, err := url.Parse(base)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" {
+		t.Fatal("self-session list requires the existing fixed HTTPS endpoint")
+	}
+	if client == nil || fresh == nil || len(original) == 0 {
+		t.Fatal("self-session list requires genuine original password-session custody")
+	}
+	transport := *client
+	transport.Jar = nil
+	additional, additionalCSRF := fresh()
+	if len(additional) == 0 {
+		t.Fatal("self-session list requires a second genuine password login")
+	}
+	credentials := append(append([]*http.Cookie{}, original...), additional...)
+	invoke := func(path string, cookies []*http.Cookie) (int, []byte) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+		if err != nil {
+			t.Fatal("cannot construct self-session HTTPS read", err)
+		}
+		for _, cookie := range cookies {
+			request.AddCookie(cookie)
+		}
+		response, err := transport.Do(request)
+		if err != nil {
+			t.Fatal("self-session HTTPS read failed", err)
+		}
+		payload, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(payload) > 16384 || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("X-Content-Type-Options") != "nosniff" || len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" || response.Header.Get("Authorization") != "" {
+			t.Fatal("self-session read violated bounded credential-free response custody")
+		}
+		for _, cookie := range credentials {
+			if cookie.Value != "" && bytes.Contains(payload, []byte(cookie.Value)) {
+				t.Fatal("self-session read disclosed original cookie custody")
+			}
+		}
+		if additionalCSRF != "" && bytes.Contains(payload, []byte(additionalCSRF)) {
+			t.Fatal("self-session read disclosed synchronizer custody")
+		}
+		return response.StatusCode, payload
+	}
+	read := func(cookies []*http.Cookie) sessionhttp.GetResponse {
+		t.Helper()
+		status, payload := invoke("/v1/session/get", cookies)
+		var observed sessionhttp.GetResponse
+		if status != http.StatusOK || json.Unmarshal(payload, &observed) != nil || !observed.Authenticated || observed.Session == nil || observed.Principal == nil || observed.Session.ID == "" || observed.Session.LastActivityAt.IsZero() || observed.Session.ExpiresAt.IsZero() {
+			t.Fatal("genuine password session was not authenticated by the existing GET route", status)
+		}
+		return observed
+	}
+	originalBefore, additionalBefore := read(original), read(additional)
+	if originalBefore.Session.ID == additionalBefore.Session.ID || originalBefore.Principal.UserID == "" || !reflect.DeepEqual(originalBefore.Principal, additionalBefore.Principal) {
+		t.Fatal("self-session list requires two independent genuine sessions of the same scoped user")
+	}
+	expected := map[string]*sessionhttp.Session{
+		originalBefore.Session.ID:   originalBefore.Session,
+		additionalBefore.Session.ID: additionalBefore.Session,
+	}
+	listPath := func(cursor string) string {
+		query := url.Values{"limit": []string{"1"}}
+		if cursor != "" {
+			query.Set("cursor", cursor)
+		}
+		return "/v1/session/list?" + query.Encode()
+	}
+	decode := func(payload []byte) ([]referenceSelfSessionListDevice, string) {
+		t.Helper()
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(payload, &fields) != nil || fields["sessions"] == nil || bytes.Equal(fields["sessions"], []byte("null")) || len(fields) < 1 || len(fields) > 2 {
+			t.Fatal("self-session page lacks a bounded safe sessions array")
+		}
+		for name := range fields {
+			if name != "sessions" && name != "nextCursor" {
+				t.Fatal("self-session page disclosed fields outside its safe projection")
+			}
+		}
+		var devices []referenceSelfSessionListDevice
+		var objects []map[string]json.RawMessage
+		if json.Unmarshal(fields["sessions"], &devices) != nil || json.Unmarshal(fields["sessions"], &objects) != nil || len(devices) > 1 {
+			t.Fatal("self-session page exceeded the requested limit or changed its safe shape")
+		}
+		for i, device := range devices {
+			if len(objects[i]) != 6 {
+				t.Fatal("self-session device disclosed fields outside safe metadata")
+			}
+			for _, name := range []string{"sessionID", "label", "lastSeenAt", "expiresAt", "current", "inactive"} {
+				if objects[i][name] == nil || bytes.Equal(objects[i][name], []byte("null")) {
+					t.Fatal("self-session device omitted required safe metadata")
+				}
+			}
+			observed, own := expected[device.SessionID]
+			if !own || device.Label != "" || !device.LastSeenAt.Equal(observed.LastActivityAt) || !device.ExpiresAt.Equal(observed.ExpiresAt) || device.Current != (device.SessionID == originalBefore.Session.ID) || device.Inactive {
+				t.Fatal("self-session list changed scope, current-session identity or original activity metadata")
+			}
+		}
+		var cursor string
+		if raw, present := fields["nextCursor"]; present {
+			if bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &cursor) != nil {
+				t.Fatal("self-session page returned a non-string cursor")
+			}
+		}
+		if cursor != "" {
+			decoded, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+			if err != nil || len(cursor) > 216 || len(decoded) < 34 || len(decoded) > 161 || decoded[0] != 1 || base64.RawURLEncoding.EncodeToString(decoded) != cursor {
+				t.Fatal("self-session cursor was not bounded canonical native pagination")
+			}
+		}
+		return devices, cursor
+	}
+	assertDenied := func(payload []byte) {
+		t.Helper()
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(payload, &fields) != nil || fields["error"] == nil || fields["sessions"] != nil || fields["nextCursor"] != nil {
+			t.Fatal("denied self-session list disclosed partial metadata or pagination")
+		}
+	}
+
+	seenSessions, seenCursors := map[string]bool{}, map[string]bool{}
+	cursor, complete := "", false
+	currentCount := 0
+	for pageIndex := 0; pageIndex < 8; pageIndex++ {
+		status, payload := invoke(listPath(cursor), original)
+		if status != http.StatusOK {
+			t.Fatal("authenticated original password cookie could not list its own sessions", status)
+		}
+		devices, next := decode(payload)
+		replayStatus, replay := invoke(listPath(cursor), original)
+		if replayStatus != http.StatusOK || !bytes.Equal(payload, replay) {
+			t.Fatal("replaying the canonical self-session cursor changed the page or activity")
+		}
+		for _, device := range devices {
+			if seenSessions[device.SessionID] {
+				t.Fatal("self-session pagination repeated a session")
+			}
+			seenSessions[device.SessionID] = true
+			if device.Current {
+				currentCount++
+			}
+		}
+		if next == "" {
+			complete = true
+			break
+		}
+		if seenCursors[next] || next == cursor {
+			t.Fatal("self-session pagination did not advance")
+		}
+		seenCursors[next], cursor = true, next
+	}
+	if !complete || len(seenSessions) != len(expected) || currentCount != 1 {
+		t.Fatal("bounded self-session traversal did not reach both genuine sessions with exactly one current mark")
+	}
+
+	unknownUserPath := listPath("") + "&userID=AAAAAAAAAAAAAAAAAAAA_w"
+	status, payload := invoke(unknownUserPath, original)
+	if status != http.StatusBadRequest {
+		t.Fatal("unknown userID was not rejected by the strict self-list envelope", status)
+	}
+	assertDenied(payload)
+	status, payload = invoke(listPath(""), nil)
+	if status != http.StatusUnauthorized {
+		t.Fatal("self-session list accepted a request without the original password cookie", status)
+	}
+	assertDenied(payload)
+	status, payload = invoke(unknownUserPath, nil)
+	if status != http.StatusBadRequest {
+		t.Fatal("unknown userID supplied authentication authority without a cookie", status)
+	}
+	assertDenied(payload)
+
+	originalAfter, additionalAfter := read(original), read(additional)
+	if !reflect.DeepEqual(originalBefore.Principal, originalAfter.Principal) || !reflect.DeepEqual(additionalBefore.Principal, additionalAfter.Principal) || !reflect.DeepEqual(originalBefore.Session, originalAfter.Session) || !reflect.DeepEqual(additionalBefore.Session, additionalAfter.Session) {
+		t.Fatal("self-session list or cursor replay changed original session activity or lifetime")
+	}
+}

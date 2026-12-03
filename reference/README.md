@@ -2734,6 +2734,17 @@ explicit consuming issuer selection. `Session.Passkey` additionally opts the
 configured native passkey issuer into the same common read/logout owner,
 including independently selected HTTP session routes; it defaults to false.
 
+`HTTPSession.SelfDeviceInventory` opts an ordinary cookie profile into
+`GET /v1/session/list?limit=1`. The primary authenticates the original cookie
+and evaluates `identity.session.list` against the current user's own
+`identity.user` resource. Pages contain only display metadata. Follow
+`nextCursor` when present, preserving `includeInactive` across the traversal;
+an empty page may still have a continuation. The route does not update
+activity, issue cookies, or select an account slot. It cannot coexist with
+`HTTPSession.AccountSessions`. Set `Session.DeviceHistory` before migrating
+and retain that selection after disabling the HTTP route. It reuses the same
+installed device history as the administrative session-list profile.
+
 `HTTPSession.Transfer` opts the verified password-browser graph into transfer
 between two distinct HTTPS hostnames mapped to the same tenant. The original
 password/pre-auth origin is the source. Configure the target origin, target

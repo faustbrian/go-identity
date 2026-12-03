@@ -53,6 +53,10 @@ type HTTPSessionConfiguration struct {
 	// AccountRebind enables fresh original-slot recovery after a lost response.
 	// It requires AccountEnrollment; historical receipts are not accepted.
 	AccountRebind bool
+	// SelfDeviceInventory exposes own-session metadata for the exact ordinary
+	// cookie. It requires Session.DeviceHistory and cannot select ambient
+	// ordinary credentials alongside AccountSessions.
+	SelfDeviceInventory bool
 }
 
 // HTTPSessionRefreshConfiguration selects the exact retained issuance lookup
@@ -81,6 +85,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, invalid
 	}
 	h := *c.HTTPSession
+	if h.SelfDeviceInventory != (owner.selfDevices != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
+	}
 	if h.AccountSessions && (!h.AccountSelection || owner.refresh != nil) {
 		return nil, identity.InvalidInputError{Field: accountSelectionHTTPField}
 	}
@@ -257,6 +264,20 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{native}})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_session_descriptors"}
+	}
+	if h.config.SelfDeviceInventory {
+		cookie, err := owner.config.Cookie.DeletionAttributes()
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
+		}
+		inventory, err := sessionhttp.NewSelfSessionListOperation(sessionhttp.SelfSessionListConfig{
+			Network: network, OriginalCookieName: cookie.Name, Native: owner.selfDevices, Rate: h.rate,
+			Now: owner.selfDevicesClock, MaximumDuration: owner.config.MaximumDuration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, inventory)
 	}
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig

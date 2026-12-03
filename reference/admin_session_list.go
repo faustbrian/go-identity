@@ -132,11 +132,24 @@ func (s *Server) adminSessionListOps(network identityhttp.NetworkConfig) ([]iden
 	return ops, nil
 }
 
-func (s StoreSet) adminSessionListMigrationCatalog(ctx context.Context, existing []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.adminSessionList == nil {
+func (s StoreSet) sessionDeviceMigrationCatalog(ctx context.Context, existing []migrationHistory) ([]migrationHistory, error) {
+	f := s.state.features
+	if f == nil {
 		return existing, nil
 	}
-	schema := s.state.features.adminSessionList.schema
+	var schema string
+	if f.session != nil {
+		schema = f.session.deviceHistorySchema
+	}
+	if f.adminSessionList != nil {
+		if schema != "" && schema != f.adminSessionList.schema {
+			return nil, identity.InvalidInputError{Field: "reference_session_device_history"}
+		}
+		schema = f.adminSessionList.schema
+	}
+	if schema == "" {
+		return existing, nil
+	}
 	labels, err := (sessionpg.UpdateMigrationSource{Schema: schema, Version: 1}).Load(ctx)
 	if err != nil {
 		return nil, err
