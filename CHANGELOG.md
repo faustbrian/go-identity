@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define the privacy-export cancellation request and redacted result,
+  separately representing download denial and retained archive cleanup.
+
 - Define the redacted privacy-export status projection with a retained job
   version and separate object and erasure outcomes. A cancelled job no longer
   implies its archive was erased.

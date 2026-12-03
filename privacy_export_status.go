@@ -97,18 +97,7 @@ func (r PrivacyExportStatusResult) validState() bool {
 		if r.ObjectState == "" {
 			return r.hasNoErasure()
 		}
-		if r.ErasureOperation == nil || r.ErasureOperation.Generation == 0 || string(r.ErasureStatus) != r.ObjectState {
-			return false
-		}
-		if _, err := ParseCommandID(string(r.ErasureOperation.OperationID)); err != nil {
-			return false
-		}
-		switch r.ErasureStatus {
-		case PrivacyExportErasurePending, PrivacyExportErasureOutcomeUnknown:
-			return r.ErasureOperation.ReconciliationRequired
-		case PrivacyExportErasureErased, PrivacyExportErasureRetainedUnderHold:
-			return !r.ErasureOperation.ReconciliationRequired
-		}
+		return r.ErasureStatus != PrivacyExportErasureNotRequired && string(r.ErasureStatus) == r.ObjectState && validPrivacyExportErasure(r.ErasureStatus, r.ErasureOperation)
 	}
 	return false
 }
