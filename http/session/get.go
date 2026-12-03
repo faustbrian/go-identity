@@ -135,6 +135,8 @@ type readDelivery struct {
 	valid                        func() bool
 	committed, refused, rendered bool
 	sessionVersion               string
+	protectSynchronizer          bool
+	synchronizer                 string
 	refusal                      []byte
 	status                       int
 }
@@ -502,7 +504,8 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 		// Header maps permit noncanonical keys. Remove every spelling before
 		// establishing the single reviewed policy at the actual commit edge.
 		for name := range w.Header() {
-			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, sessionVersionHeader) {
+			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, sessionVersionHeader) ||
+				delivery != nil && delivery.protectSynchronizer && strings.EqualFold(name, "X-CSRF-Token") {
 				delete(w.Header(), name)
 			}
 		}
@@ -511,6 +514,9 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if delivery != nil && delivery.committed && !delivery.refused && delivery.sessionVersion != "" {
 			w.Header().Set(sessionVersionHeader, delivery.sessionVersion)
+		}
+		if delivery != nil && delivery.protectSynchronizer && delivery.committed && !delivery.refused && delivery.status == http.StatusOK && delivery.synchronizer != "" {
+			w.Header().Set("X-CSRF-Token", delivery.synchronizer)
 		}
 		for _, cookie := range allowedCookies() {
 			if cookie != "" {

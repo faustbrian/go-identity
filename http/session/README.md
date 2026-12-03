@@ -142,6 +142,18 @@ The authenticated user, not a query field, determines ownership. An empty page
 can have `nextCursor` when the primary scanned only filtered records. The
 response is display metadata only: it never refreshes or writes a cookie.
 
+## Opt-in browser label updates
+
+Select `NewCookieLabelUpdateOperation` with the native keyed label owner and
+shared safe-rate limiter. Send the original cookie, exact HTTPS `Origin`,
+current `X-CSRF-Token`, and one 16–128-byte `Idempotency-Key` to
+`POST /v1/session/update`. JSON contains `sessionID`, numeric `expectedVersion`,
+and optional `deviceLabel`; omission or an empty string clears the label.
+A fresh committed response provides the new `X-CSRF-Token` and
+`X-Session-Version` without a session cookie change or renewal. An exact keyed
+retry uses the current proof for that same original cookie and the original
+request fields; it returns only command metadata, never another proof.
+
 An optional Go 1.27 module. Importing `identity/http` does not import this module
 or the session implementation. This checkpoint owns session-read and self-signout
 handlers, not the full session transport, feature/router/OpenAPI composition or

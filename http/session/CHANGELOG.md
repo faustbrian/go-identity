@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose opt-in keyed browser label edits using the exact current stored
+  proof. Standalone replay returns only the original outcome; fresh success
+  returns the replacement proof without setting any cookie.
+
 - Opt in to owner-only browser session inventory. The original cookie and
   current policy admit a bounded device page without renewing credentials.
 

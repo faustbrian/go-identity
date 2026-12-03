@@ -8,8 +8,8 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
-	github.com/faustbrian/go-identity/http v0.0.0-20261203045319-5da4f27c6c04
-	github.com/faustbrian/go-identity/session v0.0.0-20261203051011-9397306ce6a1
+	github.com/faustbrian/go-identity/http v0.0.0-20261203060615-90900bd0b5ee
+	github.com/faustbrian/go-identity/session v0.0.0-20261203053924-348d03c255d7
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/felixge/httpsnoop v1.1.0
