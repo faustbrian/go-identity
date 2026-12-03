@@ -13,6 +13,7 @@ import (
 	"github.com/faustbrian/go-audit"
 	authorization "github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
 )
@@ -297,5 +298,74 @@ func testOwnedCookieUpdate(t *testing.T, ctx context.Context, pool *database.Poo
 		}
 		assertLabel(t, got.Session, "")
 		assertEffects(t, intent.CommandID, 0)
+	})
+	t.Run("keyed retry recovers the first outcome with the current proof only", func(t *testing.T) {
+		input, caller, proof := issue(t)
+		keysConfig, err := kernel.NewRequestKeyConfig("session-cookie-label-test", [32]byte{0x49}, kernel.CommandQueryPolicy{
+			Authorization: config.Authorization, Clock: config.Clock, PolicyVersion: config.PolicyVersion,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ownerConfig := CookieLabelCommandConfig{Execution: UpdateExecutorConfig{Execution: config, Sessions: reader},
+			RequestKeys: keysConfig, IssueKey: nextKey, RetainedKeys: keys}
+		command, err := NewCookieLabelCommand(pool, ownerConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		intent := preparation(t, caller, "Keyed laptop")
+		requestKey, err := identity.NewIdempotencyKey([]byte(string(intent.CommandID)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := CookieLabelCommandRequest{Source: input, Proof: proof, RequestKey: requestKey,
+			SessionID: intent.SessionID, ExpectedVersion: intent.ExpectedVersion, DeviceLabel: intent.DeviceLabel}
+		ownerID, _ := caller.Session.Bindings()
+		charged := 0
+		admit := func(bounded context.Context, user identity.UserID) error {
+			if _, ok := bounded.Deadline(); !ok || user != ownerID.UserID {
+				t.Fatal("transport admission lost authenticated ownership or the original budget")
+			}
+			charged++
+			return nil
+		}
+		first, err := command.UpdateCookieLabel(ctx, req, admit)
+		freshProof, proofErr := first.Synchronizer()
+		if err != nil || proofErr != nil || first.Replayed || first.Device.Label != intent.DeviceLabel || first.CommitOutcome != identity.CommitOutcomeCommitted || charged != 1 {
+			t.Fatal("fresh transport-keyed update failed", err, proofErr)
+		}
+		assertEffects(t, first.CommandID, 1)
+		restarted, err := NewCookieLabelCommand(pool, ownerConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := restarted.UpdateCookieLabel(ctx, req, admit)
+		if !errors.Is(err, session.ErrCSRFDenied) || old.CommandID != "" || charged != 1 {
+			t.Fatal("retired proof learned command history or reached the quota callback", err)
+		}
+		req.Proof = freshProof
+		replayed, err := restarted.UpdateCookieLabel(ctx, req, admit)
+		_, replayProofErr := replayed.Synchronizer()
+		if err != nil || replayProofErr == nil || !replayed.Replayed || replayed.CommandID != first.CommandID ||
+			replayed.CommitOutcome != identity.CommitOutcomeCommitted || replayed.Device != (session.Device{}) || replayed.Session != (session.Session{}) || charged != 2 {
+			t.Fatal("current proof could not recover the old expected version without replacement custody", err)
+		}
+		for _, changed := range []CookieLabelCommandRequest{
+			{Source: req.Source, Proof: req.Proof, RequestKey: req.RequestKey, SessionID: req.SessionID, ExpectedVersion: req.ExpectedVersion, DeviceLabel: "Different label"},
+			{Source: req.Source, Proof: req.Proof, RequestKey: req.RequestKey, SessionID: req.SessionID, ExpectedVersion: req.ExpectedVersion + 1, DeviceLabel: req.DeviceLabel},
+		} {
+			got, err := restarted.UpdateCookieLabel(ctx, changed, admit)
+			var conflict identity.ConflictError
+			if !errors.As(err, &conflict) || got.CommandID != "" {
+				t.Fatal("changed stable intent acquired original command history", err)
+			}
+		}
+		current, err := reader.Get(ctx, input)
+		if err != nil || !current.Authenticated {
+			t.Fatal("retry changed original cookie authority", err)
+		}
+		assertLabel(t, current.Session, intent.DeviceLabel)
+		assertSuccessor(t, caller.Session, current.Session, freshProof)
+		assertEffects(t, first.CommandID, 1)
 	})
 }

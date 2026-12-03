@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Correlate browser label commands with the existing durable request key.
+  A retry using current stored proof recovers only the original outcome.
+
 - Run protected cookie label updates through the existing primary CAS,
   audit and recovery transaction. Persist only the version-bound replacement
   proof digest; neither the original nor replacement raw proof enters storage.
