@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer an opt-in HTTPS GET for owner-authenticated export status, returning
+  the retained job version but no grant, object name or archive content.
+
 - Offer explicit HTTPS issue and one-use download operations for ready privacy
   exports, with original cookie custody and verified JSON-only delivery.
 
