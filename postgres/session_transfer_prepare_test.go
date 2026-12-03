@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -189,6 +190,18 @@ func TestSessionTransferGenerateObservesOriginalUnattachedPreparation(t *testing
 	receipt, err := commandReceipt(q, observation, nil)
 	if err != nil || receipt.Binding != b || receipt.Outcome != identity.CommitOutcomeInProgress || receipt.RetryAfter != time.Second {
 		t.Error("an exact concurrent retry lost the original command's pending outcome", err)
+	}
+	for _, historicalState := range []string{"pending", "aborted"} {
+		stored := observation
+		stored.state, stored.preparationProfile, stored.declaration = &historicalState, nil, nil
+		var unavailable identity.UnavailableError
+		if err := readObservedCounterPreparation(t.Context(), lostPreparationSnapshotReader{}, nil, &stored); !errors.As(err, &unavailable) {
+			t.Errorf("the retained snapshot must be read for unattached %s transfer history: %v", historicalState, err)
+		}
+		stored.plan = issued
+		if err := readObservedCounterPreparation(t.Context(), lostPreparationSnapshotReader{}, nil, &stored); err != nil {
+			t.Errorf("attached transfer history does not need a declaration read: %v", err)
+		}
 	}
 	bad := []commandObservation{observation, observation, observation}
 	bad[0].declaration = issued

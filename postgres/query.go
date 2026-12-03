@@ -170,7 +170,8 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 	refreshPending := observed.state != nil && *observed.state == "pending" &&
 		oauthProviderRefreshPreparationClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	relayIssue := ssoSAMLLogoutRelayIssueClaim(claimRequest{purpose: observed.purpose, feature: feature})
-	selected := refreshPending || relayIssue || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
+	transfer := feature != nil && *feature == SessionTransferGenerateRegistration().Operation
+	selected := refreshPending || relayIssue || transfer || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
 	}
