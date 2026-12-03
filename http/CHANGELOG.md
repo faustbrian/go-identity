@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit privacy-export cancellation with original-session CSRF and existing
+  shared IP and subject budgets; reject late request trailers.
+
 - Charge the existing shared IP and authenticated-subject budgets for
   selected privacy-export status reads, without allocating a grant bucket.
 

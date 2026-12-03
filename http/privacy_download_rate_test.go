@@ -15,6 +15,7 @@ const (
 	privacyExportIssueOperation    = "identity.privacy-export.download-capability-issue"
 	privacyExportDownloadOperation = "identity.privacy-export.download"
 	privacyExportStatusOperation   = "identity.privacy-export.status"
+	privacyExportCancelOperation   = "identity.privacy-export.cancel"
 )
 
 func TestPrivacyExportIPChargesSharedBudgetForEachAttempt(t *testing.T) {
@@ -25,7 +26,7 @@ func TestPrivacyExportIPChargesSharedBudgetForEachAttempt(t *testing.T) {
 	}
 	sharedIP := backend.last.Requests[0]
 	commands := map[string]bool{backend.last.CommandID: true}
-	for _, operation := range []string{privacyExportIssueOperation, privacyExportDownloadOperation, privacyExportDownloadOperation, privacyExportStatusOperation, privacyExportStatusOperation} {
+	for _, operation := range []string{privacyExportIssueOperation, privacyExportDownloadOperation, privacyExportDownloadOperation, privacyExportStatusOperation, privacyExportStatusOperation, privacyExportCancelOperation, privacyExportCancelOperation} {
 		before := backend.calls
 		out, err := limiter.AdmitPrivacyExportIP(t.Context(), facts, operation)
 		debit := backend.last
@@ -66,6 +67,27 @@ func TestPrivacyExportStatusSharesVerifiedSubjectBudgetWithoutGrant(t *testing.T
 	_, err = limiter.AdmitPrivacyExportSubject(t.Context(), facts, request)
 	if !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != before+1 {
 		t.Fatal("status dispatched a caller-selected grant dimension", err)
+	}
+}
+
+func TestPrivacyExportCancelSharesVerifiedSubjectBudgetWithoutGrant(t *testing.T) {
+	limiter, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	control := secretRequest(t)
+	if _, err := limiter.Admit(t.Context(), facts, control); err != nil {
+		t.Fatal(err)
+	}
+	sharedSubject := backend.last.Requests[1].Key
+	request := identityhttp.PrivacyExportSecretRateRequest{OperationID: privacyExportCancelOperation, UserID: control.UserID}
+	before := backend.calls
+	got, err := limiter.AdmitPrivacyExportSubject(t.Context(), facts, request)
+	if err != nil || !got.Allowed || backend.calls != before+1 || len(backend.last.Requests) != 1 || backend.last.Requests[0].Key != sharedSubject {
+		t.Fatal("cancellation must charge only the shared verified subject budget", got, err)
+	}
+	request.GrantID, request.GrantLifetime = "not-a-cancel-dimension", time.Minute
+	_, err = limiter.AdmitPrivacyExportSubject(t.Context(), facts, request)
+	if !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != before+1 {
+		t.Fatal("cancellation dispatched a caller-selected grant dimension", err)
 	}
 }
 

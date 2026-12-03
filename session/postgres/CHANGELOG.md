@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cancel supported exports using the original fresh password cookie and stored
+  CSRF. Keyless retries recover existing cleanup without granting deletion.
+
 - Read scoped privacy-export status using the original fresh password cookie
   and current policy. Report the retained job version and public metadata
   without altering the export or renewing session evidence.

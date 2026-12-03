@@ -444,7 +444,8 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func sessionMutationRejectsTrailers(path string) bool {
 	switch path {
-	case "/v1/session/update", "/v1/session/last-method-durable-opt-in", "/v1/session/last-method-durable-clear", "/v1/session/last-method-durable-withdraw":
+	case "/v1/session/update", "/v1/session/last-method-durable-opt-in", "/v1/session/last-method-durable-clear", "/v1/session/last-method-durable-withdraw",
+		"/v1/privacy-export/cancel":
 		return true
 	default:
 		return false

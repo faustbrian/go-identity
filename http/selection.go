@@ -485,7 +485,8 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		}
 		// Only issuance uses the original stored synchronizer; redemption
 		// uses its separately bound one-use proof and exact configured origin.
-		if r.OperationID == "identity.session.transfer-generate" || r.OperationID == "identity.privacy-export.download-capability-issue" {
+		if r.OperationID == "identity.session.transfer-generate" || r.OperationID == "identity.privacy-export.download-capability-issue" ||
+			r.OperationID == "identity.privacy-export.cancel" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Browser-local last-method clear may use the current primary session's

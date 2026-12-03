@@ -22,14 +22,21 @@ func routerPolicy() identityhttp.TransportPolicy {
 		Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}}
 }
 
-func TestRouterPreservesLateTrailerRejectionForDurablePreferences(t *testing.T) {
-	for _, action := range []string{"opt-in", "clear", "withdraw"} {
-		t.Run(action, func(t *testing.T) {
-			const owner = "identity/session"
-			id := "identity.session.last-method-durable-" + action
+func TestRouterPreservesLateTrailerRejectionForSelectedProtectedWrites(t *testing.T) {
+	for _, operation := range []struct {
+		owner identityhttp.ModuleID
+		id    string
+	}{
+		{"identity/session", "identity.session.last-method-durable-opt-in"},
+		{"identity/session", "identity.session.last-method-durable-clear"},
+		{"identity/session", "identity.session.last-method-durable-withdraw"},
+		{"identity", "identity.privacy-export.cancel"},
+	} {
+		t.Run(operation.id, func(t *testing.T) {
+			id := operation.id
 			authorizedCalls := 0
 			op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
-				Owner: owner, OperationID: id, MaximumSerializedBytes: 4096,
+				Owner: operation.owner, OperationID: id, MaximumSerializedBytes: 4096,
 				CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 				Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if _, err := io.ReadAll(r.Body); err != nil {

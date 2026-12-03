@@ -1981,6 +1981,19 @@ reader checks current policy and the same original session again before
 releasing the retained job version, contributor receipts and cleanup state.
 It never renews session evidence, starts a worker, or exposes an HTTP route.
 
+`NewPrivacyExportCanceller` separately selects the native owner write.
+Install `PrivacyExportObjectCancellationMigrationSource` before selecting it.
+Pass the same fresh password cookie, exact Origin, and original stored CSRF
+token and use the job version from status. `Cancel` denies download and
+commits the retained cleanup obligations with the protected audit; it never
+deletes archive bytes. Repeating the same incarnation reads its durable cleanup
+under current authority, without a retry key or replacement erasure request.
+An uncertain commit returns no provisional cleanup result; repeat with current
+authority to recover what the primary retained.
+The configured authorization service must evaluate locally and within the
+call's deadline: both mutation and final commit check the exact policy under
+primary locks. Do not configure a network policy adapter for this profile.
+
 `NewPrivacyDownloadIssuer` separately opts into native grant issuance for a
 previously published ready export. Install the Identity archive and native
 preparation history, protected audit binding history, and Capability download
