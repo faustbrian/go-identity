@@ -198,8 +198,8 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		if err != nil || admission.PrivacyExport == nil || admission.PrivacyExport.Snapshot.ExportID != queued.ExportID {
 			t.Fatal("original committed admission was not available to the worker", err)
 		}
-		publication, manifest := publishNativePrivacyDownloadArtifact(t, ctx, pool, key, *admission.PrivacyExport)
-		proveNativePrivacyDownloadIssue(t, ctx, pool, config, primary, issuer, key, intent, publication, manifest)
+		publication, manifest, ciphertext := publishNativePrivacyDownloadArtifact(t, ctx, pool, key, *admission.PrivacyExport)
+		proveNativePrivacyDownloadIssue(t, ctx, pool, config, primary, issuer, key, intent, publication, manifest, ciphertext)
 	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 		t.Fatal("could not revoke the fixture session", err)

@@ -15,13 +15,19 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
+type nativePrivacyDownloadCiphertext struct {
+	objectID kernel.PrivacyExportWorkerObjectID
+	bytes    []byte
+}
+
 // publishNativePrivacyDownloadArtifact advances the original admitted job only
-// through native worker custody. Content, archive and ciphertext acknowledgement
-// are deterministic fixtures at the worker's trusted-input seams, not proof of
-// contributor rendering, encryption, object storage or end-to-end download.
-func publishNativePrivacyDownloadArtifact(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, admitted identity.PrivacyExportRequestReceipt) (kernel.PrivacyExportWorkerPublication, identity.PrivacyExportSealedManifestV1) {
+// through native worker custody. Content and archive are deterministic fixtures,
+// encrypted with the real local keyring; this is not production renderer proof.
+func publishNativePrivacyDownloadArtifact(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, admitted identity.PrivacyExportRequestReceipt) (kernel.PrivacyExportWorkerPublication, identity.PrivacyExportSealedManifestV1, nativePrivacyDownloadCiphertext) {
 	t.Helper()
 	for i, binding := range admitted.Snapshot.Contributors {
 		if binding.Checkpoint.Major != 1 || binding.Checkpoint.Minor != 0 || binding.Checkpoint.Position == 0 {
@@ -94,8 +100,43 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 		contents = append(contents, content)
 	}
 	archive, err := json.Marshal(contents)
-	if err != nil || uint64(len(archive))+32 > admitted.MaximumBytes {
-		t.Fatal("deterministic archive and ciphertext fixtures exceed original admission", err)
+	if err != nil || uint64(len(archive)) > admitted.MaximumBytes {
+		t.Fatal("deterministic archive fixture exceeds original admission", err)
+	}
+	const archiveKey = "native-download-archive-fixture"
+	material := bytes.Repeat([]byte{101}, 32)
+	provider, err := keyring.New(map[string][]byte{archiveKey: material})
+	clear(material)
+	if err != nil {
+		t.Fatal("compose test-only native download wrapping key", err)
+	}
+	crypto, err := envelope.NewService(provider)
+	if err != nil {
+		t.Fatal("compose actual archive envelope encryption", err)
+	}
+	aad, err := envelope.NewContext(map[string]string{
+		"purpose": "native-privacy-download-fixture", "export": string(record.ExportID), "object": string(objectID),
+	})
+	if err != nil {
+		t.Fatal("bind fixture ciphertext to the original reserved object", err)
+	}
+	encrypted, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: archive, KeyReference: archiveKey, Context: aad})
+	if err != nil {
+		t.Fatal("encrypt deterministic archive fixture", err)
+	}
+	encryptedBytes, err := encrypted.MarshalBinary()
+	if err != nil || uint64(len(encryptedBytes)) > admitted.MaximumBytes || len(encryptedBytes) <= len(archive) {
+		t.Fatal("real encrypted archive fixture violates original byte bounds", err)
+	}
+	parsed, err := envelope.ParseEnvelope(encryptedBytes)
+	if err != nil {
+		t.Fatal("parse retained fixture ciphertext", err)
+	}
+	plaintext, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: parsed, Context: aad})
+	matchesArchive := bytes.Equal(plaintext, archive)
+	clear(plaintext)
+	if err != nil || !matchesArchive {
+		t.Fatal("retained ciphertext does not authenticate the exact fixture archive", err)
 	}
 	var now time.Time
 	if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
@@ -112,10 +153,8 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 	if err != nil || !manifest.Valid() {
 		t.Fatal("seal deterministic download manifest against original admission", err)
 	}
-	// This simulates only the trusted writer's acknowledgement. Native sealing
-	// and publication below establish database custody, not encrypted storage.
 	ciphertext := kernel.PrivacyExportWorkerCiphertextReceipt{
-		ByteLength: uint64(len(archive)) + 32, Digest: sha256.Sum256([]byte("native-download-ciphertext-acknowledgement-fixture")),
+		ByteLength: uint64(len(encryptedBytes)), Digest: sha256.Sum256(encryptedBytes),
 	}
 	seal, err := store.SealObject(ctx, lease, reservation, manifest, ciphertext)
 	sealed, ok := seal.Record()
@@ -154,5 +193,5 @@ WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.export_id=$3 AND o.object_id=$4`,
 		!sealedAt.Equal(sealed.SealedAt) || !publishedAt.Equal(published.PublishedAt) {
 		t.Fatal("physical native publication lost exact generation, object, digest, ciphertext or custody times")
 	}
-	return publication, manifest
+	return publication, manifest, nativePrivacyDownloadCiphertext{objectID: objectID, bytes: encryptedBytes}
 }

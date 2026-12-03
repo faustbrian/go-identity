@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer a private local ciphertext reader for native one-use privacy
+  downloads. The original protected command, not the file reader, authorizes
+  release of the bounded stream.
+
 - Add private removal and durable absence checks for the exact local staging
   and archive names. Lost sync acknowledgement remains uncertain. This
   collaborator does not authorize or start erasure.
