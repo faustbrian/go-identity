@@ -70,6 +70,22 @@ that cookie in the current browser without changing the session. This profile
 stores nothing server-side and does not revoke a copied hint. It does not
 implement consent, cross-domain sharing, or the database profile.
 
+## Durable last-login method policy
+
+`NewLastLoginMethodPolicy` defines an explicit application privacy namespace,
+notice, selected method IDs and finite retention. Sharing a namespace across
+origins requires a common selected notice and independently enforced user
+consent. This is separate from the host-only cookie hint. The native signin
+owner calls `Observe` with the original successful authentication time only;
+its owning transaction must scope and check active consent before writing the
+last observation. An absent, revoked or superseded consent is not a write grant.
+
+`Resolve` never renews retention and distinguishes a static display default
+from an actual observation. `Matches` only checks an observation. Neither is
+authentication proof, permission to read another user's history, nor a signal
+that a user exists. This package defines the policy; storage, authenticated
+read/clear, consent and erasure remain with the selected native owners.
+
 ## Browser-readable synchronizer delivery
 
 `NewCSRFCookiePolicy` is separate from the HttpOnly authentication-cookie policy.
