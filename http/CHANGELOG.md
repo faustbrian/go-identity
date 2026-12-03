@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Register the opt-in durable last-login read and three keyed preference
-  routes. Preference changes require the original stored synchronizer.
+  routes. Preference changes require the original stored synchronizer and
+  reject trailers, including those populated after the router clones a request.
 
 - Reject session-label POST trailers revealed while consuming the original
   request body, including across the router's request copy.

@@ -311,7 +311,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			maximum = scimBulkStreamBytes
 		}
 		body = &routerBody{ReadCloser: http.MaxBytesReader(w, owned.Body, maximum), ctx: ctx}
-		if scimSearch || owned.Method == http.MethodPost && owned.URL.Path == "/v1/session/update" {
+		if scimSearch || owned.Method == http.MethodPost && sessionMutationRejectsTrailers(owned.URL.Path) {
 			// net/http may populate trailers only when the original body reaches
 			// EOF. Request.Clone does not preserve that late assignment.
 			body.trailers = &r.Trailer
@@ -439,6 +439,15 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 		routerDeny(w, r, http.StatusServiceUnavailable, "unavailable")
+	}
+}
+
+func sessionMutationRejectsTrailers(path string) bool {
+	switch path {
+	case "/v1/session/update", "/v1/session/last-method-durable-opt-in", "/v1/session/last-method-durable-clear", "/v1/session/last-method-durable-withdraw":
+		return true
+	default:
+		return false
 	}
 }
 

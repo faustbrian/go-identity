@@ -22,6 +22,58 @@ func routerPolicy() identityhttp.TransportPolicy {
 		Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}}
 }
 
+func TestRouterPreservesLateTrailerRejectionForDurablePreferences(t *testing.T) {
+	for _, action := range []string{"opt-in", "clear", "withdraw"} {
+		t.Run(action, func(t *testing.T) {
+			const owner = "identity/session"
+			id := "identity.session.last-method-durable-" + action
+			authorizedCalls := 0
+			op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+				Owner: owner, OperationID: id, MaximumSerializedBytes: 4096,
+				CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if _, err := io.ReadAll(r.Body); err != nil {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					authorizedCalls++
+					w.WriteHeader(http.StatusNoContent)
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op.Wire = &identityhttp.WireOperation{Definition: []byte(`{"operationId":"` + id + `","responses":{"204":{"description":"Accepted"}}}`)}
+			h, _, err := identityhttp.NewRouter(routerPolicy(), []identityhttp.OperationDescriptor{op}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, late := range []bool{false, true} {
+				r := corsRequest(http.MethodPost, op.Route.Path, "")
+				r.Header.Set("Content-Type", "application/json")
+				body := strings.NewReader("{}")
+				r.Body = io.NopCloser(corsReaderFunc(func(p []byte) (int, error) {
+					n, err := body.Read(p)
+					if late && err == io.EOF {
+						r.Trailer = http.Header{"X-Trace-Note": {"synthetic metadata"}}
+					}
+					return n, err
+				}))
+				r.ContentLength = -1
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				want := http.StatusNoContent
+				if late {
+					want = http.StatusBadRequest
+				}
+				if w.Code != want || authorizedCalls != 1 {
+					t.Fatalf("late metadata %v: status %d, want %d; accepted %d requests, want one", late, w.Code, want, authorizedCalls)
+				}
+			}
+		})
+	}
+}
+
 func TestRouterProtectsStreamingAndPanicResponses(t *testing.T) {
 	for _, mode := range []string{"status", "flush", "read-from", "return", "panic", "encoded-panic", "committed-panic", "late-body-limit"} {
 		t.Run(mode, func(t *testing.T) {
@@ -243,7 +295,7 @@ func TestRouterRejectsBeforeOwnerAndDoesNotReadBody(t *testing.T) {
 			r.URL.RawQuery = strings.Repeat("a", int(routerPolicy().Network.Limits.MaximumURLBytes)+1)
 		},
 		"trusted malformed chain": func(r *http.Request) { r.RemoteAddr = "10.0.0.2:443"; r.Header.Set("Forwarded", "for=unknown") },
-		"trusted missing chain": func(r *http.Request) { r.RemoteAddr = "10.0.0.2:443" },
+		"trusted missing chain":   func(r *http.Request) { r.RemoteAddr = "10.0.0.2:443" },
 		"trusted exhausted chain": func(r *http.Request) {
 			r.RemoteAddr = "10.0.0.2:443"
 			r.Header.Set("Forwarded", "for=10.0.0.3;host=login.example;proto=https")
