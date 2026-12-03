@@ -98,6 +98,7 @@ require (
 	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261128045753-8003cc30c990
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/knroy/go-xml/v2 v2.3.1
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -129,7 +130,6 @@ require (
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

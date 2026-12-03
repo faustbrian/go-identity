@@ -55,8 +55,9 @@ func syncPrivacyArchiveDirectory(root *os.Root) error {
 	return errors.Join(directory.Sync(), directory.Close())
 }
 
-// put installs already encrypted content under one opaque ID with no overwrite.
-// A reservation must be retained by the worker before calling this method.
+// put is the local installation primitive. Worker callers must use
+// putWithErasureFence so an erased reservation cannot be recreated.
+// It installs already encrypted content under one opaque ID with no overwrite.
 // The staging name is derived from the same ID so it remains addressable in
 // recovery. A staging-only conflict remains unknown; an exact installed object
 // may be re-acknowledged without consuming or closing the supplied stream.

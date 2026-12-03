@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preserve a durable local write fence before erasing a reserved export's
+  staging or archive names. An erased reservation cannot accept another
+  fenced write, and an unclosed or unreadable fence cannot prove absence.
+  This does not start erasure or change public export status.
+
 - Select authenticated HTTPS export cancellation independently or alongside
   status and download. Acknowledged cancellation never attests object erasure.
 
