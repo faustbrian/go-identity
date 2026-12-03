@@ -42,7 +42,7 @@ func (s nativePrivacyDownloadAfterOpenStorage) OpenPrivacyDownloadArchive(ctx co
 // This composes the real native download owner with Reference's private local
 // ciphertext reader. Fixture file installation is test setup, not an assertion
 // that the production archive renderer or storage writer produced this object.
-func proveNativePrivacyDownloadConsumption(t *testing.T, ctx context.Context, pool *database.Pool, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, issue func() sessionpg.PrivacyDownloadIssueResult, ciphertext nativePrivacyDownloadCiphertext) {
+func proveNativePrivacyDownloadConsumption(t *testing.T, ctx context.Context, pool *database.Pool, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, issue func() sessionpg.PrivacyDownloadIssueResult, manifest identity.PrivacyExportSealedManifestV1, ciphertext nativePrivacyDownloadCiphertext) {
 	t.Helper()
 	if _, err := identity.ParseCommandID(string(ciphertext.objectID)); err != nil || len(ciphertext.bytes) == 0 {
 		t.Fatal("download consumption requires the original reserved object's encrypted bytes", err)
@@ -99,6 +99,9 @@ func proveNativePrivacyDownloadConsumption(t *testing.T, ctx context.Context, po
 		if result.Ciphertext != nil {
 			_ = result.Ciphertext.Close()
 			t.Fatal("denied or uncertain download released a ciphertext reader")
+		}
+		if _, ok := result.PlaintextBinding(); ok {
+			t.Fatal("denied or uncertain download released decryption metadata")
 		}
 		if err == nil || result.ByteLength != 0 || result.Receipt.Outcome == identity.CommitOutcomeCommitted {
 			t.Fatal("denied or uncertain download reported bytes or committed success", err, result.Receipt.Outcome)
@@ -161,6 +164,32 @@ WHERE tenant_id=$1 AND command_id=$2`, string(issueRequest.Source.TenantID), com
 		replay, err := downloader.Download(ctx, request(issued))
 		assertDenied(t, replay, err)
 		assertUse(t, issued, "finalized", 1, first.Receipt.Binding.CommandID)
+	})
+	t.Run("native current publication selects the generation and returns committed decryption metadata", func(t *testing.T) {
+		issued := issue()
+		current := sessionpg.PrivacyDownloadCurrentRequest{Source: issueRequest.Source, Origin: issueRequest.Origin, ExportID: issueRequest.ExportID, Proof: issued.Proof}
+		result, err := downloader.DownloadCurrent(ctx, current)
+		if err != nil || result.Ciphertext == nil || result.Receipt.Outcome != identity.CommitOutcomeCommitted || result.Receipt.Feature == nil ||
+			result.Receipt.Feature.AfterVersion != issueRequest.PublicationGeneration {
+			if result.Ciphertext != nil {
+				_ = result.Ciphertext.Close()
+			}
+			t.Fatal("the native current-publication profile did not commit the original generation", err)
+		}
+		defer result.Ciphertext.Close()
+		material, ok := result.PlaintextBinding()
+		if !ok || material.Manifest.Record().Digest != manifest.Record().Digest || material.Snapshot.Record().Digest != manifest.Record().SnapshotDigest ||
+			material.MaximumBytes < uint64(len(ciphertext.bytes)) {
+			t.Fatal("the acknowledged native result lost the original authenticated decryption inputs")
+		}
+		contents, err := io.ReadAll(io.LimitReader(result.Ciphertext, int64(len(ciphertext.bytes))+1))
+		if err != nil || !bytes.Equal(contents, ciphertext.bytes) {
+			t.Fatal("current native selection changed the original stream bytes", err)
+		}
+		assertUse(t, issued, "finalized", 1, result.Receipt.Binding.CommandID)
+		replay, err := downloader.Download(ctx, request(issued))
+		assertDenied(t, replay, err)
+		assertUse(t, issued, "finalized", 1, result.Receipt.Binding.CommandID)
 	})
 	t.Run("same-length corruption fails before spend and original bytes remain usable", func(t *testing.T) {
 		issued := issue()
@@ -279,5 +308,52 @@ WHERE tenant_id=$1 AND purpose=$2 AND origin_command_id=$3`, string(issueRequest
 		retry, err := downloader.Download(ctx, request(issued))
 		assertDenied(t, retry, err)
 		assertUse(t, issued, "finalized", 1, uncertain.CommandID)
+	})
+	provePreparedNativePrivacyDownload(t, ctx, pool, config, issueRequest, issue, manifest, ciphertext)
+	t.Run("Reference commits a verified portable JSON response, not ciphertext", func(t *testing.T) {
+		issued := issue()
+		req := sessionpg.PrivacyDownloadCurrentRequest{Source: issueRequest.Source, Origin: issueRequest.Origin, ExportID: issueRequest.ExportID, Proof: issued.Proof}
+		wrong, err := reference.NewPortablePrivacyDownloader(downloader, root, ciphertext.keys, map[uint32]string{1: "wrong-retained-archive-key"})
+		if err != nil {
+			t.Fatal("configure nonmatching retained key fixture", err)
+		}
+		assertNoPortableBody := func(result reference.PortablePrivacyDownloadResult, err error) {
+			t.Helper()
+			if result.Body != nil {
+				_ = result.Body.Close()
+				t.Fatal("unavailable portable export released a body")
+			}
+			if err == nil || result.ByteLength != 0 || result.SHA256 != ([32]byte{}) {
+				t.Fatal("unavailable portable export released digest or size", err)
+			}
+		}
+		bad, err := wrong.Download(ctx, req)
+		assertNoPortableBody(bad, err)
+		assertUse(t, issued, "issued", 0, "")
+
+		portable, err := reference.NewPortablePrivacyDownloader(downloader, root, ciphertext.keys, ciphertext.references)
+		if err != nil {
+			t.Fatal("compose actual native portable download and retained keys", err)
+		}
+		result, err := portable.Download(ctx, req)
+		if err != nil || result.Body == nil {
+			t.Fatal("obtain acknowledged portable plaintext", err)
+		}
+		defer result.Body.Close()
+		got, readErr := io.ReadAll(io.LimitReader(result.Body, int64(len(ciphertext.plaintext))+1))
+		if readErr != nil || !bytes.Equal(got, ciphertext.plaintext) || bytes.Equal(got, ciphertext.bytes) ||
+			result.ByteLength != uint64(len(got)) || result.SHA256 != sha256.Sum256(got) || result.SHA256 != manifest.Record().ArchiveDigest {
+			t.Fatal("Reference did not release the original renderer bytes and whole-document digest", readErr)
+		}
+		var consumption identity.CommandID
+		if err := pool.Raw().QueryRow(ctx, `SELECT command_id FROM public.capability_identity_one_use
+WHERE tenant_id=$1 AND purpose=$2 AND origin_command_id=$3`, string(issueRequest.Source.TenantID), nativePrivacyDownloadPurpose,
+			string(issued.Receipt.Binding.CommandID)).Scan(&consumption); err != nil || consumption == "" {
+			t.Fatal("read original committed portable spend", err)
+		}
+		assertUse(t, issued, "finalized", 1, consumption)
+		replayed, err := portable.Download(ctx, req)
+		assertNoPortableBody(replayed, err)
+		assertUse(t, issued, "finalized", 1, consumption)
 	})
 }

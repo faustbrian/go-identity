@@ -227,7 +227,7 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2`, stri
 			t.Fatal("the lost reply was not backed by a real atomic commit", issued, retired, err)
 		}
 	})
-	proveNativePrivacyDownloadConsumption(t, ctx, pool, cfg, req, issued, ciphertext)
+	proveNativePrivacyDownloadConsumption(t, ctx, pool, cfg, req, issued, manifest, ciphertext)
 	t.Run("revoked original cookie cannot rotate", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 			t.Fatal("revoke the original fixture session", err)

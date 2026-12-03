@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Offer an opt-in portable privacy downloader for trusted server callers.
+  It authenticates and stages the original JSON in a private encrypted spool,
+  then returns the plaintext and its checksum only after the native spend.
+  This does not register an HTTP route.
+
 - Offer a private local ciphertext reader for native one-use privacy
   downloads. The original protected command, not the file reader, authorizes
   release of the bounded stream.

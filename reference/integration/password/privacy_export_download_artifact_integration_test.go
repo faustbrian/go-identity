@@ -16,17 +16,19 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
-	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
 type nativePrivacyDownloadCiphertext struct {
-	objectID kernel.PrivacyExportWorkerObjectID
-	bytes    []byte
+	objectID   kernel.PrivacyExportWorkerObjectID
+	bytes      []byte
+	plaintext  []byte
+	keys       *envelope.Service
+	references map[uint32]string
 }
 
 // publishNativePrivacyDownloadArtifact advances the original admitted job only
-// through native worker custody. Content and archive are deterministic fixtures,
-// encrypted with the real local keyring; this is not production renderer proof.
+// through native worker custody. The canonical writer renders a fixture identity
+// with explicit absent contributors; this is not a full production-worker proof.
 func publishNativePrivacyDownloadArtifact(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, admitted identity.PrivacyExportRequestReceipt) (kernel.PrivacyExportWorkerPublication, identity.PrivacyExportSealedManifestV1, nativePrivacyDownloadCiphertext) {
 	t.Helper()
 	for i, binding := range admitted.Snapshot.Contributors {
@@ -73,71 +75,7 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(job.TenantID), strin
 		t.Fatal("reserve did not retain the exact native object generation", err)
 	}
 
-	var fragments []identity.PrivacyExportFragmentV1
-	var contents []json.RawMessage
-	remaining := admitted.MaximumBytes
-	for _, binding := range record.Contributors {
-		content, err := json.Marshal(struct {
-			Contributor string
-			Checkpoint  identity.PrivacyExportCheckpointV1
-		}{Contributor: binding.ContributorID, Checkpoint: binding.Checkpoint})
-		if err != nil {
-			t.Fatal("encode deterministic download fragment fixture", err)
-		}
-		fragment := identity.PrivacyExportFragmentV1{
-			ExportID: record.ExportID, TenantID: record.TenantID, SubjectID: record.SubjectID, CommandID: record.CommandID,
-			PrivacyEpoch: record.PrivacyEpoch, EvidenceKeyVersion: record.EvidenceKeyVersion, SnapshotDigest: record.Digest,
-			ContributorID: binding.ContributorID, ContractMajor: binding.ContractMajor, ContractMinor: binding.ContractMinor,
-			ProjectionID: binding.ProjectionID, ScopeKeyDigest: binding.ScopeKeyDigest,
-			RequestedCheckpoint: binding.Checkpoint, ObservedCheckpoint: binding.Checkpoint, SchemaMajor: 1,
-			Classification: identity.PrivacyExportFragmentData, ContentLength: uint64(len(content)), ContentDigest: sha256.Sum256(content),
-		}
-		if err := snapshot.ValidateFragment(fragment, content, remaining); err != nil {
-			t.Fatal("deterministic fragment fixture lost its ordered captured checkpoint or byte bound", err)
-		}
-		remaining -= fragment.ContentLength
-		fragments = append(fragments, fragment)
-		contents = append(contents, content)
-	}
-	archive, err := json.Marshal(contents)
-	if err != nil || uint64(len(archive)) > admitted.MaximumBytes {
-		t.Fatal("deterministic archive fixture exceeds original admission", err)
-	}
-	const archiveKey = "native-download-archive-fixture"
-	material := bytes.Repeat([]byte{101}, 32)
-	provider, err := keyring.New(map[string][]byte{archiveKey: material})
-	clear(material)
-	if err != nil {
-		t.Fatal("compose test-only native download wrapping key", err)
-	}
-	crypto, err := envelope.NewService(provider)
-	if err != nil {
-		t.Fatal("compose actual archive envelope encryption", err)
-	}
-	aad, err := envelope.NewContext(map[string]string{
-		"purpose": "native-privacy-download-fixture", "export": string(record.ExportID), "object": string(objectID),
-	})
-	if err != nil {
-		t.Fatal("bind fixture ciphertext to the original reserved object", err)
-	}
-	encrypted, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: archive, KeyReference: archiveKey, Context: aad})
-	if err != nil {
-		t.Fatal("encrypt deterministic archive fixture", err)
-	}
-	encryptedBytes, err := encrypted.MarshalBinary()
-	if err != nil || uint64(len(encryptedBytes)) > admitted.MaximumBytes || len(encryptedBytes) <= len(archive) {
-		t.Fatal("real encrypted archive fixture violates original byte bounds", err)
-	}
-	parsed, err := envelope.ParseEnvelope(encryptedBytes)
-	if err != nil {
-		t.Fatal("parse retained fixture ciphertext", err)
-	}
-	plaintext, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: parsed, Context: aad})
-	matchesArchive := bytes.Equal(plaintext, archive)
-	clear(plaintext)
-	if err != nil || !matchesArchive {
-		t.Fatal("retained ciphertext does not authenticate the exact fixture archive", err)
-	}
+	fragments, archive, encryptedBytes, keys, references := buildNativePortableWireFixture(t, ctx, snapshot, admitted.MaximumBytes)
 	var now time.Time
 	if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		t.Fatal("read native manifest creation time", err)
@@ -193,5 +131,7 @@ WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.export_id=$3 AND o.object_id=$4`,
 		!sealedAt.Equal(sealed.SealedAt) || !publishedAt.Equal(published.PublishedAt) {
 		t.Fatal("physical native publication lost exact generation, object, digest, ciphertext or custody times")
 	}
-	return publication, manifest, nativePrivacyDownloadCiphertext{objectID: objectID, bytes: encryptedBytes}
+	return publication, manifest, nativePrivacyDownloadCiphertext{
+		objectID: objectID, bytes: encryptedBytes, plaintext: archive, keys: keys, references: references,
+	}
 }
