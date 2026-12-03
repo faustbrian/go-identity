@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Claim and heartbeat an exact committed privacy export job on the primary.
+  Recover the original live lease after an uncertain response without
+  extending it; never take over expired custody implicitly.
+
 - Add opt-in forward migrations for privacy export worker claim custody on
   existing job rows. Existing queued jobs stay unchanged; no worker starts.
 

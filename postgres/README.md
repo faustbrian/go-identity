@@ -2419,6 +2419,17 @@ job writes remain allowed. Existing queued jobs require no backfill and keep
 their original receipt. Roll back by leaving the optional worker disabled;
 do not remove persisted lease history. The schema alone claims no job.
 
+After both migrations, `NewPrivacyExportWorkerStore` supplies the optional
+trusted processor's primary lease store. `Claim` takes the exact job scope
+and a stable attempt ID from `NewPrivacyExportWorkerClaimID`. It checks the
+live identity and verifies the queued row against the original committed
+journal and its snapshot key. Save the original ID across an unknown reply;
+calling `Claim` with it re-observes the same live lease without extending it.
+`Heartbeat` extends the exclusive lease only in the same generation and
+never resets the initial job deadline. An expired running claim requires
+reconciliation, not another claim or a heartbeat. The lease is not permission
+to publish an artifact; a later effect must recheck primary authority.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.
