@@ -1,5 +1,21 @@
 # Session HTTP integration
 
+## Pending account-set browser custody
+
+`NewPreAuthFeatureWithAccountSet` opts the named `password` method at the
+existing `/v1/session/preauth-issue` route into a pending account-set cookie.
+It uses the original origin and rate guards. Only a fresh acknowledged flow
+may deliver the separate `__Host-identity-account-set` cookie when absent.
+Malformed, duplicate or unsealed custody denies before flow preparation;
+existing valid custody is not replaced or renewed. Other methods are unchanged.
+
+Use a stable, dedicated bootstrap key and the server-selected tenant, exact
+HTTPS origin and audience. The verified seal proves original server issuance,
+not an authenticated account or membership. Deliberately retain this original
+cookie before enrollment, so enrollment ambiguity cannot strand the browser.
+Changing the bootstrap key invalidates the cookies it sealed. This feature
+does not enable enrollment, active selection or a session fallback.
+
 ## Host-only last-login method hint
 
 Explicitly select `NewLastLoginMethodFeature` with the same notice-gated cookie

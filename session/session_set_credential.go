@@ -32,8 +32,10 @@ func validSessionSetScope(s SessionSetScope) bool {
 // invalid. Keep separate retained keys from session lookup and CSRF keys.
 type SessionSetCredential struct{ token Token }
 
-// NewSessionSetCredential allocates a fresh 32-byte browser secret. Only a
-// definitive first commit may disclose its original value to the browser.
+// NewSessionSetCredential allocates a fresh 32-byte browser secret. An
+// explicitly selected, non-authorizing browser bootstrap may deliver it
+// before enrollment so the original custody survives a lost enrollment
+// response. Allocation never creates membership or authenticates a session.
 func NewSessionSetCredential() (SessionSetCredential, error) {
 	token, err := NewToken(32)
 	if err != nil {
@@ -55,8 +57,9 @@ func ParseSessionSetCredential(wire string) (SessionSetCredential, error) {
 	return SessionSetCredential{token}, nil
 }
 
-// Reveal returns this original secret once across copies. A caller must have
-// established first-commit custody before placing it in the container cookie.
+// Reveal returns this original secret once across copies. A trusted transport
+// must deliver it only as original, server-issued custody, never on a retry
+// or unknown enrollment outcome. It is not a session credential.
 func (c SessionSetCredential) Reveal() (string, error) { return c.token.Reveal() }
 
 // Digest uses the existing HMAC-SHA-256 lookup construction over a distinct

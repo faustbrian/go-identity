@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally deliver server-sealed pending browser-container custody with an
+  acknowledged password pre-auth flow, without admitting any account.
+
 - Opt in to a fixed source and target HTTPS session transfer. Generate a
   proof from the current browser session and synchronizer; redeem it at the
   original target with its flow cookie. Only the first acknowledged commit

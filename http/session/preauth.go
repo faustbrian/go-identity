@@ -136,11 +136,12 @@ type PreAuthResponse struct {
 }
 
 type preAuthAttempt struct {
-	out          PreAuthResponse
-	attempted    bool
-	cookie       string
-	deviceCookie string
-	ctx          context.Context
+	out              PreAuthResponse
+	attempted        bool
+	cookie           string
+	deviceCookie     string
+	accountSetCookie string
+	ctx              context.Context
 }
 type preAuthAttemptKey struct{}
 
@@ -148,11 +149,12 @@ type preAuthAttemptKey struct{}
 // user and cannot expose prepared nonce, digest or bearer to middleware.
 // Do not retain it beyond the request. Zero has no attempted issuance.
 type PreAuthState struct {
-	facts    identityhttp.NetworkFacts
-	remember session.RememberPolicy
-	attempt  *preAuthAttempt
-	device   session.BrowserDevice
-	profile  PreAuthMethod
+	facts          identityhttp.NetworkFacts
+	remember       session.RememberPolicy
+	attempt        *preAuthAttempt
+	device         session.BrowserDevice
+	profile        PreAuthMethod
+	openAccountSet bool
 	// Closure custody prevents enclosing diagnostic wrappers from traversing
 	// the raw target while transport middleware observes the opaque state.
 	identifier func() string
@@ -207,7 +209,7 @@ func NewPreAuthHandler(c PreAuthConfig) (http.Handler, error) {
 // Hooks cannot manufacture cookie output or inspect the preparation. Detached
 // request headers remain potentially sensitive and must not be logged/retained.
 func NewPreAuthHandlerWithMiddleware(c PreAuthConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newPreAuthHandler(c, middleware, nil)
+	return newPreAuthHandler(c, middleware, nil, nil)
 }
 
 // NewPreAuthHandlerWithBrowserDevice explicitly selects a server-random,
@@ -230,10 +232,10 @@ func NewPreAuthHandlerWithBrowserDeviceAndMiddleware(c PreAuthConfig, devices se
 	if err != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	return newPreAuthHandler(c, middleware, codec)
+	return newPreAuthHandler(c, middleware, codec, nil)
 }
 
-func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDescriptor, devices *session.BrowserDeviceCodec) (http.Handler, error) {
+func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDescriptor, devices *session.BrowserDeviceCodec, accounts *accountSetPreAuthRuntime) (http.Handler, error) {
 	if preAuthNil(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -314,6 +316,12 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		}
 		profiles[p.Name] = p
 	}
+	if accounts != nil {
+		p, ok := profiles["password"]
+		if !ok || p.Origin != c.Origin || p.Action != "identity.password.signin" || p.Purpose != session.PreAuthSessionIssuance {
+			return nil, identityhttp.ErrInvalidInput
+		}
+	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := &preAuthAttempt{out: PreAuthResponse{CommitOutcome: "none"}}
 		if r != nil {
@@ -323,6 +331,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		}
 		a.cookie = ""
 		a.deviceCookie = ""
+		a.accountSetCookie = ""
 		a.out.Issued = false
 		failure := getFailure{status: 503, code: "unavailable"}
 		if errors.Is(err, identityhttp.ErrInvalidInput) {
@@ -428,6 +437,16 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 				s.remember, err = session.ResolveRememberPolicy(choice, c.Lifetime)
 			}
 			s.facts = facts
+			if err == nil && accounts != nil && s.profile.Name == "password" {
+				if facts.Origin() != string(c.Origin) {
+					return s, getFailure{status: http.StatusForbidden, code: "origin_denied"}
+				}
+				_, found, e := accounts.codec.Read(r, accounts.scope(facts))
+				if e != nil {
+					return s, identityhttp.ErrInvalidInput
+				}
+				s.openAccountSet = !found
+			}
 			if err == nil && devices != nil && !target {
 				bearer, found, e := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderOptional)
 				if e != nil {
@@ -541,6 +560,19 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			if s.openAccountSet {
+				pending, err := accounts.codec.New(accounts.scope(s.facts))
+				if err != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				cookie, err := pending.Cookie()
+				if err != nil || r.Context().Err() != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				a.accountSetCookie = cookie.String()
+			}
 			out.Cookie.Value = wire
 			a.cookie = out.Cookie.String()
 			a.out.Issued = true
@@ -562,7 +594,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			if !a.out.Issued {
 				return nil
 			}
-			return []string{a.cookie, a.deviceCookie}
+			return []string{a.cookie, a.deviceCookie, a.accountSetCookie}
 		})
 	}}, nil
 }
@@ -573,6 +605,7 @@ func sendPreAuth(w http.ResponseWriter, a *preAuthAttempt, status int, code stri
 	if err != nil {
 		a.cookie = ""
 		a.deviceCookie = ""
+		a.accountSetCookie = ""
 		response(w, 503, `{"error":"unavailable"}`)
 		return
 	}

@@ -16,6 +16,10 @@ func preAuthWireProfile(device, bindBase bool, methods ...PreAuthMethod) *identi
 }
 
 func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuthPurpose, methods ...PreAuthMethod) *identityhttp.WireOperation {
+	return preAuthWireOptions(device, bindBase, false, purpose, methods...)
+}
+
+func preAuthWireOptions(device, bindBase, accounts bool, purpose session.PreAuthPurpose, methods ...PreAuthMethod) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -58,6 +62,11 @@ func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuth
 	if device {
 		definition["description"] = definition["description"].(string) + " Selected non-authenticating browser-device profile: validate existing __Host-identity_device custody before preparation; absent custody is issued after IP admission and delivered only with successful original flow. Existing device expiry is never renewed. Malformed, duplicate, expired or scope-mismatched device cookies deny."
 		responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)["description"] = "Separate Set-Cookie fields: original __Host-identity_flow, plus __Host-identity_device only when absent. Both Secure, HttpOnly, host-only, Path=/, Lax or Strict; device is bounded non-authenticating correlation, never session/MFA authority. Fresh error-free flow commitment only; no replay, error or recovery delivery. Existing device is not redelivered or renewed."
+	}
+	if accounts {
+		definition["description"] = definition["description"].(string) + " The selected password flow validates any existing __Host-identity-account-set cookie against this tenant, origin and audience. With no existing custody it opens a pending, non-authorizing browser container with the fresh acknowledged flow, before any account enrollment. Other flow profiles are unchanged."
+		header := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+		header["description"] = header["description"].(string) + " For the selected password flow only, a separate __Host-identity-account-set cookie is delivered when absent: Secure, HttpOnly, host-only, Path=/, SameSite=Strict, with no user or membership authority. Existing custody is never replaced or redelivered."
 	}
 	transferSelected := purpose == session.PreAuthSessionTransfer
 	if len(methods) != 0 {

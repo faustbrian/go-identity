@@ -44,11 +44,15 @@ func NewPreAuthFeatureWithBrowserDeviceAndMiddleware(c PreAuthConfig, devices se
 }
 
 func preAuthFeature(h http.Handler, device bool, config PreAuthConfig) (identityhttp.Feature, error) {
+	return preAuthFeatureOptions(h, device, false, config)
+}
+
+func preAuthFeatureOptions(h http.Handler, device, accounts bool, config PreAuthConfig) (identityhttp.Feature, error) {
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/session", OperationID: "identity.session.preauth-issue", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = preAuthWireProfileForPurpose(device, !preAuthNil(config.IdentifierBinder), config.Purpose, config.Methods...)
+	op.Wire = preAuthWireOptions(device, !preAuthNil(config.IdentifierBinder), accounts, config.Purpose, config.Methods...)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/session", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
