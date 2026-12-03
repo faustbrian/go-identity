@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive real email-confirmed password reset using the original fixture browser,
+  private captured delivery, and exact request and completion commands. Return
+  the untouched native response so consumers can assert commitment and revocation.
+
 - Create a verified fixture user through the actual Reference HTTPS signup and
   captured email confirmation, without creating a session or returning credentials.
 

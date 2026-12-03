@@ -84,11 +84,15 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	trustPath := os.Getenv("IDENTITYTEST_REFERENCE_TRUST_PEM")
 	mailPath := os.Getenv("IDENTITYTEST_REFERENCE_MAIL")
 	selection := os.Getenv("IDENTITYTEST_REFERENCE_EMAIL_OTP")
+	reset := os.Getenv("IDENTITYTEST_REFERENCE_PASSWORD_RESET")
 	profile, err := selectReferenceDriverSigninProfile(selection)
 	if err != nil {
 		t.Fatal("Reference email OTP selection must be unset or exactly 1")
 	}
-	if originText == "" && trustPath == "" && mailPath == "" && selection == "" {
+	if reset != "" && (reset != "1" || profile != referenceDriverPasswordSignin) {
+		t.Fatal("Reference password reset requires exactly 1 and ordinary password signin")
+	}
+	if originText == "" && trustPath == "" && mailPath == "" && selection == "" && reset == "" {
 		t.Skip("no task-owned Reference loopback fixture configured")
 	}
 	if originText == "" || trustPath == "" || mailPath == "" {
@@ -179,6 +183,9 @@ func TestReferenceCookieConsumerLoopback(t *testing.T) {
 	// This is the trusted fixture tenant in cmd/identity-baseline/policy.go,
 	// not a tenant selected from a response or supplied by a runtime caller.
 	const baselineTenant identity.TenantID = "AAAAAAAAAAAAAAAAAAAAAQ"
+	if reset == "1" {
+		original = exerciseReferencePasswordReset(t, ctx, client, origin, mail, address, password, verified.UserID, baselineTenant, original, policy)
+	}
 	assertReferenceCookieConsumer(t, ctx, referenceCookieConsumerInput{
 		Signin: original, Client: client, CookiePolicy: policy,
 		ExpectedTenantID: baselineTenant, ExpectedUserID: verified.UserID, SigninProfile: profile,

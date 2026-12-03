@@ -216,6 +216,32 @@ result is a verified subject identifier, not a session or authorization proof.
 The helper does not retry, follow redirects, or bypass verification. Keep the
 fixture database and mailbox disposable; the helper does not delete the user.
 
+## Drive a real password reset
+
+For a verified fixture user and the isolated HTTPS browser that already holds
+the native device cookie, use `IdentitytestPasswordReset` with the same private
+mailbox and a disposable replacement password:
+
+```go
+response, err := identitytest.IdentitytestPasswordReset(t, ctx, identitytest.PasswordResetRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Recipient: address,
+    NewPassword: replacementPassword, RequestKey: uniqueRequestKey,
+    RequestCommandID: requestID, CompleteCommandID: completionID, Capture: capture,
+})
+if err != nil {
+    t.Fatal("password reset dialog did not reach completion")
+}
+defer response.Body.Close()
+// Assert the native completion outcome. A nil error does not mean it committed.
+```
+
+Generate distinct canonical command IDs for the request and completion. Only
+the reset request sends `Idempotency-Key`; completion uses its original command
+ID and the emailed proof. Do not start a second reset for the same recipient
+or leave pending deliveries for it: the mailbox does not attest which command
+sent a link. The server verifies the proof, and the caller owns the untouched
+completion response. Do not log its request or any fixture passwords.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external
@@ -272,3 +298,9 @@ assertion validates the exact selected route and untouched TLS response before
 reading the exact expected session and principal and completing native logout.
 Without the configured real fixture, focused driver/profile unit tests prove
 selection and route validation only, not this external journey.
+
+For password reset, enable `--password-reset` on both `identity-baseline migrate`
+and `serve` with a disposable database. Run the same external test with
+`IDENTITYTEST_REFERENCE_PASSWORD_RESET=1` and `IDENTITYTEST_REFERENCE_EMAIL_OTP`
+unset. It checks that reset revokes two existing sessions, rejects the old
+password, and permits sign-in, session read and logout with the replacement.
