@@ -166,6 +166,30 @@ original synchronizer can clear it without logging out. See the
 for the three requests. No database or cross-domain profile is selected. Omit
 the codec to leave these routes and cookie unselected.
 
+## Explicit-consent durable last-login method
+
+Select `SessionConfiguration.LastLoginMethodHistory` and a
+`SessionConfiguration.LastLoginMethod` policy containing the password method,
+the app's privacy namespace and a versioned consent notice. The graph requires
+the corresponding ordinary email/password cookie sign-in and current session
+and synchronizer authority. Keeping the migration history selected is not the
+same as enabling collection. This profile does not select MFA, phone, username
+or bearer tracking, a notice UI, a hint cookie, or new HTTP routes.
+
+After the graph is ready, use `FeatureSet.SessionLastLoginMethods()` to read the
+current authorized user's preference or submit explicit opt-in, clear and
+withdrawal with their original cookie and synchronizer. Keep the command ID and
+correlation when retrying the same change. A successful sign-in records the
+advisory method only after prior consent. Clear retains consent; withdrawal
+deletes it. A historical command receipt never restores withdrawn consent or
+authenticates a user. Stop displaying a read result at its exclusive deadline.
+
+Install the selected history through the normal Reference migration workflow.
+Before enabling it, ensure each role that moves users to a terminal status can
+erase the selected tracking rows, as described in the
+[PostgreSQL session storage guide](../session/postgres/README.md#optional-last-login-method-observation).
+Keep installed history selected if disabling collection later.
+
 ## Opt-in session display enrichment
 
 Set `StoreConfiguration.HTTPSession.Enrichment` to a

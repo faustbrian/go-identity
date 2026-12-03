@@ -64,6 +64,12 @@ func composeNativePasswordSignin(c StoreConfiguration, d ReferenceDependencies, 
 	if (c.PasswordSignin.TOTP != nil || c.PasswordSignin.Recovery != nil || c.PasswordSignin.OTP != nil) && c.PasswordSignin.MFA == nil {
 		return nil, invalid
 	}
+	if !username && c.Session != nil && c.Session.LastLoginMethod != nil {
+		if !c.Session.LastLoginMethodHistory || c.PasswordSignin.MFA != nil {
+			return nil, invalid
+		}
+		return passwordpg.NewSigninServiceWithLastLoginMethod(d.PostgreSQL, n, *c.Session.LastLoginMethod)
+	}
 	if c.PasswordSignin.MFA != nil {
 		if slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "otp") != (c.PasswordSignin.OTP != nil) {
 			return nil, invalid

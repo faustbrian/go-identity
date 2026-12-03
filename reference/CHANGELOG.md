@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt ordinary password cookie sign-in into durable last-login recording after
+  explicit consent. The native Reference service reads and changes the current
+  user's preference without enabling a cookie hint or new HTTP routes.
+
 - Opt in to the private deployment authority operator. It uses the installed
   native migration and commits through the existing primary, audit and outbox
   owners without exposing an HTTP operation or granting tenant authority.

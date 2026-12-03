@@ -79,6 +79,8 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 			switch c.Request.Action {
 			case "identity.passkey.register-options", "identity.passkey.register-verify", "identity.passkey.register-verify.recover", "identity.passkey.signin-verify", "identity.passkey.list", "identity.passkey.update", "identity.passkey.delete":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			case session.LastLoginMethodReadAction, "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		}
 	}
@@ -341,6 +343,7 @@ type signupGraphExtensions struct {
 	sessionCache                *referenceSessionCacheProof
 	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
+	sessionDurableLastLogin     bool
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
@@ -1684,6 +1687,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionLastLoginMethod != nil {
 		extensions.sessionLastLoginMethod.configure(t, &c)
+	}
+	if extensions.sessionDurableLastLogin {
+		configureReferenceDurableLastLogin(t, &c)
 	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
@@ -3598,6 +3604,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.config = c
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf)
+		}
+	}
+	if extensions.sessionDurableLastLogin {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
 	if extensions.sessionRefresh {

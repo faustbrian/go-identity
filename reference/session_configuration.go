@@ -58,26 +58,35 @@ type SessionConfiguration struct {
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
+	// LastLoginMethodHistory retains the optional durable preference and erasure
+	// history. Keep it selected after installation even when tracking is off.
+	LastLoginMethodHistory bool
+	// LastLoginMethod selects explicit consent and ordinary password-cookie
+	// tracking. It requires the retained history. Cookie hints and HTTP routes
+	// are configured separately and never imply consent.
+	LastLoginMethod *session.LastLoginMethodPolicy
 }
 
 type sessionState struct {
-	reader              *session.SessionService
-	cache               *sessionCacheState
-	cookieCompanion     *sessionhttp.GetCookieCacheConfig
-	stateless           *session.StatelessSessionCodec
-	bearer              *session.SignOutService
-	cookie              *session.CookieSignOutService
-	revoke              *sessionpg.RevokeOneExecutor
-	config              sessionpg.SignOutServiceConfig
-	readerAudience      string
-	refresh             *sessionRefreshState
-	transferHistory     *sessionTransferHistory
-	accountSets         *sessionpg.AccountSetExecutor
-	accountSetSchema    string
-	deviceHistorySchema string
-	selfDevices         *session.ListService
-	selfDevicesClock    func() time.Time
-	labelUpdate         *sessionLabelUpdateState
+	reader                 *session.SessionService
+	cache                  *sessionCacheState
+	cookieCompanion        *sessionhttp.GetCookieCacheConfig
+	stateless              *session.StatelessSessionCodec
+	bearer                 *session.SignOutService
+	cookie                 *session.CookieSignOutService
+	revoke                 *sessionpg.RevokeOneExecutor
+	config                 sessionpg.SignOutServiceConfig
+	readerAudience         string
+	refresh                *sessionRefreshState
+	transferHistory        *sessionTransferHistory
+	accountSets            *sessionpg.AccountSetExecutor
+	accountSetSchema       string
+	deviceHistorySchema    string
+	selfDevices            *session.ListService
+	selfDevicesClock       func() time.Time
+	labelUpdate            *sessionLabelUpdateState
+	lastLoginHistorySchema string
+	lastLogin              *sessionLastLoginMethodsState
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -243,6 +252,13 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.DeviceHistory {
 		state.deviceHistorySchema = e.Repository.Schema
+	}
+	if c.Session.LastLoginMethodHistory {
+		state.lastLoginHistorySchema = e.Repository.Schema
+	}
+	state.lastLogin, err = composeSessionLastLoginMethods(c, d, state)
+	if err != nil {
+		return nil, err
 	}
 	state.labelUpdate, err = composeSessionLabelUpdate(c, d, reader)
 	if err != nil {
