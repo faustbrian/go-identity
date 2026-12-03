@@ -43,6 +43,8 @@ type ResetCompleteConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// Localization adds public error text without changing completion or recovery.
+	Localization *ResetCompleteLocalizationConfig
 }
 
 // Format redacts borrowed runtime configuration.
@@ -159,6 +161,14 @@ func NewResetCompleteHandlerWithMiddleware(c ResetCompleteConfig, m []identityht
 	if c.Service == nil || c.Rate == nil || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var localization *resetCompleteLocalization
+	if c.Localization != nil {
+		var err error
+		localization, err = newResetCompleteLocalization(*c.Localization)
+		if err != nil {
+			return nil, err
+		}
+	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -205,8 +215,7 @@ func NewResetCompleteHandlerWithMiddleware(c ResetCompleteConfig, m []identityht
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
 		a.out.Error = f.code
-		w.WriteHeader(f.status)
-		json.NewEncoder(w).Encode(a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	p, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[ResetCompleteState]{MaximumDuration: c.MaximumDuration, Middleware: m, Reject: reject,
 		Decode: func(r *http.Request) (ResetCompleteState, error) {

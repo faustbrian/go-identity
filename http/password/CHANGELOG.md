@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into localized public password-reset completion errors with frozen
+  catalogs and bounded language negotiation. Preserve status, machine code,
+  original command/recovery metadata and successful response bytes.
+
 - Opt in to a host-only last-login method cookie on fresh committed direct
   email/password signin. Session and synchronizer delivery are unchanged.
 

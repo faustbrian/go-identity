@@ -111,6 +111,16 @@ alongside request. Supply the native reset service, existing shared
 `ChallengeVerificationRateLimiter`, mapped HTTPS tenant/Origin, signed device
 codec, trusted public-entry actor/policy and bounded clock/deadline.
 
+Set `ResetCompleteConfig.Localization` to a `ResetCompleteLocalizationConfig`
+with canonical `DefaultLocale` and parameter-free catalog messages for every
+`identity.password.reset-complete.<code>` in the operation's OpenAPI. Catalogs
+are frozen during construction; other locales may omit messages and fall back.
+Only one bounded `Accept-Language` header selects optional JSON error `message`
+text, with `Content-Language` and `Vary: Accept-Language`; malformed, repeated
+or oversized headers use the default. Keep branching on the original `error`
+and status. Nil selection, successful responses, original command/recovery
+metadata, cookies and shared-router plaintext errors are unchanged.
+
 `POST /v1/password/reset-complete` requires closed JSON `commandID`, `token`,
 `newPassword` and the signed device cookie. The command is the original
 completion attempt, distinct from request initiation. Idempotency-Key,
