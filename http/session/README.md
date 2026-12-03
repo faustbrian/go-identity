@@ -35,6 +35,17 @@ caller slot and key on retry, even after the active pointer changes; a retry
 returns only the original command ID and outcome. This operation does not
 enroll a browser or change ordinary session reads, refresh or signout.
 
+To make the selected slot authoritative for `GET /v1/session/get` and
+`POST /v1/session/signout`, separately set `GetConfig.AccountSet` on their
+shared `SignOutConfig`. At its exact HTTPS origin a sealed container selects
+one member, and only that original cookie goes to the primary session owner.
+No ordinary, cached, guest or sibling fallback is used. Signout additionally
+requires the selected origin and original synchronizer. Confirmed signout
+revokes the original session and clears only its fixed slot cookie. Other
+accounts stay independently signed in and can be explicitly selected. An
+absent container marker preserves the ordinary profile; an inactive marked
+slot does not. Ordinary-cookie refresh is not compatible with this selection.
+
 ## Host-only last-login method hint
 
 Explicitly select `NewLastLoginMethodFeature` with the same notice-gated cookie

@@ -182,6 +182,14 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			return nil, err
 		}
 	}
+	var accounts *accountSetGetProfile
+	if c.AccountSet != nil {
+		var err error
+		accounts, err = newAccountSetGetProfile(*c.AccountSet, decoder)
+		if err != nil {
+			return nil, err
+		}
+	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		attempt := &signOutAttempt{out: SignOutResponse{CommitOutcome: "none"}}
 		if r != nil {
@@ -257,6 +265,19 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			if err != nil {
 				return state, identityhttp.ErrInvalidInput
 			}
+			state.read.facts, state.csrf = facts, csrf
+			if accounts != nil && facts.Origin() == accounts.origin {
+				state.read.accountSet, err = accounts.decode(r, facts)
+				if err != nil {
+					return state, err
+				}
+				if state.read.accountSet != nil {
+					if _, err := origins.CheckBound(r, identityhttp.Origin(accounts.origin)); err != nil {
+						return state, getFailure{status: 403, code: "origin_denied"}
+					}
+					return state, nil
+				}
+			}
 			wire := ""
 			if c.Transport == session.CredentialCookie {
 				cookieBearer, found, cookieErr := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderOptional)
@@ -270,7 +291,6 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			if err != nil {
 				return state, identityhttp.ErrInvalidInput
 			}
-			state.read.facts, state.csrf = facts, csrf
 			if wire != "" {
 				token, err := session.ParseToken(wire)
 				if err != nil {
@@ -283,6 +303,10 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 		},
 		Authenticate: func(r *http.Request, state SignOutState) (SignOutState, error) {
 			var err error
+			if state.read.accountSet != nil {
+				state.read, err = authenticateAccountSetGet(c.GetConfig, r, state.read)
+				return state, err
+			}
 			state.read, err = authenticateSession(c.GetConfig, r, state.read)
 			return state, err
 		},
@@ -291,19 +315,54 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			if errors.Is(err, identityhttp.ErrRateLimited) {
 				return getFailure{status: 429, code: "rate_limited", retry: admitted.RetryAfter}
 			}
-			if err != nil || !admitted.Allowed || r.Context().Err() != nil || (state.read.result.Authenticated && state.read.result.ValidateAt(c.Now()) != nil) {
+			if err != nil || !admitted.Allowed || r.Context().Err() != nil || (state.read.result.Authenticated && !state.read.validAuthenticatedReadAt(c.Now())) {
 				return identityhttp.ErrUnavailable
 			}
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, state SignOutState) {
 			state.attempt.attempted = true
-			if state.read.result.Authenticated && state.read.result.ValidateAt(c.Now()) != nil {
-				reject(w, r, identityhttp.ErrUnavailable)
-				return
+			selected := state.read.accountSet
+			var containerDeadline time.Time
+			if state.read.result.Authenticated {
+				var sampledFrom time.Time
+				if selected != nil {
+					sampledFrom = time.Now()
+				}
+				at := c.Now()
+				if !state.read.validAuthenticatedReadAt(at) {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				if selected != nil {
+					// Use the original remaining duration at the sample. A
+					// pause before starting native logout cannot renew it.
+					containerDeadline = sampledFrom.Add(selected.expires.Sub(at))
+				}
 			}
 			out := &state.attempt.out
 			send := func(status int, code string) { sendSignOut(w, state.attempt, status, code) }
+			ctx := r.Context()
+			var selectedDeletion string
+			if selected != nil {
+				if !state.read.result.Authenticated {
+					send(http.StatusForbidden, "denied")
+					return
+				}
+				var err error
+				selectedDeletion, err = accountSetSlotDeletion(selected.slot)
+				if err != nil {
+					send(http.StatusServiceUnavailable, "unavailable")
+					return
+				}
+				var stop context.CancelFunc
+				ctx, stop = context.WithDeadline(ctx, containerDeadline)
+				defer stop()
+				if ctx.Err() != nil {
+					send(http.StatusServiceUnavailable, "unavailable")
+					return
+				}
+			}
 			id, err := identity.NewCommandID()
 			if err != nil {
 				send(503, "unavailable")
@@ -311,7 +370,6 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			}
 			out.CommandID = id
 			request := session.SignOutRequest{TenantID: state.read.facts.TenantID(), CommandID: id, CorrelationID: string(id), Transport: c.Transport, Credential: state.read.credential}
-			ctx := r.Context()
 			var result session.SignOutResult
 			if c.Transport == session.CredentialCookie {
 				result, err = c.CookieSignOut.SignOut(ctx, request, state.csrf)
@@ -342,8 +400,12 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 					send(503, "unavailable")
 					return
 				}
-				state.attempt.cookie = cookie.String()
-				state.attempt.csrfCookie = csrfDeletion
+				if selectedDeletion != "" {
+					state.attempt.cookie = selectedDeletion
+				} else {
+					state.attempt.cookie = cookie.String()
+					state.attempt.csrfCookie = csrfDeletion
+				}
 			} else {
 				if !result.ClearBearer || result.ClearCookie {
 					send(503, "unavailable")
@@ -365,6 +427,19 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 		}
 		serveSessionCookies(handler, w, r, func() []string { return []string{attempt.cookie, attempt.csrfCookie} })
 	}}, nil
+}
+
+func accountSetSlotDeletion(slot uint8) (string, error) {
+	name, err := accountSetSlotCookieName(slot)
+	if err != nil {
+		return "", err
+	}
+	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: name, SameSite: http.SameSiteStrictMode})
+	if err != nil {
+		return "", err
+	}
+	deletion, err := policy.DeletionAttributes()
+	return deletion.String(), err
 }
 
 func sendSignOut(w http.ResponseWriter, attempt *signOutAttempt, status int, code string) {

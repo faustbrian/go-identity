@@ -49,6 +49,10 @@ type GetConfig struct {
 	// bearer admission. Other hosts retain the original ordinary read profile.
 	// Target reads never use its ordinary reader, cache, guest or enrichment.
 	Transferred *TransferredGetSelection
+	// AccountSet optionally reads only the active original cookie slot when a
+	// sealed container is present at the selected HTTPS origin. It uses the
+	// primary Sessions owner and never falls back to ReadOnly or another cookie.
+	AccountSet *GetAccountSetSelection
 }
 
 // SessionGetter is the ordinary-read projection seam, not primary authority.
@@ -123,6 +127,7 @@ type GetState struct {
 	anonymous          session.AnonymousGetResult
 	anonymousPrincipal Principal
 	delivery           *readDelivery
+	accountSet         *accountSetGetRequest
 }
 
 type readDeliveryKey struct{}
@@ -191,6 +196,9 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 	if transfer != nil && (len(middleware) != 0 || c.Transport != session.CredentialCookie) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if transfer != nil && c.AccountSet != nil && transfer.Origin == c.AccountSet.Origin {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	if c.Anonymous != nil {
 		selected := *c.Anonymous
 		c.Anonymous = &selected
@@ -227,6 +235,9 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 		Reject:          reject,
 		Decode:          decode,
 		Authenticate: func(r *http.Request, state GetState) (GetState, error) {
+			if state.accountSet != nil {
+				return authenticateAccountSetGet(c, r, state)
+			}
 			reader := SessionGetter(c.Sessions)
 			if c.ReadOnly != nil {
 				reader = c.ReadOnly
@@ -242,7 +253,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 			if errors.Is(err, identityhttp.ErrRateLimited) {
 				return getFailure{status: 429, code: "rate_limited", retry: admitted.RetryAfter}
 			}
-			if err != nil || !admitted.Allowed || r.Context().Err() != nil || (state.result.Authenticated && state.result.ValidateAt(c.Now()) != nil) || (state.anonymous.Recognized && state.anonymous.ValidateAt(c.Now()) != nil) {
+			if err != nil || !admitted.Allowed || r.Context().Err() != nil || (state.result.Authenticated && !state.validAuthenticatedReadAt(c.Now())) || (state.anonymous.Recognized && state.anonymous.ValidateAt(c.Now()) != nil) {
 				return identityhttp.ErrUnavailable
 			}
 			return nil
@@ -250,7 +261,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 		Handle: func(w http.ResponseWriter, r *http.Request, state GetState) {
 			out := GetResponse{}
 			if state.result.Authenticated {
-				if state.result.ValidateAt(c.Now()) != nil {
+				if !state.validAuthenticatedReadAt(c.Now()) {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
@@ -269,7 +280,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 				out = GetResponse{Authenticated: true, Principal: &principal, Session: &Session{ID: spec.SessionID, IssuedAt: spec.IssuedAt.UTC(), LastActivityAt: spec.LastActivityAt.UTC(), ExpiresAt: lifetime.ExpiresAt.UTC(), AbsoluteExpiresAt: lifetime.AbsoluteExpiresAt.UTC()}, NeedsRefresh: state.result.NeedsRefresh, RefreshEligibleAt: &eligible}
 				if enricher != nil {
 					out.Enrichment, err = enricher.project(r.Context(), state.result, c.Now())
-					if err != nil || r.Context().Err() != nil || state.result.ValidateAt(c.Now()) != nil {
+					if err != nil || r.Context().Err() != nil || !state.validAuthenticatedReadAt(c.Now()) {
 						reject(w, r, identityhttp.ErrUnavailable)
 						return
 					}
@@ -289,7 +300,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 				return
 			}
 			state.delivery.valid = func() bool {
-				return r.Context().Err() == nil && (!state.result.Authenticated || state.result.ValidateAt(c.Now()) == nil) && (!state.anonymous.Recognized || state.anonymous.ValidateAt(c.Now()) == nil)
+				return r.Context().Err() == nil && (!state.result.Authenticated || state.validAuthenticatedReadAt(c.Now())) && (!state.anonymous.Recognized || state.anonymous.ValidateAt(c.Now()) == nil)
 			}
 			response(w, 200, string(body))
 		},
@@ -334,6 +345,16 @@ func newSessionReadDecoder(c GetConfig, path string) (func(*http.Request) (GetSt
 	if err != nil {
 		return nil, err
 	}
+	var accounts *accountSetGetProfile
+	if path == "/v1/session/get" && c.AccountSet != nil {
+		if c.Transport != session.CredentialCookie {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		accounts, err = newAccountSetGetProfile(*c.AccountSet, decoder)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return func(r *http.Request) (GetState, error) {
 		var state GetState
 		if r.URL.Path != path || r.URL.EscapedPath() != path {
@@ -367,6 +388,13 @@ func newSessionReadDecoder(c GetConfig, path string) (func(*http.Request) (GetSt
 		if err != nil {
 			return state, identityhttp.ErrInvalidInput
 		}
+		state.facts = facts
+		if accounts != nil && facts.Origin() == accounts.origin {
+			state.accountSet, err = accounts.decode(r, facts)
+			if err != nil || state.accountSet != nil {
+				return state, err
+			}
+		}
 		wire := ""
 		if c.Transport == session.CredentialBearer {
 			if present {
@@ -395,7 +423,6 @@ func newSessionReadDecoder(c GetConfig, path string) (func(*http.Request) (GetSt
 				}
 			}
 		}
-		state.facts = facts
 		if wire != "" {
 			token, parseErr := session.ParseToken(wire)
 			if parseErr != nil {

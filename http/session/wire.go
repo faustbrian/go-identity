@@ -126,6 +126,14 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 		}
 		definition["requestBody"] = map[string]any{"required": false, "description": "JSON object must be {}; form may be empty. Content-Type is mandatory even for an empty form. Only cookie mode permits csrf_token; schema cannot express header/form exclusivity or active-state conditional authority.", "content": map[string]any{"application/json": map[string]any{"schema": empty}, "application/x-www-form-urlencoded": map[string]any{"schema": form}}}
 	}
+	const accountSetScheme = "SelectedAccountSetContainerCookie"
+	if c.AccountSet != nil {
+		definition["security"] = append(definition["security"].([]any), map[string]any{accountSetScheme: []string{}})
+		definition["description"] = definition["description"].(string) + " At the selected exact HTTPS origin, a sealed container fixes the single original cookie slot from primary account-set state. Missing or inactive selected custody never falls back to ordinary, guest or another account."
+		if logout {
+			responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)["description"] = "Confirmed selected-account logout clears only the selected host-only slot. Without a selected container, the ordinary configured deletion tuple applies. Failure or unknown outcome clears nothing."
+		}
+	}
 	data, _ := json.Marshal(definition)
 	wire := &identityhttp.WireOperation{Definition: data}
 	// The shared scheme is declared once, by get. Signout uses its reference.
@@ -142,6 +150,14 @@ func sessionWire(c SignOutConfig, logout bool) *identityhttp.WireOperation {
 			data, _ = json.Marshal(map[string]any{"type": "http", "scheme": "bearer", "description": "Transfer-only bearer, admitted only at its configured target HTTPS origin."})
 			wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: "TransferredSessionBearer", Definition: data})
 			definition["security"] = append(definition["security"].([]any), map[string]any{"TransferredSessionBearer": []string{}})
+		}
+		if c.AccountSet != nil {
+			data, _ = json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": accountSetBrowserCookieName})
+			wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: accountSetScheme, Definition: data})
+			// The guest branch above may replace the ordinary security list.
+			if c.Anonymous != nil {
+				definition["security"] = append(definition["security"].([]any), map[string]any{accountSetScheme: []string{}})
+			}
 		}
 		wire.Definition, _ = json.Marshal(definition)
 	}

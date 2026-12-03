@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use one primary-selected original slot for both session reads and logout.
+  Missing, inactive or expired selected custody never falls back to another
+  account. Confirmed logout revokes and clears only that slot.
+
 - Offer keyed HTTPS account selection for an already enrolled browser.
   Verify both original cookie slots and stored synchronizers. Keep the
   original caller on retry and never deliver a replacement session cookie.
