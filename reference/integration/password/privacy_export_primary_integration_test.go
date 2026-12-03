@@ -94,7 +94,7 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 		if queue && i == 0 {
 			projection = identity.PrivacyExportStagedSubjectV1
 		}
-		if profile == nativePrivacyLocaleJournalProfile && (owner == "identity/session" || owner == "passkey") {
+		if profile == nativePrivacyLocaleJournalProfile && (owner == "identity/session" || owner == "passkey" || owner == "oauth-server") {
 			projection = identity.PrivacyExportStagedSubjectV1
 		}
 		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: projection})
