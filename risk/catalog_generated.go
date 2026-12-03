@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: dc766c02baefab3b9ebd86b897891b9ea505518ea19363e2b1e083183375a514
-// risk/native_operations.json SHA-256: c7975a591d43fe9ba8c7fe933314749b2e531d9df2af4c0f16fc3923c17c9d82
+// risk/native_operations.json SHA-256: c6fb8db1f8a9afbc3662efc9a8c216ee03dc7d5188dc0b50b60f595ddb24e6ba
 package risk
 
 import "time"
@@ -304,7 +304,7 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.session.revoke-other":                         DefaultDeny,
 	"identity.session.select-active":                        DefaultDeny,
 	"identity.session.signout":                              DefaultDeny,
-	"identity.session.transfer-consume":                     DefaultDeny,
+	"identity.session.transfer-consume":                     Privileged,
 	"identity.session.transfer-generate":                    Privileged,
 	"identity.session.update":                               DefaultDeny,
 	"identity.sso.break-glass.consume":                      DefaultDeny,

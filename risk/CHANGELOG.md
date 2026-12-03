@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reserve separate privileged counters for the exact target transfer
+  redemption command. A counter plan does not authenticate a proof or browser.
+
 - Use a separate privileged counter scope for proof generation from an
   authenticated transfer source. This does not select transfer consumption.
 
