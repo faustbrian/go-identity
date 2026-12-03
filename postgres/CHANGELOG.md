@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reserve one private archive object per running export generation on the
+  primary before storage I/O. Exact retries retain the original object and
+  creation time. Reservation does not mark the export ready.
+
 - Read exact private export fragment rows with bounded allocation and
   strict framing. Verify the retained native profile and both contacts
   against the published portable renderer and sealed manifest.

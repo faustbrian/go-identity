@@ -93,11 +93,7 @@ func privacyWorkerFragmentLimit(stored privacyWorkerJob, supplied PrivacyExportW
 		return 0, invalidPrivacyWorkerInput()
 	}
 	record := stored.record
-	if stored.status != identity.PrivacyExportRunning || supplied.Generation == 0 ||
-		record.Job != supplied.Job || record.ClaimID != supplied.ClaimID || record.Generation != supplied.Generation ||
-		!record.LeaseUntil.Equal(supplied.LeaseUntil) || !record.Deadline.Equal(supplied.Deadline) ||
-		!record.Snapshot.Valid() || record.Snapshot.Record().Digest != supplied.Snapshot.Record().Digest ||
-		record.MaximumBytes != supplied.MaximumBytes || record.ArtifactTTL != supplied.ArtifactTTL {
+	if !matchesPrivacyWorkerLease(stored, supplied) {
 		return 0, identity.ConflictError{}
 	}
 	if record.MaximumBytes == 0 || record.MaximumBytes > 1<<30 {

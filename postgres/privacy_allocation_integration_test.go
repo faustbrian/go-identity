@@ -185,7 +185,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	}
 	privacy := PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}
 	fragments := PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}
-	next, err := migrations.NewRunner(PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}, backend)
+	worker := PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}
+	next, err := migrations.NewRunner(PrivacyExportObjectMigrationSource{Base: worker, Version: 17}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +387,10 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		t.Cleanup(func() {
 			cleanup, done := context.WithTimeout(context.Background(), time.Second)
 			defer done()
+			if _, err := pool.Raw().Exec(cleanup, `DELETE FROM identity.privacy_export_objects WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`,
+				string(receipt.Snapshot.TenantID), string(receipt.Snapshot.SubjectID), string(receipt.Snapshot.ExportID)); err != nil {
+				t.Error("clean up fixture object custody", err)
+			}
 			_, _ = pool.Raw().Exec(cleanup, `DELETE FROM identity.privacy_export_jobs WHERE export_id=$1`, string(receipt.Snapshot.ExportID))
 		})
 		// Change underlying fixture values without changing the user version to
@@ -427,6 +432,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("claim original durable staged job", err)
 		}
+		provePrivacyObjectReservation(t, ctx, pool, store, lease)
 		fragments := make(map[string]identity.PrivacyExportFragmentV1)
 		payloads := make(map[string][]byte)
 		for owner, expected := range map[string]string{

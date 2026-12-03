@@ -2436,6 +2436,15 @@ staging only. It rejects expired custody, changed authority, wrong cuts and
 oversized or invalid bytes. Private output is discarded on any error; this
 read does not renew the lease or expose a download.
 
+After the optional `PrivacyExportObjectMigrationSource` is installed,
+`ReserveObject` records the original private opaque reference under the exact
+live lease before sending storage I/O. The first object ID owns that worker
+generation. Save it across unknown commit acknowledgements and retry the
+same object only; another ID cannot replace it. A known reservation is
+`staging`, leaves the job `running`, and conveys no publication or download
+authority. Object custody prevents deletion of its job until the owning
+erasure workflow resolves it.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain

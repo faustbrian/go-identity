@@ -28,7 +28,7 @@ func TestPrivacyWorkerLeasePointQueriesAtScale(t *testing.T) {
 			}, Version: 12,
 		}, Version: 13, ValidationVersion: 14,
 	}
-	runner, err := migrations.NewRunner(source, backend)
+	runner, err := migrations.NewRunner(PrivacyExportObjectMigrationSource{Base: source, Version: 15}, backend)
 	if err != nil {
 		t.Fatal("migration runner", err)
 	}
@@ -227,8 +227,70 @@ ANALYZE identity.users; ANALYZE identity.privacy_export_jobs;`
 			})
 		}
 		assertCorpus(t)
+		verifyPrivacyWorkerObjectPlans(t, ctx, conn)
 		return nil
 	}); err != nil {
 		t.Fatal("native runner", err)
+	}
+}
+
+func verifyPrivacyWorkerObjectPlans(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	const cohort = `INSERT INTO identity.privacy_export_objects(tenant_id,user_id,export_id,worker_generation,
+ object_id,object_ref_digest,snapshot_digest,privacy_epoch,claim_id,created_at,status)
+ SELECT tenant_id,user_id,export_id,worker_generation,
+ translate(rtrim(encode(decode(lpad(to_hex(substring(user_id FROM 6)::integer),32,'0'),'hex'),'base64'),'='),'+/','-_'),
+ decode(repeat('03',32),'hex'),snapshot_digest,privacy_epoch,worker_claim_id,requested_at,'staging'
+ FROM identity.privacy_export_jobs WHERE status='running' AND user_id<>'user-2';
+ANALYZE identity.privacy_export_objects;`
+	if _, err := conn.Exec(ctx, cohort); err != nil {
+		t.Fatal("populate exact object query relation", err)
+	}
+	var count int
+	var now time.Time
+	if err := conn.QueryRow(ctx, `SELECT count(*),clock_timestamp() FROM identity.privacy_export_objects`).Scan(&count, &now); err != nil || count != 9999 {
+		t.Fatal("object query corpus was not retained", count, err)
+	}
+	readArgs := func(tenant, user, export string) []any { return []any{export, "1", tenant, user} }
+	insertArgs := []any{"tenant-hot", "user-2", strings.Repeat("A", 21) + "2", "1",
+		"AgICAgICAgICAgICAgICAg", make([]byte, 32), make([]byte, 32), "1", "AQEBAQEBAQEBAQEBAQEBAQ",
+		now.Add(-time.Minute), now.Add(time.Minute)}
+	t.Logf("object statement plans with %d analyzed staging rows in the native 20,512-job corpus; native pgx bindings and rollback, no external I/O or production timing claim", count)
+	for _, query := range []struct {
+		name, sql, required string
+		args                []any
+	}{
+		{"object-read-hit", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-4", strings.Repeat("A", 21)+"4")},
+		{"object-read-wrong-tenant", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-unknown", "user-4", strings.Repeat("A", 21)+"4")},
+		{"object-read-missing", readPrivacyWorkerObjectSQL, "Index Scan using privacy_export_objects_pkey", readArgs("tenant-hot", "user-2", strings.Repeat("A", 21)+"2")},
+		{"object-reserve-insert", insertPrivacyWorkerObjectSQL, "Tuples Inserted: 1", insertArgs},
+	} {
+		t.Run(query.name, func(t *testing.T) {
+			tx, err := conn.Begin(ctx)
+			if err != nil {
+				t.Fatal("open rolled-back object statement sample", err)
+			}
+			defer func() {
+				cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+				defer done()
+				if err := tx.Rollback(cleanup); err != nil {
+					t.Error("rollback object statement sample", err)
+				}
+			}()
+			rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query.sql, query.args...)
+			if err != nil {
+				t.Fatal("execute native object statement plan", err)
+			}
+			lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			plan := strings.Join(lines, "\n")
+			if err != nil || !strings.Contains(plan, query.required) || strings.Contains(plan, "Seq Scan") ||
+				query.sql == readPrivacyWorkerObjectSQL && (!strings.Contains(plan, "Index Cond:") || !strings.Contains(plan, "worker_generation")) {
+				t.Fatal("object query lost its exact generation-point or bounded insert plan", plan, err)
+			}
+			t.Logf("instrumented object execution and buffers:\n%s", plan)
+		})
+	}
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM identity.privacy_export_objects`).Scan(&count); err != nil || count != 9999 {
+		t.Fatal("rolled-back object plan leaked writes", count, err)
 	}
 }
