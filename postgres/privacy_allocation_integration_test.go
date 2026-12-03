@@ -188,7 +188,10 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 	worker := PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}
 	objects := PrivacyExportObjectMigrationSource{Base: worker, Version: 17}
 	seals := PrivacyExportObjectSealMigrationSource{Base: objects, Version: 18, ValidationVersion: 19}
-	next, err := migrations.NewRunner(PrivacyExportObjectPublicationMigrationSource{Base: seals, Version: 20, ValidationVersion: 21}, backend)
+	publication := PrivacyExportObjectPublicationMigrationSource{Base: seals, Version: 20, ValidationVersion: 21}
+	accounts := AccountMigrationSource{Base: CredentialMigrationSource{Base: publication, Version: 22}, Version: 23}
+	oauthIndex := OAuthAccountPrivacyExportMigrationSource{Base: accounts, Version: 24}
+	next, err := migrations.NewRunner(oauthIndex, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,6 +342,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 				t.Error("clean up fixture identifiers", err)
 			}
 		})
+		seedPrivacyOAuthPortableAccountFixture(t, ctx, pool, canonical)
 		c := request()
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
@@ -352,6 +356,9 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 			case "identity/phone":
 				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
 				participants = append(participants, NewPhonePrivacyExportContributor())
+			case "identity/oauth":
+				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
+				participants = append(participants, NewOAuthAccountPrivacyExportContributor())
 			default:
 				participants = append(participants, &privacyCutProbe{owner: projection.ContributorID, position: 1})
 			}
@@ -412,6 +419,10 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if _, err := later.Exec(ctx, `UPDATE identity.user_profiles SET name='Later Profile' WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
 			t.Fatal("change profile after captured cut", err)
 		}
+		if _, err := later.Exec(ctx, `UPDATE identity.accounts SET linked=false
+WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canonical); err != nil {
+			t.Fatal("unlink OAuth account after captured cut", err)
+		}
 		if _, err := later.Exec(ctx, `UPDATE identity.lifecycle_positions SET position=position+1 WHERE tenant_id=$1 AND user_id=$1`, canonical); err != nil {
 			t.Fatal("advance fixture frontier", err)
 		}
@@ -440,6 +451,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		for owner, expected := range map[string]string{
 			"identity":       `[{"id":"` + canonical + `","status":"active","name":"Original Profile"}]`,
 			"identity/email": `[{"identifier_id":"email-fixture","kind":"email","value":"owner@example.test","verified":true,"primary":true,"verified_at":"2026-03-01T08:00:00Z"}]`,
+			"identity/oauth": `[{"id":"portable-oauth-owned","provider":"oidc-portable"}]`,
 			"identity/phone": `[{"identifier_id":"phone-fixture","kind":"phone","value":"+15550001111","verified":false,"primary":false}]`,
 		} {
 			var content bytes.Buffer

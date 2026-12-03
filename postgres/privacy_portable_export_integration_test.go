@@ -11,7 +11,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// Compose the actual retained native profile and both contacts through the
+// Compose the retained native profile, contacts, and OAuth account through the
 // published renderer and manifest. Other owners are explicit absence probes
 // in this component test, not production coverage. The archive is test memory
 // only: no external storage, artifact encryption, publication, or download.
@@ -24,7 +24,7 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 	snapshot := leaseRecord.Snapshot
 	r := snapshot.Record()
 	spec := identity.PrivacyExportPortableSpecV1{Snapshot: snapshot, MaximumBytes: receipt.MaximumBytes}
-	var rows []identity.PrivacyExportPortableRowV1
+	byCategory := make(map[identity.PrivacyExportCategory][]identity.PrivacyExportPortableRowV1)
 	for _, binding := range r.Contributors {
 		f, actual := native[binding.ContributorID]
 		if !actual {
@@ -40,22 +40,29 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 		}
 		spec.Fragments = append(spec.Fragments, f)
 		category := identity.PrivacyExportIdentifiers
-		if binding.ContributorID == "identity" {
+		switch binding.ContributorID {
+		case "identity":
 			category = identity.PrivacyExportIdentity
+		case "identity/oauth":
+			category = identity.PrivacyExportAccounts
 		}
 		originalRows := 0
 		for data, err := range readPrivacyPortableSourceRows(ctx, bytes.NewReader(payloads[binding.ContributorID]), false) {
 			if err != nil {
 				t.Fatal("could not read the native fixture row", err)
 			}
-			rows = append(rows, identity.PrivacyExportPortableRowV1{Category: category, ContributorID: binding.ContributorID, JSON: bytes.Clone(data)})
+			byCategory[category] = append(byCategory[category], identity.PrivacyExportPortableRowV1{Category: category, ContributorID: binding.ContributorID, JSON: bytes.Clone(data)})
 			originalRows++
 		}
 		if originalRows != 1 {
 			t.Fatal("native fixture did not produce its one retained row")
 		}
 	}
-	if len(rows) != 3 {
+	var rows []identity.PrivacyExportPortableRowV1
+	for _, category := range []identity.PrivacyExportCategory{identity.PrivacyExportIdentity, identity.PrivacyExportAccounts, identity.PrivacyExportIdentifiers} {
+		rows = append(rows, byCategory[category]...)
+	}
+	if len(rows) != 4 {
 		t.Fatal("portable component omitted a native contributor")
 	}
 	var buffer bytes.Buffer
@@ -69,12 +76,13 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 	if err != nil || archive.Digest != sha256.Sum256(buffer.Bytes()) || archive.ByteLength != uint64(buffer.Len()) {
 		t.Fatal("published renderer did not produce exact portable plaintext", err)
 	}
-	for _, original := range []string{"Original Profile", "owner@example.test", "+15550001111"} {
+	for _, original := range []string{"Original Profile", "owner@example.test", "+15550001111", "portable-oauth-owned", "oidc-portable"} {
 		if !bytes.Contains(buffer.Bytes(), []byte(original)) {
 			t.Fatal("archive lost a retained native field")
 		}
 	}
-	for _, excluded := range []string{"Later Profile", "Other profile", "new@example.test", "provider-internal", "foreign@example.test", "fixture=excluded"} {
+	for _, excluded := range []string{"Later Profile", "Other profile", "new@example.test", "provider-internal", "foreign@example.test", "fixture=excluded",
+		"portable-sso", "portable-oauth-unassociated", "portable-oauth-unlinked", "portable-oauth-foreign", "private.example.test", "exact-private-provider-subject", "portable-oauth-disabled"} {
 		if bytes.Contains(buffer.Bytes(), []byte(excluded)) {
 			t.Fatal("archive emitted a later, unrelated, or disallowed field")
 		}

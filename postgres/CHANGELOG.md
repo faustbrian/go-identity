@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Capture OAuth-owned linked account IDs and provider names at the original
+  tracked privacy cut. Enterprise accounts and provider credential data
+  never enter the exported account rows.
+
 - Atomically publish an exact sealed archive and mark its job ready after a
   final primary-authority check. Known stale custody instead retains a bound
   erasure request or a legal hold; the operation does no object-store I/O.

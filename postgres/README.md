@@ -2478,6 +2478,13 @@ not-applicable. Raw image URLs, which may contain query credentials, and
 attributes with no portable schema are excluded. The same tracked-writer
 requirement applies to identity and profile mutations.
 
+After applying `OAuthAccountPrivacyExportMigrationSource` through the native
+migration runner, register `NewOAuthAccountPrivacyExportContributor` for
+the staged OAuth-account projection. Only linked accounts with a native
+OAuth-owned provider credential qualify; the fragment contains just the
+original account ID and provider. Use the same tracked-writer rule: the index
+does not classify unassociated imports or establish a historical cut.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.
