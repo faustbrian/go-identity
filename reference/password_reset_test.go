@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -187,6 +189,16 @@ func TestPasswordResetSelectedServerRoutes(t *testing.T) {
 	s, err = NewServer(c, d, f)
 	if err != nil || len(s.OpenAPI().Operations()) != 3 {
 		t.Fatal("disabled reset retained routes or metadata", err)
+	}
+}
+
+func TestPasswordResetCompletionLocalizationCannotSelectReset(t *testing.T) {
+	c, d, f := serverFixture(t)
+	c.PasswordResetCompletionLocalization = &passwordhttp.ResetCompleteLocalizationConfig{}
+	s, err := NewServer(c, d, f)
+	var invalid identity.InvalidInputError
+	if s != nil || !errors.As(err, &invalid) || invalid.Field != passwordResetCompletionLocalizationField {
+		t.Fatal("display localization enabled or silently ignored unselected reset", err)
 	}
 }
 

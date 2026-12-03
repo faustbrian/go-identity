@@ -64,6 +64,14 @@ func TestReferenceServerNativePasswordResetLocalizedDelivery(t *testing.T) {
 	}
 }
 
+func TestReferenceServerNativePasswordResetLocalizedCompletion(t *testing.T) {
+	profile := referenceResetDeliveryProfile{
+		name: "finnish", language: "fi-FI, en;q=0.5", subject: "Vaihda salasanasi", bodyStart: "Vaihda salasana: ",
+		localizeCompletion: true,
+	}
+	testNativeServerOriginalFlow(t, false, true, &profile)
+}
+
 func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDelivery ...*referenceResetDeliveryProfile) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -213,6 +221,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		config.HTTP.Network.Limits.MaximumFields = 64
 		config.HTTP.Network.Limits.MaximumDepth = 8
 		config.HTTP.Network.PublicHosts = []string{"localhost"}
+		if selectedResetDelivery != nil && selectedResetDelivery.localizeCompletion {
+			config.PasswordResetCompletionLocalization = referenceResetCompletionCatalogs(t)
+		}
 	}
 	server, err := reference.NewServer(config, deps, features)
 	if err != nil {

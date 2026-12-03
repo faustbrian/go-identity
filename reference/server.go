@@ -83,6 +83,10 @@ type ReferenceConfig struct {
 	// a graph with standalone provider discovery. Nil keeps machine-only
 	// errors. NewServer validates and snapshots catalogs through the HTTP owner.
 	ProviderDiscoveryLocalization *oauthhttp.ProviderListLocalizationConfig
+	// PasswordResetCompletionLocalization adds display text to selected reset
+	// completion errors without changing native outcomes or delivery languages.
+	// Nil keeps machine-only errors; it does not select reset routes.
+	PasswordResetCompletionLocalization *passwordhttp.ResetCompleteLocalizationConfig
 }
 
 // ReadinessCode is a stable opaque blocking label, never an endpoint or error.
@@ -124,8 +128,9 @@ func NewServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet) (*Serve
 }
 
 type passwordLocalizationSelection struct {
-	signin *passwordhttp.SigninLocalizationConfig
-	signup *passwordhttp.SignupLocalizationConfig
+	signin        *passwordhttp.SigninLocalizationConfig
+	signup        *passwordhttp.SignupLocalizationConfig
+	resetComplete *passwordhttp.ResetCompleteLocalizationConfig
 }
 
 func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordLocalizationSelection) (*Server, error) {
@@ -399,11 +404,13 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 			contributions = append(contributions, *selected)
 		}
 	}
+	localization.resetComplete = c.PasswordResetCompletionLocalization
 	selected, err = server.passwordFeature(c.HTTP.Network, f, localization)
 	if err != nil {
 		var invalidLocalization identity.InvalidInputError
 		if errors.As(err, &invalidLocalization) && ((localization.signin != nil && invalidLocalization.Field == passwordSigninLocalizationField) ||
-			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField)) {
+			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField) ||
+			(localization.resetComplete != nil && invalidLocalization.Field == passwordResetCompletionLocalizationField)) {
 			return nil, invalidLocalization
 		}
 		return nil, invalid

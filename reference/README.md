@@ -2083,6 +2083,17 @@ Opted-in JSON errors can include a translated `message` and `Content-Language`.
 The original error code, retry and recovery semantics, neutral signup
 acknowledgements, and all unselected routes remain unchanged.
 
+## Localized password-reset completion errors
+
+With `HTTPPasswordReset` selected, set
+`ReferenceConfig.PasswordResetCompletionLocalization` to a
+`passwordhttp.ResetCompleteLocalizationConfig` with a canonical default and
+parameter-free `identity.password.reset-complete.<code>` catalog messages.
+Clients can use `Accept-Language` to request display text and continue branching
+on the original machine `error` and command outcome. Successful reset bodies,
+shared Origin denials, and language selection for the reset email are unchanged.
+This setting does not enable reset routes or persist a locale preference.
+
 ## Request-selected signup verification email
 
 On the configured email signup graph, set

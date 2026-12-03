@@ -27,6 +27,7 @@ import (
 	email "github.com/faustbrian/go-identity/email"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/i18n"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -42,6 +43,24 @@ type referenceResetPolicy struct{}
 
 type referenceResetDeliveryProfile struct {
 	name, language, subject, bodyStart string
+	localizeCompletion                 bool
+}
+
+func referenceResetCompletionCatalogs(t *testing.T) *passwordhttp.ResetCompleteLocalizationConfig {
+	t.Helper()
+	config := &passwordhttp.ResetCompleteLocalizationConfig{DefaultLocale: "en"}
+	for _, locale := range []string{"en", "fi"} {
+		var messages []i18n.Message
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "rate_limiter_unavailable", "denied", "unavailable", "conflict", "in_progress"} {
+			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.password.reset-complete." + code), Template: locale + ": " + code})
+		}
+		catalog, err := i18n.NewCatalog(locale, messages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.Catalogs = append(config.Catalogs, catalog)
+	}
+	return config
 }
 
 type referenceResetDeliveryMessage struct {
@@ -228,7 +247,9 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", origin)
-		if selectedDelivery != nil && path == "/v1/password/reset-request" {
+		completion := path == "/v1/password/reset-complete"
+		localize := completion && selectedDelivery != nil && selectedDelivery.localizeCompletion
+		if selectedDelivery != nil && (path == "/v1/password/reset-request" || localize) {
 			request.Header.Set("Accept-Language", selectedDelivery.language)
 		}
 		if key != "" {
@@ -245,6 +266,23 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 		wire, err := io.ReadAll(io.LimitReader(response.Body, 16385))
 		if err != nil || len(wire) > 16384 || len(response.Cookies()) != 0 {
 			t.Fatal("reference reset response custody", response.StatusCode)
+		}
+		if completion {
+			var display struct {
+				Code    string `json:"error"`
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(wire, &display) != nil {
+				t.Fatal("reference reset completion did not return JSON", response.StatusCode)
+			}
+			language := response.Header.Get("Content-Language")
+			if localize && response.StatusCode != http.StatusOK {
+				if display.Code == "" || display.Message != "fi: "+display.Code || language != "fi" || !strings.Contains(strings.Join(response.Header.Values("Vary"), ","), "Accept-Language") {
+					t.Fatal("selected completion did not preserve the error code with Finnish display text", response.StatusCode, display.Code)
+				}
+			} else if display.Message != "" || language != "" {
+				t.Fatal("completion localization escaped a selected error", response.StatusCode)
+			}
 		}
 		return wire, response.StatusCode
 	}

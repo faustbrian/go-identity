@@ -111,6 +111,12 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err != nil {
 		return nil, err
 	}
+	if localization.resetComplete != nil {
+		if config.ResetComplete == nil {
+			return nil, identity.InvalidInputError{Field: passwordResetCompletionLocalizationField}
+		}
+		config.ResetComplete.Localization = localization.resetComplete
+	}
 	config.Signin, err = s.passwordSigninHTTPConfig(network, f)
 	if err != nil {
 		return nil, err

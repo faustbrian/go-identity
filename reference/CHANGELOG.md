@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into translated display text for password-reset completion errors.
+  Preserve machine status and recovery, existing successful responses and
+  independent locale selection for the reset email.
+
 - Explicitly opt into HTTPS durable last-login read, consent, clear and
   withdrawal with the existing primary session and request-key owners.
   Native-only selection and host-only hints remain separate.
