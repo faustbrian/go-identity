@@ -22,7 +22,10 @@ import (
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
+	"github.com/faustbrian/go-clock"
+	identifier "github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
+	email "github.com/faustbrian/go-identity/email"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -157,7 +160,7 @@ func TestNativeSigninPhaseIntegration(t *testing.T) {
 	// Public services and low-level phases each own a fresh database. Their
 	// independent migrations and zero-effect assertions cannot share the state
 	// left by a preceding service journey, including after a fatal assertion.
-	for _, scenario := range []string{"public native service", "password MFA challenge", "native signup material", "native signup prepared input", "phase"} {
+	for _, scenario := range []string{"public native service", "public native lifecycle position", "password MFA challenge", "native signup material", "native signup prepared input", "phase"} {
 		t.Run(scenario, func(t *testing.T) { testNativeSigninPhaseIntegration(t, scenario) })
 	}
 }
@@ -321,6 +324,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	}
 	if scenario == "public native service" {
 		testPublicNativeSignin(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+		return
+	}
+	if scenario == "public native lifecycle position" {
+		testNativeSigninLifecyclePosition(t, ctx, pool, policy, crypto, hash, sessionConfig, profile, kernel.DirectoryAuthorityMigrationSource{Base: base, Version: 13, GlobalAuthorityID: "signin-deployment", TenantIDs: []identity.TenantID{signinTestTenant}})
 		return
 	}
 	if scenario == "public bearer service" {
@@ -583,6 +590,128 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				}
 			}
 		})
+	}
+}
+
+func testNativeSigninLifecyclePosition(t *testing.T, ctx context.Context, pool *database.Pool, policy primitive.Policy, crypto *primitive.Service, hash primitive.EncodedHash, storage sessionpg.Config, profile sessionpg.IdentifierAdmissionConfig, base migrations.Source) {
+	t.Helper()
+	history, err := (kernel.LifecyclePositionMigrationSource{Base: base, Version: 14}).Load(ctx)
+	if err != nil {
+		t.Fatal("signin lifecycle position history", err)
+	}
+	for _, migration := range history {
+		if migration.Version() == 14 {
+			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("signin lifecycle position migration", err)
+			}
+		}
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.lifecycle_positions(tenant_id,user_id,position) VALUES($1,$2,7)`, signinTestTenant, signinTestUser); err != nil {
+		t.Fatal("prior positive lifecycle position fixture", err)
+	}
+	assertPosition := func(want string) {
+		t.Helper()
+		var position string
+		err := pool.Raw().QueryRow(ctx, `SELECT position::text FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, signinTestUser).Scan(&position)
+		if err != nil || position != want {
+			t.Fatalf("selected signin subject lifecycle position=%q; want %q: %v", position, want, err)
+		}
+	}
+	assertPosition("7")
+
+	normalization, err := identifier.NewNormalizationProfile(identifier.NormalizationProfileSpec{ID: "signin-email", Version: 1, Unicode: identifier.UnicodeNormalizationNFC, MaximumBytes: 512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := NewSigninSigningKey("public-signin", ed25519.NewKeyFromSeed(bytes.Repeat([]byte{81}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, public := signer.public()
+	lookup, _ := session.NewDigestKey(1, bytes.Repeat([]byte{82}, 32))
+	flowKey, _ := session.NewDigestKey(1, bytes.Repeat([]byte{43}, 32))
+	csrf, _ := session.NewCSRFKey(1, bytes.Repeat([]byte{83}, 32))
+	cookies, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteLaxMode})
+	query := kernel.CommandQueryPolicy{Authorization: signinPublicPolicy{}, Clock: clock.System{}, PolicyVersion: 3}
+	config := SigninConfig{
+		Repository: Config{MaximumDuration: 3 * time.Second, HashPolicy: policy},
+		Verifier:   password.VerifierConfig{Primitive: crypto, MaximumBytes: 128, Timeout: time.Second, DummyHash: hash, Now: time.Now},
+		Session:    storage, Profile: profile,
+		Address:  email.AddressPolicy{MaximumBytes: 512, Canonicalization: normalization},
+		FlowKeys: []session.DigestKey{flowKey},
+		Issuance: session.IssuerConfig{Clock: signinTestClock{}, MaximumDuration: 2 * time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookies},
+		CSRFKey:  csrf, Risk: signinTestRisk(t),
+		Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &query, AdmissionPolicy: &query, TrackLifecyclePositions: true},
+		SigningKey:  signer, VerificationKeys: map[string]ed25519.PublicKey{id: public},
+		Issuer: "issuer", Environment: "test", ProofTTL: time.Minute, PolicyID: "login", IdentifierKey: bytes.Repeat([]byte{84}, 32),
+		Origins: []string{"https://identity.test"}, CallbackURLs: []string{"https://app.test/after"},
+	}
+	service, err := NewSigninService(pool, config)
+	if err != nil {
+		t.Fatal("tracked native signin composition", err)
+	}
+	request, _, _, _ := nativeSigninFlow(t)
+	request.TenantID, request.Caller.Request.Tenant, request.Caller.Request.Subject.ID = signinTestTenant, signinTestTenant, signinTestActor
+	request.Identifier, request.Device = "person@EXAMPLE.test", "synthetic-device"
+	request.PreAuthID, err = identity.NewPreAuthTransactionID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	binding := session.PreAuthBinding{ID: request.PreAuthID, Intent: session.PreAuthIntent{TenantID: request.TenantID, Action: "identity.password.signin", Origin: request.Origin, CallbackURL: request.CallbackURL, Nonce: [32]byte{2}, Remember: request.Remember, PolicyID: config.PolicyID, PolicyVersion: 3}, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	token, err := session.ParseToken(request.Cookie.Token())
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := token.PreAuthDigest(flowKey, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: binding, Cookie: digest, Version: 1})
+	if err != nil || sessionpg.InsertPreAuth(ctx, signinTestTx{pool}, storage, flow) != nil {
+		t.Fatal("tracked signin original flow fixture", err)
+	}
+	wrong := request
+	wrong.Password, err = primitive.NewSecret([]byte("synthetic-wrong-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(wrong.Password.Destroy)
+	denied, err := service.Signin(ctx, wrong)
+	if err != nil || denied.Validate() != nil || denied.State == auth.SignInStateAuthenticated || denied.Issuance.CommitOutcome == identity.CommitOutcomeCommitted || denied.Issuance.Token != (session.Token{}) || denied.CSRFToken != (session.CSRFToken{}) {
+		t.Fatal("known-user wrong password lost neutral noncommit", err)
+	}
+	assertPosition("7")
+
+	result, err := service.Signin(ctx, request)
+	if err != nil || result.Validate() != nil || result.State != auth.SignInStateAuthenticated || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Replayed {
+		t.Fatal("tracked native signin did not commit", err)
+	}
+	selected, err := result.Issuance.Session.Bindings()
+	if err != nil || selected.TenantID != signinTestTenant || selected.UserID != signinTestUser || selected.SessionID != result.SessionID {
+		t.Fatal("tracked signin lost selected subject", err)
+	}
+	command, _, err := result.Recovery.Bindings()
+	if err != nil || command.UserID != "" || command.AnonymousFlowID != string(request.PreAuthID) || command.CommandID != result.Issuance.CommandID {
+		t.Fatal("tracked signin no longer exercises anonymous command custody", err)
+	}
+	assertPosition("8")
+	replay, err := service.Signin(ctx, request)
+	if err == nil || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+		t.Fatal("tracked signin replay issued another session")
+	}
+	assertPosition("8")
+	restarted, err := NewSigninService(pool, config)
+	if err != nil {
+		t.Fatal("tracked signin restart", err)
+	}
+	recovery := password.SigninRecoveryRequest{Recovery: result.Recovery, Cookie: request.Cookie, Caller: request.Caller, Origin: request.Origin, Network: request.Network, Device: request.Device}
+	for range 2 {
+		historical, err := restarted.RecoverSignin(ctx, recovery)
+		if err != nil || historical.Validate() != nil || historical.State != auth.SignInStateAuthenticated || historical.SessionID != result.SessionID || historical.Recovery != result.Recovery || historical.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || !historical.Issuance.Replayed || historical.Issuance.Session != (session.Session{}) || historical.Issuance.Token != (session.Token{}) || historical.CSRFToken != (session.CSRFToken{}) {
+			t.Fatal("tracked signin recovery changed original history", err)
+		}
+		assertPosition("8")
 	}
 }
 
