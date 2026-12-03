@@ -69,7 +69,23 @@ type LastLoginMethodReadResult struct {
 // Read requires a current primary cookie session and explicit self-read
 // policy before loading the exact consent. It rechecks original admission
 // after storage, and never discloses partial state on failure or cancellation.
-func (s *LastLoginMethodReader) Read(ctx context.Context, request LastLoginMethodReadRequest) (out LastLoginMethodReadResult, err error) {
+func (s *LastLoginMethodReader) Read(ctx context.Context, request LastLoginMethodReadRequest) (LastLoginMethodReadResult, error) {
+	return s.read(ctx, request, nil)
+}
+
+// ReadWithAdmission invokes a trusted transport's quota callback once for the
+// verified self after current primary-cookie and policy checks, before reading
+// private display state. The synchronous callback must honor the original
+// bounded context; denial, cancellation or elapsed validity discloses no state.
+// A nil callback is invalid. The callback grants no authentication or mutation.
+func (s *LastLoginMethodReader) ReadWithAdmission(ctx context.Context, request LastLoginMethodReadRequest, admit func(context.Context, identity.UserID) error) (LastLoginMethodReadResult, error) {
+	if admit == nil {
+		return LastLoginMethodReadResult{}, ErrInvalidInput
+	}
+	return s.read(ctx, request, admit)
+}
+
+func (s *LastLoginMethodReader) read(ctx context.Context, request LastLoginMethodReadRequest, admit func(context.Context, identity.UserID) error) (out LastLoginMethodReadResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = LastLoginMethodReadResult{}, ErrUnavailable
@@ -115,6 +131,20 @@ func (s *LastLoginMethodReader) Read(ctx context.Context, request LastLoginMetho
 		return out, sessionReadFailure(valid)
 	}
 	selected, _ := s.config.Policy.Bindings()
+	if admit != nil {
+		if err := admit(valid, spec.UserID); err != nil {
+			return out, err
+		}
+		if valid.Err() != nil {
+			return out, sessionReadFailure(valid)
+		}
+		if caller.ValidateAt(s.sessions.config.Clock.Now()) != nil {
+			return out, ErrUnauthenticated
+		}
+		if valid.Err() != nil {
+			return out, sessionReadFailure(valid)
+		}
+	}
 	observation, consented, err := s.store.ReadLastLoginMethod(valid, spec.TenantID, spec.UserID, selected.Namespace, selected.NoticeVersion)
 	if valid.Err() != nil {
 		return out, sessionReadFailure(valid)

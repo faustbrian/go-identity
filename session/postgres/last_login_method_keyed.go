@@ -73,7 +73,24 @@ type LastLoginMethodPreferenceCommandRequest struct {
 // withdrawn consent. Changed input in the same scope conflicts. A rotated or
 // otherwise changed source cannot borrow the original credential's history.
 // Cancellation and earlier deadlines win; no proof or raw credential is stored.
-func (s *LastLoginMethodPreferenceCommand) Preference(ctx context.Context, req LastLoginMethodPreferenceCommandRequest) (out identity.CommandResult, err error) {
+func (s *LastLoginMethodPreferenceCommand) Preference(ctx context.Context, req LastLoginMethodPreferenceCommandRequest) (identity.CommandResult, error) {
+	return s.preference(ctx, req, nil)
+}
+
+// PreferenceWithAdmission invokes a trusted transport's quota callback once
+// for the verified self after current primary-cookie, state-named CSRF and
+// action-policy checks, before resolving request history. The synchronous
+// callback must honor the original bounded context. Nil, denied, cancelled or
+// expired admission produces no command outcome or new request-key mapping.
+// The callback is not retained and grants no authentication or write authority.
+func (s *LastLoginMethodPreferenceCommand) PreferenceWithAdmission(ctx context.Context, req LastLoginMethodPreferenceCommandRequest, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	if admit == nil {
+		return identity.CommandResult{}, session.ErrInvalidInput
+	}
+	return s.preference(ctx, req, admit)
+}
+
+func (s *LastLoginMethodPreferenceCommand) preference(ctx context.Context, req LastLoginMethodPreferenceCommandRequest, admit func(context.Context, identity.UserID) error) (out identity.CommandResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = identity.CommandResult{}, session.ErrUnavailable
@@ -135,6 +152,20 @@ func (s *LastLoginMethodPreferenceCommand) Preference(ctx context.Context, req L
 	}
 	if original.ValidateAt(e.execution.Clock.Now()) != nil {
 		return out, session.ErrUnauthenticated
+	}
+	if admit != nil {
+		if err := admit(ctx, source.UserID); err != nil {
+			return out, err
+		}
+		if ctx.Err() != nil {
+			return out, readError(ctx, ctx.Err())
+		}
+		if original.ValidateAt(e.execution.Clock.Now()) != nil {
+			return out, session.ErrUnauthenticated
+		}
+		if ctx.Err() != nil {
+			return out, readError(ctx, ctx.Err())
+		}
 	}
 	keyCaller := caller
 	keyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operation.OperationID)}

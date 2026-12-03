@@ -10,9 +10,159 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
+
+type lastMethodPrimary func(context.Context, session.SessionLookup) (session.SessionObservation, error)
+
+func (read lastMethodPrimary) ObserveSession(ctx context.Context, lookup session.SessionLookup) (session.SessionObservation, error) {
+	return read(ctx, lookup)
+}
+
+func TestLastLoginMethodPreferenceAdmissionProtectsEveryAction(t *testing.T) {
+	for _, kind := range []session.LastLoginMethodPreferenceKind{session.LastLoginMethodOptIn, session.LastLoginMethodWithdraw, session.LastLoginMethodClear} {
+		operation, _ := kind.Operation()
+		t.Run(operation.OperationID, func(t *testing.T) {
+			for _, mode := range []string{"nil", "absent", "csrf-missing", "csrf-wrong", "csrf-key", "policy-denied", "policy-revision", "policy-expired", "denied", "cancelled", "expired", "backward", "panic"} {
+				t.Run(mode, func(t *testing.T) {
+					base, _ := testSession(t).Bindings()
+					clock := &issueTestClock{now: base.IssuedAt.Add(time.Second)}
+					started := clock.now
+					digestKey, err := session.NewDigestKey(1, make([]byte, 32))
+					if err != nil {
+						t.Fatal(err)
+					}
+					token, err := session.NewToken(32)
+					if err != nil {
+						t.Fatal(err)
+					}
+					base.Lookup, err = token.Digest(digestKey, string(base.TenantID))
+					if err != nil {
+						t.Fatal(err)
+					}
+					record, err := session.NewSession(base)
+					if err != nil {
+						t.Fatal(err)
+					}
+					record, proof, csrfKey := csrfAdmissionFixture(t, record)
+					credential, err := session.NewCredential(session.CredentialCookie, token)
+					if err != nil {
+						t.Fatal(err)
+					}
+					originalUntil := started.Add(20*time.Second - time.Millisecond)
+					reads, policies, admissions := 0, 0, 0
+					primary, err := session.NewSessionService(lastMethodPrimary(func(context.Context, session.SessionLookup) (session.SessionObservation, error) {
+						reads++
+						return session.SessionObservation{Session: record, Current: base.Authority, Active: mode != "absent", ReadStartedAt: started, ValidUntil: started.Add(20 * time.Second)}, nil
+					}), session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: base.Audience, Clock: clock, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{digestKey}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					requestDeadline := time.Now().Add(time.Second)
+					ctx, cancel := context.WithDeadline(t.Context(), requestDeadline)
+					defer cancel()
+					var policyContext context.Context
+					policy := issueDecision(func(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+						policies++
+						policyContext = ctx
+						r := dc.Request
+						if r.Subject.ID != authorization.SubjectID(base.UserID) || r.Subject.Kind != authorization.SubjectUser || r.Tenant != authorization.TenantID(base.TenantID) || r.Resource.ID != authorization.ResourceID(base.UserID) || r.Action != authorization.Action(operation.OperationID) || dc.PolicyRevision != 9 {
+							t.Fatal("preference policy lost exact verified self/action")
+						}
+						switch mode {
+						case "policy-denied":
+							return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
+						case "policy-revision":
+							return authorization.Decision{Outcome: authorization.Allow, Revision: 10}, nil
+						case "policy-expired":
+							clock.now = originalUntil
+						}
+						return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+					})
+					privacy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{Namespace: "native-preferences", NoticeVersion: "notice-v1", Methods: []session.LoginMethodID{"password"}, Retention: time.Hour})
+					if err != nil {
+						t.Fatal(err)
+					}
+					command := &LastLoginMethodPreferenceCommand{executor: &LastLoginMethodPreferenceExecutor{sessions: primary, keys: []session.CSRFKey{csrfKey}, execution: IssueExecutorConfig{Clock: clock, Authorization: policy, PolicyID: "self", PolicyVersion: 9, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second}}}, policy: privacy, keys: &kernel.Coordinator{}}
+					key, err := identity.NewIdempotencyKey([]byte("preference-admission"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					req := LastLoginMethodPreferenceCommandRequest{Source: session.GetRequest{TenantID: base.TenantID, Credential: credential}, Proof: proof, RequestKey: key, Kind: kind}
+					switch mode {
+					case "csrf-missing":
+						req.Proof = session.CSRFToken{}
+					case "csrf-wrong":
+						req.Proof, err = session.NewCSRFToken()
+						if err != nil {
+							t.Fatal(err)
+						}
+					case "csrf-key":
+						command.executor.keys = nil
+					}
+					denied := errors.New("quota denied")
+					admit := func(ctx context.Context, user identity.UserID) error {
+						admissions++
+						deadline, bounded := ctx.Deadline()
+						if user == "" || user != base.UserID || reads != 1 || policies != 1 || !bounded || !deadline.Equal(requestDeadline) || ctx != policyContext || ctx.Err() != nil {
+							t.Fatal("quota lacked exact verified self, current action/CSRF policy or bounded context")
+						}
+						switch mode {
+						case "denied":
+							return denied
+						case "cancelled":
+							cancel()
+						case "expired":
+							clock.now = originalUntil
+						case "backward":
+							clock.now = started.Add(-time.Nanosecond)
+						case "panic":
+							panic("private callback detail")
+						}
+						return nil
+					}
+					if mode == "nil" {
+						admit = nil
+					}
+					out, err := command.PreferenceWithAdmission(ctx, req, admit)
+					if err == nil || out.Outcome != identity.CommitOutcomeInvalid || out.Binding.CommandID != "" || reads > 1 || admissions > 1 {
+						t.Fatal("failed admission reached request history or returned an outcome", err)
+					}
+					wantAdmission := mode == "denied" || mode == "cancelled" || mode == "expired" || mode == "backward" || mode == "panic"
+					if (admissions == 1) != wantAdmission {
+						t.Fatal("quota ran before current self/action/CSRF policy")
+					}
+					var cancelled identity.CancelledError
+					switch mode {
+					case "denied":
+						if !errors.Is(err, denied) {
+							t.Fatal("quota denial was not preserved", err)
+						}
+					case "cancelled":
+						if !errors.As(err, &cancelled) {
+							t.Fatal("cancelled admission was not classified", err)
+						}
+					case "expired", "backward", "policy-expired":
+						if !errors.Is(err, session.ErrUnauthenticated) {
+							t.Fatal("invalid original time was not denied", err)
+						}
+					case "nil":
+						if !errors.Is(err, session.ErrInvalidInput) || reads != 0 {
+							t.Fatal("nil callback started authentication", err)
+						}
+					case "panic":
+						if !errors.Is(err, session.ErrUnavailable) {
+							t.Fatal("callback panic was not contained", err)
+						}
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestLastLoginMethodPreferenceRequestIntentBindsExactSelfAndPrivacy(t *testing.T) {
 	source := session.SessionSpec{TenantID: "tenant-a", UserID: "user-a", SessionID: "session-a", FamilyID: "family-a", Audience: "browser", Version: 1, FamilyVersion: 1,

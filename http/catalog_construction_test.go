@@ -81,6 +81,64 @@ func TestCanonicalAccountRebindRequiresStoredSessionCSRF(t *testing.T) {
 	}
 }
 
+func TestCanonicalDurableLastLoginMethodRequiresExactPolicy(t *testing.T) {
+	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	aged := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny}
+	none := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}
+	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	var descriptors []identityhttp.OperationDescriptor
+	for _, action := range []string{"opt-in", "clear", "withdraw"} {
+		t.Run(action, func(t *testing.T) {
+			config := identityhttp.CanonicalOperationConfig{
+				Owner: "identity/session", OperationID: "identity.session.last-method-durable-" + action,
+				Handler: handler, CSRF: stored, MaximumSerializedBytes: 4096,
+			}
+			op, err := identityhttp.NewCanonicalOperation(config)
+			if err != nil || op.Route.Method != http.MethodPost || op.Route.Path != "/v1/session/last-method-durable-"+action || op.Route.CSRF != stored ||
+				op.Record.Idempotency != "keyed" || op.Record.RatePolicy != "rate.safe" {
+				t.Errorf("durable mutation did not require exact keyed and stored-CSRF policy: %v", err)
+			} else {
+				descriptors = append(descriptors, op)
+			}
+			for _, wrong := range []identityhttp.CSRFPolicy{
+				none, aged,
+				{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
+				{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-Other-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+			} {
+				config.CSRF = wrong
+				if _, err := identityhttp.NewCanonicalOperation(config); err == nil {
+					t.Errorf("durable mutation accepted different CSRF policy: %+v", wrong)
+				}
+			}
+		})
+	}
+	config := identityhttp.CanonicalOperationConfig{
+		Owner: "identity/session", OperationID: "identity.session.last-method-durable-read",
+		Handler: handler, CSRF: none, MaximumSerializedBytes: 4096,
+	}
+	op, err := identityhttp.NewCanonicalOperation(config)
+	if err != nil || op.Route.Method != http.MethodGet || op.Route.Path != "/v1/session/last-method-durable-read" || op.Route.CSRF != none ||
+		op.Record.Idempotency != "read" || op.Record.RatePolicy != "rate.safe" {
+		t.Fatal("durable read did not select the exact authenticated read policy", err)
+	}
+	config.CSRF = stored
+	if _, err := identityhttp.NewCanonicalOperation(config); err == nil {
+		t.Fatal("durable read accepted stored-session CSRF policy")
+	}
+	if _, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: config.Owner, Operations: append(descriptors, op)}); err != nil {
+		t.Fatal("durable read and all three mutations cannot be selected together", err)
+	}
+	unselected, err := identityhttp.NewSelectedHandler(identityhttp.FeatureServices{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	unselected.ServeHTTP(response, httptest.NewRequest(http.MethodGet, op.Route.Path, nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("unselected durable read exposed a route: %d", response.Code)
+	}
+}
+
 func TestCanonicalOAuthProxyCallbackSelectsOnlyExactProviderGET(t *testing.T) {
 	const endpoint = "/oauth2/callback/proxy"
 	const owner = "identity/oauth/proxy"

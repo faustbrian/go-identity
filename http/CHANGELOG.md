@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Register the opt-in durable last-login read and three keyed preference
+  routes. Preference changes require the original stored synchronizer.
+
 - Reject session-label POST trailers revealed while consuming the original
   request body, including across the router's request copy.
 

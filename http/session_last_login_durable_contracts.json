@@ -1,0 +1,352 @@
+{
+  "operations": [
+    {
+      "id": "identity.session.last-method-durable-read",
+      "owner": "identity/session",
+      "declared_owners": [
+        "identity/session"
+      ],
+      "method": {
+        "interface": "go:identity/session:LastLoginMethodReader",
+        "name": "ReadWithAdmission",
+        "signature": "ReadWithAdmission(context.Context, LastLoginMethodReadRequest, func(context.Context, identity.UserID) error) (LastLoginMethodReadResult, error)"
+      },
+      "request_type": "identity.session.last-method-durable-read.request",
+      "result_type": "identity.session.last-method-durable-read.result",
+      "error_types": [
+        "identity.session.last-method-durable-read.errors"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "GET",
+        "http_path": "/v1/session/last-method-durable-read",
+        "openapi_operation_id": "identity.session.last-method-durable-read"
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-opt-in",
+      "owner": "identity/session",
+      "declared_owners": [
+        "identity/session"
+      ],
+      "method": {
+        "interface": "go:identity/session/postgres:LastLoginMethodPreferenceCommand",
+        "name": "PreferenceWithAdmission",
+        "signature": "PreferenceWithAdmission(context.Context, LastLoginMethodPreferenceCommandRequest, func(context.Context, identity.UserID) error) (identity.CommandResult, error)"
+      },
+      "request_type": "identity.session.last-method-durable-opt-in.request",
+      "result_type": "identity.session.last-method-durable-opt-in.result",
+      "error_types": [
+        "identity.session.last-method-durable-opt-in.errors"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/session/last-method-durable-opt-in",
+        "openapi_operation_id": "identity.session.last-method-durable-opt-in"
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-clear",
+      "owner": "identity/session",
+      "declared_owners": [
+        "identity/session"
+      ],
+      "method": {
+        "interface": "go:identity/session/postgres:LastLoginMethodPreferenceCommand",
+        "name": "PreferenceWithAdmission",
+        "signature": "PreferenceWithAdmission(context.Context, LastLoginMethodPreferenceCommandRequest, func(context.Context, identity.UserID) error) (identity.CommandResult, error)"
+      },
+      "request_type": "identity.session.last-method-durable-clear.request",
+      "result_type": "identity.session.last-method-durable-clear.result",
+      "error_types": [
+        "identity.session.last-method-durable-clear.errors"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/session/last-method-durable-clear",
+        "openapi_operation_id": "identity.session.last-method-durable-clear"
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-withdraw",
+      "owner": "identity/session",
+      "declared_owners": [
+        "identity/session"
+      ],
+      "method": {
+        "interface": "go:identity/session/postgres:LastLoginMethodPreferenceCommand",
+        "name": "PreferenceWithAdmission",
+        "signature": "PreferenceWithAdmission(context.Context, LastLoginMethodPreferenceCommandRequest, func(context.Context, identity.UserID) error) (identity.CommandResult, error)"
+      },
+      "request_type": "identity.session.last-method-durable-withdraw.request",
+      "result_type": "identity.session.last-method-durable-withdraw.result",
+      "error_types": [
+        "identity.session.last-method-durable-withdraw.errors"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/session/last-method-durable-withdraw",
+        "openapi_operation_id": "identity.session.last-method-durable-withdraw"
+      }
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.session.last-method-durable-read",
+      "owners": [
+        "identity/session"
+      ],
+      "access": "session",
+      "authorization": "Current primary cookie session; exact tenant and self under the selected durable-read policy. Charge rate.safe using that verified self before reading preference state.",
+      "csrf_origin": "none",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "read",
+      "idempotency_transport": "Idempotency-Key header and request key are forbidden.",
+      "event_semantics": "Return advisory consent and the selected observed or default method, with an optional observed-method comparison. Never renew validity or confer authority. Independent of the host-only cookie hint. No mutation, new cookie or event.",
+      "exposure": "both",
+      "http_method": "GET",
+      "http_path": "/v1/session/last-method-durable-read",
+      "openapi_operation_id": "identity.session.last-method-durable-read"
+    },
+    {
+      "id": "identity.session.last-method-durable-opt-in",
+      "owners": [
+        "identity/session"
+      ],
+      "access": "session",
+      "authorization": "Current primary cookie session, original stored synchronizer, exact HTTPS Origin and current explicit self/action policy. Charge rate.safe using the verified self before mapping the request key.",
+      "csrf_origin": "CSRF",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "keyed",
+      "idempotency_transport": "Exactly one Idempotency-Key header; required for this operation. Retain the original key on an unchanged retry.",
+      "event_semantics": "Explicitly grant consent for the deployed notice. Do not invent a successful login observation. Commit audit and the original outcome with the preference. Exact replay does not restore withdrawn consent or renew the session.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/session/last-method-durable-opt-in",
+      "openapi_operation_id": "identity.session.last-method-durable-opt-in"
+    },
+    {
+      "id": "identity.session.last-method-durable-clear",
+      "owners": [
+        "identity/session"
+      ],
+      "access": "session",
+      "authorization": "Current primary cookie session, original stored synchronizer, exact HTTPS Origin and current explicit self/action policy. Charge rate.safe using the verified self before mapping the request key.",
+      "csrf_origin": "CSRF",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "keyed",
+      "idempotency_transport": "Exactly one Idempotency-Key header; required for this operation. Retain the original key on an unchanged retry.",
+      "event_semantics": "Clear the selected observation without withdrawing consent, and fence older sign-in proofs. Audit and command outcome are atomic. Exact replay does not clear a newer observation or deliver credentials.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/session/last-method-durable-clear",
+      "openapi_operation_id": "identity.session.last-method-durable-clear"
+    },
+    {
+      "id": "identity.session.last-method-durable-withdraw",
+      "owners": [
+        "identity/session"
+      ],
+      "access": "session",
+      "authorization": "Current primary cookie session, original stored synchronizer, exact HTTPS Origin and current explicit self/action policy. Charge rate.safe using the verified self before mapping the request key.",
+      "csrf_origin": "CSRF",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "keyed",
+      "idempotency_transport": "Exactly one Idempotency-Key header; required for this operation. Retain the original key on an unchanged retry.",
+      "event_semantics": "Delete consent and observation for the selected notice. Audit and original outcome are atomic. A later sign-in does not recreate consent. Exact replay never moves or renews a session.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/session/last-method-durable-withdraw",
+      "openapi_operation_id": "identity.session.last-method-durable-withdraw"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.session.last-method-durable-read.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "Durable last-login read",
+        "schema_id": "identity.session.last-method-durable-read.request",
+        "native": "LastLoginMethodReadRequest with trusted routed TenantID, the original primary cookie credential and safe correlation. No caller-selected user or notice.",
+        "http": "GET, empty body, one original session cookie. Optional single canonical method query parameter for observed-method comparison. No bearer, alternate key or Idempotency-Key."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-read.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "Advisory durable last-login state",
+        "schema_id": "identity.session.last-method-durable-read.result",
+        "native": "LastLoginMethodReadResult with Consented, Resolution and original exclusive ValidUntil. Require the admission bound to remain live before publishing.",
+        "http": "No-store JSON with consented, observed, optional method, and matches only for requested method comparison. A default is not an observation. No credential, authority, user or raw expiry metadata."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-read.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "Durable last-login errors",
+        "schema_id": "identity.session.last-method-durable-read.errors",
+        "variants": [
+          "invalid_request",
+          "unauthenticated",
+          "denied",
+          "origin_denied",
+          "not_found",
+          "method_not_allowed",
+          "misdirected_request",
+          "conflict",
+          "in_progress",
+          "rate_limited",
+          "unavailable"
+        ],
+        "http": "Finite redacted failures based on exact transport and native outcome. Do not expose selected subject, credential, policy scope internals or provider/storage diagnostics."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-opt-in.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "Durable last-login preference command",
+        "schema_id": "identity.session.last-method-durable-opt-in.request",
+        "native": "LastLoginMethodPreferenceCommandRequest with routed tenant and original cookie, opaque synchronizer, existing request key, and action selected by the route. One bounded callback on the verified current self before original key mapping.",
+        "http": "POST with a closed empty JSON object, exactly one Idempotency-Key and X-CSRF-Token, and the exact trusted HTTPS Origin. No identity, notice, namespace, session version, bearer or alternate key input."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-opt-in.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "Durable last-login command outcome",
+        "schema_id": "identity.session.last-method-durable-opt-in.result",
+        "native": "Original bounded identity.CommandResult. It states original outcome, not current consent or permission. Matching retry can acknowledge it without reapplying.",
+        "http": "No-store command outcome projection scoped to the exact original action and verified self. No session, cookie delivery, synchronizer, or credential. Unknown outcome may expose only safe original command correlation."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-opt-in.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "Durable last-login errors",
+        "schema_id": "identity.session.last-method-durable-opt-in.errors",
+        "variants": [
+          "invalid_request",
+          "unauthenticated",
+          "denied",
+          "origin_denied",
+          "not_found",
+          "method_not_allowed",
+          "misdirected_request",
+          "conflict",
+          "in_progress",
+          "rate_limited",
+          "unavailable"
+        ],
+        "http": "Finite redacted failures based on exact transport and native outcome. Do not expose selected subject, credential, policy scope internals or provider/storage diagnostics."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-clear.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "Durable last-login preference command",
+        "schema_id": "identity.session.last-method-durable-clear.request",
+        "native": "LastLoginMethodPreferenceCommandRequest with routed tenant and original cookie, opaque synchronizer, existing request key, and action selected by the route. One bounded callback on the verified current self before original key mapping.",
+        "http": "POST with a closed empty JSON object, exactly one Idempotency-Key and X-CSRF-Token, and the exact trusted HTTPS Origin. No identity, notice, namespace, session version, bearer or alternate key input."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-clear.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "Durable last-login command outcome",
+        "schema_id": "identity.session.last-method-durable-clear.result",
+        "native": "Original bounded identity.CommandResult. It states original outcome, not current consent or permission. Matching retry can acknowledge it without reapplying.",
+        "http": "No-store command outcome projection scoped to the exact original action and verified self. No session, cookie delivery, synchronizer, or credential. Unknown outcome may expose only safe original command correlation."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-clear.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "Durable last-login errors",
+        "schema_id": "identity.session.last-method-durable-clear.errors",
+        "variants": [
+          "invalid_request",
+          "unauthenticated",
+          "denied",
+          "origin_denied",
+          "not_found",
+          "method_not_allowed",
+          "misdirected_request",
+          "conflict",
+          "in_progress",
+          "rate_limited",
+          "unavailable"
+        ],
+        "http": "Finite redacted failures based on exact transport and native outcome. Do not expose selected subject, credential, policy scope internals or provider/storage diagnostics."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-withdraw.request",
+      "owner": "identity/session",
+      "category": "operation_request",
+      "definition": {
+        "name": "Durable last-login preference command",
+        "schema_id": "identity.session.last-method-durable-withdraw.request",
+        "native": "LastLoginMethodPreferenceCommandRequest with routed tenant and original cookie, opaque synchronizer, existing request key, and action selected by the route. One bounded callback on the verified current self before original key mapping.",
+        "http": "POST with a closed empty JSON object, exactly one Idempotency-Key and X-CSRF-Token, and the exact trusted HTTPS Origin. No identity, notice, namespace, session version, bearer or alternate key input."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-withdraw.result",
+      "owner": "identity/session",
+      "category": "operation_result",
+      "definition": {
+        "name": "Durable last-login command outcome",
+        "schema_id": "identity.session.last-method-durable-withdraw.result",
+        "native": "Original bounded identity.CommandResult. It states original outcome, not current consent or permission. Matching retry can acknowledge it without reapplying.",
+        "http": "No-store command outcome projection scoped to the exact original action and verified self. No session, cookie delivery, synchronizer, or credential. Unknown outcome may expose only safe original command correlation."
+      }
+    },
+    {
+      "id": "identity.session.last-method-durable-withdraw.errors",
+      "owner": "identity/session",
+      "category": "operation_errors",
+      "definition": {
+        "name": "Durable last-login errors",
+        "schema_id": "identity.session.last-method-durable-withdraw.errors",
+        "variants": [
+          "invalid_request",
+          "unauthenticated",
+          "denied",
+          "origin_denied",
+          "not_found",
+          "method_not_allowed",
+          "misdirected_request",
+          "conflict",
+          "in_progress",
+          "rate_limited",
+          "unavailable"
+        ],
+        "http": "Finite redacted failures based on exact transport and native outcome. Do not expose selected subject, credential, policy scope internals or provider/storage diagnostics."
+      }
+    }
+  ]
+}

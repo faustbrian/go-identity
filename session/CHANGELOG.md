@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let the durable last-login reader charge a verified user's quota before
+  loading private state, without extending the original session validity.
+
 - Read durable login hints only for the current cookie session's authorized
   user. Bind consent, withdrawal and clear intents to the original browser
   admission and synchronizer without changing any session state.

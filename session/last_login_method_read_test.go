@@ -101,3 +101,123 @@ func TestLastLoginMethodReadAuthorizesTheOriginalUser(t *testing.T) {
 		})
 	}
 }
+
+func TestLastLoginMethodReadAdmissionPrecedesPrivateState(t *testing.T) {
+	for _, mode := range []string{"allow", "nil", "absent", "policy-denied", "policy-revision", "policy-expired", "denied", "cancelled", "expired", "backward", "panic"} {
+		t.Run(mode, func(t *testing.T) {
+			_, input, clock, observed, config, underlying := validationFixture(t)
+			actor, _ := observed.Session.Bindings()
+			originalUntil := observed.ValidUntil.Add(-config.ClockUncertainty)
+			started := clock.now
+			reads, policies, admissions, stores := 0, 0, 0, 0
+			primary, err := session.NewSessionService(observedSession(func(ctx context.Context, lookup session.SessionLookup) (session.SessionObservation, error) {
+				reads++
+				return underlying(ctx, lookup)
+			}), config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "absent" {
+				observed.Active = false
+			}
+			privacy, err := session.NewLastLoginMethodPolicy(durableLastLoginConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestDeadline := time.Now().Add(time.Second)
+			ctx, cancel := context.WithDeadline(t.Context(), requestDeadline)
+			defer cancel()
+			var policyContext, admissionContext context.Context
+			policy := listPolicy(func(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+				policies++
+				policyContext = ctx
+				if dc.Request.Subject.ID != authorization.SubjectID(actor.UserID) || dc.Request.Resource.ID != authorization.ResourceID(actor.UserID) || dc.Request.Action != session.LastLoginMethodReadAction {
+					t.Fatal("policy lost the verified self")
+				}
+				switch mode {
+				case "policy-denied":
+					return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
+				case "policy-revision":
+					return authorization.Decision{Outcome: authorization.Allow, Revision: 10}, nil
+				case "policy-expired":
+					clock.now = originalUntil
+				}
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			})
+			store := lastMethodStore(func(ctx context.Context, tenant identity.TenantID, user identity.UserID, namespace, notice string) (session.LastLoginMethodObservation, bool, error) {
+				stores++
+				if admissions != 1 || ctx != admissionContext || tenant != actor.TenantID || user != actor.UserID {
+					t.Fatal("private state escaped the original admitted context and self")
+				}
+				return session.LastLoginMethodObservation{}, true, nil
+			})
+			reader, err := session.NewLastLoginMethodReader(primary, store, session.LastLoginMethodReadConfig{Policy: privacy, Authorization: policy, PolicyRevision: 9, MaximumDuration: 2 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			denied := errors.New("quota denied")
+			admit := func(ctx context.Context, user identity.UserID) error {
+				admissions++
+				admissionContext = ctx
+				deadline, bounded := ctx.Deadline()
+				if user == "" || user != actor.UserID || reads != 1 || policies != 1 || stores != 0 || !bounded || !deadline.Equal(requestDeadline) || ctx != policyContext || ctx.Err() != nil {
+					t.Fatal("quota lacked verified self, current policy or original bounded context")
+				}
+				switch mode {
+				case "denied":
+					return denied
+				case "cancelled":
+					cancel()
+				case "expired":
+					clock.now = originalUntil
+					observed.ReadStartedAt, observed.ValidUntil = clock.now, clock.now.Add(20*time.Second)
+				case "backward":
+					clock.now = started.Add(-time.Nanosecond)
+				case "panic":
+					panic("private callback detail")
+				}
+				return nil
+			}
+			if mode == "nil" {
+				admit = nil
+			}
+			out, err := reader.ReadWithAdmission(ctx, session.LastLoginMethodReadRequest{TenantID: input.TenantID, Credential: input.Credential, CorrelationID: "admission"}, admit)
+			if mode == "allow" {
+				if err != nil || stores != 1 || admissions != 1 || reads != 1 || !out.Consented || !out.ValidUntil.Equal(originalUntil) {
+					t.Fatal("admitted read lost exact original consent/deadline", err)
+				}
+				return
+			}
+			if err == nil || out != (session.LastLoginMethodReadResult{}) || stores != 0 || reads > 1 || admissions > 1 {
+				t.Fatal("failed admission disclosed private state or repeated authentication", err)
+			}
+			wantAdmission := mode == "denied" || mode == "cancelled" || mode == "expired" || mode == "backward" || mode == "panic"
+			if (admissions == 1) != wantAdmission {
+				t.Fatal("quota ran without current original policy")
+			}
+			var cancelled identity.CancelledError
+			switch mode {
+			case "denied":
+				if !errors.Is(err, denied) {
+					t.Fatal("quota denial was not preserved", err)
+				}
+			case "cancelled":
+				if !errors.As(err, &cancelled) {
+					t.Fatal("cancelled admission was not classified", err)
+				}
+			case "expired", "backward", "policy-expired":
+				if !errors.Is(err, session.ErrUnauthenticated) {
+					t.Fatal("invalid original time was not denied", err)
+				}
+			case "nil":
+				if !errors.Is(err, session.ErrInvalidInput) || reads != 0 {
+					t.Fatal("nil callback started authentication", err)
+				}
+			case "panic":
+				if !errors.Is(err, session.ErrUnavailable) {
+					t.Fatal("callback panic was not contained", err)
+				}
+			}
+		})
+	}
+}

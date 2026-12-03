@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let keyed last-login preferences charge the authenticated cookie user's
+  quota before resolving request history, after current CSRF and policy checks.
+
 - Correlate durable browser preference retries through the existing request-key
   owner. Matching original cookies and intents recover only the command outcome.
 
