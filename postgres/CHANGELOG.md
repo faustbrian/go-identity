@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resolve the current generation of an authenticated ready privacy export
+  without a browser-supplied version. Trusted server decryption can use the
+  original verified snapshot, manifest, and admission byte limit.
+
 - Add the native single-use privacy-download transaction profile. It rechecks
   a separately staged, authenticated ciphertext observation before commit and
   records the protected completion audit without changing the publication.

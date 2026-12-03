@@ -15,12 +15,14 @@ import (
 )
 
 type readyPrivacyDownloadArtifact struct {
-	manifest    identity.PrivacyExportSealedManifestV1
-	generation  uint64
-	publishedAt time.Time
-	checkedAt   time.Time
-	object      PrivacyExportWorkerObjectID
-	ciphertext  PrivacyExportWorkerCiphertextReceipt
+	snapshot     identity.PrivacyExportSnapshotV1
+	manifest     identity.PrivacyExportSealedManifestV1
+	maximumBytes uint64
+	generation   uint64
+	publishedAt  time.Time
+	checkedAt    time.Time
+	object       PrivacyExportWorkerObjectID
+	ciphertext   PrivacyExportWorkerCiphertextReceipt
 }
 
 // PrivacyDownloadArchive is an opaque primary observation for trusted staging.
@@ -48,12 +50,66 @@ func (a PrivacyDownloadArchive) StorageBinding() (PrivacyExportWorkerObjectID, P
 	return a.artifact.object, a.artifact.ciphertext, a.artifact.manifest.Valid()
 }
 
+// PrivacyDownloadPlaintextBinding contains the original authenticated inputs
+// for a trusted server decryptor. MaximumBytes is the original admission's
+// aggregate byte ceiling, not a new caller limit. It contains no storage
+// locator and grants no authority to read or serve bytes. Do not put it in a
+// reply; the original observation must still pass native consumption checks.
+type PrivacyDownloadPlaintextBinding struct {
+	Snapshot     identity.PrivacyExportSnapshotV1
+	Manifest     identity.PrivacyExportSealedManifestV1
+	MaximumBytes uint64
+}
+
+func (PrivacyDownloadPlaintextBinding) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("[REDACTED privacy download plaintext binding]"))
+}
+
+func (PrivacyDownloadPlaintextBinding) MarshalJSON() ([]byte, error) {
+	return nil, invalidPrivacyWorkerInput()
+}
+
+// PlaintextBinding returns the captured snapshot, exact sealed manifest and
+// original aggregate byte ceiling already authenticated by this observation.
+// The zero observation and inconsistent metadata return false and no inputs.
+// This does not reauthorize, renew or recheck current publication or session.
+func (a PrivacyDownloadArchive) PlaintextBinding() (PrivacyDownloadPlaintextBinding, bool) {
+	ready := a.artifact
+	if !ready.snapshot.Valid() || !ready.manifest.Valid() || ready.maximumBytes == 0 || ready.maximumBytes > 1<<30 {
+		return PrivacyDownloadPlaintextBinding{}, false
+	}
+	snapshot, manifest := ready.snapshot.Record(), ready.manifest.Record()
+	if snapshot.Digest != manifest.SnapshotDigest || snapshot.ExportID != manifest.ExportID || snapshot.TenantID != manifest.TenantID ||
+		snapshot.SubjectID != manifest.SubjectID || snapshot.PrivacyEpoch != manifest.PrivacyEpoch || snapshot.EvidenceKeyVersion != manifest.EvidenceKeyVersion ||
+		manifest.ArchiveByteLength > ready.maximumBytes || ready.ciphertext.ByteLength <= manifest.ArchiveByteLength || ready.ciphertext.ByteLength > ready.maximumBytes {
+		return PrivacyDownloadPlaintextBinding{}, false
+	}
+	return PrivacyDownloadPlaintextBinding{Snapshot: ready.snapshot, Manifest: ready.manifest, MaximumBytes: ready.maximumBytes}, true
+}
+
 // ObservePrivacyDownloadArchive authenticates the exact ready archive selected
 // by the native owner's independently authorized tenant, user, job and version.
 // The bounded primary transaction releases its locks before any storage I/O.
 // No state is written. Only RequireObservedPrivacyDownload can recheck this
 // observation within the separate command that actually spends the proof.
 func ObservePrivacyDownloadArchive(ctx context.Context, pool *database.Pool, keys []identity.PrivacyExportEvidenceKey, key PrivacyExportWorkerJobKey, generation uint64) (PrivacyDownloadArchive, error) {
+	if generation == 0 {
+		return PrivacyDownloadArchive{}, identity.InvalidInputError{Field: "privacy_export_ready_artifact"}
+	}
+	return observePrivacyDownloadArchive(ctx, pool, keys, key, generation)
+}
+
+// ObserveCurrentPrivacyDownloadArchive is the selection boundary for a
+// download request that names a job but does not choose a generation. It
+// obtains the generation from the same locked, authenticated primary read;
+// neither a browser nor presented proof may choose it. The caller must
+// compare the proof to this exact generation and still spend it in Work.
+func ObserveCurrentPrivacyDownloadArchive(ctx context.Context, pool *database.Pool, keys []identity.PrivacyExportEvidenceKey, key PrivacyExportWorkerJobKey) (PrivacyDownloadArchive, uint64, error) {
+	archive, err := observePrivacyDownloadArchive(ctx, pool, keys, key, 0)
+	return archive, archive.artifact.generation, err
+}
+
+func observePrivacyDownloadArchive(ctx context.Context, pool *database.Pool, keys []identity.PrivacyExportEvidenceKey, key PrivacyExportWorkerJobKey, generation uint64) (PrivacyDownloadArchive, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil {
 		return PrivacyDownloadArchive{}, invalidPrivacyWorkerInput()
 	}
@@ -145,7 +201,8 @@ func (w Work) requirePrivacyDownloadArchive(ctx context.Context, owner FeatureEx
 }
 
 func sameReadyPrivacyDownload(older, current readyPrivacyDownloadArtifact) bool {
-	return older.manifest.Record().Digest == current.manifest.Record().Digest && older.generation == current.generation &&
+	return older.snapshot.Valid() && current.snapshot.Valid() && older.snapshot.Record().Digest == current.snapshot.Record().Digest &&
+		older.maximumBytes == current.maximumBytes && older.manifest.Record().Digest == current.manifest.Record().Digest && older.generation == current.generation &&
 		older.object == current.object && older.ciphertext == current.ciphertext && older.publishedAt.Equal(current.publishedAt) && !current.checkedAt.Before(older.checkedAt)
 }
 
@@ -153,12 +210,13 @@ func sameReadyPrivacyDownload(older, current readyPrivacyDownloadArtifact) bool 
 // published object. The caller owns the transaction and its user/job/object
 // locks, and must independently check the live session and caller policy.
 // A worker lease, object locator and proof claims cannot select the artifact.
+// A zero expected generation selects only the job's current primary generation.
 func readReadyPrivacyDownloadArtifact(ctx context.Context, tx pgx.Tx, keys []identity.PrivacyExportEvidenceKey, key PrivacyExportWorkerJobKey, expectedGeneration uint64) (readyPrivacyDownloadArtifact, error) {
 	var zero readyPrivacyDownloadArtifact
 	_, tenantErr := identity.ParseSubjectID(string(key.TenantID))
 	_, subjectErr := identity.ParseSubjectID(string(key.UserID))
 	_, exportErr := identity.ParsePrivacyExportJobID(string(key.ExportID))
-	if ctx == nil || tx == nil || expectedGeneration == 0 || tenantErr != nil || subjectErr != nil || exportErr != nil || len(keys) == 0 || len(keys) > 32 {
+	if ctx == nil || tx == nil || tenantErr != nil || subjectErr != nil || exportErr != nil || len(keys) == 0 || len(keys) > 32 {
 		return zero, identity.InvalidInputError{Field: "privacy_export_ready_artifact"}
 	}
 	tenant, subject, export := string(key.TenantID), string(key.UserID), string(key.ExportID)
@@ -179,8 +237,14 @@ func readReadyPrivacyDownloadArtifact(ctx context.Context, tx pgx.Tx, keys []ide
 		&command, &epoch, &job.status, &digest, &receiptWire, &claim, &generation, &leaseUntil, &deadline); err != nil {
 		return zero, readPrivacyWorkerFailure(ctx, err)
 	}
-	version := strconv.FormatUint(expectedGeneration, 10)
-	if job.status != identity.PrivacyExportReady || epoch != owner.epoch || generation == nil || *generation != version || claim == nil || leaseUntil == nil || deadline == nil {
+	if job.status != identity.PrivacyExportReady || epoch != owner.epoch || generation == nil || claim == nil || leaseUntil == nil || deadline == nil {
+		return zero, identity.ForbiddenError{}
+	}
+	publishedGeneration, err := strconv.ParseUint(*generation, 10, 64)
+	if err != nil || publishedGeneration == 0 || strconv.FormatUint(publishedGeneration, 10) != *generation {
+		return zero, identity.UnavailableError{}
+	}
+	if expectedGeneration != 0 && publishedGeneration != expectedGeneration {
 		return zero, identity.ForbiddenError{}
 	}
 	if _, err := identity.ParseCommandID(*claim); err != nil || !postgresExactTime(*leaseUntil) || !postgresExactTime(*deadline) || leaseUntil.After(*deadline) {
@@ -199,7 +263,7 @@ func readReadyPrivacyDownloadArtifact(ctx context.Context, tx pgx.Tx, keys []ide
 	if err != nil {
 		return zero, err
 	}
-	ready, err := readReadyPrivacyDownloadObject(ctx, tx, job, key, version, *claim)
+	ready, err := readReadyPrivacyDownloadObject(ctx, tx, job, key, *generation, *claim)
 	if err != nil {
 		return zero, err
 	}
@@ -210,7 +274,7 @@ func readReadyPrivacyDownloadArtifact(ctx context.Context, tx pgx.Tx, keys []ide
 	if !postgresExactTime(now) || now.Before(ready.publishedAt) || now.UnixMicro() >= ready.manifest.Record().ExpiresAtMicroseconds || ctx.Err() != nil {
 		return zero, identity.ForbiddenError{}
 	}
-	ready.generation, ready.checkedAt = expectedGeneration, now.UTC()
+	ready.generation, ready.checkedAt = publishedGeneration, now.UTC()
 	return ready, nil
 }
 
@@ -253,5 +317,8 @@ func readReadyPrivacyDownloadObject(ctx context.Context, tx pgx.Tx, job privacyW
 	if err != nil {
 		return zero, err
 	}
-	return readyPrivacyDownloadArtifact{manifest: verified, publishedAt: publishedAt.UTC(), object: PrivacyExportWorkerObjectID(id), ciphertext: ciphertext}, nil
+	return readyPrivacyDownloadArtifact{
+		snapshot: job.record.Snapshot, manifest: verified, maximumBytes: job.admission.MaximumBytes,
+		publishedAt: publishedAt.UTC(), object: PrivacyExportWorkerObjectID(id), ciphertext: ciphertext,
+	}, nil
 }

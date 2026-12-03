@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/hex"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -33,8 +34,33 @@ func provePrivacyDownloadReadySelection(t *testing.T, ctx context.Context, pool 
 		if !ok || object != sealed.Reservation.ObjectID || ciphertext != sealed.Ciphertext || observed.Manifest().Record().Digest != sealed.ManifestDigest {
 			t.Fatal("private storage observation did not retain the sealed object and receipt")
 		}
+		plaintext, ok := observed.PlaintextBinding()
+		if !ok || plaintext.MaximumBytes != original.MaximumBytes || plaintext.Manifest.Record().Digest != sealed.ManifestDigest ||
+			!reflect.DeepEqual(plaintext.Snapshot.Record(), original.Snapshot.Record()) {
+			t.Fatal("trusted decryption metadata did not match the authenticated original snapshot and admission bound")
+		}
 		if stale, err := ObservePrivacyDownloadArchive(call, pool, store.config.EvidenceKeys, original.Job, original.Generation+1); err == nil || stale.Manifest().Valid() {
 			t.Fatal("a substituted generation yielded a private artifact", err)
+		}
+	})
+	t.Run("resolve the current published generation without a caller supplied selector", func(t *testing.T) {
+		observed, generation, err := ObserveCurrentPrivacyDownloadArchive(ctx, pool, store.config.EvidenceKeys, original.Job)
+		if err != nil || generation != original.Generation || observed.Manifest().Record().Digest != sealed.ManifestDigest {
+			t.Fatal("current native custody did not resolve the primary generation", err)
+		}
+		legacy, err := ObservePrivacyDownloadArchive(ctx, pool, store.config.EvidenceKeys, original.Job, 0)
+		if err == nil || legacy.Manifest().Valid() {
+			t.Fatal("legacy explicit generation silently adopted the current-publication profile", err)
+		}
+		foreign := original.Job
+		wrong, err := identity.NewSubjectID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		foreign.UserID = identity.UserID(wrong)
+		denied, generation, err := ObserveCurrentPrivacyDownloadArchive(ctx, pool, store.config.EvidenceKeys, foreign)
+		if err == nil || generation != 0 || denied.Manifest().Valid() {
+			t.Fatal("foreign subject obtained current generation or ready metadata", err)
 		}
 	})
 	other, err := identity.NewSubjectID()
