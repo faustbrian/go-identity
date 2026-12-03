@@ -83,6 +83,7 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 	owners := []kernel.Contributor{domain, audit, issuer, capabilitypg.NewParticipant(), sessions}
 	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true}
 	var originalSession nativePrivacySessionWitness
+	var originalPasskey nativePrivacyPasskeyWitness
 	for _, projection := range intent.Projections {
 		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/i18n" {
 			owners = append(owners, prepareNativePrivacyLocaleJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID))
@@ -95,6 +96,12 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 			}
 			owners = append(owners, sessionExport)
 			originalSession = captureNativePrivacySessionWitness(t, ctx, pool, intent)
+			continue
+		}
+		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "passkey" {
+			passkeyExport, witness := prepareNativePrivacyPasskeyJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID)
+			owners = append(owners, passkeyExport)
+			originalPasskey = witness
 			continue
 		}
 		if projection.ContributorID == staged.owner {
@@ -213,7 +220,7 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	}
 	wantFragments := 2
 	if profile == nativePrivacyLocaleJournalProfile {
-		wantFragments = 4
+		wantFragments = 6
 	}
 	readEffects(1, 1, wantFragments, 2)
 	if profile == nativePrivacyDownloadIssueProfile {
@@ -232,8 +239,8 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	}
 	readEffects(1, 1, wantFragments, 2)
 	if profile == nativePrivacyLocaleJournalProfile {
-		t.Run("worker retains original locale and session fragments after current changes", func(t *testing.T) {
-			proveNativePrivacyLocaleJournal(t, ctx, pool, key, intent, queued.ExportID, registry, originalSession)
+		t.Run("worker retains original locale session and passkey fragments after current changes", func(t *testing.T) {
+			proveNativePrivacyLocaleJournal(t, ctx, pool, key, intent, queued.ExportID, registry, originalSession, originalPasskey)
 		})
 	}
 	switch profile {

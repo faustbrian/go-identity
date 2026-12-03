@@ -15,7 +15,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261203173136-74ec7de3e83a
+	github.com/faustbrian/go-identity v0.0.0-20261203180122-e3a6d5752354
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
@@ -79,7 +79,7 @@ require (
 	github.com/faustbrian/go-organization v0.0.0-20261130092222-d9230fe5626b
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261202055303-de6d0006fdd7
 	github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932
-	github.com/faustbrian/go-passkey/postgres v0.0.0-20261130101924-5de282703827
+	github.com/faustbrian/go-passkey/postgres v0.0.0-20261203185447-c6c6369d0abd
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-rate-limit/v2 v2.1.0

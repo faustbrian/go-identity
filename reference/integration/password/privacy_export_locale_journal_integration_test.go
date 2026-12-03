@@ -112,7 +112,7 @@ func prepareNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *
 	return i18npg.NewPreferenceExportCutContributor()
 }
 
-func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, export identity.PrivacyExportJobID, registry *kernel.ContributorRegistry, originalSession nativePrivacySessionWitness) {
+func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, export identity.PrivacyExportJobID, registry *kernel.ContributorRegistry, originalSession nativePrivacySessionWitness, originalPasskey nativePrivacyPasskeyWitness) {
 	t.Helper()
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -163,6 +163,7 @@ func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *da
 	if err := tx.Commit(bounded); err != nil {
 		t.Fatal("commit later native locale history", err)
 	}
+	advanceNativePrivacyPasskeyFixture(t, bounded, pool, intent.Binding.TenantID, intent.Binding.UserID, originalPasskey)
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Second)
 		defer stop()
@@ -271,4 +272,5 @@ func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *da
 	if fragment, err := reader.ReadStaged(bounded, lease, "identity/i18n", uint64(len(originalSession.canonical)), &wrongProjection); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || wrongProjection.Len() != 0 {
 		t.Fatal("staged session reader treated the locale journal as a staged projection", err)
 	}
+	proveNativePrivacyPasskeyJournal(t, bounded, reader, lease, originalPasskey)
 }
