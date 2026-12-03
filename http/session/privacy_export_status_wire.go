@@ -41,6 +41,10 @@ func privacyExportStatusWire(cookie string) *identityhttp.WireOperation {
 	for _, status := range []string{"400", "401", "403", "404", "405", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Redacted failure without job or archive metadata.", "content": failure}
 	}
+	originFailure := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
+	for _, status := range []string{"400", "403"} {
+		responses[status].(map[string]any)["content"] = map[string]any{"application/json": failure["application/json"], "text/plain": originFailure}
+	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{
 		"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}},
 	}

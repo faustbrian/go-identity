@@ -292,3 +292,25 @@ func TestPrivacyExportStatusIsAbsentUnlessExplicitlySelected(t *testing.T) {
 		t.Fatal("unselected status operation exposed public work or metadata", w.Code)
 	}
 }
+
+func TestPrivacyExportStatusDocumentsRouterOriginDenials(t *testing.T) {
+	f := newPrivacyStatusFixture(t)
+	op, err := sessionhttp.NewPrivacyExportStatusOperation(f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Responses map[string]struct {
+			Content map[string]json.RawMessage `json:"content"`
+		} `json:"responses"`
+	}
+	if err := json.Unmarshal(op.Wire.Definition, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Responses["403"].Content["application/json"] == nil ||
+		wire.Responses["403"].Content["text/plain"] == nil ||
+		wire.Responses["400"].Content["text/plain"] == nil ||
+		wire.Responses["408"].Content != nil {
+		t.Fatal("wire does not match the canonical router's redacted Origin denial")
+	}
+}
