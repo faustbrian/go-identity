@@ -50,6 +50,13 @@ type PrivacyExportResult struct {
 	Status        PrivacyExportStatus
 }
 
+// privacyExportRecoveryOwner observes exact unsigned intent without rebuilding
+// session evidence from a generic command lookup. Current durable eligibility
+// remains the owner's responsibility after root policy admission.
+type privacyExportRecoveryOwner interface {
+	RecoverPrivacyExport(context.Context, PrivacyExportRequestCommand) (CommandResult, error)
+}
+
 // Format prevents identifiers from entering diagnostics.
 func (PrivacyExportResult) Format(s fmt.State, verb rune) {
 	_, _ = io.WriteString(s, "identity.PrivacyExportResult(redacted)")
@@ -203,7 +210,16 @@ func (s *PrivacyExportService) Recover(ctx context.Context, r PrivacyExportRecov
 	b := r.Intent.Binding
 	out.CommandID = b.CommandID
 	out.CommitOutcome = CommitOutcomeUnknown
-	receipt, e := s.uow.Recover(ctx, RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID})
+	var receipt CommandResult
+	if owner, ok := s.uow.(privacyExportRecoveryOwner); ok {
+		// Keep the receipt verifier's original vector independent of the
+		// slice borrowed by the durable owner.
+		intent := r.Intent
+		intent.Projections = slices.Clone(intent.Projections)
+		receipt, e = owner.RecoverPrivacyExport(ctx, intent)
+	} else {
+		receipt, e = s.uow.Recover(ctx, RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID})
+	}
 	return s.observe(ctx, out, r.Intent, receipt, e, dc, decisionTime)
 }
 
