@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit a separate advancing lifecycle event when an authenticated retained
+  browser member explicitly chooses its own slot. Keep ordinary no-op and
+  cross-account selection rules unchanged.
+
 - Admit only the exact protected native commands for browser account-set
   enrollment and selection, each with a mandatory pre-commit current check.
 

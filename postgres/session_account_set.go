@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	accountSetEnroll = "identity.session.container-enroll"
-	accountSetSelect = "identity.session.select-active"
+	accountSetEnroll       = "identity.session.container-enroll"
+	accountSetSelect       = "identity.session.select-active"
+	accountSetSelfSelected = "session.account-set.self-selected.v1"
 )
 
 func sessionAccountSetDescriptor() ContributorDescriptor {
@@ -64,7 +65,13 @@ func validSessionAccountSetPlan(b identity.CommandBinding, p CommandPlan) bool {
 	case accountSetEnroll:
 		return l.EventType == "session.account-set.enrolled.v1" && (l.BeforeVersion == 0) == self
 	case accountSetSelect:
-		return l.EventType == "session.account-set.selected.v1" && l.BeforeVersion > 0 && (l.BeforeVersion == l.AfterVersion) == self
+		if l.BeforeVersion == 0 {
+			return false
+		}
+		if l.EventType == accountSetSelfSelected {
+			return self && l.BeforeVersion != l.AfterVersion
+		}
+		return l.EventType == "session.account-set.selected.v1" && (l.BeforeVersion == l.AfterVersion) == self
 	default:
 		return false
 	}

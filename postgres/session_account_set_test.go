@@ -89,6 +89,43 @@ func TestSessionAccountSetPlanRequiresProtectedUserTransition(t *testing.T) {
 	}
 }
 
+func TestSessionAccountSetPlanAdmitsExplicitOwnSlotAdvanceOnly(t *testing.T) {
+	for _, variant := range []struct {
+		name          string
+		self          bool
+		event         string
+		before, after uint64
+		allowed       bool
+	}{
+		{"explicit self advance", true, "session.account-set.self-selected.v1", 2, 3, true},
+		{"ordinary self advance", true, "session.account-set.selected.v1", 2, 3, false},
+		{"cross-account self event", false, "session.account-set.self-selected.v1", 2, 3, false},
+		{"self event without mutation", true, "session.account-set.self-selected.v1", 2, 2, false},
+		{"self event without installed set", true, "session.account-set.self-selected.v1", 0, 1, false},
+		{"self event skips a version", true, "session.account-set.self-selected.v1", 2, 4, false},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			b, p := accountSetSelectionPlan(t)
+			if variant.self {
+				b.UserID = identity.UserID(b.ActorID)
+			}
+			p.Lifecycle.EventType, p.Lifecycle.BeforeVersion, p.Lifecycle.AfterVersion = variant.event, variant.before, variant.after
+			p.Audits[0].BindingDigest = securityAuditScopeDigest(b, &p.Feature.Operation, p.SubjectType, b.RecordID, audit.ActorHuman, "identity-feature-audit-binding-v1")
+			fingerprint := [32]byte{51}
+			encoded, err := encodeFeaturePlan(b, fingerprint, p)
+			if (err == nil) != variant.allowed {
+				t.Fatal("explicit self-selection plan got the wrong admission", err)
+			}
+			if err == nil {
+				decoded, err := decodeFeaturePlan(b, fingerprint, encoded)
+				if err != nil || decoded.Lifecycle == nil || *decoded.Lifecycle != *p.Lifecycle {
+					t.Fatal("retained plan lost the explicit account selection", err)
+				}
+			}
+		})
+	}
+}
+
 func TestSessionAccountSetPlanAdmitsOnlyOwnedCreationEnrollmentAndNoOp(t *testing.T) {
 	for _, operation := range []struct {
 		name          string
