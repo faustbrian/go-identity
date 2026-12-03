@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add immutable browser account sets and preparation for original-session
+  enrollment and versioned active selection. Plans require both independent
+  cookie admissions and synchronizers, preserve their original deadlines,
+  and do not authenticate the browser container or commit a change.
+
 - Bind transfer target pre-authentication to its exact HTTPS action and
   original cookie without accepting a new session lifetime or login intent.
 
