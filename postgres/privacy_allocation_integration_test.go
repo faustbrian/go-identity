@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -74,6 +75,58 @@ func (p *integrationPrivacyStagedProbe) CapturePrivacyExportFragment(ctx context
 	return result, nil
 }
 
+// Commits the native command journal beside the component fixture's job so the
+// worker exercises the real reconstruction path. This test does not assert
+// authorization or audit/proof creation; Reference covers actual admission.
+func preparePortableReaderJournal(t *testing.T, ctx context.Context, tx pgx.Tx, command identity.Command) func(identity.PrivacyExportRequestReceipt) {
+	t.Helper()
+	request, ok := command.RequestPrivacyExport()
+	if !ok {
+		t.Fatal("privacy command fixture has wrong operation")
+	}
+	key := [32]byte{1}
+	claim, err := prepareClaim(command, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := claimKeys{current: 1, retained: map[uint32][32]byte{1: key}}
+	state, err := lockCommandClaim(ctx, tx, claim, keys)
+	if err != nil || state != claimNew {
+		t.Fatal("reserve privacy fixture claim", err)
+	}
+	owner := [16]byte{1}
+	journal, err := reserveJournal(ctx, tx, claim, state, owner, time.Minute)
+	if err != nil {
+		t.Fatal("reserve privacy fixture journal", err)
+	}
+	_, plan := privacyExportRequestPlanFixture(t)
+	plan.Audits[0].BindingDigest, err = privacyExportAuditScope(request.Binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Capability.ProofFingerprint = request.Proof.EnvelopeDigest()
+	plan.Capability.CapabilityID = request.Proof.Payload().ID
+	plan.Capability.ExpiresAt = request.Proof.Payload().ExpiresAt
+	wire, err := encodePrivacyExportRequestPlan(request.Binding, claimFingerprint(key, claim.canonical), plan)
+	if err != nil {
+		t.Fatal("encode original privacy fixture plan", err)
+	}
+	id, err := base64.RawURLEncoding.DecodeString(string(request.Binding.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := tx.Exec(ctx, `UPDATE identity.commands SET command_plan=$2 WHERE command_id=$1`, id, wire); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("retain privacy fixture plan", err)
+	}
+	return func(receipt identity.PrivacyExportRequestReceipt) {
+		t.Helper()
+		result := identity.CommandResult{Binding: request.Binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "fixture-audit", PrivacyExport: &receipt}
+		if err := terminalizeJournal(ctx, tx, claim, journal, owner, result, "committed"); err != nil {
+			t.Fatal("retain committed privacy result", err)
+		}
+	}
+}
+
 // Tests the private provisional SQL phase, not configured public execution,
 // native session/proof consumption, contributor cuts or a runnable export.
 func TestPrivacyAllocationIntegration(t *testing.T) {
@@ -131,7 +184,8 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	privacy := PrivacyExportJobMigrationSource{Base: PrivacyExportMigrationSource{Base: base, Version: 11}, Version: 12}
-	next, err := migrations.NewRunner(PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}, backend)
+	fragments := PrivacyExportFragmentMigrationSource{Base: LifecyclePositionMigrationSource{Base: privacy, Version: 13}, Version: 14}
+	next, err := migrations.NewRunner(PrivacyExportWorkerMigrationSource{Base: fragments, Version: 15, ValidationVersion: 16}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,9 +314,16 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
  ('imported','01ARZ3NDEKTSV4RRFFQ69G5FAV','foreign-email','email','foreign@example.test','',false,false,1,1,1,NULL)`, canonical, email, phone); err != nil {
 			t.Fatal("seed portable and unrelated real identifier partitions", err)
 		}
+		t.Cleanup(func() {
+			cleanup, done := context.WithTimeout(context.Background(), time.Second)
+			defer done()
+			if _, err := pool.Raw().Exec(cleanup, `DELETE FROM identity.identifiers
+ WHERE (tenant_id=$1 AND user_id=$1 AND identifier_id IN ('email-fixture','phone-fixture','provider-fixture'))
+ OR (tenant_id='imported' AND user_id='01ARZ3NDEKTSV4RRFFQ69G5FAV' AND identifier_id='foreign-email')`, canonical); err != nil {
+				t.Error("clean up fixture identifiers", err)
+			}
+		})
 		c := request()
-		w, tx := open(t, c)
-		w.state.execution = &domainExecution{coordinator: &Coordinator{trackLifecyclePositions: true}}
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
 			switch projection.ContributorID {
@@ -280,7 +341,16 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		c.Binding.CommandID, err = identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := recordPrivacy(t, func(original *identity.PrivacyExportRequestCommand) { *original = c }, nil, "portable-reader-fixture")
+		c, _ = command.RequestPrivacyExport()
+		w, tx := open(t, c)
+		w.state.execution = &domainExecution{coordinator: &Coordinator{trackLifecyclePositions: true}}
 		w.state.registry = registry.state
+		commitJournal := preparePortableReaderJournal(t, ctx, tx, command)
 		key, err := identity.NewPrivacyExportEvidenceKey(9, [32]byte{18})
 		if err != nil {
 			t.Fatal(err)
@@ -293,6 +363,7 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("stage real identifier rows through original privacy Work", err)
 		}
+		commitJournal(receipt)
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal("commit real staged identifiers", err)
 		}
@@ -319,20 +390,50 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		if err := later.Commit(ctx); err != nil {
 			t.Fatal("commit fixture mutation", err)
 		}
-		snapshot, err := key.VerifySnapshotV1(receipt.Snapshot)
+		store, err := NewPrivacyExportWorkerStore(pool, PrivacyExportWorkerStoreConfig{
+			MaximumDuration: time.Second, LeaseDuration: 5 * time.Second, JobDuration: time.Minute,
+			EvidenceKeys: []identity.PrivacyExportEvidenceKey{key},
+		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		job := PrivacyExportWorkerJobKey{TenantID: c.Binding.TenantID, UserID: c.Binding.UserID, ExportID: receipt.Snapshot.ExportID}
+		claim, err := NewPrivacyExportWorkerClaimID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, err := store.Claim(ctx, job, claim)
+		if err != nil {
+			t.Fatal("claim original durable staged job", err)
 		}
 		for owner, expected := range map[string]string{
 			"identity/email": `[{"identifier_id":"email-fixture","kind":"email","value":"owner@example.test","verified":true,"primary":true,"verified_at":"2026-03-01T08:00:00Z"}]`,
 			"identity/phone": `[{"identifier_id":"phone-fixture","kind":"phone","value":"+15550001111","verified":false,"primary":false}]`,
 		} {
 			var content bytes.Buffer
-			fragment, err := readStagedPrivacyExportFragment(ctx, pool.Raw(), snapshot, owner, cipher, c.MaximumBytes, &content)
+			fragment, err := store.readStagedFragment(ctx, lease, owner, cipher, c.MaximumBytes, &content)
 			if err != nil || content.String() != expected || fragment.ContentDigest != sha256.Sum256([]byte(expected)) || fragment.ObservedCheckpoint.Position != 9 {
-				t.Fatal("portable projection did not preserve the scoped, original tracked cut", owner, err)
+				t.Fatal("leased worker did not reopen the scoped original bytes", owner, err)
 			}
 		}
+		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
+			t.Helper()
+			var content bytes.Buffer
+			if fragment, err := store.readStagedFragment(ctx, selected, owner, cipher, remaining, &content); err == nil || fragment != (identity.PrivacyExportFragmentV1{}) || content.Len() != 0 {
+				t.Fatal("ineligible worker received fragment evidence or data", err)
+			}
+		}
+		wrong := lease
+		wrong.value.Generation++
+		assertDenied(wrong, "identity/email", c.MaximumBytes)
+		assertDenied(lease, "identity", c.MaximumBytes) // Journal, never stage fallback.
+		assertDenied(lease, "identity/email", 2)
+		expired := lease
+		if err := pool.Raw().QueryRow(ctx, `UPDATE identity.privacy_export_jobs SET worker_lease_until=requested_at+interval '1 microsecond'
+ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3 RETURNING worker_lease_until`, string(job.TenantID), string(job.UserID), string(job.ExportID)).Scan(&expired.value.LeaseUntil); err != nil {
+			t.Fatal("expire fixture custody", err)
+		}
+		assertDenied(expired, "identity/email", c.MaximumBytes)
 	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`

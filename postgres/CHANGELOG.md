@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reopen exact encrypted staged privacy fragments under the current worker
+  lease and original primary expiry, without renewing worker custody or
+  publishing partial bytes.
+
 - Add staged native email and phone projections for the original privacy
   export cut, limited to scoped portable identifier data.
 

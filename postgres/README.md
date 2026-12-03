@@ -2430,6 +2430,12 @@ never resets the initial job deadline. An expired running claim requires
 reconciliation, not another claim or a heartbeat. The lease is not permission
 to publish an artifact; a later effect must recheck primary authority.
 
+The private staged-fragment read rechecks the exact lease against the primary
+job and original journal, retaining the user and job locks for bounded local
+staging only. It rejects expired custody, changed authority, wrong cuts and
+oversized or invalid bytes. Private output is discarded on any error; this
+read does not renew the lease or expose a download.
+
 `NewEmailPrivacyExportContributor` and `NewPhonePrivacyExportContributor`
 select the staged V1 contact projections. Register each once for its semantic
 owner. Use them only when all native writers in the selected cohort retain
