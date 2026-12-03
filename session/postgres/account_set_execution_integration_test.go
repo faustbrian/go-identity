@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,8 +91,54 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil || len(members.Members) != 2 || members.ActiveSessionID != originalSpec.SessionID || !added.ExpiresAt.Equal(got.ExpiresAt) {
 		t.Fatal("adding another member changed the active account or original deadline", err)
 	}
-	choose := SelectAccountSetRequest{Browser: browser, Current: joining, Target: secondInput,
+	choose := SelectAccountSetRequest{Browser: browser, Current: joining, Target: secondInput, ExpectedCurrentSessionID: originalSpec.SessionID,
 		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: second.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("selection-1")}}
+	assertBoundCallerDenied := func(t *testing.T, request SelectAccountSetRequest, want error) {
+		t.Helper()
+		type durableState struct {
+			active, version string
+			effects, keys   int
+		}
+		readState := func() durableState {
+			t.Helper()
+			var state durableState
+			if err := pool.Raw().QueryRow(ctx, `SELECT active_session_id,set_version::text,
+ (SELECT count(*) FROM session_store.session_account_set_effects WHERE tenant_id=$1),
+ (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1)
+ FROM session_store.session_account_sets WHERE tenant_id=$1 AND container_id=$2`,
+				string(get.TenantID), browser.Scope.ContainerID).Scan(&state.active, &state.version, &state.effects, &state.keys); err != nil {
+				t.Fatal(err)
+			}
+			return state
+		}
+		before := readState()
+		out, err := restart.SelectActive(ctx, request)
+		after := readState()
+		if !errors.Is(err, want) || !reflect.DeepEqual(out, AccountSetResult{}) {
+			t.Error("bound caller denial returned selection material or historical metadata", err)
+		}
+		if after != before {
+			t.Error("bound caller denial changed the active pointer, effect count or request admission")
+		}
+	}
+	t.Run("bound caller mismatch denies fresh selection without admission", func(t *testing.T) {
+		mismatch := choose
+		mismatch.ExpectedCurrentSessionID = second.SessionID
+		mismatch.Selection.IdempotencyKey = key("caller-mismatch-fresh")
+		assertBoundCallerDenied(t, mismatch, session.ErrSessionSetForbidden)
+	})
+	t.Run("bound caller identifier must be canonical", func(t *testing.T) {
+		for _, tc := range []struct{ name, id string }{
+			{"space", " "}, {"control", "session\n"}, {"non-ASCII", "session-\u00e4"}, {"overlong", strings.Repeat("a", 129)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				invalid := choose
+				invalid.ExpectedCurrentSessionID = tc.id
+				invalid.Selection.IdempotencyKey = key("caller-invalid-" + tc.name)
+				assertBoundCallerDenied(t, invalid, session.ErrInvalidInput)
+			})
+		}
+	})
 	wrong := choose
 	wrong.Target.CSRF = csrf
 	if out, err := serviceOwner.SelectActive(ctx, wrong); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
@@ -109,6 +157,11 @@ func testNativeAccountSet(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil || !oldSelection.Replayed || oldSelection.Receipt.Binding != selected.Receipt.Binding || oldSelection.Session != (session.Session{}) || oldSelection.Set != (session.SessionSet{}) {
 		t.Fatal("retry followed the current pointer instead of the original actor/command", err)
 	}
+	t.Run("bound caller mismatch suppresses historical receipt", func(t *testing.T) {
+		mismatch := choose
+		mismatch.ExpectedCurrentSessionID = second.SessionID
+		assertBoundCallerDenied(t, mismatch, session.ErrSessionSetForbidden)
+	})
 	stale := SelectAccountSetRequest{Browser: browser, Current: secondInput, Target: joining,
 		Selection: session.SelectActiveRequest{ContainerID: browser.Scope.ContainerID, TargetSessionID: originalSpec.SessionID, ExpectedSetVersion: 2, IdempotencyKey: key("stale-selection")}}
 	if out, err := restart.SelectActive(ctx, stale); !errors.Is(err, session.ErrSessionSetConflict) || out.Receipt.Outcome == identity.CommitOutcomeCommitted {

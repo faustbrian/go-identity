@@ -120,6 +120,10 @@ type SelectAccountSetRequest struct {
 	Browser         AccountSetBrowser
 	Current, Target AccountSetMemberRequest
 	Selection       session.SelectActiveRequest
+	// ExpectedCurrentSessionID optionally binds Current to the adapter's named
+	// original session slot, including on replay after the active pointer moves.
+	// Empty preserves native callers; otherwise use 1..128 visible ASCII bytes.
+	ExpectedCurrentSessionID string
 }
 
 // AccountSetResult contains only original committed metadata on replay. A
@@ -152,16 +156,18 @@ func (e *AccountSetExecutor) SelectActive(ctx context.Context, req SelectAccount
 		return AccountSetResult{}, session.ErrInvalidInput
 	}
 	return e.execute(ctx, accountSetInput{browser: req.Browser, active: req.Current, target: req.Target,
-		expected: req.Selection.ExpectedSetVersion, key: req.Selection.IdempotencyKey, targetID: req.Selection.TargetSessionID})
+		expected: req.Selection.ExpectedSetVersion, key: req.Selection.IdempotencyKey, targetID: req.Selection.TargetSessionID,
+		expectedCurrentID: req.ExpectedCurrentSessionID})
 }
 
 type accountSetInput struct {
-	browser        AccountSetBrowser
-	active, target AccountSetMemberRequest
-	expected       uint64
-	key            identity.IdempotencyKey
-	targetID       string
-	enrollment     bool
+	browser           AccountSetBrowser
+	active, target    AccountSetMemberRequest
+	expected          uint64
+	key               identity.IdempotencyKey
+	targetID          string
+	expectedCurrentID string
+	enrollment        bool
 }
 
 func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput) (out AccountSetResult, err error) {
@@ -180,7 +186,8 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 		}
 	}()
 	if e == nil || e.selector == nil || ctx == nil || input.browser.Scope.Origin != e.config.Origin || input.browser.Scope.Audience != e.config.Sessions.Validation.Audience ||
-		!input.browser.Network.IsValid() || input.browser.Network.Zone() != "" || input.key == (identity.IdempotencyKey{}) {
+		!input.browser.Network.IsValid() || input.browser.Network.Zone() != "" || input.key == (identity.IdempotencyKey{}) ||
+		input.expectedCurrentID != "" && !scopeID(input.expectedCurrentID) {
 		return out, session.ErrInvalidInput
 	}
 	scope := input.browser.Scope
@@ -204,6 +211,9 @@ func (e *AccountSetExecutor) execute(ctx context.Context, input accountSetInput)
 		if err != nil {
 			return out, err
 		}
+	}
+	if input.expectedCurrentID != "" && activeSpec.SessionID != input.expectedCurrentID {
+		return out, session.ErrSessionSetForbidden
 	}
 	prior, err := readAccountSet(ctx, e.pool.Raw(), e.config.Sessions.Repository, scope, input.browser.Credential, e.config.ContainerKeys)
 	if err != nil && (!first || !errors.Is(err, session.ErrSessionSetForbidden)) {

@@ -31,6 +31,12 @@ including after a lost commit acknowledgement. No retry issues a session or
 extends a deadline. The executor does not expose a route or change existing
 cookie transports. Disabling it retains the optional history.
 
+A transport that presents an explicit original caller slot supplies its
+primary-observed member session in `ExpectedCurrentSessionID`. Native
+admission compares it to the original cookie's authenticated session before
+resolving the request key or recovering a receipt. It is not the active slot
+after a switch, and existing direct callers may leave it empty.
+
 ## Origin-bound transfer reader
 
 Install the opt-in `TransferMigrationSource` after the selected session schema

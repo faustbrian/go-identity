@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind a transport's named original caller to the authenticated session
+  before keyed account selection or historical receipt disclosure.
+
 - Read the current browser account set through its container credential.
   The routing projection retains the original expiry and never authenticates
   a member.
