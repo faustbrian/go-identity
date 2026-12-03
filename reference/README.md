@@ -15,6 +15,12 @@ authority and lifetime. Keep `AccountSetHistory` selected when disabling
 `AccountSets` on an existing database; retaining history does not activate the
 port. Handles retained across graph shutdown deny further calls.
 
+To deliver the pending container cookie via password pre-auth, separately set
+`HTTPPreAuth.AccountSetBootstrapKey` to a stable, dedicated seal key. This
+selects only the named `password` method at the existing route, not a switch
+route or a session credential. Remove the bootstrap selection as well as
+`AccountSets` to disable the workflow with its tables retained.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

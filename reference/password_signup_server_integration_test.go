@@ -3567,7 +3567,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if err != nil {
 			t.Fatal("selected native account-set owner unavailable", err)
 		}
-		browser := newReferenceAccountSetBrowser(t, origin, c.Session.Native.Validation.Audience)
+		browser := openReferenceAccountSetBrowser(t, ctx, client, network.URL, origin, c.Session.Native.Validation.Audience, *c.HTTPPreAuth.AccountSetBootstrapKey)
 		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, features, workers, client, network.URL, origin, messages)
 		proveReferenceAccountSetOptOut(t, ctx, stores, executor, browser, c, deps, config, workerConfigs)
 		return

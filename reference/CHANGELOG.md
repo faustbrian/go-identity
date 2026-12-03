@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to server-sealed, pending account-set custody in the existing HTTPS
+  password pre-auth flow. Deliver it before native account enrollment.
+
 - Opt in to guarded native account enrollment and switching for the ordinary
   HTTPS password profile, independently of HTTP routes and retained history.
 

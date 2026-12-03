@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"io"
 	"slices"
@@ -22,6 +23,11 @@ import (
 type HTTPPreAuthConfiguration struct {
 	Lifetime session.LifetimeConfig
 	Device   *session.BrowserDeviceConfig
+	// AccountSetBootstrapKey opts the named password flow into pending
+	// browser-container custody before any enrollment. It requires the
+	// matching native account-set selection and a stable, independent key.
+	// It mounts no new route and never acts as a user or member credential.
+	AccountSetBootstrapKey *session.DigestKey
 }
 
 // Format redacts retained device keys and deployment policy.
@@ -45,6 +51,12 @@ type preAuthHTTPState struct {
 	device         *session.BrowserDeviceConfig
 	action, policy string
 	version        uint64
+	accountSets    *preAuthAccountSetBootstrap
+}
+
+type preAuthAccountSetBootstrap struct {
+	key      session.DigestKey
+	audience string
 }
 
 type browserFlowDeployment struct {
@@ -87,7 +99,48 @@ func composePreAuthHTTP(c StoreConfiguration) (*preAuthHTTPState, error) {
 		}
 		state.device = &device
 	}
+	if p.AccountSetBootstrapKey != nil {
+		invalid := identity.InvalidInputError{Field: "reference_account_set_bootstrap"}
+		if c.Session == nil || c.Session.AccountSets == nil || c.HTTPPasswordSignin == nil {
+			return nil, invalid
+		}
+		accounts, key := c.Session.AccountSets, *p.AccountSetBootstrapKey
+		validation := c.Session.Native.Validation
+		if string(accounts.Origin) != state.deployment.Origin || !distinctAccountSetBootstrapKey(key, accounts.ContainerKeys, validation.LookupKeys) {
+			return nil, invalid
+		}
+		if _, err := sessionhttp.NewAccountSetBrowserCookieCodec(key); err != nil {
+			return nil, invalid
+		}
+		state.accountSets = &preAuthAccountSetBootstrap{key: key, audience: validation.Audience}
+	}
 	return state, nil
+}
+
+func distinctAccountSetBootstrapKey(bootstrap session.DigestKey, lookupKeySets ...[]session.DigestKey) bool {
+	// DigestKey equality compares handles, not effective HMAC keys. Compare a
+	// fixed startup-only probe without exporting material or retained digests.
+	const scope = "reference.account-set.bootstrap.config"
+	probe, err := session.ParseToken("c3RhcnR1cC1vbmx5LWFjY291bnQtc2V0LXByb2JlISE")
+	if err != nil {
+		return false
+	}
+	want, err := probe.Digest(bootstrap, scope)
+	if err != nil {
+		return false
+	}
+	for _, keys := range lookupKeySets {
+		if len(keys) > 4 {
+			return false
+		}
+		for _, key := range keys {
+			got, err := probe.Digest(key, scope)
+			if err != nil || (got.KeyVersion == want.KeyVersion && subtle.ConstantTimeCompare(got.Sum[:], want.Sum[:]) == 1) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (s *Server) preAuthFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
@@ -212,7 +265,9 @@ func (s *Server) preAuthFeature(network identityhttp.NetworkConfig, f FeatureSet
 		native := s.state.features.phonePasswordReset
 		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "phone-reset", Service: owner, IdentifierBinder: owner, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", CallbackURL: native.preauthConfig.CallbackURL, PolicyID: native.policyID, PolicyVersion: native.policyVersion})
 	}
-	if h.device != nil {
+	if h.accountSets != nil {
+		feature, err = sessionhttp.NewPreAuthFeatureWithAccountSet(c, h.device, h.accountSets.key, h.accountSets.audience, nil)
+	} else if h.device != nil {
 		feature, err = sessionhttp.NewPreAuthFeatureWithBrowserDevice(c, *h.device)
 	} else {
 		feature, err = sessionhttp.NewPreAuthFeature(c)

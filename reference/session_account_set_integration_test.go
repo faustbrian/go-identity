@@ -58,20 +58,84 @@ func configureReferenceAccountSets(t *testing.T, c *reference.StoreConfiguration
 	}
 	c.Session.AccountSetHistory = true
 	c.Session.AccountSets = &reference.SessionAccountSetConfiguration{Origin: identityhttp.Origin(origin), ContainerLifetime: time.Hour, ContainerKeys: []session.DigestKey{key}, MaximumSessions: maximum}
+	bootstrap, err := session.NewDigestKey(32, []byte("reference-fixture-bootstrap-key-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTPPreAuth.AccountSetBootstrapKey = &bootstrap
 }
 
-func newReferenceAccountSetBrowser(t *testing.T, origin, audience string) sessionpg.AccountSetBrowser {
+func openReferenceAccountSetBrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin, audience string, bootstrap session.DigestKey) sessionpg.AccountSetBrowser {
 	t.Helper()
-	id, err := identity.NewSubjectID()
+	const cookieName = "__Host-identity-account-set"
+	request := func(method, path, body string, cookies ...*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/json")
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		if err != nil || closeErr != nil || response.StatusCode != http.StatusOK || len(wire) > 16384 {
+			t.Fatal("account-set bootstrap fixture request failed", response.StatusCode, err, closeErr)
+		}
+		return response, wire
+	}
+	response, wire := request(http.MethodPost, "/v1/session/preauth-issue", `{"method":"password"}`)
+	var flow sessionhttp.PreAuthResponse
+	if json.Unmarshal(wire, &flow) != nil || !flow.Issued || flow.CommitOutcome != "committed" {
+		t.Fatal("missing acknowledged original password flow")
+	}
+	var container *http.Cookie
+	for _, candidate := range response.Cookies() {
+		if candidate.Name == cookieName {
+			if container != nil || !candidate.Secure || !candidate.HttpOnly || candidate.Path != "/" || candidate.Domain != "" || candidate.SameSite != http.SameSiteStrictMode || strings.Contains(string(wire), candidate.Value) {
+				t.Fatal("pending container cookie lost host-only custody")
+			}
+			container = candidate
+		}
+	}
+	if container == nil {
+		t.Fatal("selected password bootstrap did not deliver original pending custody")
+	}
+	followup, _ := request(http.MethodPost, "/v1/session/preauth-issue", `{"method":"password"}`, container)
+	for _, candidate := range followup.Cookies() {
+		if candidate.Name == cookieName {
+			t.Fatal("existing original browser custody was replaced or redelivered")
+		}
+	}
+	_, wire = request(http.MethodGet, "/v1/session/get", "", container)
+	var unauthenticated sessionhttp.GetResponse
+	if json.Unmarshal(wire, &unauthenticated) != nil || unauthenticated.Authenticated || unauthenticated.Principal != nil {
+		t.Fatal("a pending container authenticated without an original user session")
+	}
+	codec, err := sessionhttp.NewAccountSetBrowserCookieCodec(bootstrap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	credential, err := session.NewSessionSetCredential()
+	presented, err := http.NewRequestWithContext(ctx, http.MethodGet, base, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sessionpg.AccountSetBrowser{Scope: session.SessionSetScope{ContainerID: string(id), TenantID: otpTenant, Origin: origin, Audience: audience},
-		Credential: credential, Network: netip.MustParseAddr("192.0.2.129")}
+	presented.AddCookie(container)
+	scope := session.SessionSetScope{TenantID: otpTenant, Origin: origin, Audience: audience}
+	custody, found, err := codec.Read(presented, scope)
+	if err != nil || !found {
+		t.Fatal("browser custody was not produced by its selected server scope", err)
+	}
+	scope.ContainerID = custody.ContainerID
+	return sessionpg.AccountSetBrowser{Scope: scope, Credential: custody.Credential, Network: netip.MustParseAddr("192.0.2.129")}
 }
 
 func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled reference.StoreSet, retained reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
@@ -86,6 +150,9 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	disabled := *c.Session
 	disabled.AccountSets = nil
 	c.Session = &disabled
+	preAuth := *c.HTTPPreAuth
+	preAuth.AccountSetBootstrapKey = nil
+	c.HTTPPreAuth = &preAuth
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +182,9 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 	}
 	if selected, err := features.SessionAccountSets(); selected != nil || !errors.As(err, &unavailable) {
 		t.Fatal("retaining the migration activated the disabled native owner", err)
+	}
+	if strings.Contains(string(server.OpenAPI().JSON()), "__Host-identity-account-set") {
+		t.Fatal("retained account-set history advertised a disabled bootstrap cookie")
 	}
 }
 
