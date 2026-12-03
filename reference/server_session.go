@@ -36,6 +36,10 @@ type HTTPSessionConfiguration struct {
 	// and clear routes. It requires the matching browser email/password
 	// signin and an application that presents the configured notice.
 	LastLoginMethod *session.LastLoginMethodCookieCodec
+	// DurableLastLoginMethod selects authenticated, persistent last-login
+	// preferences. It requires the separately selected native consent and
+	// password writer, and never enables the host-only hint.
+	DurableLastLoginMethod *HTTPSessionDurableLastLoginMethodConfiguration
 	// Transfer selects the same-audience cross-origin browser transfer profile.
 	// Nil leaves the two transfer routes and target-only bearer read unselected.
 	Transfer *HTTPSessionTransferConfiguration
@@ -97,6 +101,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if (h.LabelUpdate != nil) != (owner.labelUpdate != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_label_update"}
 	}
+	if (h.DurableLastLoginMethod != nil) != (owner.lastLogin != nil && owner.lastLogin.http != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_http_session_durable_last_login"}
+	}
 	if (h.CompanionCache != nil) != (owner.cookieCompanion != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_cookie_cache"}
 	}
@@ -115,6 +122,7 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	h.Refresh = nil  // The native owner holds the validated immutable selection.
 	h.Transfer = nil // Native transfer owners retain their frozen selection.
 	h.LabelUpdate = nil
+	h.DurableLastLoginMethod = nil // The native owner holds the validated selection and key configuration.
 	h.CompanionCache = nil
 	switch h.Transport {
 	case session.CredentialCookie:
@@ -323,6 +331,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_session_last_method"}
+		}
+		ops = append(ops, methods.Operations()...)
+	}
+	if owner.lastLogin != nil && owner.lastLogin.http != nil {
+		methods, err := owner.lastLogin.http.feature(network, owner.config.Cookie, h.config.TrustedOrigins, h.rate, owner.config.MaximumDuration)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_session_durable_last_login"}
 		}
 		ops = append(ops, methods.Operations()...)
 	}

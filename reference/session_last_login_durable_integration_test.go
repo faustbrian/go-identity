@@ -4,8 +4,11 @@ package reference_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +19,121 @@ import (
 
 func TestReferenceDurableLastLoginPreferencesHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionDurableLastLogin: true})
+}
+
+func TestReferenceDurableLastLoginHTTPPreferencesHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, sessionDurableLastLogin: true, sessionDurableLastLoginHTTP: true,
+	})
+}
+
+const durableLastLoginHTTPPrefix = "/v1/session/last-method-durable-"
+
+func assertReferenceDurableLastLoginHTTPUnselected(t *testing.T, ctx context.Context, client *http.Client, base string) {
+	t.Helper()
+	for _, action := range []string{"read", "opt-in", "clear", "withdraw"} {
+		method := http.MethodPost
+		if action == "read" {
+			method = http.MethodGet
+		}
+		req, err := http.NewRequestWithContext(ctx, method, base+durableLastLoginHTTPPrefix+action, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("native-only selection exposed durable route %s: %d", action, resp.StatusCode)
+		}
+	}
+}
+
+func proveReferenceDurableLastLoginHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string)) {
+	t.Helper()
+	call := func(method, suffix, requestOrigin, csrf, key string, selected []*http.Cookie, want int) map[string]any {
+		t.Helper()
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader("{}")
+		}
+		req, err := http.NewRequestWithContext(ctx, method, base+durableLastLoginHTTPPrefix+suffix, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Origin", requestOrigin)
+			req.Header.Set("Content-Type", "application/json")
+			if csrf != "" {
+				req.Header.Set("X-CSRF-Token", csrf)
+			}
+			if key != "" {
+				req.Header.Set("Idempotency-Key", key)
+			}
+		}
+		for _, cookie := range selected {
+			req.AddCookie(cookie)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != want || len(resp.Cookies()) != 0 || resp.Header.Get("X-CSRF-Token") != "" || !strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
+			t.Fatalf("durable %s status %d, want %d, no-store without credentials", suffix, resp.StatusCode, want)
+		}
+		out := map[string]any{}
+		if want == http.StatusOK && json.NewDecoder(resp.Body).Decode(&out) != nil {
+			t.Fatalf("malformed durable %s response", suffix)
+		}
+		return out
+	}
+	read := func(selected []*http.Cookie, consent, observed bool) {
+		t.Helper()
+		got := call(http.MethodGet, "read?method=password", "", "", "", selected, http.StatusOK)
+		if got["consented"] != consent || got["observed"] != observed || got["matches"] != observed ||
+			observed && (len(got) != 4 || got["method"] != "password") || !observed && len(got) != 3 {
+			t.Fatal("incorrect advisory method projection")
+		}
+	}
+	change := func(action, key, csrf string, selected []*http.Cookie) string {
+		t.Helper()
+		got := call(http.MethodPost, action, origin, csrf, key, selected, http.StatusOK)
+		id, _ := got["commandID"].(string)
+		if _, err := identity.ParseCommandID(id); err != nil || len(got) != 2 || got["commitOutcome"] != "committed" {
+			t.Fatal("preference returned anything other than original outcome and correlation", err)
+		}
+		return id
+	}
+	const key = "durable-reference-journey"
+	call(http.MethodGet, "read", "", "", "", nil, http.StatusUnauthorized)
+	read(cookies, false, false)
+	call(http.MethodPost, "opt-in", "https://foreign.example", proof, key, cookies, http.StatusForbidden)
+	call(http.MethodPost, "opt-in", origin, "", key, cookies, http.StatusForbidden)
+	call(http.MethodPost, "opt-in", origin, proof, "", cookies, http.StatusBadRequest)
+	read(cookies, false, false)
+	original := change("opt-in", key, proof, cookies)
+	read(cookies, true, false)
+	next, nextProof := fresh()
+	read(next, true, true)
+	call(http.MethodPost, "opt-in", origin, nextProof, key, next, http.StatusConflict)
+	call(http.MethodPost, "clear", origin, proof, key, next, http.StatusForbidden)
+	read(next, true, true)
+	if clear := change("clear", key, nextProof, next); clear == original {
+		t.Fatal("separate preference actions shared one request-key mapping")
+	}
+	read(next, true, false)
+	later, laterProof := fresh()
+	read(later, true, true)
+	change("withdraw", key, laterProof, later)
+	read(later, false, false)
+	if retry := change("opt-in", key, proof, cookies); retry != original {
+		t.Fatal("retry replaced original command history")
+	}
+	last, _ := fresh()
+	read(last, false, false)
 }
 
 func configureReferenceDurableLastLogin(t *testing.T, c *reference.StoreConfiguration) {

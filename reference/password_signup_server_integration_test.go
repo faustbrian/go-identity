@@ -66,6 +66,12 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		if c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.passkey.register-options" || c.Request.Action == "identity.passkey.update" || c.Request.Action == "identity.passkey.delete") && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
+		if c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
+			switch c.Request.Action {
+			case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		}
 		if c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Action == "identity.passkey.signin-options" {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
@@ -344,6 +350,7 @@ type signupGraphExtensions struct {
 	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionDurableLastLogin     bool
+	sessionDurableLastLoginHTTP bool
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
@@ -1691,6 +1698,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionDurableLastLogin {
 		configureReferenceDurableLastLogin(t, &c)
 	}
+	if extensions.sessionDurableLastLoginHTTP {
+		c.HTTPSession.DurableLastLoginMethod = &reference.HTTPSessionDurableLastLoginMethodConfiguration{RequestKeys: c.OTP.RequestKeys}
+	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *directorySCIMStartSource, origin)
@@ -2035,6 +2045,14 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	for _, operation := range []string{"read", "opt-in", "clear", "withdraw"} {
+		if seen["identity.session.last-method-durable-"+operation] != extensions.sessionDurableLastLoginHTTP {
+			t.Fatalf("durable last-login OpenAPI differs from explicit HTTP selection: %s", operation)
+		}
+	}
+	if extensions.sessionDurableLastLoginHTTP {
+		wantOperations += 4
+	}
 	if proof := extensions.sessionLastLoginMethod; proof != nil {
 		proof.document(t, server.OpenAPI().JSON())
 		if proof.enabled {
@@ -3606,8 +3624,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proof.prove(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
-	if extensions.sessionDurableLastLogin {
+	if extensions.sessionDurableLastLoginHTTP {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceDurableLastLoginHTTP(t, ctx, client, network.URL, origin, cookies, csrf, fresh)
+		}
+	} else if extensions.sessionDurableLastLogin {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			assertReferenceDurableLastLoginHTTPUnselected(t, ctx, client, network.URL)
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}

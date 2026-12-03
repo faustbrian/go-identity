@@ -9,7 +9,10 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -23,9 +26,16 @@ type sessionLastLoginMethodsState struct {
 	policyID      string
 	policyVersion uint64
 	keys          []session.CSRFKey
+	http          *sessionLastLoginMethodsHTTPState
 }
 
 func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencies, native *sessionState) (*sessionLastLoginMethodsState, error) {
+	wire := c.HTTPSession
+	selected := wire != nil && wire.DurableLastLoginMethod != nil
+	invalidHTTP := identity.InvalidInputError{Field: "reference_http_session_durable_last_login"}
+	if selected && (c.Session == nil || c.Session.LastLoginMethod == nil || wire.Transport != session.CredentialCookie || wire.AccountSessions) {
+		return nil, invalidHTTP
+	}
 	if c.Session == nil || c.Session.LastLoginMethod == nil {
 		return nil, nil
 	}
@@ -51,15 +61,75 @@ func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencie
 	if err != nil {
 		return nil, invalid
 	}
-	change, err := sessionpg.NewLastLoginMethodPreferenceExecutor(d.PostgreSQL, sessionpg.LastLoginMethodPreferenceExecutorConfig{
+	preferences := sessionpg.LastLoginMethodPreferenceExecutorConfig{
 		Execution: e, Sessions: native.reader, Policy: policy, CSRFKeys: c.Session.CSRFKeys,
-	})
+	}
+	change, err := sessionpg.NewLastLoginMethodPreferenceExecutor(d.PostgreSQL, preferences)
 	if err != nil {
 		return nil, invalid
 	}
-	return &sessionLastLoginMethodsState{primary: native.reader, read: read, change: change, policy: policy,
-		policyID: e.PolicyID, policyVersion: e.PolicyVersion, keys: slices.Clone(c.Session.CSRFKeys)}, nil
+	state := &sessionLastLoginMethodsState{primary: native.reader, read: read, change: change, policy: policy,
+		policyID: e.PolicyID, policyVersion: e.PolicyVersion, keys: slices.Clone(c.Session.CSRFKeys)}
+	if selected {
+		command, err := sessionpg.NewLastLoginMethodPreferenceCommand(d.PostgreSQL, sessionpg.LastLoginMethodPreferenceCommandConfig{
+			Execution: preferences, RequestKeys: wire.DurableLastLoginMethod.RequestKeys,
+		})
+		if err != nil {
+			return nil, invalidHTTP
+		}
+		state.http = &sessionLastLoginMethodsHTTPState{reader: read, command: command, now: e.Clock.Now}
+	}
+	return state, nil
 }
+
+// HTTPSessionDurableLastLoginMethodConfiguration selects the existing durable
+// request-key namespace for the explicitly enabled cookie preference endpoints.
+// No request may change this configuration or supply its own notice or subject.
+type HTTPSessionDurableLastLoginMethodConfiguration struct {
+	RequestKeys kernel.RequestKeyConfig
+}
+
+// Format withholds key and request-policy configuration.
+func (HTTPSessionDurableLastLoginMethodConfiguration) Format(w fmt.State, _ rune) {
+	_, _ = io.WriteString(w, "reference.HTTPSessionDurableLastLoginMethodConfiguration(redacted)")
+}
+
+// MarshalJSON and MarshalText reject implicit key configuration export.
+func (HTTPSessionDurableLastLoginMethodConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (HTTPSessionDurableLastLoginMethodConfiguration) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+type sessionLastLoginMethodsHTTPState struct {
+	reader  *session.LastLoginMethodReader
+	command *sessionpg.LastLoginMethodPreferenceCommand
+	now     func() time.Time
+}
+
+func (s *sessionLastLoginMethodsHTTPState) ReadDurableLastLoginMethod(ctx context.Context, req session.LastLoginMethodReadRequest, admit func(context.Context, identity.UserID) error) (session.LastLoginMethodReadResult, error) {
+	return s.reader.ReadWithAdmission(ctx, req, admit)
+}
+
+func (s *sessionLastLoginMethodsHTTPState) ChangeDurableLastLoginMethod(ctx context.Context, req sessionhttp.DurableLastLoginMethodChangeRequest, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	return s.command.PreferenceWithAdmission(ctx, sessionpg.LastLoginMethodPreferenceCommandRequest{
+		Source: req.Source, Proof: req.Proof, RequestKey: req.Key, Kind: req.Kind,
+	}, admit)
+}
+
+func (s *sessionLastLoginMethodsHTTPState) feature(network identityhttp.NetworkConfig, cookie session.CookiePolicy, origins []identityhttp.Origin, rate *identityhttp.SafeRateLimiter, duration time.Duration) (identityhttp.Feature, error) {
+	attributes, err := cookie.DeletionAttributes()
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return sessionhttp.NewDurableLastLoginMethodFeature(sessionhttp.DurableLastLoginMethodConfig{
+		Network: network, OriginalCookieName: attributes.Name, TrustedOrigins: origins,
+		Native: s, Rate: rate, Now: s.now, MaximumDuration: duration,
+	})
+}
+
+var _ sessionhttp.DurableLastLoginMethodOwner = (*sessionLastLoginMethodsHTTPState)(nil)
 
 // SessionLastLoginMethodPreferenceRequest carries the original cookie and
 // synchronizer. The trusted caller preserves CommandID for exact retries. No

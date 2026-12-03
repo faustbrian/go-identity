@@ -184,6 +184,16 @@ advisory method only after prior consent. Clear retains consent; withdrawal
 deletes it. A historical command receipt never restores withdrawn consent or
 authenticates a user. Stop displaying a read result at its exclusive deadline.
 
+To also expose the [durable HTTP routes](../http/session/README.md#durable-last-login-preferences),
+set `HTTPSessionConfiguration.DurableLastLoginMethod` with the application's
+native request-key configuration. Use the ordinary original-cookie transport
+and its exact trusted HTTPS origins, not active-account selection or bearer
+transport. This does not enable the host-only hint. POST requests require the
+stored synchronizer and the original idempotency key on retry; responses do
+not return a cookie or refresh the session. Authorize the exact action for
+the current user and, separately, its request-key mapping on
+`identity.request-admission` with the action ID as the resource ID.
+
 Install the selected history through the normal Reference migration workflow.
 Before enabling it, ensure each role that moves users to a terminal status can
 erase the selected tracking rows, as described in the

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly opt into HTTPS durable last-login read, consent, clear and
+  withdrawal with the existing primary session and request-key owners.
+  Native-only selection and host-only hints remain separate.
+
 - Opt ordinary password cookie sign-in into durable last-login recording after
   explicit consent. The native Reference service reads and changes the current
   user's preference without enabling a cookie hint or new HTTP routes.
