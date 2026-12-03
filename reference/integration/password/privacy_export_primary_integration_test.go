@@ -139,7 +139,7 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("recovery altered the original outcome or revealed proof", err)
 	}
 	if queue {
-		proveNativePrivacyQueueFromPassword(t, ctx, pool, config, issuer, crypto, intent, issued.Proof, request.Caller, profile)
+		proveNativePrivacyQueueFromPassword(t, ctx, pool, config, issuer, crypto, intent, issued.Proof, request, profile)
 		return
 	}
 	t.Run("late-rollback", func(t *testing.T) {
