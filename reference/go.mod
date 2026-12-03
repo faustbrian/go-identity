@@ -3,6 +3,7 @@ module github.com/faustbrian/go-identity/reference
 go 1.27.0
 
 require (
+	filippo.io/age v1.4.0
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/faustbrian/go-audit v1.0.0
 	github.com/faustbrian/go-audit/postgres v1.1.1-0.20261130014101-0b32cd90ece8
@@ -100,6 +101,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
 	github.com/faustbrian/go-authentication v1.2.2 // indirect

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add private streaming privacy archive encryption and verification with a
+  fresh file key wrapped by the configured envelope service. This does not
+  install object storage or enable an export or download route.
+
 - Opt into translated display text for password-reset completion errors.
   Preserve machine status and recovery, existing successful responses and
   independent locale selection for the reset email.
