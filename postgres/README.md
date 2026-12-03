@@ -2371,6 +2371,14 @@ not the captured lifecycle sequence, epoch or MAC key version. The original
 scope digest remains stable for the audit contributor. A rejected request that
 never allocated an export does not manufacture a success record or export ID.
 
+The private proof preparation accepts only the original opaque proof lent by
+the root request service. The registered `capability.issuance` owner reads the
+original issuance on the primary and prepares the exact one-use input using its
+retained replay-key version. Preparation rejects substituted envelopes, keys,
+expiry or capability IDs. A reserved or terminal issuance can still establish
+provenance for an exact retry; it is not permission to use a proof. No public
+reservation or execution path is enabled by preparing this declaration.
+
 `PrivacyExportMigrationSource{Base, Version}` appends authoritative `privacy_epoch`
 and `privacy_disposition` fields to existing user rows. Compose Base with
 `StatusMigrationSource` first and allocate Version after every Base version.

@@ -52,6 +52,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case privacyExportRequestOperation:
+		if !validNativePrivacyCapabilityBinding(binding) {
+			return invalidPlan()
+		}
 	case "identity.session.transfer-consume":
 		if !validSessionTransferConsumeBinding(binding) {
 			return invalidPlan()
