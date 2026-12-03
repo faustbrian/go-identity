@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer keyed HTTPS account selection for an already enrolled browser.
+  Verify both original cookie slots and stored synchronizers. Keep the
+  original caller on retry and never deliver a replacement session cookie.
+
 - Optionally deliver server-sealed pending browser-container custody with an
   acknowledged password pre-auth flow, without admitting any account.
 

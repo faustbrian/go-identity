@@ -16,6 +16,25 @@ cookie before enrollment, so enrollment ambiguity cannot strand the browser.
 Changing the bootstrap key invalidates the cookies it sealed. This feature
 does not enable enrollment, active selection or a session fallback.
 
+## Select an enrolled browser account
+
+Select `NewAccountSetSelectionOperation` with the native account-set reader and
+selector. It contributes `POST /v1/session/select-active` under the session
+feature. The same-origin request needs the sealed container cookie, its ID,
+the target session ID, the expected set version and one `Idempotency-Key`.
+Send the original caller slot in `X-Account-Set-Caller-Slot`, its stored
+synchronizer in `X-CSRF-Token` and the target's stored synchronizer in
+`X-Account-Set-Target-CSRF`. Both original cookie credentials must already be
+held in their distinct `__Host-identity-account-slot-<n>` cookies, with slots
+1–8 selected by the native container. The application cannot substitute the
+ordinary cookie or choose the target by an unverified cookie index.
+
+A newly acknowledged commit returns the selected session ID, set version and
+original cookie slot without minting or reissuing a cookie. Keep the original
+caller slot and key on retry, even after the active pointer changes; a retry
+returns only the original command ID and outcome. This operation does not
+enroll a browser or change ordinary session reads, refresh or signout.
+
 ## Host-only last-login method hint
 
 Explicitly select `NewLastLoginMethodFeature` with the same notice-gated cookie
