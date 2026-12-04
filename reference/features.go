@@ -1111,7 +1111,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			httpMFAList.rate.Close()
 		}
 	}()
-	httpEmailAddresses, err := composeEmailAddressesHTTP(c, emailOwner, sessionOwner, httpSession, httpMFAList, s.httpRate)
+	httpEmailAddresses, err := composeEmailAddressesHTTP(c, emailOwner, sessionOwner, httpSession, httpMFAList, s.httpRate, localePreferences)
 	if err != nil {
 		return err
 	}

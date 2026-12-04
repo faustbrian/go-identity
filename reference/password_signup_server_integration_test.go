@@ -361,6 +361,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLogin     bool
 	sessionDurableLastLoginHTTP bool
 	localePreferences           bool
+	localeEmailDenial           bool
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
@@ -1748,6 +1749,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.localePreferences {
 		configureReferenceLocalePreferences(t, &c)
+		if extensions.localeEmailDenial {
+			configureReferenceLocalizedEmailGet(t, &c)
+		}
 	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
@@ -3111,7 +3115,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if c.HTTPEmailAddresses != nil {
+	if c.HTTPEmailAddresses != nil && !extensions.localeEmailDenial {
 		f.afterEmailQueries = func(cookies []*http.Cookie, user identity.UserID, address identity.IdentifierID) {
 			proveReferenceEmailQueriesHTTPS(t, ctx, f, client, network.URL, cookies, user, address, c.HTTPEmailAddresses.List, c.HTTPEmailAddresses.AdministrativeTargets)
 		}
@@ -3827,6 +3831,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.localePreferences {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.localeEmailDenial {
+				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
+				proveReferenceLocalizedEmailGet(t, ctx, features, client, network.URL, user, cookies, csrf)
+				return
+			}
 			proveReferenceLocalePreferences(t, ctx, features, user, cookies, csrf)
 		}
 	}

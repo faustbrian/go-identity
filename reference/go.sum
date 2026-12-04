@@ -119,6 +119,8 @@ github.com/faustbrian/go-identity/http/apikey v0.0.0-20261130103105-ef7be5273c3c
 github.com/faustbrian/go-identity/http/apikey v0.0.0-20261130103105-ef7be5273c3c/go.mod h1:Ll4PdOlGFtTpalmweyWzqTgrsJZb5dX/CKlehoqAvOM=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d h1:dCGAeibBQyLkNijR6bp6CKgIHdq/S49xU/NaN/gOkm4=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d/go.mod h1:Hi+2Q/7PlR+IVDbOqi4PsIkdhaCtPe5Q3leVaEQQmw8=
+github.com/faustbrian/go-identity/http/email v0.0.0-20261204094754-80b1ffdb7dea h1:Y5OgifJMD0iXo0sJwC4HYAu0qOmVIE8Nk9D/T42nj5M=
+github.com/faustbrian/go-identity/http/email v0.0.0-20261204094754-80b1ffdb7dea/go.mod h1:Hi+2Q/7PlR+IVDbOqi4PsIkdhaCtPe5Q3leVaEQQmw8=
 github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261129232516-f70d32512680 h1:a0G/LjYtsINwoGtJzPLmlO3FTaQ618hMkNaBs5KfLE8=
 github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261129232516-f70d32512680/go.mod h1:4BpjU0Vit2F7P5Os0TEJ9e83TYXq0qfk7rDNKmCyrCg=
 github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb h1:Z2L4/hnu9ZNwsY7ojSOqs3ruBDZaa+uLeOysG3K0LXE=

@@ -9,6 +9,8 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	emailhttp "github.com/faustbrian/go-identity/http/email"
+	"github.com/faustbrian/go-identity/i18n"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -34,18 +36,23 @@ type HTTPEmailAddressesConfiguration struct {
 	// native required auditing is selected. It grants no authorization.
 	AdministrativeTargets bool
 	StandaloneRate        *EmailAddressStandaloneRateConfiguration
+	// LocalizeGetDenial adds display text to the authenticated self GET's
+	// native denial. Requires LocalePreferences and registration of the
+	// parameter-free message in that configuration's fallback catalogs.
+	LocalizeGetDenial bool
 }
 
 type emailAddressesHTTPState struct {
-	get, list, owned bool
-	administrative   bool
-	rate             *identityhttp.SafeRateLimiter
-	now              func() time.Time
-	timeout          time.Duration
-	revision         authorization.Revision
+	get, list, owned  bool
+	administrative    bool
+	localizeGetDenial bool
+	rate              *identityhttp.SafeRateLimiter
+	now               func() time.Time
+	timeout           time.Duration
+	revision          authorization.Revision
 }
 
-func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions *sessionState, existing *sessionHTTPState, mfa *mfaListHTTPState, shared *httpRateState) (*emailAddressesHTTPState, error) {
+func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions *sessionState, existing *sessionHTTPState, mfa *mfaListHTTPState, shared *httpRateState, locales *localePreferenceState) (*emailAddressesHTTPState, error) {
 	if c.HTTPEmailAddresses == nil {
 		return nil, nil
 	}
@@ -57,8 +64,19 @@ func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions
 	if p.AdministrativeTargets && !owner.addresses.AdministrativeQueriesConfigured() {
 		return nil, invalid
 	}
+	if p.LocalizeGetDenial {
+		if !p.Get || p.AdministrativeTargets || locales == nil {
+			return nil, invalid
+		}
+		display, err := locales.resolver.Resolve(context.Background(), i18n.ResolveInput{
+			Error: emailAddressGetDenied{cause: identity.ForbiddenError{}}, Default: locales.defaultLocale,
+		})
+		if err != nil || display.MessageID != emailAddressGetDeniedMessage {
+			return nil, invalid
+		}
+	}
 	out := &emailAddressesHTTPState{get: p.Get, list: p.List, now: c.Session.Native.Execution.Clock.Now, timeout: c.Email.Addresses.Native.MaximumDuration, revision: authorization.Revision(c.Email.Addresses.Native.PolicyVersion)}
-	out.administrative = p.AdministrativeTargets
+	out.administrative, out.localizeGetDenial = p.AdministrativeTargets, p.LocalizeGetDenial
 	if existing != nil {
 		out.rate = existing.rate
 	} else if mfa != nil {
@@ -95,7 +113,46 @@ func (s *Server) emailAddressHTTPConfig(network identityhttp.NetworkConfig, f Fe
 	if sessions == nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_email_addresses"}
 	}
-	return &emailhttp.AddressQueryConfig{Network: network, Sessions: sessions.reader, Service: owner, Rate: h.rate, Cookie: sessions.config.Cookie, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout, AdministrativeTargets: h.administrative}, nil
+	config := &emailhttp.AddressQueryConfig{Network: network, Sessions: sessions.reader, Service: owner, Rate: h.rate, Cookie: sessions.config.Cookie, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout, AdministrativeTargets: h.administrative}
+	if h.localizeGetDenial {
+		config.LocalizeGetDenial = f.localizeEmailAddressGetDenial
+	}
+	return config, nil
+}
+
+const emailAddressGetDeniedMessage = "identity.email.address-get.denied"
+
+// RegisterEmailAddressGetDenial registers Reference's parameter-free
+// identity.email.address-get.denied message before the registry is sealed.
+func RegisterEmailAddressGetDenial(registry *i18n.ErrorRegistry) error {
+	return registry.Register(emailAddressGetDeniedMessage, emailAddressGetDeniedMessage, i18n.ParameterSchema{})
+}
+
+type emailAddressGetDenied struct{ cause error }
+
+func (emailAddressGetDenied) Error() string                     { return "identity email address lookup denied" }
+func (e emailAddressGetDenied) Unwrap() error                   { return e.cause }
+func (emailAddressGetDenied) ErrorIdentity() i18n.ErrorIdentity { return emailAddressGetDeniedMessage }
+func (emailAddressGetDenied) SafeParameters() []i18n.SafeParameter {
+	return nil
+}
+
+func (f FeatureSet) localizeEmailAddressGetDenial(ctx context.Context, req emailhttp.AddressGetDenialLocalizationRequest) (emailhttp.AddressGetDenialLocalization, error) {
+	prefs, err := f.LocalePreferences(i18npg.PreferenceCredentials{Bearer: req.Bearer})
+	if err != nil {
+		return emailhttp.AddressGetDenialLocalization{}, err
+	}
+	hint := req.AcceptLanguage
+	if _, err := i18n.ParseAcceptLanguage(hint); err != nil {
+		hint = ""
+	}
+	result, err := prefs.Resolve(ctx, i18n.PreferenceKey{TenantID: req.TenantID, SubjectID: req.UserID}, i18n.ResolveInput{
+		AcceptLanguage: hint, Error: emailAddressGetDenied{cause: req.Cause},
+	})
+	if err != nil {
+		return emailhttp.AddressGetDenialLocalization{}, err
+	}
+	return emailhttp.AddressGetDenialLocalization{Locale: result.Locale, Message: result.Message}, nil
 }
 
 // Format redacts borrowed policy callbacks.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally use a signed-in user's saved language for the existing email
+  address lookup denial, without changing its status or machine-readable code.
+
 - Compose native authenticated saved-language preferences on Reference's
   password cookie profile. Apply the owned PostgreSQL migration, then use the
   stored locale to render typed public messages without changing their codes.

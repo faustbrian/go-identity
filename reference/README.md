@@ -2363,10 +2363,20 @@ then the stored language, then the trusted cookie, language header and default.
 Continue branching on the original machine code and use the translated text
 for display. An unavailable or unauthorized read does not fall back.
 
-This selection adds no HTTP routes and does not apply the preference to
-delivery templates or existing HTTPS responses. To turn it off without
-discarding the installed history, clear `LocalePreferences` and set
+This selection adds no HTTP routes. To turn it off without discarding the
+installed history, clear `LocalePreferences` and set
 `RetainLocalePreferenceHistory`.
+
+To use the saved language in the existing self email-address lookup, call
+`RegisterEmailAddressGetDenial` on that registry before composing the graph,
+provide a parameter-free `identity.email.address-get.denied` translation in
+the configured fallback catalogs, and enable
+`HTTPEmailAddresses.LocalizeGetDenial` alongside `Get`. Do not select
+administrative targets. When an authenticated lookup returns its usual
+`403` and `error: "denied"`, the response can also include a translated
+`message` and `Content-Language`. A saved language takes precedence over
+`Accept-Language`; absence uses normal negotiation. Signed-out responses,
+rate limits, list reads, delivery templates, and other routes do not change.
 
 ## Localized email password-signin errors
 
