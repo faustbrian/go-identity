@@ -54,6 +54,10 @@ type requestInput struct {
 
 func operationPath(op organization.Operation) (string, string) {
 	switch op {
+	case organization.ActiveSet:
+		return "/v1/organization/active-set", http.MethodPost
+	case organization.ActiveGet:
+		return "/v1/organization/active-get", http.MethodGet
 	case organization.CheckPermission:
 		return "/v1/organization/permission-check", http.MethodGet
 	case organization.GetDynamicRole:
@@ -187,6 +191,9 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 		missingOwner = nilService(c.InvitationExpirer)
 	}
 	missingRate := selectedMutation(op) && !c.AdminRate.Configured() || !selectedMutation(op) && !c.SafeRate.Configured()
+	if op == organization.ActiveSet || op == organization.ActiveGet {
+		missingOwner, missingRate = nilService(c.ActiveOrganization), !c.SafeRate.Configured()
+	}
 	if op == organization.InvitationReject {
 		missingOwner, missingRate = nilService(c.InvitationRejecter), !c.SafeRate.Configured()
 	}
@@ -225,7 +232,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 			return zero, requestFailure{status: 405, code: "method_not_allowed", allow: method}
 		}
 		requirement := identityhttp.HeaderForbidden
-		if op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
+		if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
 			requirement = identityhttp.HeaderRequired
 		}
 		key, _, err := decoder.IdempotencyKey(r, requirement)
@@ -273,7 +280,11 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 			if err != nil {
 				return zero, identityhttp.ErrInvalidInput
 			}
-			if op == organization.CheckPermission {
+			if op == organization.ActiveGet {
+				if len(query) != 0 {
+					return zero, identityhttp.ErrInvalidInput
+				}
+			} else if op == organization.CheckPermission {
 				if err := decodePermissionQuery(input, query); err != nil {
 					return zero, err
 				}
@@ -353,6 +364,20 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 	}, nil
 }
 func decodeMutation(in *requestInput, body map[string]json.RawMessage) error {
+	if in.op == organization.ActiveSet {
+		raw, present := body["organizationID"]
+		var target *string
+		if len(body) != 1 || !present || json.Unmarshal(raw, &target) != nil {
+			return identityhttp.ErrInvalidInput
+		}
+		if target != nil {
+			if !boundedID(*target) {
+				return identityhttp.ErrInvalidInput
+			}
+			in.org = organization.ID(*target)
+		}
+		return nil
+	}
 	if roleCRUDMutation(in.op) {
 		return decodeRoleMutation(in, body)
 	}

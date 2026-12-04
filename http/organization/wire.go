@@ -37,6 +37,10 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 	scope := object([]string{"commandID", "tenantID", "userID", "actorID", "actorKind", "operationID", "recordID", "policyID", "policyVersion", "schemaID", "schemaVersion", "correlationID"}, map[string]any{"commandID": command, "tenantID": id, "userID": id, "actorID": id, "actorKind": map[string]any{"const": "user"}, "operationID": map[string]any{"const": string(op)}, "recordID": id, "policyID": id, "policyVersion": version(1), "schemaID": id, "schemaVersion": version(1), "correlationID": id})
 	mutationFields := map[string]any{"committed": map[string]any{"type": "boolean"}, "commitOutcome": map[string]any{"enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}, "type": "string"}, "commandID": command, "organizationID": id, "memberID": id, "beforeVersion": version(0), "afterVersion": version(1), "recovery": scope, "error": errorCode}
 	mutationRequired := []string{"commandID", "organizationID", "memberID", "afterVersion", "recovery"}
+	if op == organization.ActiveSet {
+		delete(mutationFields, "organizationID")
+		mutationRequired = []string{"commandID", "memberID", "beforeVersion", "afterVersion", "recovery"}
+	}
 	if teamCRUDMutation(op) || roleCRUDMutation(op) {
 		delete(mutationFields, "memberID")
 		mutationRequired = []string{"commandID", "organizationID", "beforeVersion", "afterVersion", "recovery"}
@@ -75,6 +79,12 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 	errorSchema := object([]string{"error"}, map[string]any{"error": errorCode})
 	failure := any(errorSchema)
 	success := object(readRequired, readFields)
+	if op == organization.ActiveGet {
+		success = map[string]any{"oneOf": []any{
+			object([]string{"selected", "organization"}, map[string]any{"selected": map[string]any{"const": false}, "organization": map[string]any{"type": "null"}}),
+			object([]string{"selected", "organization"}, map[string]any{"selected": map[string]any{"const": true}, "organization": org}),
+		}}
+	}
 	if op == organization.CheckPermission {
 		success = object([]string{"decision", "organizationVersion"}, map[string]any{"decision": map[string]any{"type": "string", "enum": []string{"allow", "deny"}}, "organizationVersion": version(1)})
 	}
@@ -118,21 +128,23 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 		responses[status] = map[string]any{"description": "Bounded no-store JSON. Original command outcome and safe recovery correlation grant no authority; no credentials or redirects are issued.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded ceiling seconds for a known audited rate rejection; no automatic retry.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
-	description := "Explicit bearer-only organization profile. Exactly one Authorization Bearer credential; cookies never supply fallback authority. Exact HTTPS host-mapped tenant and trusted full client IP; closed bounded JSON/query and no identity, tenant, actor or command override. Current native authorization/protected effects remain with the organization owner. Features are independently selected; no browser workflow or active organization/team selection. "
+	description := "Explicit bearer-only organization profile. Exactly one Authorization Bearer credential; cookies never supply fallback authority. Exact HTTPS host-mapped tenant and trusted full client IP; closed bounded JSON/query and no identity, tenant, actor or command override. Current native authorization/protected effects remain with the organization owner. Features are independently selected; no browser or active-team workflow. "
 	if op == organization.InvitationAccept {
 		description = "Explicit bearer-only one-time invitation acceptance. Exactly one Authorization Bearer session and HTTPS mapped tenant are mandatory; ambient cookies provide no authority. Current native recipient/session/verified identifier, exact invitation/organization versions and signed original capability are required. Canonical rate.secret charges trusted IP10/10m, authenticated subject10/10m and original challenge5/signed lifetime before the same native preparation executes. Membership, one-use proof, scoped authority, audit and lifecycle effects commit atomically. Preserve the caller-known original command ID. Re-posting a consumed proof is not original-outcome recovery; use the safe returned binding and organization through the direct current-authorized native recovery API. A bare command ID is insufficient after complete response loss. No automatic retry, recovery route, refreshed validity, credential or delivery is provided. "
-	} else if selectedMutation(op) && op != organization.InvitationReject && op != organization.LeaveMember {
+	} else if selectedMutation(op) && !safeRateMutation(op) {
 		description += "Canonical shared rate.admin atomically charges actor30/minute, tenant100/minute and trustedIP60/minute; denial/outage fails closed with mandatory secret-free auditing. "
 	} else if op == organization.InvitationReject {
 		description = "Explicit bearer-only intended-recipient rejection with canonical rate.safe admission. Exact HTTPS host-mapped tenant, current verified recipient/session and exact organization/invitation versions are mandatory. IP100/minute and tenant-scoped subject300/minute counters are shared with other safe routes; known shared-store unavailability retains the canonical bounded IP20/minute emergency policy with required degradation recording. No manager, membership, proof or organization-read permission substitutes for recipient authority. "
 	} else if op == organization.LeaveMember {
 		description += "Canonical rate.safe applies before the native protected self-leave mutation; no post-departure membership read, session refresh or positive authority cache. "
+	} else if op == organization.ActiveSet {
+		description += "Canonical rate.safe applies before the native protected selection. The authenticated password bearer fixes the exact session. Null explicitly clears. The original receipt does not assert current selection. "
 	} else {
 		description += "Canonical rate.safe applies before the current authorized primary read; no session refresh or positive authority cache. "
 	}
 	parameters := []any{}
 	definition := map[string]any{"operationId": string(op), "security": []any{map[string]any{"OrganizationBearer": []string{}}}, "responses": responses}
-	if op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
+	if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
 		description += "Exactly one unchanged Idempotency-Key header is required. Owner-allocated command identity and original keyed recovery never rebuild authority, renew deadlines or resubmit unknown work. "
 		parameters = append(parameters, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$", "writeOnly": true}})
 	} else {
@@ -141,7 +153,10 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 	if selectedMutation(op) {
 		var fields map[string]any
 		var required []string
-		if roleCRUDMutation(op) {
+		if op == organization.ActiveSet {
+			required = []string{"organizationID"}
+			fields = map[string]any{"organizationID": map[string]any{"anyOf": []any{id, map[string]any{"type": "null"}}}}
+		} else if roleCRUDMutation(op) {
 			required = []string{"organizationID", "roleID", "organizationVersion"}
 			fields = map[string]any{"organizationID": id, "roleID": id, "organizationVersion": requestVersion(1)}
 			if op != organization.CreateDynamicRole {
@@ -231,6 +246,8 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 		if op == organization.RemoveMember {
 			description += "Removal is naturally repeatable at exact organization/member versions, not keyed. Only an actual matching original durable effect and current-authorized native receipt prove a prior removal; absence or a tombstone alone is never success. Last-owner denial is distinct. "
 		}
+	} else if op == organization.ActiveGet {
+		description += "Reads only the current authenticated password bearer's exact session under native selection policy. Explicit none is distinct from denied or unavailable authority. No caller-supplied selector. "
 	} else if op == organization.CheckPermission {
 		for _, name := range []string{"organizationID", "action", "resourceType", "resourceID"} {
 			parameters = append(parameters, map[string]any{"name": name, "in": "query", "required": true, "schema": id})

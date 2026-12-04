@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to setting, clearing and reading the active organization of an
+  exact password-bearer session. Replaying a request key returns the original
+  selection receipt without changing the current selection.
+
 - Charge exact Audit Export attempts and keyed retries to the existing shared
   administrator actor, tenant and IP budgets. Keep denial attribution distinct.
 

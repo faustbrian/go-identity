@@ -1,5 +1,22 @@
 # go-identity/http/organization
 
+`ActiveSet` and `ActiveGet` independently select exact-session active
+organization endpoints. Supply the native `ActiveOrganizationService`,
+current sessions and shared `SafeRate`. This profile uses an ordinary
+single-factor password bearer over HTTPS. It does not accept session cookies,
+MFA or passkeys.
+
+Send `POST /v1/organization/active-set` with the original `Idempotency-Key`
+and one JSON field: `organizationID` as a nonempty ID, or explicit `null`
+to clear. The authenticated session supplies the session ID; the request
+cannot target another session. The receipt contains session-transition metadata,
+not the target organization. A matching retry returns the original receipt,
+even if the session has since changed organization. Read current
+selection with `GET /v1/organization/active-get`, which accepts no query or
+body and returns `{"selected":false,"organization":null}` when unselected.
+Invalid current organization authority is denied, not reported as absence.
+Disabled endpoints expose neither routes nor metadata.
+
 `PermissionCheck` independently selects the strict-bearer HTTPS
 `GET /v1/organization/permission-check` endpoint. Supply the actual native
 `PermissionChecker`, current sessions and shared `SafeRate`; neither `Service`,

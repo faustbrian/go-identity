@@ -100,7 +100,7 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 			var retry time.Duration
 			var admitted bool
 			var err error
-			if selectedMutation(op) && op != organization.InvitationReject && op != organization.LeaveMember {
+			if selectedMutation(op) && !safeRateMutation(op) {
 				var result AdminRateResult
 				result, err = c.AdminRate.Admit(r.Context(), in.facts, op, in.actor)
 				admitted, retry = result.Allowed, result.RetryAfter
@@ -128,6 +128,14 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				var resend organization.InvitationResendOperationResult
 				var err error
 				switch op {
+				case organization.ActiveSet:
+					source, e := in.observed.Session.Bindings()
+					if e != nil {
+						reject(w, r, identityhttp.ErrUnavailable)
+						return
+					}
+					input := organization.ActiveOrganizationOperationRequest{Authentication: in.auth, IdempotencyKey: in.key, SessionID: source.SessionID, OrganizationID: in.org, CorrelationID: in.correlation}
+					out, err = c.ActiveOrganization.SetActiveOrganization(r.Context(), input, in.facts.ClientIP().String())
 				case organization.CreateDynamicRole:
 					out, err = c.RoleCreator.CreateDynamicRole(r.Context(), in.createRole(), in.facts.ClientIP().String())
 				case organization.UpdateDynamicRole:
@@ -237,6 +245,21 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 					status, response.Error = 503, "unavailable"
 				}
 				writeJSON(w, status, response)
+				return
+			}
+			if op == organization.ActiveGet {
+				out, err := c.ActiveOrganization.GetActiveOrganization(r.Context(), organization.ActiveOrganizationReadRequest{Authentication: in.auth, CorrelationID: in.correlation})
+				if err != nil {
+					status, code := domainFailure(err)
+					reject(w, r, requestFailure{status: status, code: code})
+					return
+				}
+				response, err := activeOrganizationResponse(in, out)
+				if err != nil || r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				writeJSON(w, http.StatusOK, response)
 				return
 			}
 			if op == organization.ListOrganizations {

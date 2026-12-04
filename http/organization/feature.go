@@ -48,6 +48,14 @@ type OrganizationLister interface {
 	ListOrganizations(context.Context, organization.ListOrganizationsRequest) (organization.ListOrganizationsResult, error)
 }
 
+// ActiveOrganizationService owns selected password-bearer session changes and
+// current reads. Set reconciles its original key; the receipt is not a current
+// selection or membership grant. Both operations revalidate native authority.
+type ActiveOrganizationService interface {
+	SetActiveOrganization(context.Context, organization.ActiveOrganizationOperationRequest, string) (organization.StoreResult, error)
+	GetActiveOrganization(context.Context, organization.ActiveOrganizationReadRequest) (organization.ActiveOrganizationView, error)
+}
+
 // MemberLeaver owns naturally repeatable authenticated self-leave. It must
 // derive the target from current verified session authority, protect the last
 // owner, and atomically commit the existing risk/membership/lifecycle effects.
@@ -180,6 +188,7 @@ type Config struct {
 	Service            Service
 	SlugAvailability   SlugAvailabilityReader
 	OrganizationLister OrganizationLister
+	ActiveOrganization ActiveOrganizationService
 	MemberLeaver       MemberLeaver
 	// Team mutations select only their own native port and shared AdminRate;
 	// reads select only their own native reader and shared SafeRate. All require
@@ -237,8 +246,8 @@ type Config struct {
 
 // FeatureConfig opts into exactly the selected operations. Empty selection is
 // invalid; omission from FeatureServices exposes neither routes nor metadata.
-// Invitation and team reads/mutations are independently selectable. No browser,
-// active-team or active-organization workflow is selected.
+// Invitation, team and bearer active-organization operations are independently
+// selectable. This feature does not select browser or active-team workflows.
 type FeatureConfig struct {
 	Config                                                        Config
 	Create, Get, MemberList, MemberAdd, MemberRemove              bool
@@ -251,6 +260,7 @@ type FeatureConfig struct {
 	InvitationReject                                              bool
 	SlugAvailable                                                 bool
 	List                                                          bool
+	ActiveSet, ActiveGet                                          bool
 	MemberLeave                                                   bool
 	OwnerTransfer                                                 bool
 	Archive, Restore                                              bool
@@ -270,14 +280,14 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // Trusted synchronous hooks cannot replace frozen credentials, request keys,
 // tenant or target input. An invalid selection returns no partial feature.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if !c.Create && !c.Get && !c.MemberList && !c.MemberAdd && !c.MemberRemove && !c.Update && !c.MemberUpdate && !c.InvitationGet && !c.InvitationListMine && !c.InvitationList && !c.InvitationSend && !c.InvitationAccept && !c.InvitationResend && !c.InvitationCancel && !c.InvitationExpire && !c.InvitationReject && !c.SlugAvailable && !c.List && !c.MemberLeave && !c.OwnerTransfer && !c.Archive && !c.Restore && !c.TeamMemberAdd && !c.TeamMemberRemove && !c.TeamListMine && !c.TeamMemberList && !c.TeamCreate && !c.TeamUpdate && !c.TeamDelete && !c.TeamList && !c.RoleCreate && !c.RoleUpdate && !c.RoleDelete && !c.RoleGet && !c.RoleList && !c.PermissionCheck {
+	if !c.ActiveSet && !c.ActiveGet && !c.Create && !c.Get && !c.MemberList && !c.MemberAdd && !c.MemberRemove && !c.Update && !c.MemberUpdate && !c.InvitationGet && !c.InvitationListMine && !c.InvitationList && !c.InvitationSend && !c.InvitationAccept && !c.InvitationResend && !c.InvitationCancel && !c.InvitationExpire && !c.InvitationReject && !c.SlugAvailable && !c.List && !c.MemberLeave && !c.OwnerTransfer && !c.Archive && !c.Restore && !c.TeamMemberAdd && !c.TeamMemberRemove && !c.TeamListMine && !c.TeamMemberList && !c.TeamCreate && !c.TeamUpdate && !c.TeamDelete && !c.TeamList && !c.RoleCreate && !c.RoleUpdate && !c.RoleDelete && !c.RoleGet && !c.RoleList && !c.PermissionCheck {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
 	for _, selected := range []struct {
 		op organization.Operation
 		on bool
-	}{{organization.Create, c.Create}, {organization.Update, c.Update}, {organization.Get, c.Get}, {organization.ListMembers, c.MemberList}, {organization.AddMember, c.MemberAdd}, {organization.UpdateMember, c.MemberUpdate}, {organization.RemoveMember, c.MemberRemove}, {organization.InvitationGet, c.InvitationGet}, {organization.InvitationListMine, c.InvitationListMine}, {organization.InvitationList, c.InvitationList}, {organization.InvitationSend, c.InvitationSend}, {organization.InvitationAccept, c.InvitationAccept}, {organization.InvitationResend, c.InvitationResend}, {organization.InvitationCancel, c.InvitationCancel}, {organization.InvitationExpire, c.InvitationExpire}, {organization.InvitationReject, c.InvitationReject}, {organization.SlugAvailable, c.SlugAvailable}, {organization.ListOrganizations, c.List}, {organization.LeaveMember, c.MemberLeave}, {organization.OwnerTransfer, c.OwnerTransfer}, {organization.Archive, c.Archive}, {organization.Restore, c.Restore}, {organization.AddTeamMember, c.TeamMemberAdd}, {organization.RemoveTeamMember, c.TeamMemberRemove}, {organization.ListMyTeams, c.TeamListMine}, {organization.ListTeamMembers, c.TeamMemberList}, {organization.CreateTeam, c.TeamCreate}, {organization.UpdateTeam, c.TeamUpdate}, {organization.DeleteTeam, c.TeamDelete}, {organization.ListTeams, c.TeamList}, {organization.CreateDynamicRole, c.RoleCreate}, {organization.UpdateDynamicRole, c.RoleUpdate}, {organization.DeleteDynamicRole, c.RoleDelete}, {organization.GetDynamicRole, c.RoleGet}, {organization.ListDynamicRoles, c.RoleList}, {organization.CheckPermission, c.PermissionCheck}} {
+	}{{organization.ActiveSet, c.ActiveSet}, {organization.ActiveGet, c.ActiveGet}, {organization.Create, c.Create}, {organization.Update, c.Update}, {organization.Get, c.Get}, {organization.ListMembers, c.MemberList}, {organization.AddMember, c.MemberAdd}, {organization.UpdateMember, c.MemberUpdate}, {organization.RemoveMember, c.MemberRemove}, {organization.InvitationGet, c.InvitationGet}, {organization.InvitationListMine, c.InvitationListMine}, {organization.InvitationList, c.InvitationList}, {organization.InvitationSend, c.InvitationSend}, {organization.InvitationAccept, c.InvitationAccept}, {organization.InvitationResend, c.InvitationResend}, {organization.InvitationCancel, c.InvitationCancel}, {organization.InvitationExpire, c.InvitationExpire}, {organization.InvitationReject, c.InvitationReject}, {organization.SlugAvailable, c.SlugAvailable}, {organization.ListOrganizations, c.List}, {organization.LeaveMember, c.MemberLeave}, {organization.OwnerTransfer, c.OwnerTransfer}, {organization.Archive, c.Archive}, {organization.Restore, c.Restore}, {organization.AddTeamMember, c.TeamMemberAdd}, {organization.RemoveTeamMember, c.TeamMemberRemove}, {organization.ListMyTeams, c.TeamListMine}, {organization.ListTeamMembers, c.TeamMemberList}, {organization.CreateTeam, c.TeamCreate}, {organization.UpdateTeam, c.TeamUpdate}, {organization.DeleteTeam, c.TeamDelete}, {organization.ListTeams, c.TeamList}, {organization.CreateDynamicRole, c.RoleCreate}, {organization.UpdateDynamicRole, c.RoleUpdate}, {organization.DeleteDynamicRole, c.RoleDelete}, {organization.GetDynamicRole, c.RoleGet}, {organization.ListDynamicRoles, c.RoleList}, {organization.CheckPermission, c.PermissionCheck}} {
 		if !selected.on {
 			continue
 		}
@@ -308,7 +318,11 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "organization", Operations: operations})
 }
 func selectedMutation(op organization.Operation) bool {
-	return op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.RemoveMember || op == organization.LeaveMember || op == organization.InvitationSend || op == organization.InvitationAccept || op == organization.InvitationResend || op == organization.InvitationCancel || op == organization.InvitationExpire || op == organization.InvitationReject || op == organization.OwnerTransfer || lifecycleOperation(op) || teamMembershipMutation(op) || teamCRUDMutation(op) || roleCRUDMutation(op)
+	return op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.RemoveMember || op == organization.LeaveMember || op == organization.InvitationSend || op == organization.InvitationAccept || op == organization.InvitationResend || op == organization.InvitationCancel || op == organization.InvitationExpire || op == organization.InvitationReject || op == organization.OwnerTransfer || lifecycleOperation(op) || teamMembershipMutation(op) || teamCRUDMutation(op) || roleCRUDMutation(op)
+}
+
+func safeRateMutation(op organization.Operation) bool {
+	return op == organization.ActiveSet || op == organization.InvitationReject || op == organization.LeaveMember
 }
 func nilService(service any) bool {
 	if service == nil {

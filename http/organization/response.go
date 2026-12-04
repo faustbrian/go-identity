@@ -57,6 +57,41 @@ type OrganizationView struct {
 	Version uint64          `json:"version"`
 }
 
+// ActiveOrganizationResponse is the exact current session's selection. An
+// unselected session returns selected:false and organization:null.
+type ActiveOrganizationResponse struct {
+	Selected     bool              `json:"selected"`
+	Organization *OrganizationView `json:"organization"`
+}
+
+func activeOrganizationResponse(in *requestInput, result organization.ActiveOrganizationView) (ActiveOrganizationResponse, error) {
+	var zero ActiveOrganizationResponse
+	source, err := in.observed.Session.Bindings()
+	if err != nil || result.SessionID != source.SessionID || result.SessionVersion != source.Version {
+		return zero, identityhttp.ErrUnavailable
+	}
+	authority, err := source.Authority.Bindings()
+	if err != nil || result.Selected != authority.Organization.Present {
+		return zero, identityhttp.ErrUnavailable
+	}
+	if !result.Selected {
+		if result.Organization != (organization.Organization{}) || result.Member != (organization.Member{}) {
+			return zero, identityhttp.ErrUnavailable
+		}
+		return zero, nil
+	}
+	if !boundedID(authority.ActiveOrganizationID) || result.Organization.Version != authority.Organization.Binding.Version {
+		return zero, identityhttp.ErrUnavailable
+	}
+	scoped := *in
+	scoped.org = organization.ID(authority.ActiveOrganizationID)
+	view, err := readResponse(&scoped, organization.View{Organization: result.Organization, Actor: result.Member})
+	if err != nil {
+		return zero, err
+	}
+	return ActiveOrganizationResponse{Selected: true, Organization: &view.Organization}, nil
+}
+
 // OrganizationListResponse is the current subject's bounded metadata page.
 // Organizations is always an array. NextCursor is an optional non-authoritative
 // native continuation, not an active organization or reusable membership proof.
@@ -111,7 +146,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		return status, out
 	}
 	target := in.user
-	if in.op == organization.Create || in.op == organization.Update || in.op == organization.LeaveMember || in.op == organization.InvitationCancel || in.op == organization.InvitationReject || in.op == organization.InvitationExpire || lifecycleOperation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op) {
+	if in.op == organization.ActiveSet || in.op == organization.Create || in.op == organization.Update || in.op == organization.LeaveMember || in.op == organization.InvitationCancel || in.op == organization.InvitationReject || in.op == organization.InvitationExpire || lifecycleOperation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op) {
 		target = in.actor
 	}
 	if in.op == organization.InvitationResend {
@@ -120,6 +155,12 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		target = result.MemberID
 	}
 	validRecord := result.OrganizationID == organization.ID(b.RecordID) && (in.op == organization.Create || organization.ID(b.RecordID) == in.org)
+	if in.op == organization.ActiveSet {
+		source, e := in.observed.Session.Bindings()
+		// Native selection receipts describe the transition of one session.
+		// They never disclose the target organization, including after a retry.
+		validRecord = e == nil && b.RecordID == source.SessionID && result.OrganizationID == ""
+	}
 	if in.op == organization.InvitationSend {
 		validRecord = boundedID(string(result.InvitationID)) && result.InvitationID == organization.ID(b.RecordID) && result.OrganizationID == in.org
 	}
@@ -166,6 +207,14 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		return 503, out
 	}
 	expectedBefore := in.orgVersion
+	if in.op == organization.ActiveSet {
+		// A later switch may have advanced the live session on a matching
+		// retry. Report the original transition, not the current selection.
+		expectedBefore = r.Feature.BeforeVersion
+		if r.Outcome == identity.CommitOutcomeCommitted && (expectedBefore == 0 || expectedBefore == ^uint64(0)) {
+			return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+		}
+	}
 	if in.op == organization.Create || in.op == organization.InvitationSend {
 		expectedBefore = 0
 	}
