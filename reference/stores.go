@@ -499,6 +499,7 @@ type referenceWorkflowProfiles struct {
 	oidcPairwise       *oidc.SubjectPolicyConfig
 	oidcEmail          bool
 	oidcProfile        *oauthserverpg.ProfileUserInfoConfig
+	oidcConsentReads   bool
 	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 

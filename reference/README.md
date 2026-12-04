@@ -1717,6 +1717,16 @@ exists. ID tokens and narrower `openid` grants omit it. The selected issuer
 does not enable logout, pairwise subjects, or other claims. See the
 [display-name HTTPS journey](oauth_confidential_oidc_profile_data_integration_test.go).
 
+Use `ComposeStoresWithOAuthConfidentialOIDCConsentReads` with the default
+subject `openid` profile and `HTTPOAuthConfidentialOIDC` to enable own-consent
+reads. Apply the same issuer migration history. List with
+`GET /v1/oauth-server/consent-list?limit=1` and follow any returned `nextCursor`
+using the same limit. Read an exact approval with
+`GET /v1/oauth-server/consent-get?consentID=<id>`. Both operations require the
+ordinary issuer session cookie and current native own-user authorization.
+They do not withdraw or change approvals. See the
+[consent-read HTTPS journey](oauth_confidential_oidc_consent_reads_integration_test.go).
+
 To additionally advertise and mount RP-initiated logout, use
 `ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
 standard email/password sign-in enabled. Configure distinct Lax session and

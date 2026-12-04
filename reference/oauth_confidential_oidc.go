@@ -79,6 +79,7 @@ type oauthConfidentialOIDCState struct {
 	logout        *oauthConfidentialOIDCLogoutState
 	pairwise      *oauthConfidentialOIDCPairwiseState
 	claims        confidentialOIDCClaims
+	consentReads  *session.SessionService
 }
 
 type confidentialOIDCClaims uint8
@@ -145,6 +146,17 @@ func ComposeStoresWithOAuthConfidentialOIDCProfile(c StoreConfiguration, d Refer
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_profile"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcProfile: &selection})
+}
+
+// ComposeStoresWithOAuthConfidentialOIDCConsentReads adds own-consent list and
+// point reads to the selected default-subject openid managed Basic HTTPS
+// issuer. The exact cookie and primary session owner are shared with the
+// existing issuer. No mutation, discovery, or migration history is added.
+func ComposeStoresWithOAuthConfidentialOIDCConsentReads(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_reads"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcConsentReads: true})
 }
 
 func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
@@ -270,6 +282,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise, claims: claims}
+	if profiles.oidcConsentReads {
+		state.consentReads = primary
+	}
 	if c.HTTPOAuthConfidentialOIDC != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthConfidentialOIDC.Namespace == "" {
 			return nil, invalid

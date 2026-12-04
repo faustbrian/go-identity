@@ -34,8 +34,10 @@ const referenceOIDCRedirect = "https://rp.example/callback"
 const referenceOIDCOwner = "reference-issuer"
 
 type referenceConfidentialOIDCPolicy struct {
-	manager atomic.Pointer[authorization.SubjectID]
-	profile bool
+	manager             atomic.Pointer[authorization.SubjectID]
+	profile             bool
+	consentReads        bool
+	consentReadDisabled atomic.Bool
 }
 
 func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -46,6 +48,10 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 	if r.Tenant == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID != "" {
 		ownUser := r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
 		switch r.Action {
+		case "identity.oauth-server.consent-get", "identity.oauth-server.consent-list":
+			if p.consentReads && ownUser && !p.consentReadDisabled.Load() {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
 		case "identity.profile.get", "identity.profile.update":
 			if p.profile && ownUser {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil

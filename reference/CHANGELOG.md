@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose opt-in own-consent list and point reads for the managed confidential
+  HTTPS issuer using its existing PostgreSQL authority and ordinary cookie.
+
 - Compose the opt-in default-subject managed Basic profile issuer. Consented
   bearer UserInfo reads the current native display name; ID tokens and narrower
   `openid` grants omit it. The installed issuer history is unchanged.
