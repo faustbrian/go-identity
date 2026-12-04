@@ -53,6 +53,7 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 		finnishAvailable  bool
 		requestLocales    bool
 		captcha           string
+		withdrawCaptcha   bool
 		expectedSubject   string
 		expectedBodyStart string
 	}{
@@ -63,6 +64,8 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 		{name: "recaptcha-v3-signup-and-delivery", captcha: "recaptcha", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 		{name: "hcaptcha-publisher-pro-signup-and-delivery", captcha: "hcaptcha", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 		{name: "captchafox-free-signup-and-delivery", captcha: "captchafox", expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+		{name: "hcaptcha-withdrawn-issuance", captcha: "hcaptcha", withdrawCaptcha: true, expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
+		{name: "captchafox-withdrawn-issuance", captcha: "captchafox", withdrawCaptcha: true, expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -91,9 +94,10 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 			configureReferencePasswordReset(t, &c, origin, f.pool, true)
 			var screens *atomic.Int32
 			var captchaChecks, captchaAllowed, captchaVerifies atomic.Int32
+			var captchaWithdrawn atomic.Bool
 			captchaSelected := profile.captcha != ""
 			if captchaSelected {
-				screens = configureReferenceRegistration(t, &c, origin, referenceCaptchaRegistrationPolicy{checks: &captchaChecks, allowed: &captchaAllowed})
+				screens = configureReferenceRegistration(t, &c, origin, referenceCaptchaRegistrationPolicy{checks: &captchaChecks, allowed: &captchaAllowed, withdrawn: &captchaWithdrawn})
 			} else {
 				screens = configureReferenceRegistration(t, &c, origin)
 			}
@@ -373,6 +377,33 @@ END $$`); err != nil {
 				assertEffects(index+1, index+1, index+1)
 			}
 			if !captchaSelected {
+				return
+			}
+			if profile.withdrawCaptcha {
+				// Use a new flow, key and provider token so even an implementation
+				// that checks only prior evidence replay cannot pass this case.
+				captchaWithdrawn.Store(true)
+				flowResponse, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "", nil, "")
+				var flow sessionhttp.PreAuthResponse
+				if flowResponse.StatusCode != http.StatusOK || json.Unmarshal(payload, &flow) != nil || !flow.Issued {
+					t.Fatal("CAPTCHA policy withdrawal unexpectedly blocked ordinary signup preparation")
+				}
+				before := captchaChecks.Load()
+				denied, payload := invoke("/v1/password/signup", map[string]string{
+					"flowID": string(flow.FlowID), "email": "withdrawn-issuance@example.invalid",
+					"password": "synthetic-registration-password", "callbackURL": origin + "/confirm", "captchaToken": referenceFreshCaptchaToken,
+				}, "fresh-withdrawn-issuance-key", flowResponse.Cookies(), "")
+				if denied.StatusCode < 400 || denied.StatusCode == http.StatusTooManyRequests || captchaChecks.Load() <= before ||
+					providerCalls() != 1 || captchaVerifies.Load() != 1 || screens.Load() != 1 ||
+					len(denied.Cookies()) != 0 || bytes.Contains(payload, []byte(referenceFreshCaptchaToken)) {
+					t.Fatalf("withdrawn CAPTCHA authority: status=%d, gate checked=%t, provider=%d, HIBP=%d, cookies=%d",
+						denied.StatusCode, captchaChecks.Load() > before, providerCalls(), screens.Load(), len(denied.Cookies()))
+				}
+				assertEffects(1, 1, 1)
+				var issued int
+				if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM signup_captcha.captcha_issued_evidence`).Scan(&issued); err != nil || issued != 1 {
+					t.Fatal("withdrawn issuance created evidence", err)
+				}
 				return
 			}
 			type captchaRejection struct {

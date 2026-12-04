@@ -29,6 +29,7 @@ import (
 
 const (
 	referenceSignupCaptchaToken    = "loopback-reference-captcha-response"
+	referenceFreshCaptchaToken     = "loopback-reference-fresh-captcha-response"
 	referenceWrongActionToken      = "loopback-reference-other-action"
 	referenceWrongHostnameToken    = "loopback-reference-other-host"
 	referenceLowScoreToken         = "loopback-reference-below-threshold"
@@ -38,6 +39,7 @@ const (
 type referenceCaptchaRegistrationPolicy struct {
 	referenceRegistrationPolicy
 	checks, allowed *atomic.Int32
+	withdrawn       *atomic.Bool
 }
 
 func (p referenceCaptchaRegistrationPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -49,6 +51,9 @@ func (p referenceCaptchaRegistrationPolicy) Decide(ctx context.Context, c author
 		return p.referenceRegistrationPolicy.Decide(ctx, c)
 	}
 	p.checks.Add(1)
+	if p.withdrawn != nil && p.withdrawn.Load() {
+		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
+	}
 	operation, _ := r.Attributes["identity.captcha.operation"].String()
 	kind, _ := r.Attributes["identity.captcha.flow-kind"].String()
 	preAuth, _ := r.Attributes["identity.captcha.pre-auth"].String()
@@ -173,7 +178,7 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 		}
 		token := r.PostForm.Get("response")
 		switch {
-		case token == referenceSignupCaptchaToken:
+		case token == referenceSignupCaptchaToken || token == referenceFreshCaptchaToken:
 		case token == referenceWrongActionToken && config.ExpectedAction != "":
 			facts["action"] = "signin"
 		case token == referenceWrongHostnameToken && config.ExpectedAction == "":
