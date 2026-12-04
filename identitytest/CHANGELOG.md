@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive public organization metadata updates at an exact version using the
+  original request key and unconsumed native response.
+
 - Drive public personal API-key issuance with an existing disposable session
   bearer. Keep the native reveal-once response unread for the test caller.
 

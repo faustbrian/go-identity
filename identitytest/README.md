@@ -287,6 +287,28 @@ The helper sends one request, does not mint a bearer, and does not retry an
 unknown outcome. Keep the exact key and inputs if the test intentionally
 exercises a replay. Do not log the response request or its bearer.
 
+## Update an organization at a known version
+
+Select organization update on the same disposable HTTPS runtime. Use the ID
+and current version returned by the real create or read operation:
+
+```go
+response, err := identitytest.IdentitytestOrganizationUpdate(t, ctx, identitytest.OrganizationUpdateRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: fixtureBearer,
+    OrganizationID: organizationID, OrganizationVersion: currentVersion,
+    Name: "Updated test organization", Slug: replacementSlug, RequestKey: uniqueUpdateKey,
+})
+if err != nil {
+    t.Fatal("organization update did not return a response")
+}
+defer response.Body.Close()
+// Assert the native commit outcome and read the updated organization.
+```
+
+The helper does not look up or advance the expected version. It returns the
+original response, including a version conflict. An intentional retry uses the
+same key, expected version, name and slug. Do not log the response request.
+
 ## Issue a personal API key as a test user
 
 Select personal API-key creation on the disposable Reference HTTPS runtime

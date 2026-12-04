@@ -89,6 +89,30 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 	if first.CommandID != replay.CommandID || first.OrganizationID != replay.OrganizationID {
 		t.Fatal("replay did not return the same committed organization and command")
 	}
+	updateRequest := identitytest.OrganizationUpdateRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
+		OrganizationID: first.OrganizationID, OrganizationVersion: first.AfterVersion,
+		Name: "Updated isolated organization fixture", Slug: key + "-updated", RequestKey: key + "-update"}
+	update := func() outcome {
+		t.Helper()
+		response, err := identitytest.IdentitytestOrganizationUpdate(t, ctx, updateRequest)
+		if err != nil {
+			t.Fatal("native organization update dialog did not return a response")
+		}
+		var result outcome
+		if readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 ||
+			!result.Committed || result.CommitOutcome != "committed" || result.OrganizationID != first.OrganizationID || result.BeforeVersion != 1 || result.AfterVersion != 2 || result.Recovery == nil ||
+			result.Recovery.CommandID != result.CommandID || result.Recovery.UserID != fixture.Owner || result.Recovery.TenantID != fixture.Tenant {
+			t.Fatalf("native organization update did not commit for the original actor (HTTP %d)", response.StatusCode)
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || result.CommandID == first.CommandID {
+			t.Fatal("native organization update did not return a new canonical command ID")
+		}
+		return result
+	}
+	updated, retried := update(), update()
+	if updated.CommandID != retried.CommandID || *updated.Recovery != *retried.Recovery {
+		t.Fatal("update retry did not return the same committed command and recovery")
+	}
 	for _, reader := range []struct {
 		bearer string
 		owner  bool
@@ -113,8 +137,8 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		}
 		if reader.owner {
 			if response.StatusCode != http.StatusOK || read.Organization == nil || read.Organization.ID != first.OrganizationID ||
-				read.Organization.Name != request.Name || read.Organization.Slug != request.Slug || read.Organization.Version != 1 {
-				t.Fatal("owner could not read the committed native organization")
+				read.Organization.Name != updateRequest.Name || read.Organization.Slug != updateRequest.Slug || read.Organization.Version != 2 {
+				t.Fatal("owner could not read the updated native organization or retry repeated its effect")
 			}
 		} else if (response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusNotFound) || read.Organization != nil {
 			t.Fatal("native read did not deny the nonmember")
