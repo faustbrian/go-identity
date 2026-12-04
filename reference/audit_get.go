@@ -171,7 +171,11 @@ func composeAuditInvestigation(c StoreConfiguration, d ReferenceDependencies, na
 
 // AuditGet discloses one exact record only after its access audit is
 // acknowledged and the original session and grants are rechecked.
-func (f AuditInvestigator) AuditGet(ctx context.Context, req AuditGetRequest) (out AuditGetResult, err error) {
+func (f AuditInvestigator) AuditGet(ctx context.Context, req AuditGetRequest) (AuditGetResult, error) {
+	return f.auditGet(ctx, req, nil)
+}
+
+func (f AuditInvestigator) auditGet(ctx context.Context, req AuditGetRequest, admit func(context.Context, identity.UserID) error) (out AuditGetResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AuditGetResult{}, identity.UnavailableError{}
@@ -217,6 +221,19 @@ func (f AuditInvestigator) AuditGet(ctx context.Context, req AuditGetRequest) (o
 	access := auditPointAccess{owner: g, original: original, id: accessID, recordID: req.RecordID}
 	if allowed, err := access.allow(work, "audit_record", string(req.RecordID), ""); err != nil || !allowed {
 		return out, access.deny(work, err)
+	}
+	// Admission must use the current authenticated investigator and run before
+	// any record lookup. Direct Go callers do not depend on HTTP quota.
+	if admit != nil {
+		if err := admit(work, original.UserID); err != nil {
+			return out, err
+		}
+		if err := work.Err(); err != nil {
+			return out, err
+		}
+		if !freshAuditInvestigator(observed, g.clock()) {
+			return out, identity.ForbiddenError{}
+		}
 	}
 	query, err := audit.NewQuery(audit.QueryInput{Tenant: tenant, RecordID: string(req.RecordID), Limit: 1})
 	if err != nil {

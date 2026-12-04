@@ -60,6 +60,8 @@ type StoreConfiguration struct {
 	AuditRetentionPolicyAdministration *AuditRetentionPolicyAdministrationConfiguration
 	// AuditInvestigation selects direct, protected point reads. It mounts no HTTP.
 	AuditInvestigation *AuditInvestigationConfiguration
+	// HTTPAuditGet optionally exposes the selected native point read over HTTPS.
+	HTTPAuditGet *HTTPAuditGetConfiguration
 	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
 	// operator's canonical HTTPS route with shared administrative admission.
 	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
@@ -741,6 +743,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
+		state.features.auditGetHTTP.close()
 		state.features.auditPolicyHTTP.close()
 		state.features.adminSessionList.close()
 		state.features.adminSessionRevokeAll.close()

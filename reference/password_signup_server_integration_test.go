@@ -33,6 +33,7 @@ import (
 	"github.com/faustbrian/go-identity/email"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	emailhttp "github.com/faustbrian/go-identity/http/email"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
@@ -422,6 +423,7 @@ type signupGraphExtensions struct {
 	auditRetentionPolicyAdmin   bool
 	auditRetentionPolicyHTTP    bool
 	auditGet                    bool
+	auditGetHTTP                bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1831,6 +1833,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.auditGet {
 		auditGetPolicy = configureReferenceAuditGet(t, ctx, f, &c, &deps)
 	}
+	if extensions.auditGetHTTP {
+		c.HTTPAuditGet = &reference.HTTPAuditGetConfiguration{}
+		if !extensions.auditRetentionPolicyHTTP {
+			c.HTTPAuditGet.AdminNamespace = "reference-test-admin"
+			c.HTTPAuditGet.AdminKey = [32]byte{0x72}
+			c.HTTPAuditGet.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
+		}
+	}
 	var stores reference.StoreSet
 	var err error
 	if proxyPreview != nil && proxyPreview.maintenance {
@@ -2195,6 +2205,12 @@ END $$`); err != nil {
 		t.Fatal("Audit retention policy OpenAPI differs from explicit HTTP selection")
 	}
 	if extensions.auditRetentionPolicyHTTP {
+		wantOperations++
+	}
+	if seen["identity.audit.get"] != extensions.auditGetHTTP {
+		t.Fatal("AuditGet OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.auditGetHTTP {
 		wantOperations++
 	}
 	for _, op := range []string{"identity.impersonation.start", "identity.impersonation.stop"} {
@@ -3815,18 +3831,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 		return
 	}
-	if extensions.auditRetentionPolicyHTTP {
+	if extensions.auditRetentionPolicyHTTP && !extensions.auditGet {
 		proveReferenceAuditRetentionPolicyHTTPS(t, ctx, f, features, workers, c, auditRetentionPolicy, client, network.URL, origin, messages)
 		return
 	}
-	if extensions.auditRetentionPolicyAdmin {
+	if extensions.auditRetentionPolicyAdmin && !extensions.auditGet {
 		proveReferenceAuditRetentionPolicyAdministrator(t, ctx, f, features, workers, c, auditRetentionPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditGet {
-		if seen["identity.audit.get"] {
-			t.Fatal("direct audit investigation must not enable an HTTP route")
-		}
 		proveReferenceAuditGet(t, ctx, f, features, workers, c, auditGetPolicy, server, client, network.URL, origin, messages)
 		return
 	}

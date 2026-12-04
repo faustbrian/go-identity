@@ -82,23 +82,11 @@ func composeAuditRetentionPolicyHTTP(c StoreConfiguration, rate *httpRateState, 
 		duration: c.OTP.Coordinator.MaximumDuration, admin: admin, ownsAdmin: own}, nil
 }
 
-func (s *Server) auditRetentionPolicyUpdateFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
-	h := s.state.features.auditPolicyHTTP
-	if h == nil {
-		return nil, nil
-	}
-	op, err := sessionhttp.NewAuditRetentionPolicyUpdateOperation(sessionhttp.AuditRetentionPolicyUpdateConfig{
+func (s *Server) auditRetentionPolicyUpdateOperation(h *auditRetentionPolicyHTTPState, network identityhttp.NetworkConfig) (identityhttp.OperationDescriptor, error) {
+	return sessionhttp.NewAuditRetentionPolicyUpdateOperation(sessionhttp.AuditRetentionPolicyUpdateConfig{
 		Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
 		Native: httpAuditRetentionPolicyOwner{features: FeatureSet{state: s.state}}, Rate: h.admin, MaximumDuration: h.duration,
 	})
-	if err != nil {
-		return nil, err
-	}
-	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/reference", Operations: []identityhttp.OperationDescriptor{op}})
-	if err != nil {
-		return nil, err
-	}
-	return &feature, nil
 }
 
 type httpAuditRetentionPolicyOwner struct{ features FeatureSet }

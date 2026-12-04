@@ -1,0 +1,130 @@
+package reference
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/session"
+)
+
+// HTTPAuditGetConfiguration selects the original-cookie point read. Leave all
+// quota options empty when another selected feature owns the shared limiter.
+type HTTPAuditGetConfiguration struct {
+	AdminNamespace string
+	AdminKey       [32]byte
+	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
+}
+
+func (HTTPAuditGetConfiguration) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("reference.HTTPAuditGetConfiguration(redacted)"))
+}
+
+func (HTTPAuditGetConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+func (HTTPAuditGetConfiguration) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+type auditGetHTTPState struct {
+	cookie    string
+	duration  time.Duration
+	admin     *organizationhttp.AdminRateLimiter
+	ownsAdmin bool
+}
+
+func (h *auditGetHTTPState) close() {
+	if h != nil && h.ownsAdmin {
+		h.admin.Close()
+	}
+}
+
+func composeAuditGetHTTP(c StoreConfiguration, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter) (*auditGetHTTPState, error) {
+	h := c.HTTPAuditGet
+	if h == nil {
+		return nil, nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_http_audit_get"}
+	if rate == nil {
+		return nil, invalid
+	}
+	cookie, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		return nil, invalid
+	}
+	admin, own, err := selectReferenceAdminRate(organizationhttp.AdminRateConfig{
+		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey,
+		Denied: h.Denied, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
+	}, candidates)
+	if err != nil {
+		return nil, invalid
+	}
+	return &auditGetHTTPState{cookie: cookie.Name, duration: c.AuditInvestigation.MaximumDuration, admin: admin, ownsAdmin: own}, nil
+}
+
+func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
+	var ops []identityhttp.OperationDescriptor
+	if h := s.state.features.auditGetHTTP; h != nil {
+		op, err := sessionhttp.NewAuditGetOperation(sessionhttp.AuditGetConfig{
+			Network: network, OriginalCookieName: h.cookie, Native: httpAuditGetOwner{features: FeatureSet{state: s.state}},
+			Rate: h.admin, MaximumDuration: h.duration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
+	if update := s.state.features.auditPolicyHTTP; update != nil {
+		op, err := s.auditRetentionPolicyUpdateOperation(update, network)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
+	if len(ops) == 0 {
+		return nil, nil
+	}
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/reference", Operations: ops})
+	if err != nil {
+		return nil, err
+	}
+	return &feature, nil
+}
+
+type httpAuditGetOwner struct{ features FeatureSet }
+
+func (s httpAuditGetOwner) AuditGetWithAdmission(ctx context.Context, input sessionhttp.AuditGetInput, admit func(context.Context, identity.UserID) error) (sessionhttp.AuditGetResult, error) {
+	if admit == nil {
+		return sessionhttp.AuditGetResult{}, identity.InvalidInputError{Field: "audit_get_admission"}
+	}
+	token, err := session.ParseToken(input.Bearer.Token())
+	if err != nil {
+		return sessionhttp.AuditGetResult{}, session.ErrUnauthenticated
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		return sessionhttp.AuditGetResult{}, session.ErrUnauthenticated
+	}
+	reader, err := s.features.AuditInvestigation(credential)
+	if err != nil {
+		return sessionhttp.AuditGetResult{}, err
+	}
+	result, err := reader.auditGet(ctx, AuditGetRequest{TenantID: input.TenantID, RecordID: input.RecordID}, admit)
+	if err != nil {
+		return sessionhttp.AuditGetResult{}, err
+	}
+	record := result.Record
+	fields := make([]sessionhttp.AuditGetField, 0, len(record.Fields))
+	for _, field := range record.Fields {
+		fields = append(fields, sessionhttp.AuditGetField{Name: string(field.Name), Value: field.Value.String, Redacted: field.Redacted})
+	}
+	return sessionhttp.AuditGetResult{Record: sessionhttp.AuditGetRecord{
+		RecordID: record.RecordID, TenantID: record.TenantID, EventType: record.EventType, OccurredAt: record.OccurredAt, Fields: fields,
+	}}, nil
+}

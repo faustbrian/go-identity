@@ -22,7 +22,16 @@ call `ReconcileAuditInvestigation` to append the original retained events
 without reopening any read. The readiness signal clears after reconciliation.
 If local retention itself was unconfirmed, an empty spool is not proof of
 recovery; investigate the alert rather than treating that event as delivered.
-This selection does not enable HTTP audit reads, search, list, export, or purge.
+This selection alone does not enable HTTP audit reads, search, list, export,
+or purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
+the shared `HTTPRate` configuration. When another selected administrative
+feature owns that quota, leave the audit lookup's quota options empty.
+Send `GET /v1/audit/get?recordID=<encoded-id>` on the mapped HTTPS tenant
+with the original ordinary session cookie. No body, authorization header,
+idempotency key, or CSRF token is accepted. An authenticated, record-authorized
+request consumes shared administrative quota before record lookup. Returned
+identifiers use bounded string values, with an explicit redaction flag and
+an empty value for each redacted field.
 
 ## Accept an online Audit retention policy revision
 

@@ -3,12 +3,15 @@
 package reference_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"reflect"
 	"slices"
@@ -33,6 +36,19 @@ import (
 func TestReferencePostgresAuthenticatedAuditGet(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, auditGet: true,
+	}, true)
+}
+
+func TestReferencePostgresAuthenticatedAuditGetHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, auditGet: true, auditGetHTTP: true,
+	}, true)
+}
+
+func TestReferencePostgresAuthenticatedAuditGetHTTPSWithRetention(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, auditGet: true, auditGetHTTP: true,
+		auditRetentionPolicyAdmin: true, auditRetentionPolicyHTTP: true,
 	}, true)
 }
 
@@ -344,6 +360,151 @@ func proveReferenceAuditGet(t *testing.T, ctx context.Context, f liveStores, fea
 	got, err = reader.AuditGet(ctx, request)
 	if err != nil || got.Record.RecordID != request.RecordID || accessCount() != before+3 {
 		t.Fatal("same authenticated consumer did not recover when durable access writing recovered")
+	}
+	if !strings.HasPrefix(base, "https://") {
+		t.Fatal("audit get HTTP witness requires the genuine TLS server")
+	}
+	invoke := func(id string, suppliedCookies []*http.Cookie) (int, []byte) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/audit/get?recordID="+url.QueryEscape(id), nil)
+		if err != nil {
+			t.Fatal("construct bodyless audit point GET", err)
+		}
+		request.Header.Set("Origin", origin)
+		for _, cookie := range suppliedCookies {
+			request.AddCookie(cookie)
+		}
+		response, err := transport.Do(request)
+		if err != nil {
+			t.Fatal("audit point GET HTTPS transport unavailable", err)
+		}
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, 8193))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(data) > 8192 || len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("audit point GET violated bounded credential-free response custody")
+		}
+		for _, private := range []string{cookies[0].Value, csrf, target.Subject().ID(), "audit-get-private-", neighbor.ID(), foreign.ID(), deniedEvent.ID(), string(absent)} {
+			if private != "" && bytes.Contains(data, []byte(private)) {
+				t.Fatal("audit point GET disclosed a credential, hidden identifier, payload or neighboring record")
+			}
+		}
+		if c.HTTPAuditGet == nil {
+			return response.StatusCode, data
+		}
+		if response.TLS == nil || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Content-Type-Options") != "nosniff" || response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Retry-After") != "" {
+			t.Fatal("audit point GET lost TLS, no-store, nosniff or its closed JSON response contract")
+		}
+		if response.StatusCode != http.StatusOK {
+			var denied map[string]json.RawMessage
+			if json.Unmarshal(data, &denied) != nil || len(denied) != 1 || denied["error"] == nil {
+				t.Fatal("audit point GET denial disclosed a projection or backend diagnostic")
+			}
+		}
+		return response.StatusCode, data
+	}
+	before = accessCount()
+	if c.HTTPAuditGet == nil {
+		status, data := invoke(target.ID(), cookies)
+		if status != http.StatusNotFound || bytes.Contains(data, []byte(target.ID())) || accessCount() != before {
+			t.Fatal("direct-only audit investigation implicitly registered an HTTP disclosure surface")
+		}
+		return
+	}
+	if c.HTTPRate == nil {
+		t.Fatal("audit point GET lacks the selected native shared administrative admission owner")
+	}
+	quotaState := func() [2]int64 {
+		t.Helper()
+		var counts [2]int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM public.rate_limit_atomic_commands),
+ (SELECT count(*) FROM public.rate_limit_states)`).Scan(&counts[0], &counts[1]); err != nil {
+			t.Fatal("audit point GET lacks durable atomic admission and shared quota state", err)
+		}
+		return counts
+	}
+	quota := quotaState()
+	statusCode, unauthenticated := invoke(target.ID(), nil)
+	if statusCode != http.StatusForbidden || quotaState() != quota || accessCount() != before {
+		t.Fatal("audit point GET without the genuine session reached quota or protected record access", statusCode)
+	}
+	statusCode, projected := invoke(target.ID(), cookies)
+	quota[0]++
+	quota[1] += 3
+	before++
+	if statusCode != http.StatusOK || quotaState() != quota || accessCount() != before {
+		t.Fatal("audit point GET did not persist one atomic actor/tenant/IP admission and one protected access event", statusCode)
+	}
+	assertReferenceAuditGetHTTPProjection(t, projected, target)
+	statusCode, repeated := invoke(target.ID(), cookies)
+	quota[0]++
+	before++
+	if statusCode != http.StatusOK || !bytes.Equal(projected, repeated) || quotaState() != quota || accessCount() != before {
+		t.Fatal("repeated bodyless audit point GET reused a quota debit or protected access event", statusCode)
+	}
+	for _, denied := range []struct {
+		name   string
+		id     string
+		debits bool
+	}{
+		{"absent record", string(absent), true},
+		{"foreign tenant record", foreign.ID(), true},
+		{"denied event class", deniedEvent.ID(), true},
+		{"ungranted neighboring record", neighbor.ID(), false},
+	} {
+		statusCode, data := invoke(denied.id, cookies)
+		if denied.debits {
+			quota[0]++
+		}
+		before++
+		if statusCode != http.StatusForbidden || !bytes.Equal(data, unauthenticated) || quotaState() != quota || accessCount() != before {
+			t.Fatal(denied.name, "did not preserve the identical HTTP denial, exact admission boundary and one protected access event", statusCode)
+		}
+	}
+	assertReferenceAuditGetAccessRecords(t, ctx, f, actor.user, []string{target.ID(), neighbor.ID(), foreign.ID(), deniedEvent.ID(), string(absent), target.Actor().ID(), target.Subject().ID(), "audit-get-private-"})
+}
+
+func assertReferenceAuditGetHTTPProjection(t *testing.T, data []byte, target audit.Record) {
+	t.Helper()
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(data, &envelope) != nil || len(envelope) != 1 || envelope["record"] == nil {
+		t.Fatal("audit point GET returned fields outside the closed record envelope")
+	}
+	var record map[string]json.RawMessage
+	if json.Unmarshal(envelope["record"], &record) != nil || len(record) != 5 {
+		t.Fatal("audit point GET returned fields outside its safe metadata projection")
+	}
+	for _, name := range []string{"recordID", "tenantID", "eventType", "occurredAt", "fields"} {
+		if record[name] == nil {
+			t.Fatal("audit point GET omitted required safe record metadata")
+		}
+	}
+	var projected struct {
+		RecordID   string    `json:"recordID"`
+		TenantID   string    `json:"tenantID"`
+		EventType  string    `json:"eventType"`
+		OccurredAt time.Time `json:"occurredAt"`
+		Fields     []struct {
+			Name     string `json:"name"`
+			Value    string `json:"value"`
+			Redacted bool   `json:"redacted"`
+		} `json:"fields"`
+	}
+	if json.Unmarshal(envelope["record"], &projected) != nil || projected.RecordID != target.ID() || projected.TenantID != string(otpTenant) || projected.EventType != target.Action() || !projected.OccurredAt.Equal(target.OccurredAt()) || len(projected.Fields) != 2 {
+		t.Fatal("audit point GET did not return precisely the requested mapped-tenant record")
+	}
+	var fields []map[string]json.RawMessage
+	if json.Unmarshal(record["fields"], &fields) != nil || len(fields) != 2 {
+		t.Fatal("audit point GET lost its fixed projected identifier fields")
+	}
+	for _, field := range fields {
+		if len(field) != 3 || field["name"] == nil || field["value"] == nil || field["redacted"] == nil {
+			t.Fatal("audit point GET returned an identifier field outside the closed projection")
+		}
+	}
+	visible, hidden := projected.Fields[0], projected.Fields[1]
+	if visible.Name != "actor.id" || visible.Redacted || visible.Value != target.Actor().ID() || hidden.Name != "subject.id" || !hidden.Redacted || hidden.Value != "" {
+		t.Fatal("audit point GET did not preserve the exact actor grant and empty redacted subject")
 	}
 }
 

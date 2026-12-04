@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally serve the protected audit point read over HTTPS with the original
+  session cookie and shared administrative admission before lookup.
+
 - Opt in to direct tenant-scoped audit investigation. Govern each projected
   identifier separately, confirm the protected access record before
   disclosure, and reconcile retained audit events after a writer outage.
