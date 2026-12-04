@@ -183,19 +183,25 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 		return response.StatusCode, out
 	}
 	request := map[string]any{"flowID": b.SessionID, "originCommandID": original.Primary.CommandID, "addressID": original.Primary.AddressID}
-	for _, raw := range []string{`null`, `[]`, `{}`, `{"flowID":null,"originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending"}`, `{"flowID":"a","flowID":"b","originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending"}`, `{"flowID":"a","addressID":"pending","addressVersion":1}`, `{"flowID":"a","originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending","userID":"override"}`} {
-		status, out := invoke("/v1/otp/email-change-request", request, "original-http-change", func(r *http.Request) {
-			r.Body = io.NopCloser(strings.NewReader(raw))
-			r.ContentLength = int64(len(raw))
-		})
-		if status != 400 || out.Accepted || out.Changed || out.CommandID != "" {
-			t.Fatal("hostile change body entered native issuance", status)
+	localized := options.mode == localizedEmailOTPChangeMode
+	var changePreference func()
+	if localized {
+		changePreference = prepareReferenceLocalizedEmailOTPChange(t, ctx, options.features, user, cookies, csrf)
+	} else {
+		for _, raw := range []string{`null`, `[]`, `{}`, `{"flowID":null,"originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending"}`, `{"flowID":"a","flowID":"b","originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending"}`, `{"flowID":"a","addressID":"pending","addressVersion":1}`, `{"flowID":"a","originCommandID":"AQEBAQEBAQEBAQEBAQEBAQ","addressID":"pending","userID":"override"}`} {
+			status, out := invoke("/v1/otp/email-change-request", request, "original-http-change", func(r *http.Request) {
+				r.Body = io.NopCloser(strings.NewReader(raw))
+				r.ContentLength = int64(len(raw))
+			})
+			if status != 400 || out.Accepted || out.Changed || out.CommandID != "" {
+				t.Fatal("hostile change body entered native issuance", status)
+			}
 		}
-	}
-	for _, modify := range []func(*http.Request){func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, func(r *http.Request) { r.Header.Set("Origin", "https://foreign.invalid") }, func(r *http.Request) { r.Header.Set("X-CSRF-Token", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") }} {
-		status, out := invoke("/v1/otp/email-change-request", request, "original-http-change", modify)
-		if status != 403 || out.Accepted || out.Changed {
-			t.Fatal("change escaped actual Origin/CSRF", status)
+		for _, modify := range []func(*http.Request){func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, func(r *http.Request) { r.Header.Set("Origin", "https://foreign.invalid") }, func(r *http.Request) { r.Header.Set("X-CSRF-Token", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") }} {
+			status, out := invoke("/v1/otp/email-change-request", request, "original-http-change", modify)
+			if status != 403 || out.Accepted || out.Changed {
+				t.Fatal("change escaped actual Origin/CSRF", status)
+			}
 		}
 	}
 	var beforeNotices int
@@ -205,6 +211,13 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 	status, sent := invoke("/v1/otp/email-change-request", request, "original-http-change", nil)
 	if status != 202 || !sent.Accepted || sent.Changed || sent.CommitOutcome != "committed" || sent.CommandID == "" {
 		t.Fatal("actual primary-change HTTP issuance", status, sent.Error)
+	}
+	if localized {
+		changePreference()
+		status, replay := invoke("/v1/otp/email-change-request", request, "original-http-change", nil)
+		if status != 202 || !replay.Accepted || replay.Changed || replay.CommandID != sent.CommandID || replay.CommitOutcome != sent.CommitOutcome {
+			t.Fatal("updated preference replaced the original change email", status, replay.Error)
+		}
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal(err)
@@ -216,28 +229,39 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 		t.Fatal("actual HTTP-issued change code missing")
 	}
 	assertEmailChangeOTPRecipient(t, ctx, options.deliveries, code, string(original.Address), oldAddress)
-	wrong := "000000"
-	if code == wrong {
-		wrong = "000001"
+	if localized {
+		code = referenceLocalizedEmailOTPChangeCode(t, code)
+		if result, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || result.Claimed {
+			t.Fatal("same-key retry queued another change email", err)
+		}
 	}
-	confirm := map[string]any{"flowID": b.SessionID, "sendCommandID": sent.CommandID, "code": wrong}
-	status, denied := invoke("/v1/otp/email-change-confirm", confirm, "", nil)
-	if status != 403 || denied.Changed || denied.CommitOutcome != "not_committed" || denied.Recovery == nil {
-		t.Fatal("wrong change code lost counted denial", status, denied.Error)
-	}
-	status, history := invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": denied.Recovery}, "", nil)
-	if status != 200 || history.CommitOutcome != "not_committed" || history.Changed || history.AddressID != "" {
-		t.Fatal("denied original HTTP change recovery", status, history.Error)
-	}
-	status, _ = invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": denied.Recovery, "code": code}, "", nil)
-	if status != 400 {
-		t.Fatal("change recovery accepted code-bearing variant")
-	}
-	confirm["code"] = code
-	for _, modify := range []func(*http.Request){func(r *http.Request) { r.Header.Set("Idempotency-Key", "forbidden") }, func(r *http.Request) { r.Header.Set("Authorization", "Bearer forbidden") }} {
-		status, out := invoke("/v1/otp/email-change-confirm", confirm, "", modify)
-		if status != 400 || out.Changed {
-			t.Fatal("change consuming transport accepted alternate credential/key", status)
+	confirm := map[string]any{"flowID": b.SessionID, "sendCommandID": sent.CommandID, "code": code}
+	wantUsed, wantFailed := 1, 0
+	if !localized {
+		wantUsed, wantFailed = 2, 1
+		wrong := "000000"
+		if code == wrong {
+			wrong = "000001"
+		}
+		confirm["code"] = wrong
+		status, denied := invoke("/v1/otp/email-change-confirm", confirm, "", nil)
+		if status != 403 || denied.Changed || denied.CommitOutcome != "not_committed" || denied.Recovery == nil {
+			t.Fatal("wrong change code lost counted denial", status, denied.Error)
+		}
+		status, history := invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": denied.Recovery}, "", nil)
+		if status != 200 || history.CommitOutcome != "not_committed" || history.Changed || history.AddressID != "" {
+			t.Fatal("denied original HTTP change recovery", status, history.Error)
+		}
+		status, _ = invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": denied.Recovery, "code": code}, "", nil)
+		if status != 400 {
+			t.Fatal("change recovery accepted code-bearing variant")
+		}
+		confirm["code"] = code
+		for _, modify := range []func(*http.Request){func(r *http.Request) { r.Header.Set("Idempotency-Key", "forbidden") }, func(r *http.Request) { r.Header.Set("Authorization", "Bearer forbidden") }} {
+			status, out := invoke("/v1/otp/email-change-confirm", confirm, "", modify)
+			if status != 400 || out.Changed {
+				t.Fatal("change consuming transport accepted alternate credential/key", status)
+			}
 		}
 	}
 	status, changed := invoke("/v1/otp/email-change-confirm", confirm, "", nil)
@@ -252,7 +276,7 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 		t.Fatal("HTTP primary change preserved pre-confirm session")
 	}
 	for range 2 {
-		status, history = invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": changed.Recovery}, "", nil)
+		status, history := invoke("/v1/otp/email-change-confirm/recover", map[string]any{"flowID": b.SessionID, "recovery": changed.Recovery}, "", nil)
 		if status != 200 || history.CommandID != changed.CommandID || history.CommitOutcome != "committed" || history.Changed || history.AddressID != "" {
 			t.Fatal("stale-session original HTTP metadata recovery", status, history.Error)
 		}
@@ -272,7 +296,7 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND version=$4 AND verification_version=$5 AND verified AND NOT is_primary AND verified_at=$6`, otpTenant, string(user), oldID, retainedVersion, oldVerification, oldVerified).Scan(&retained); err != nil || retained != 1 {
 		t.Fatal("HTTP change rewrote old verification history", err)
 	}
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed); err != nil || used != 2 || failed != 1 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed); err != nil || used != wantUsed || failed != wantFailed {
 		t.Fatal("HTTP recovery repeated attempt debit", err)
 	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents WHERE purpose='identity.email.change-notification'`).Scan(&notices); err != nil || notices != beforeNotices+1 {

@@ -17,9 +17,11 @@ import (
 // selection enables no HTTP route or automatic login. First-primary establishment
 // additionally requires Email.OTPChangeInitialPrimary and the original explicit
 // sole-verified change policy; zero retains genuine-primary replacement only.
+// UseStoredLocale requires the locale preference store and affects only the
+// new-address code, never the existing old-address notification policy.
 type EmailOTPChangeConfiguration EmailOTPVerificationConfiguration
 
-func composeEmailOTPChange(c StoreConfiguration, d ReferenceDependencies, base otppg.SendConfig, crypto *envelope.Service, e *emailState) (*otppg.EmailChangeService, error) {
+func composeEmailOTPChange(c StoreConfiguration, d ReferenceDependencies, base otppg.SendConfig, crypto *envelope.Service, e *emailState, locales *localePreferenceState) (*otppg.EmailChangeService, error) {
 	if c.Email == nil || c.Email.OTPChange == nil || e == nil || e.change == nil || c.Email.OTPVerification != nil && c.Email.OTPChange.RequestKeys.Namespace == c.Email.OTPVerification.RequestKeys.Namespace {
 		return nil, identity.InvalidInputError{Field: "reference_email_otp_change"}
 	}
@@ -28,7 +30,14 @@ func composeEmailOTPChange(c StoreConfiguration, d ReferenceDependencies, base o
 	if err != nil {
 		return nil, err
 	}
-	return otppg.NewEmailChangeService(d.PostgreSQL, otppg.EmailChangeConfig{Send: base, Domain: n.Domain, Source: e.change, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, AllowInitialPrimary: c.Email.OTPChangeInitialPrimary, VerificationHooks: n.VerificationHooks}, crypto)
+	selected := otppg.EmailChangeConfig{Send: base, Domain: n.Domain, Source: e.change, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, AllowInitialPrimary: c.Email.OTPChangeInitialPrimary, VerificationHooks: n.VerificationHooks}
+	if n.UseStoredLocale {
+		if locales == nil {
+			return nil, identity.InvalidInputError{Field: "reference_email_otp_change"}
+		}
+		return otppg.NewEmailChangeServiceWithPreferredLocale(d.PostgreSQL, selected, crypto, locales.preferredEmailOTPLocale)
+	}
+	return otppg.NewEmailChangeService(d.PostgreSQL, selected, crypto)
 }
 
 // Format redacts retained session/request keys and deployment configuration.

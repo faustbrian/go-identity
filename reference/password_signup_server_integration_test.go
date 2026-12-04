@@ -1605,7 +1605,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				c.OTP.Coordinator.MaximumDuration = 5 * time.Second
 				c.OTP.Coordinator.LeaseDuration = 6 * time.Second
 			}
-			if extensions.emailChangeCase == "otp-change-reference-https" {
+			if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode {
 				c.HTTPEmailOTPChange = &reference.HTTPEmailOTPChangeConfiguration{Origin: origin, Device: *c.HTTPPreAuth.Device, PolicyRevision: 9}
 			}
 		}
@@ -1901,6 +1901,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.emailChangeCase == localizedEmailOTPMode {
 			configureReferenceLocalizedEmailOTP(&c)
+		}
+		if extensions.emailChangeCase == localizedEmailOTPChangeMode {
+			configureReferenceLocalizedEmailOTPChange(&c)
 		}
 	}
 	if extensions.directorySyncSCIMStart {
@@ -4084,7 +4087,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						proveReferenceMFAEnrollment(t, ctx, local, upgraded, selectedClient, selectedBase, origin, saved, savedCSRF, binding.SessionID, false)
 					}
 				}
-				if extensions.emailChangeCase == "otp-change-reference-https" {
+				if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode {
 					change.httpChange = &emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server}
 				} else if strings.HasPrefix(extensions.emailChangeCase, "otp-change") && strings.Contains(string(server.OpenAPI().JSON()), "/v1/otp/email-change") {
 					t.Fatal("native primary change implicitly exposed HTTP metadata")
@@ -4140,7 +4143,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())

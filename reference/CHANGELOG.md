@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Honor the saved locale when `Email.OTPChange.UseStoredLocale` is selected,
+  without changing prior-address notices or original send retries.
+
 - Opt into fresh password sign-in over HTTPS for managed public OpenID.
   Continue the original authorization with the newly authenticated session.
 

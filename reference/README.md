@@ -2943,6 +2943,13 @@ email-change, with its own request-key namespace, retained password-session keys
 existing comparison domain and code template. Apply selected migrations and
 initialize the graph before `FeatureSet.EmailOTPChange()` calls.
 
+With `Email.OTPChange.UseStoredLocale` enabled, select `LocalePreferences`
+and supply a code template for every entry in `Email.OTPChange.LocaleChain`.
+The saved supported language selects the new-address code template; missing or
+unsupported preferences use the default. Changing the preference after a send
+does not change the original queued message on a same-key retry. The notice to
+the previous address stays under its existing policy.
+
 The native journey is the existing keyed fresh-password change request, an
 independent `EmailChangeRequest` naming that committed command/candidate, captured
 code delivery and consuming `EmailChangeConfirm`. Success replaces one genuine

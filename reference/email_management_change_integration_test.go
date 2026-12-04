@@ -197,7 +197,7 @@ func proveReferenceEmailChangeJourney(t *testing.T, ctx context.Context, f liveS
 					t.Fatal("initial OTP fixture already promoted or lacks sole verified predecessor", err)
 				}
 			}
-			if options.mode == "otp-change-https" || options.mode == "otp-change-reference-https" {
+			if options.mode == "otp-change-https" || options.httpChange != nil {
 				proveReferenceEmailOTPChangeHTTPS(t, ctx, f, options, workers, messages, user, intent, currentCookies, currentCSRF, previousAddress, previousID, oldVersion, oldVerification, verifiedAt)
 			} else if !proveReferenceEmailOTPChange(t, ctx, f, service, workers, messages, options, user, intent, currentCookies, currentCSRF, previousAddress, previousID, oldVersion, oldVerification, verifiedAt, proof) {
 				return

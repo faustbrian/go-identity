@@ -1032,7 +1032,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 	}
 	if emailOwner != nil && c.Email.OTPChange != nil {
-		emailOwner.otpChange, err = composeEmailOTPChange(c, d, otpConfig, crypto, emailOwner)
+		emailOwner.otpChange, err = composeEmailOTPChange(c, d, otpConfig, crypto, emailOwner, localePreferences)
 		if err != nil {
 			return err
 		}
