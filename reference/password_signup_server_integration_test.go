@@ -344,6 +344,7 @@ type signupGraphExtensions struct {
 	scimManagedUsersSearch      bool
 	scimManagedGroupsRead       bool
 	scimManagedGroupBulk        bool
+	scimManagedBulkUserDelete   bool
 	scimManagedGroupsSearch     bool
 	scimManagedRootSearch       bool
 	scimManagedDiscovery        bool
@@ -1863,8 +1864,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedGroupsRead {
 		configureReferenceSCIMManagedGroupsRead(&c)
 	}
-	if extensions.scimManagedGroupBulk {
-		configureReferenceSCIMManagedGroupBulk(&c)
+	if extensions.scimManagedGroupBulk || extensions.scimManagedBulkUserDelete {
+		configureReferenceSCIMManagedGroupBulk(&c, extensions.scimManagedBulkUserDelete)
 	}
 	if extensions.scimManagedGroupsCreate {
 		configureReferenceSCIMManagedGroupsCreate(&c)
@@ -2794,7 +2795,7 @@ END $$`); err != nil {
 	}
 	for _, operation := range []string{"identity.scim.bulk", "identity.scim.service-provider-config"} {
 		selected := c.SCIMBulk != nil || operation == "identity.scim.service-provider-config" && c.HTTPManagedSCIMServiceProviderConfig ||
-			operation == "identity.scim.bulk" && c.HTTPManagedSCIMGroupBulk != nil
+			operation == "identity.scim.bulk" && (c.HTTPManagedSCIMGroupBulk != nil || c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil)
 		if selected {
 			wantOperations++
 		}
@@ -3374,7 +3375,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedTokenRevoke {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
-			} else if extensions.scimManagedGroupBulk {
+			} else if extensions.scimManagedGroupBulk || extensions.scimManagedBulkUserDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupBulkTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedGroupsDelete {

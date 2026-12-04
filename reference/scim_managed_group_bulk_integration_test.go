@@ -11,8 +11,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/reference"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 	scim "github.com/faustbrian/go-scim"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 )
@@ -24,13 +28,24 @@ func TestReferencePostgresSCIMManagedGroupBulkHTTPS(t *testing.T) {
 	})
 }
 
-func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration) {
+func TestReferencePostgresSCIMManagedGroupAndUserDeleteBulkHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, scimManagedGroupsRead: true,
+		scimManagedBulkUserDelete: true, scimManagedServiceProviderConfig: true,
+	})
+}
+
+func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration, withUserDelete bool) {
 	policy := scimpg.ManagedGroupBulkPolicy{
 		MaximumMembers: c.HTTPManagedSCIMGroupsRead.MaximumMembers,
 		Request:        scim.BulkPolicy{MaxOperations: 4, MaxPayloadBytes: 16 << 10, MaxOperationBytes: 4 << 10},
 		Response:       scim.DefaultBulkResponsePolicy(),
 	}
-	c.HTTPManagedSCIMGroupBulk = &reference.HTTPManagedSCIMGroupBulkConfiguration{Policy: policy}
+	if withUserDelete {
+		c.HTTPManagedSCIMGroupAndUserDeleteBulk = &reference.HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration{Policy: policy}
+	} else {
+		c.HTTPManagedSCIMGroupBulk = &reference.HTTPManagedSCIMGroupBulkConfiguration{Policy: policy}
+	}
 }
 
 func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource) {
@@ -74,7 +89,12 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 			MaxPayloadSize int
 		}
 	}
-	policy := c.HTTPManagedSCIMGroupBulk.Policy.Request
+	var policy scim.BulkPolicy
+	if selected := c.HTTPManagedSCIMGroupAndUserDeleteBulk; selected != nil {
+		policy = selected.Policy.Request
+	} else {
+		policy = c.HTTPManagedSCIMGroupBulk.Policy.Request
+	}
 	if json.Unmarshal(provider, &capabilities) != nil || !capabilities.Bulk.Supported || capabilities.Bulk.MaxOperations != policy.MaxOperations || capabilities.Bulk.MaxPayloadSize != policy.MaxPayloadBytes {
 		t.Fatal("authorized discovery did not report the effective Group Bulk limits")
 	}
@@ -118,4 +138,83 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	if json.Unmarshal(listing, &groups) != nil || groups.TotalResults != 1 {
 		t.Fatal("duplicate or changed Bulk request created an additional Group")
 	}
+	if c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil {
+		proveReferenceSCIMManagedBulkUserDelete(t, ctx, source, native, connection, call)
+	}
+}
+
+func proveReferenceSCIMManagedBulkUserDelete(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource, native *scimpg.ManagedConnectionService, connection scimpg.ConnectionCreateResult, call func(string, string, string, []byte, int) ([]byte, http.Header)) {
+	t.Helper()
+	created, err := native.ExecuteManagedProvisioning(ctx, otpTenant, scim.Request{
+		Operation: scim.UserCreate, Credential: connection.Bearer, IdempotencyKey: "reference-managed-bulk-delete-user",
+		ContentType: "application/scim+json",
+		Body:        []byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"reference-managed-bulk-delete-user"}`),
+	})
+	var resource struct{ ID string }
+	if err != nil || created.Status != http.StatusCreated || created.ETag == "" || json.Unmarshal(created.Body, &resource) != nil || resource.ID == "" {
+		t.Fatal("seed an actual User in the managed bearer scope", err)
+	}
+	scope := connection.Connection.Scope()
+	var user string
+	if err := source.pool.Raw().QueryRow(ctx, `SELECT user_id FROM scim.users WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3 AND connection_id=$4 AND resource_id=$5`,
+		string(otpTenant), string(scope.OrganizationID), string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID).Scan(&user); err != nil {
+		t.Fatal("read the fixture's exact managed source binding", err)
+	}
+	authority, err := organizationpg.OrganizationAuthorityScope(otpTenant, scope.OrganizationID, identity.UserID(user))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authoritypg.InitializeAuthority(ctx, source.pool.Raw(), authority, time.Second); err != nil {
+		t.Fatal("initialize fixture member authority", err)
+	}
+	if _, err := source.pool.Raw().Exec(ctx, `WITH member AS (
+ INSERT INTO organization.memberships(tenant_id,organization_id,user_id,role,state,version,authorization_version)
+ VALUES($1,$2,$3,'member','active',1,1) RETURNING tenant_id,organization_id,user_id
+), aggregate AS (
+ UPDATE organization.organizations SET member_count=member_count+1,version=version+1
+ WHERE tenant_id=$1 AND organization_id=$2 RETURNING tenant_id,organization_id
+)
+INSERT INTO organization.directory_membership_grants(tenant_id,organization_id,user_id,member_version,provider_id,connection_id,resource_id,version,active)
+SELECT m.tenant_id,m.organization_id,m.user_id,1,$4,$5,$6,1,true FROM member m JOIN aggregate a USING(tenant_id,organization_id)`,
+		string(otpTenant), string(scope.OrganizationID), user, string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID); err != nil {
+		t.Fatal("seed the only directory source under the Reference-installed history", err)
+	}
+	request, err := json.Marshal(map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:BulkRequest"},
+		"Operations": []map[string]any{
+			{"method": "DELETE", "path": "/Users/" + resource.ID, "version": created.ETag},
+			{"method": "POST", "path": "/Groups", "bulkId": "after-delete", "data": json.RawMessage(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"After User withdrawal"}`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "reference-mixed-delete-original"
+	first, _ := call(http.MethodPost, "/scim/v2/Bulk", key, request, http.StatusOK)
+	var result struct {
+		Operations []struct{ Method, Status, Location string }
+	}
+	if json.Unmarshal(first, &result) != nil || len(result.Operations) != 2 || result.Operations[0].Method != "DELETE" || result.Operations[0].Status != "204" ||
+		result.Operations[1].Method != "POST" || result.Operations[1].Status != "201" {
+		t.Fatal("HTTPS did not report original User deletion and the succeeding Group")
+	}
+	replay, _ := call(http.MethodPost, "/scim/v2/Bulk", key, request, http.StatusOK)
+	if !bytes.Equal(first, replay) {
+		t.Fatal("retry changed the original mixed Bulk response")
+	}
+	var removed, withdrawn, tombstoned, identityActive bool
+	if err := source.pool.Raw().QueryRow(ctx, `SELECT m.state='removed' AND m.version=2,NOT g.active AND g.version=2,
+ u.deleted_at IS NOT NULL AND u.generation=2,i.status='active'
+FROM organization.memberships m JOIN organization.directory_membership_grants g USING(tenant_id,organization_id,user_id)
+JOIN scim.users u USING(tenant_id,organization_id,provider_id,connection_id,resource_id,user_id)
+JOIN identity.users i USING(tenant_id,user_id)
+WHERE u.tenant_id=$1 AND u.organization_id=$2 AND u.provider_id=$3 AND u.connection_id=$4 AND u.resource_id=$5`,
+		string(otpTenant), string(scope.OrganizationID), string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID).Scan(&removed, &withdrawn, &tombstoned, &identityActive); err != nil || !removed || !withdrawn || !tombstoned || !identityActive {
+		t.Fatal("HTTPS did not withdraw only the selected directory source and retain the global identity", err)
+	}
+	location, err := url.Parse(result.Operations[1].Location)
+	if err != nil || !strings.HasPrefix(location.Path, "/scim/v2/Groups/") {
+		t.Fatal("the legitimate Group child did not return its location", err)
+	}
+	call(http.MethodGet, location.Path, "", nil, http.StatusOK)
 }

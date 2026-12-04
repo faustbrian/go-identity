@@ -201,6 +201,10 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMGroupBulk selects Group-only Bulk for the shared managed
 	// bearer owner. It cannot coexist with the preprovisioned SCIMBulk route.
 	HTTPManagedSCIMGroupBulk *HTTPManagedSCIMGroupBulkConfiguration
+	// HTTPManagedSCIMGroupAndUserDeleteBulk selects managed Group operations and
+	// acyclic User DELETE through the existing canonical Bulk route. It is
+	// mutually exclusive with the Group-only and preprovisioned Bulk profiles.
+	HTTPManagedSCIMGroupAndUserDeleteBulk *HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration
 	// OAuthWorkload selects the configured machine-only native OAuth graph.
 	// Nil preserves existing profiles; HTTP selection remains independent.
 	OAuthWorkload *OAuthWorkloadConfiguration

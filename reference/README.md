@@ -1891,8 +1891,8 @@ Set `StoreConfiguration.HTTPManagedSCIMServiceProviderConfig` to opt in to
 `GET /scim/v2/ServiceProviderConfig` using the existing managed bearer and
 protocol quota. Select at least one managed resource route first. The response
 and OpenAPI describe the mounted routes and the effective native page limit.
-This profile does not support Bulk or password changes. Do not combine it
-with `SCIMBulk`, which already owns this endpoint for its Bulk profile.
+This option alone does not enable Bulk or password changes. Do not combine
+it with `SCIMBulk`, which already owns this endpoint for its Bulk profile.
 
 For `POST /scim/v2/Bulk` with an issued managed bearer, set
 `HTTPManagedSCIMGroupBulk` alongside the existing managed provisioning profile.
@@ -1908,6 +1908,16 @@ This profile accepts Group children only. Co-select managed
 Repeat the original body and optional `Idempotency-Key` after uncertainty; the
 native owner reconciles the original processed results from the same connection.
 Disabling the route does not erase retained Bulk history or prior results.
+
+Select `HTTPManagedSCIMGroupAndUserDeleteBulk` instead to add acyclic User
+DELETE to the managed Group profile. Do not select either other Bulk profile
+at the same time. Reference installs the Organization directory successor
+history for the original request's membership effects. The same issued bearer,
+operation authorization and shared rate budget govern the route. OpenAPI
+describes the selected child methods; standard ServiceProviderConfig reports
+the effective Bulk limits. Other User writes and cycles involving Users stay
+disabled. An exact retry can continue after its own committed withdrawals
+without gaining a new authorization window.
 
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and

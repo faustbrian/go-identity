@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to managed Group and acyclic User DELETE Bulk through Reference.
+  Preserve exact-source membership withdrawal, original retry custody and
+  selected discovery limits, without replacing the existing Group-only mode.
+
 - Opt in to issued-bearer SCIM Group Bulk with native retry, shared protocol
   admission and truthful selected discovery limits. Keep User Bulk excluded.
 

@@ -7,6 +7,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 )
 
@@ -139,6 +140,12 @@ func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrat
 	if err != nil {
 		return nil, err
 	}
+	if f.httpManagedSCIMUsers != nil && f.httpManagedSCIMUsers.bulkUserDelete {
+		catalog, err = appendManagedSCIMBulkUserDeleteHistory(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
 	canonicalIndex := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == canonicalRequestHistory })
 	if canonicalIndex < 0 {
 		requests, err := canonicalRequestMigrationHistory(ctx, catalog[0].history)
@@ -190,4 +197,26 @@ func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrat
 	// Record only the native suffixes. Turning Bulk off must not make the
 	// still-selected projection or canonical request history look shortened.
 	return append(catalog, alias, bulk), nil
+}
+
+func appendManagedSCIMBulkUserDeleteHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	catalog, err := ensureDirectoryMembershipHistory(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	// Select the installed SSO-compatible suffixes before expanding their
+	// shared constraint. Later SSO enablement must not reapply an older check.
+	catalog, err = ensureDirectorySuccessorHistory(ctx, catalog, true)
+	if err != nil {
+		return nil, err
+	}
+	history := migrationHistory{namespace: "identity_org_managed_scim_bulk_successor", owners: map[migrations.Version]ModuleID{}}
+	err = appendEnterpriseMigration(ctx, &history, "organization/postgres", organizationpg.ManagedSCIMMembershipSuccessorMigrationSource{Version: 1}, migrationGuard{
+		version: 1, schema: "organization", constraints: []string{"command_effects.organization_directory_successor_scope"},
+		constraintValue: "identity.scim.user-delete",
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, history), nil
 }

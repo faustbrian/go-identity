@@ -89,7 +89,16 @@ func directorySyncSourceMigrationCatalog(ctx context.Context, catalog []migratio
 		}
 	}
 	if selected.mixed {
-		successor := migrationHistory{namespace: "identity_organization_directory_successor", owners: map[migrations.Version]ModuleID{}}
+		return ensureDirectorySuccessorHistory(ctx, catalog, selected.roles)
+	}
+	return catalog, nil
+}
+
+func ensureDirectorySuccessorHistory(ctx context.Context, catalog []migrationHistory, roles bool) ([]migrationHistory, error) {
+	const successorNamespace = "identity_organization_directory_successor"
+	const roleNamespace = "identity_organization_directory_role_successor"
+	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == successorNamespace }) {
+		successor := migrationHistory{namespace: successorNamespace, owners: map[migrations.Version]ModuleID{}}
 		err := appendEnterpriseMigration(ctx, &successor, "organization/postgres", organizationpg.DirectoryMembershipSuccessorMigrationSource{Version: 1},
 			migrationGuard{version: 1, schema: "organization", columns: []string{
 				"command_effects.directory_org_before", "command_effects.directory_org_after", "command_effects.directory_credential_version",
@@ -99,8 +108,8 @@ func directorySyncSourceMigrationCatalog(ctx context.Context, catalog []migratio
 		}
 		catalog = append(catalog, successor)
 	}
-	if selected.mixed && selected.roles {
-		roleSuccessor := migrationHistory{namespace: "identity_organization_directory_role_successor", owners: map[migrations.Version]ModuleID{}}
+	if roles && !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == roleNamespace }) {
+		roleSuccessor := migrationHistory{namespace: roleNamespace, owners: map[migrations.Version]ModuleID{}}
 		err := appendEnterpriseMigration(ctx, &roleSuccessor, "organization/postgres", organizationpg.DirectoryTeamRoleSuccessorMigrationSource{Version: 1},
 			migrationGuard{version: 1, schema: "organization", constraints: []string{"command_effects.organization_directory_successor_scope"}})
 		if err != nil {
