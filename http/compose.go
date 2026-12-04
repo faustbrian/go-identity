@@ -27,7 +27,7 @@ import (
 // and no Referer fallback.
 // Their handlers bind the original ordinary administrator session; other
 // administrative operations retain their canonical policy.
-// Organization create/update/member-add/member-update/member-remove/member-leave,
+// Organization create/update/active-set/member-add/member-update/member-remove/member-leave,
 // owner-transfer, archive/restore, team create/update/delete/member-add/member-remove
 // role create/update/delete and invitation send/accept/resend/cancel/reject/expire
 // additionally admit None only for explicitly selected strict bearer handlers

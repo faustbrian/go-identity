@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the explicitly selected bearer-only active-organization setter in
+  canonical route composition without changing the existing cookie policy.
+
 - Admit the selected native synchronizer profile for account unlink and reject
   trailers before the protected request can dispatch.
 
