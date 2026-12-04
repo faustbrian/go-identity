@@ -7,7 +7,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func accountUnlinkWire(cookie string, origin identityhttp.Origin) *identityhttp.WireOperation {
+func accountUnlinkWire(cookie string, origin identityhttp.Origin, revocation bool) *identityhttp.WireOperation {
 	object := func(required []string, properties map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
 	}
@@ -37,11 +37,19 @@ func accountUnlinkWire(cookie string, origin identityhttp.Origin) *identityhttp.
 		"localOutcome": map[string]any{"const": "unlinked"}, "providerOutcome": map[string]any{"const": "not_requested"},
 		"version": version(math.MaxUint64),
 	})
+	success := "Original committed local unlink, with no provider revocation."
+	description := "Unlink an owned social account using the original password verification locator. This selected profile supports local unlink only. After session invalidation, the same signed-in user can recover the original receipt using the original key and input; this cannot start a second mutation."
+	if revocation {
+		request["properties"].(map[string]any)["revokeProvider"] = map[string]any{"type": "boolean"}
+		receipt["properties"].(map[string]any)["providerOutcome"] = map[string]any{"enum": []string{"not_requested", "pending"}}
+		success = "Original committed local unlink; pending is not provider acknowledgement."
+		description = "Unlink an owned social account using the original password verification locator. An explicit provider revocation request schedules the original supported refresh grant after local commit. The same signed-in user can recover the original receipt using the original key and input; this never starts a second mutation."
+	}
 	unknown := object([]string{"error", "commandID"}, map[string]any{
 		"error": map[string]any{"const": "unknown"}, "commandID": text(22, 22),
 	})
 	responses := map[string]any{
-		"200": response("Original committed local unlink, with no provider revocation.", receipt),
+		"200": response(success, receipt),
 		"400": response("Invalid request or unsupported provider revocation.", failure("invalid_request")),
 		"403": response("The current cookie, synchronizer, or operation authority was denied.", failure("denied")),
 		"409": response("The original request or optimistic version conflicts.", failure("conflict")),
@@ -52,7 +60,7 @@ func accountUnlinkWire(cookie string, origin identityhttp.Origin) *identityhttp.
 	const schemeName = "AccountUnlinkSession"
 	definition, _ := json.Marshal(map[string]any{
 		"operationId": accountUnlinkOperation,
-		"description": "Unlink an owned social account using the original password verification locator. This selected profile supports local unlink only. After session invalidation, the same signed-in user can recover the original receipt using the original key and input; this cannot start a second mutation.",
+		"description": description,
 		"parameters":  []any{header("Origin", map[string]any{"const": origin}), header("X-CSRF-Token", text(43, 43)), header("Idempotency-Key", text(1, 256))},
 		"security":    []any{map[string]any{schemeName: []string{}}}, "responses": responses,
 		"requestBody": map[string]any{"required": true, "content": content(request)},

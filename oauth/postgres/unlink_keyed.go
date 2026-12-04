@@ -108,8 +108,22 @@ func (s *UnlinkService) authenticateKeyedUnlink(ctx context.Context, r KeyedUnli
 // key and recover its outcome, never execute unfinished work or renew expiry.
 // Dependencies are borrowed; calls are bounded and may overlap independently.
 func (s *UnlinkService) UnlinkKeyed(ctx context.Context, r KeyedUnlinkRequest) (out identity.AccountUnlinkResult, err error) {
+	return s.unlinkKeyed(ctx, r, false)
+}
+
+// UnlinkKeyedAndRevoke selects deferred provider revocation without changing
+// the local-only keyed entry point. The choice is bound to the exact key, and
+// a fresh successor session still can only recover the original local outcome.
+func (s *UnlinkService) UnlinkKeyedAndRevoke(ctx context.Context, r KeyedUnlinkRequest) (identity.AccountUnlinkResult, error) {
+	return s.unlinkKeyed(ctx, r, true)
+}
+
+func (s *UnlinkService) unlinkKeyed(ctx context.Context, r KeyedUnlinkRequest, revokeProvider bool) (out identity.AccountUnlinkResult, err error) {
 	if ctx == nil || s == nil || s.link == nil || s.link.config == nil || s.link.sessions == nil {
 		return out, identity.InvalidInputError{Field: "oauth_unlink_request"}
+	}
+	if revokeProvider && s.revocation == nil {
+		return out, identity.ForbiddenError{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.config.Query.MaximumDuration)
 	defer cancel()
@@ -117,7 +131,7 @@ func (s *UnlinkService) UnlinkKeyed(ctx context.Context, r KeyedUnlinkRequest) (
 	if err != nil {
 		return out, err
 	}
-	intent, err := s.keyedUnlinkIntent(r)
+	intent, err := s.keyedUnlinkIntent(r, revokeProvider)
 	if err != nil {
 		return out, err
 	}
@@ -126,7 +140,7 @@ func (s *UnlinkService) UnlinkKeyed(ctx context.Context, r KeyedUnlinkRequest) (
 		return out, identity.ForbiddenError{}
 	}
 	originalSession := currentBinding.SessionID == r.Primary.SessionID && currentBinding.Version == r.Primary.SessionVersion
-	phase := &rpUnlinkPhase{service: s.link, keyed: &keyedUnlinkPhase{service: s, request: r}}
+	phase := &rpUnlinkPhase{service: s.link, keyed: &keyedUnlinkPhase{service: s, request: r, revokeProvider: revokeProvider}}
 	uow, _, err := s.coordinator(phase)
 	if err != nil {
 		return out, err
@@ -172,13 +186,14 @@ func (s *UnlinkService) UnlinkKeyed(ctx context.Context, r KeyedUnlinkRequest) (
 		return out, identity.ConflictError{}
 	}
 	return s.unlink(ctx, UnlinkRequest{CommandID: key.Admission.CommandID, Change: input.Change, Session: r.Session, CSRF: r.CSRF,
-		Primary: r.Primary, ActorScope: r.ActorScope, FactorAuthorityVersion: input.FactorVersion, Network: input.Network}, input.CounterKeys)
+		Primary: r.Primary, ActorScope: r.ActorScope, FactorAuthorityVersion: input.FactorVersion, Network: input.Network}, input.CounterKeys, revokeProvider)
 }
 
 // The retained deadline is the original password owner's bound, never a new
 // lease minted by a key lookup or a successor's current authentication.
 type keyedUnlinkPhase struct {
-	service   *UnlinkService
-	request   KeyedUnlinkRequest
-	rejection error
+	service        *UnlinkService
+	request        KeyedUnlinkRequest
+	revokeProvider bool
+	rejection      error
 }

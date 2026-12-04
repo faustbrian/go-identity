@@ -51,7 +51,7 @@ func keyedUnlinkFixture(t *testing.T) (*UnlinkService, KeyedUnlinkRequest, kerne
 
 func TestKeyedUnlinkIntentRetainsOriginalOperationAcrossCurrentBrowsers(t *testing.T) {
 	s, request, _ := keyedUnlinkFixture(t)
-	original, err := s.keyedUnlinkIntent(request)
+	original, err := s.keyedUnlinkIntent(request, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestKeyedUnlinkIntentRetainsOriginalOperationAcrossCurrentBrowsers(t *testi
 	}
 	successor.Network = "192.0.2.2"
 	successor.ActorScope.Request.Environment.Time = request.ActorScope.Request.Environment.Time.Add(time.Minute)
-	retry, err := s.keyedUnlinkIntent(successor)
+	retry, err := s.keyedUnlinkIntent(successor, false)
 	want, _ := original.Fields()
 	got, _ := retry.Fields()
 	if err != nil || !sameRPFields(want, got) {
@@ -81,18 +81,30 @@ func TestKeyedUnlinkIntentRetainsOriginalOperationAcrossCurrentBrowsers(t *testi
 		"new password verification": nextPasswordVerification,
 	} {
 		t.Run(name, func(t *testing.T) {
-			intent, err := s.keyedUnlinkIntent(changed)
+			intent, err := s.keyedUnlinkIntent(changed, false)
 			fields, _ := intent.Fields()
 			if err != nil || sameRPFields(want, fields) {
 				t.Fatal("distinct operation did not have its own canonical intent", err)
 			}
 		})
 	}
+	s.revocation = &unlinkProviderRevocation{profile: [32]byte{1}}
+	remote, err := s.keyedUnlinkIntent(request, true)
+	fields, _ := remote.Fields()
+	if err != nil || sameRPFields(want, fields) {
+		t.Fatal("explicit remote revocation matched the local-only keyed intent", err)
+	}
+	s.revocation = &unlinkProviderRevocation{profile: [32]byte{2}}
+	changed, err := s.keyedUnlinkIntent(request, true)
+	newFields, _ := changed.Fields()
+	if err != nil || sameRPFields(fields, newFields) {
+		t.Fatal("a replacement profile matched the original deferred intent", err)
+	}
 }
 
 func TestKeyedUnlinkCustodyPreservesOriginalFencesAndDeadline(t *testing.T) {
 	s, request, key := keyedUnlinkFixture(t)
-	intent, err := s.keyedUnlinkIntent(request)
+	intent, err := s.keyedUnlinkIntent(request, false)
 	if err != nil {
 		t.Fatal(err)
 	}

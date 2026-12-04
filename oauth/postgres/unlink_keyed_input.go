@@ -38,19 +38,25 @@ func (keyedUnlinkInput) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.keyedUnlinkInput(redacted)"))
 }
 
-func (s *UnlinkService) keyedUnlinkIntent(r KeyedUnlinkRequest) (identity.RequestIntent, error) {
-	if r.validateScope(s.config.Query.PolicyVersion) != nil {
+func (s *UnlinkService) keyedUnlinkIntent(r KeyedUnlinkRequest, revokeProvider bool) (identity.RequestIntent, error) {
+	if r.validateScope(s.config.Query.PolicyVersion) != nil || revokeProvider && s.revocation == nil {
 		return identity.RequestIntent{}, identity.InvalidInputError{Field: "oauth_unlink_request"}
+	}
+	var selectedProfile []byte
+	if revokeProvider {
+		selectedProfile = s.revocation.profile[:]
 	}
 	// The transport locator resolves to this exact committed record. Bind all
 	// its metadata so changing the password record cannot assume the same key.
 	frame, err := json.Marshal(struct {
-		Tenant  identity.TenantID
-		User    identity.UserID
-		Account identity.AccountID
-		Version uint64
-		Proof   auth.ReauthenticationProof
-	}{r.TenantID, r.UserID, r.AccountID, r.ExpectedVersion, r.Primary})
+		Tenant            identity.TenantID
+		User              identity.UserID
+		Account           identity.AccountID
+		Version           uint64
+		Proof             auth.ReauthenticationProof
+		RevokeProvider    bool   `json:",omitempty"`
+		RevocationProfile []byte `json:",omitempty"`
+	}{r.TenantID, r.UserID, r.AccountID, r.ExpectedVersion, r.Primary, revokeProvider, selectedProfile})
 	if err != nil || len(frame) > 16<<10 {
 		clear(frame)
 		return identity.RequestIntent{}, identity.InvalidInputError{Field: "oauth_unlink_intent"}
@@ -157,12 +163,12 @@ func (p *keyedUnlinkPhase) prepare(ctx context.Context, k kernel.RequestKeyPrepa
 	if err != nil {
 		return nil, err
 	}
-	b := s.binding(k.Admission.CommandID, r.TenantID, r.UserID, r.AccountID, r.ActorScope, "")
+	b := s.bindUnlinkRevocationProfile(s.binding(k.Admission.CommandID, r.TenantID, r.UserID, r.AccountID, r.ActorScope, ""), p.revokeProvider)
 	change := identity.AccountUnlinkChange{TenantID: r.TenantID, UserID: r.UserID, AccountID: r.AccountID,
 		ExpectedUserVersion: state.Access.User.Version, ExpectedAccountVersion: r.ExpectedVersion,
 		ExpectedSocialLinkVersion: state.SocialLinkVersion, ExpectedCredentialVersion: state.CredentialVersion}
 	preparation := identity.AccountUnlinkPreparationCommand{Binding: b, Change: change, SessionID: r.Primary.SessionID,
-		SessionVersion: r.Primary.SessionVersion, Primary: r.Primary, FactorAuthorityVersion: factors.Version(), CSRFCommitment: csrf}
+		SessionVersion: r.Primary.SessionVersion, Primary: r.Primary, FactorAuthorityVersion: factors.Version(), CSRFCommitment: csrf, RevokeProvider: p.revokeProvider}
 	original, _, err := s.link.counters.PrepareAccountUnlinkPreparationCounters(preparation, r.Session,
 		risk.Subject{User: string(r.UserID), Session: r.Primary.SessionID, Network: r.Network}, r.Primary.Proof.IssuedAt.UTC())
 	if err != nil {
@@ -211,7 +217,7 @@ func (p *keyedUnlinkPhase) open(ctx context.Context, k kernel.RequestKeyPreparat
 		return keyedUnlinkInput{}, identity.ForbiddenError{}
 	}
 	r := p.request
-	want := p.service.binding(k.Admission.CommandID, r.TenantID, r.UserID, r.AccountID, r.ActorScope, "")
+	want := p.service.bindUnlinkRevocationProfile(p.service.binding(k.Admission.CommandID, r.TenantID, r.UserID, r.AccountID, r.ActorScope, ""), p.revokeProvider)
 	change := input.Change
 	if input.Schema != 1 || identity.CommandBinding(input.Binding) != want || change.TenantID != r.TenantID || change.UserID != r.UserID ||
 		change.AccountID != r.AccountID || change.ExpectedAccountVersion != r.ExpectedVersion || !keyedUnlinkVersion(change.ExpectedUserVersion) ||
@@ -225,7 +231,7 @@ func (p *keyedUnlinkPhase) open(ctx context.Context, k kernel.RequestKeyPreparat
 			return keyedUnlinkInput{}, identity.ForbiddenError{}
 		}
 	}
-	current, err := p.service.keyedUnlinkIntent(r)
+	current, err := p.service.keyedUnlinkIntent(r, p.revokeProvider)
 	if err != nil {
 		return keyedUnlinkInput{}, err
 	}

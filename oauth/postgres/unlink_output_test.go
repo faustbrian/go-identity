@@ -84,6 +84,7 @@ func TestRPUnlinkOutputRestoresOnlyTheOriginalLiveGrant(t *testing.T) {
 		"MFA generation":  func(s *identity.AccountUnlinkPreparationCommand) { s.FactorAuthorityVersion++ },
 		"account version": func(s *identity.AccountUnlinkPreparationCommand) { s.Change.ExpectedAccountVersion++ },
 		"network":         func(s *identity.AccountUnlinkPreparationCommand) { s.Counters.Network = "192.0.2.2" },
+		"provider choice": func(s *identity.AccountUnlinkPreparationCommand) { s.RevokeProvider = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := spec
@@ -102,6 +103,21 @@ func TestRPUnlinkOutputRestoresOnlyTheOriginalLiveGrant(t *testing.T) {
 	}
 	if _, _, err := s.restoreUnlinkOutput(t.Context(), original, 3, wire[:len(wire)-1]); err == nil {
 		t.Fatal("incomplete checkpoint restored retained grant")
+	}
+	remote := spec
+	remote.RevokeProvider = true
+	remoteOriginal := preparation(remote, bearer)
+	remoteWire, err := s.sealUnlinkOutput(t.Context(), remoteOriginal, 4, admitted, deadline)
+	if err != nil {
+		t.Fatal("explicit deferred revocation could not issue its distinct proof", err)
+	}
+	result, _, err := s.restoreUnlinkOutput(t.Context(), remoteOriginal, 4, remoteWire)
+	got, _, ok := result.AccountUnlinkCounterCommand()
+	if err != nil || !ok || !got.RevokeProvider || got.Proof.Payload().Caveats["revoke_provider"] != "true" {
+		t.Fatal("deferred provider choice was not carried through restored proof", err)
+	}
+	if _, _, err := s.restoreUnlinkOutput(t.Context(), original, 4, remoteWire); err == nil {
+		t.Fatal("deferred revocation proof could be restored as a local-only choice")
 	}
 	*clock = deadline.Truncate(time.Second)
 	if _, _, err := s.restoreUnlinkOutput(t.Context(), original, 3, wire); err == nil {

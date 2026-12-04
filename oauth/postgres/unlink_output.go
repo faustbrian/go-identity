@@ -28,7 +28,7 @@ const unlinkOutputLimit = 1 << 20
 
 func (s *LinkService) unlinkOutputAAD(original identity.Command, generation uint64) (envelope.Context, error) {
 	spec, bearer, ok := original.AccountUnlinkPreparationInput()
-	if s == nil || s.config == nil || !ok || spec.RevokeProvider || generation == 0 {
+	if s == nil || s.config == nil || !ok || generation == 0 {
 		return envelope.Context{}, identity.ForbiddenError{}
 	}
 	c := s.config()
@@ -50,9 +50,11 @@ func (s *LinkService) unlinkOutputAAD(original identity.Command, generation uint
 		CSRFCommitment          [32]byte
 		Counters                rpStoredLinkCounters
 		Primary                 auth.ReauthenticationProof
+		// Omit the local-only choice to preserve existing sealed checkpoints.
+		RevokeProvider bool `json:",omitempty"`
 	}{
 		c.Schema, c.ConfigurationID, generation, rpStoredBinding(spec.Binding), spec.Change, spec.SessionID, spec.SessionVersion,
-		spec.FactorAuthorityVersion, spec.CSRFCommitment, rpStoredLinkCounters(spec.Counters), spec.Primary,
+		spec.FactorAuthorityVersion, spec.CSRFCommitment, rpStoredLinkCounters(spec.Counters), spec.Primary, spec.RevokeProvider,
 	})
 	if err != nil {
 		return envelope.Context{}, identity.ForbiddenError{}
@@ -167,7 +169,7 @@ func (s *LinkService) restoreUnlinkOutput(ctx context.Context, original identity
 	}
 	base, err := identity.NewAccountUnlinkCommand(identity.AccountUnlinkCommand{
 		Binding: spec.Binding, Change: spec.Change, Proof: grants[0],
-		SessionID: spec.SessionID, SessionVersion: spec.SessionVersion,
+		SessionID: spec.SessionID, SessionVersion: spec.SessionVersion, RevokeProvider: spec.RevokeProvider,
 	})
 	if err != nil {
 		return fail(err)

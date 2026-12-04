@@ -52,10 +52,11 @@ func (r UnlinkRequest) MarshalText() ([]byte, error) { return r.MarshalJSON() }
 // owner. It starts no background processes, HTTP routes, migrations or
 // provider network requests. Each call uses an independent native phase.
 type UnlinkService struct {
-	link    *LinkService
-	primary *passwordpg.AccountUnlinkPrimarySource
-	config  identity.AccountUnlinkConfig
-	redact  identity.RedactFunc
+	link       *LinkService
+	primary    *passwordpg.AccountUnlinkPrimarySource
+	config     identity.AccountUnlinkConfig
+	redact     identity.RedactFunc
+	revocation *unlinkProviderRevocation
 }
 
 // NewUnlinkService selects local account and encrypted token erasure. Install
@@ -136,16 +137,26 @@ func (s *UnlinkService) coordinator(phase *rpUnlinkPhase) (*kernel.AccountUnlink
 // generation must still be known-empty. The source password proof is consumed
 // only in that same commit. It neither remotely revokes nor returns tokens.
 func (s *UnlinkService) Unlink(ctx context.Context, r UnlinkRequest) (out identity.AccountUnlinkResult, err error) {
-	return s.unlink(ctx, r, nil)
+	return s.unlink(ctx, r, nil, false)
 }
 
-func (s *UnlinkService) unlink(ctx context.Context, r UnlinkRequest, retainedKeys []uint32) (out identity.AccountUnlinkResult, err error) {
+// UnlinkAndRevoke uses the same local transaction and additionally schedules an
+// exact original configured provider grant after local commit. Pending in the
+// returned result acknowledges local custody, not remote revocation.
+func (s *UnlinkService) UnlinkAndRevoke(ctx context.Context, r UnlinkRequest) (identity.AccountUnlinkResult, error) {
+	return s.unlink(ctx, r, nil, true)
+}
+
+func (s *UnlinkService) unlink(ctx context.Context, r UnlinkRequest, retainedKeys []uint32, revokeProvider bool) (out identity.AccountUnlinkResult, err error) {
 	if s == nil || s.link == nil || ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_unlink_request"}
 	}
+	if revokeProvider && s.revocation == nil {
+		return out, identity.ForbiddenError{}
+	}
 	ctx, stop := context.WithTimeout(ctx, s.config.Query.MaximumDuration)
 	defer stop()
-	b := s.binding(r.CommandID, r.Change.TenantID, r.Change.UserID, r.Change.AccountID, r.ActorScope, r.CorrelationID)
+	b := s.bindUnlinkRevocationProfile(s.binding(r.CommandID, r.Change.TenantID, r.Change.UserID, r.Change.AccountID, r.ActorScope, r.CorrelationID), revokeProvider)
 	if b.ActorKind != authorization.SubjectUser || b.UserID == "" || string(b.ActorID) != string(b.UserID) {
 		return out, identity.ForbiddenError{}
 	}
@@ -166,7 +177,7 @@ func (s *UnlinkService) unlink(ctx context.Context, r UnlinkRequest, retainedKey
 		versions, found = retainedKeys, true
 	}
 	input := identity.AccountUnlinkPreparationCommand{Binding: b, Change: r.Change, SessionID: r.Primary.SessionID,
-		SessionVersion: r.Primary.SessionVersion, Primary: r.Primary, FactorAuthorityVersion: r.FactorAuthorityVersion}
+		SessionVersion: r.Primary.SessionVersion, Primary: r.Primary, FactorAuthorityVersion: r.FactorAuthorityVersion, RevokeProvider: revokeProvider}
 	if r.CSRF != (session.CSRFToken{}) {
 		// Keep the cookie synchronizer bound to exact request replay. This
 		// digest cannot replace the primary owner's actual session-bound check.
@@ -192,7 +203,7 @@ func (s *UnlinkService) unlink(ctx context.Context, r UnlinkRequest, retainedKey
 		return out, err
 	}
 	primary, admissionErr := s.primary.Prepare(ctx, original, r.ActorScope, r.CSRF)
-	phase := &rpUnlinkPhase{service: link, original: original, primary: primary, admissionErr: admissionErr}
+	phase := &rpUnlinkPhase{service: link, original: original, primary: primary, admissionErr: admissionErr, revocation: s.revocation}
 	if phase.admissionErr == nil {
 		phase.password, phase.admissionErr = primary.RemainingPassword(ctx)
 	}

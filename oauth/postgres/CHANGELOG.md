@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Optionally detach the exact encrypted grant with local unlink, then consume
+  its committed lifecycle event to attempt provider refresh-token revocation
+  once. Acknowledgement, refusal and uncertainty clear detached custody and
+  never restore local access.
+
 - Add keyed browser account unlink to the existing native local mutation.
   Retain original admission and versions; a freshly authenticated same user
   can recover an existing outcome but cannot execute another session's work.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A separately selected revocation owner lets an unlink request explicitly
+  schedule provider revocation. The original response reports pending, not
+  provider acknowledgement. The local-only profile is unchanged.
+
 - Opt in to local social-account unlink over HTTPS with the current cookie,
   session synchronizer, exact request key, and stored password proof locator.
   The selected profile does not call the remote provider.

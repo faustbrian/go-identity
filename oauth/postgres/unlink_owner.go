@@ -16,6 +16,7 @@ import (
 // admission time with another request. Only the coordinator owns SQL Work.
 type rpUnlinkPhase struct {
 	service      *LinkService
+	revocation   *unlinkProviderRevocation
 	original     identity.Command
 	primary      passwordpg.AccountUnlinkPrimaryAdmission
 	password     identity.CredentialRef
@@ -26,6 +27,11 @@ type rpUnlinkPhase struct {
 }
 
 var _ kernel.AccountUnlinkPreparationContributor = (*rpUnlinkPhase)(nil)
+var _ kernel.AccountUnlinkRevocationContributor = (*rpUnlinkPhase)(nil)
+
+func (p *rpUnlinkPhase) SupportsAccountUnlinkRevocation() bool {
+	return p != nil && p.revocation != nil
+}
 
 func (*rpUnlinkPhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.account-unlink", Version: 1}
@@ -97,7 +103,7 @@ func (p *rpUnlinkPhase) ValidateAccountUnlink(command identity.Command, plan ker
 	actual, counters, ok := command.AccountUnlinkCounterCommand()
 	want, _, valid := p.original.AccountUnlinkPreparationInput()
 	if !ok || !valid || actual.Binding != want.Binding || actual.Change != want.Change || actual.SessionID != want.SessionID ||
-		actual.SessionVersion != want.SessionVersion || actual.RevokeProvider || !reflect.DeepEqual(counters, want.Counters) ||
+		actual.SessionVersion != want.SessionVersion || actual.RevokeProvider != want.RevokeProvider || !reflect.DeepEqual(counters, want.Counters) ||
 		plan.Capability == nil || plan.Capability.ProofFingerprint != actual.Proof.EnvelopeDigest() {
 		return identity.ForbiddenError{}
 	}
@@ -157,6 +163,16 @@ func (p *rpUnlinkPhase) PersistAccountUnlink(ctx context.Context, w kernel.Accou
 	if err := p.primary.Consume(ctx, w, p); err != nil {
 		return err
 	}
+	spec, err := w.PersistenceIntent(p)
+	if err != nil {
+		return err
+	}
+	if spec.RevokeProvider {
+		if !p.SupportsAccountUnlinkRevocation() {
+			return identity.ForbiddenError{}
+		}
+		return stageUnlinkRevocation(ctx, w, p, p.service.config().Schema, p.revocation.profiles)
+	}
 	return eraseAccountUnlinkVault(ctx, w, p, p.service.config().Schema)
 }
 
@@ -174,6 +190,9 @@ func (p *rpUnlinkPhase) FinalizeAccountUnlink(ctx context.Context, w kernel.Acco
 	}
 	if exists {
 		return identity.ConflictError{}
+	}
+	if spec.RevokeProvider {
+		return verifyStagedUnlinkRevocation(ctx, w, p, p.service.config().Schema)
 	}
 	return nil
 }

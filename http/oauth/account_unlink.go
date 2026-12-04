@@ -50,12 +50,14 @@ type AccountUnlinkService interface {
 	UnlinkAccount(context.Context, AccountUnlinkInput) (identity.AccountUnlinkResult, error)
 }
 
-// AccountUnlinkConfig explicitly selects the local-only cookie transport. The
-// borrowed session, proof and unlink services must share primary authority.
-// Only the selected deployment origin and its existing synchronizer keys apply.
+// AccountUnlinkConfig explicitly selects the cookie transport. If Revocation
+// is nil, only local removal is available. The optional Revocation owner must
+// share the exact primary, authentication, and request-key authority with Service.
+// Only the deployment origin and its existing synchronizer keys apply.
 type AccountUnlinkConfig struct {
 	Network         identityhttp.NetworkConfig
 	Service         AccountUnlinkService
+	Revocation      AccountUnlinkService
 	Sessions        *session.SessionService
 	Proofs          auth.ReauthenticationSource
 	Rate            *identityhttp.KeyedSecretRateLimiter
@@ -79,12 +81,14 @@ type accountUnlinkState struct {
 	request AccountUnlinkInput
 	proofID auth.ProofID
 	session session.GetResult
+	revoke  bool
 }
 
 // NewAccountUnlinkFeature selects POST /v1/account/unlink and its wire contract.
 // It adds no route until composed under the existing identity feature owner.
 func NewAccountUnlinkFeature(c AccountUnlinkConfig) (identityhttp.Feature, error) {
-	if !c.Sessions.Configured() || !c.Rate.Configured() || missing(c.Service) || missing(c.Proofs) || c.PolicyRevision == 0 || c.Now == nil || len(c.CSRFKeys) == 0 || len(c.CSRFKeys) > 4 {
+	if !c.Sessions.Configured() || !c.Rate.Configured() || missing(c.Service) || c.Revocation != nil && missing(c.Revocation) ||
+		missing(c.Proofs) || c.PolicyRevision == 0 || c.Now == nil || len(c.CSRFKeys) == 0 || len(c.CSRFKeys) > 4 {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	c.CSRFKeys = slices.Clone(c.CSRFKeys)
@@ -135,7 +139,7 @@ func NewAccountUnlinkFeature(c AccountUnlinkConfig) (identityhttp.Feature, error
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = accountUnlinkWire(cookie.Name, c.Origin)
+	op.Wire = accountUnlinkWire(cookie.Name, c.Origin, c.Revocation != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -166,7 +170,17 @@ func (c AccountUnlinkConfig) decodeAccountUnlink(r *http.Request, network *ident
 		return s, identity.ForbiddenError{}
 	}
 	body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-	if err != nil || len(body) != 4 || len(r.Trailer) != 0 || string(body["revokeProvider"]) != "false" {
+	if err != nil || len(body) != 4 || len(r.Trailer) != 0 {
+		return s, identityhttp.ErrInvalidInput
+	}
+	switch string(body["revokeProvider"]) {
+	case "false":
+	case "true":
+		if c.Revocation == nil {
+			return s, identityhttp.ErrInvalidInput
+		}
+		s.revoke = true
+	default:
 		return s, identityhttp.ErrInvalidInput
 	}
 	var account, proof string
@@ -276,12 +290,16 @@ func (c AccountUnlinkConfig) serveAccountUnlink(w http.ResponseWriter, r *http.R
 		return
 	}
 	s.request.Primary = p
-	result, err := c.Service.UnlinkAccount(r.Context(), s.request)
+	service, expected, provider := c.Service, identity.ProviderRevocationNotRequested, "not_requested"
+	if s.revoke {
+		service, expected, provider = c.Revocation, identity.ProviderRevocationPending, "pending"
+	}
+	result, err := service.UnlinkAccount(r.Context(), s.request)
 	if err := providerRefreshOutcomeError(err, r.Context().Err(), s.session.ValidateAt(c.Now()) == nil); err != nil {
 		rejectAccountUnlink(w, r, err)
 		return
 	}
-	if result.CommitOutcome != identity.CommitOutcomeCommitted || result.Version == 0 || result.ProviderOutcome != identity.ProviderRevocationNotRequested {
+	if result.CommitOutcome != identity.CommitOutcomeCommitted || result.Version == 0 || result.ProviderOutcome != expected {
 		rejectAccountUnlink(w, r, identityhttp.ErrUnavailable)
 		return
 	}
@@ -289,7 +307,7 @@ func (c AccountUnlinkConfig) serveAccountUnlink(w http.ResponseWriter, r *http.R
 		LocalOutcome    string `json:"localOutcome"`
 		ProviderOutcome string `json:"providerOutcome"`
 		Version         uint64 `json:"version"`
-	}{"unlinked", "not_requested", result.Version})
+	}{"unlinked", provider, result.Version})
 }
 
 func rejectAccountUnlink(w http.ResponseWriter, r *http.Request, err error) {
