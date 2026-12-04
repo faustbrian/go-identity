@@ -1707,6 +1707,16 @@ and its current verification status when present. ID tokens and `openid`-only
 grants omit the email claims. This selection adds neither pairwise subjects
 nor logout. See the [email HTTPS journey](oauth_confidential_oidc_email_integration_test.go).
 
+For default-subject managed Basic clients with display names, explicitly use
+`ComposeStoresWithOAuthConfidentialOIDCProfile`. Set the exact `openid profile`
+catalog and managed scope ceiling. Pass the installed native identity schema
+and its version through `oauthpostgres.ProfileUserInfoConfig`, and apply the
+same Reference issuer migration history. Select `HTTPOAuthConfidentialOIDC`
+to mount the issuer. A consented bearer reads the current display name if one
+exists. ID tokens and narrower `openid` grants omit it. The selected issuer
+does not enable logout, pairwise subjects, or other claims. See the
+[display-name HTTPS journey](oauth_confidential_oidc_profile_data_integration_test.go).
+
 To additionally advertise and mount RP-initiated logout, use
 `ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
 standard email/password sign-in enabled. Configure distinct Lax session and

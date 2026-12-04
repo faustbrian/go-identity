@@ -22,6 +22,7 @@ import (
 	riskpostgres "github.com/faustbrian/go-identity/risk/postgres"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
+	oauthserverpg "github.com/faustbrian/go-oauth-server/postgres"
 	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
@@ -497,6 +498,7 @@ type referenceWorkflowProfiles struct {
 	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise       *oidc.SubjectPolicyConfig
 	oidcEmail          bool
+	oidcProfile        *oauthserverpg.ProfileUserInfoConfig
 	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 

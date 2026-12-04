@@ -221,6 +221,11 @@ func registrationScreening(t *testing.T, policy risk.Policy, selected ...string)
 
 func configureReferenceRegistration(t *testing.T, c *reference.StoreConfiguration, origin string, selected ...authorization.Service) *atomic.Int32 {
 	t.Helper()
+	return configureReferenceRegistrationWithField(t, c, origin, "name", selected...)
+}
+
+func configureReferenceRegistrationWithField(t *testing.T, c *reference.StoreConfiguration, origin, field string, selected ...authorization.Service) *atomic.Int32 {
+	t.Helper()
 	query := kernel.CommandQueryPolicy{Authorization: referenceRegistrationPolicy{}, Clock: clock.System{}, PolicyVersion: 9}
 	if len(selected) > 1 {
 		t.Fatal("ambiguous application authorization policy")
@@ -234,7 +239,7 @@ func configureReferenceRegistration(t *testing.T, c *reference.StoreConfiguratio
 	n := c.PasswordReset.Native
 	coordinator := n.Coordinator
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
-	schema := identity.AttributeSchema{ID: "reference-signup-fields", Version: 1, Fields: []identity.FieldPolicy{{Name: "name", Kind: identity.AttributeString, Cardinality: identity.CardinalityScalar, Normalization: identity.NormalizeNone, InputPermission: identity.FieldWrite, OutputPermission: identity.FieldRead, WriteAuthorization: identity.FieldWriteSystem, Sensitivity: identity.SensitivityPersonal, MigrationVersion: 1, Default: identity.AttributeValue{Kind: identity.AttributeString, Scalar: identity.AttributeScalar{Kind: identity.AttributeString, String: "registered"}}}}}
+	schema := identity.AttributeSchema{ID: "reference-signup-fields", Version: 1, Fields: []identity.FieldPolicy{{Name: field, Kind: identity.AttributeString, Cardinality: identity.CardinalityScalar, Normalization: identity.NormalizeNone, InputPermission: identity.FieldWrite, OutputPermission: identity.FieldRead, WriteAuthorization: identity.FieldWriteSystem, Sensitivity: identity.SensitivityPersonal, MigrationVersion: 1, Default: identity.AttributeValue{Kind: identity.AttributeString, Scalar: identity.AttributeScalar{Kind: identity.AttributeString, String: "registered"}}}}}
 	fields, err := identity.NewAttributeProcessor(schema, query.Authorization, func(ctx context.Context, _ identity.NormalizationPolicy, value identity.AttributeScalar) (identity.AttributeScalar, error) {
 		return value, ctx.Err()
 	}, identity.AttributeProcessorConfig{Clock: clock.System{}, MaximumDuration: time.Second, PolicyVersion: 9, ValidateCanonicalUserID: func(ctx context.Context, user identity.UserID) error {
@@ -334,6 +339,7 @@ type signupGraphExtensions struct {
 	oauthProxyMaintenance          bool
 
 	oauthConfidentialOIDCPairwise bool
+	oauthConfidentialOIDCProfile  bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -742,9 +748,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail
+	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile
 	if issuerOIDCSelected {
-		oidcManager = &referenceConfidentialOIDCPolicy{}
+		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile}
 		selectedAuthorization = oidcManager
 	}
 	if extensions.oauthSessionAccess {
@@ -865,7 +871,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		impersonationTypedDisclosure = &referenceImpersonationTypedDisclosure{}
 		selectedAuthorization = impersonationTypedPolicy
 	}
-	calls := configureReferenceRegistration(t, &c, origin, selectedAuthorization)
+	field := "name"
+	if extensions.oauthConfidentialOIDCProfile {
+		field = "display_tag" // The native profile reserves the canonical name field.
+	}
+	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var socialIssuer *referenceSocialOIDCIssuer
 	var refreshFixture *referenceProviderRefreshFixture
 	if extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
@@ -1080,6 +1090,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceConfidentialOIDC(t, &c, origin)
 		if extensions.oauthConfidentialOIDCEmail {
 			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.OAuthConfidentialOIDC.Protocol.OIDCScopes = scopes
+			c.OAuthConfidentialOIDC.Protocol.ManagedClients.ConfidentialOIDCScopes = scopes.Scopes()
+		}
+		if extensions.oauthConfidentialOIDCProfile {
+			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "profile"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2053,6 +2071,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
 	} else if extensions.oauthConfidentialOIDCEmail {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCEmail(c, deps)
+	} else if extensions.oauthConfidentialOIDCProfile {
+		stores, err = composeReferenceConfidentialOIDCProfile(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
 	} else if extensions.resetCaptcha != nil {
@@ -2334,6 +2354,8 @@ END $$`); err != nil {
 			}
 		} else if extensions.oauthConfidentialOIDCEmail {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthConfidentialOIDCEmail
+		} else if extensions.oauthConfidentialOIDCProfile {
+			composeNativeIssuer = composeReferenceConfidentialOIDCProfile
 		}
 		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs, composeNativeIssuer)
 	}
@@ -4174,6 +4196,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			oidcManager.manager.Store(&manager)
 			if extensions.oauthConfidentialOIDCEmail {
 				proveReferenceConfidentialOIDCEmailHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
+			if extensions.oauthConfidentialOIDCProfile {
+				proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+					Label: "profile", Redirect: referenceOIDCRedirect, InitializeSigning: true,
+					SetDisplayName: func(name string) {
+						updateReferenceOIDCDisplayName(t, ctx, c, deps, features, otpTenant, user, cookies, name)
+					},
+				})
 				return
 			}
 			if extensions.oauthConfidentialOIDCPairwise {

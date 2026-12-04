@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the opt-in default-subject managed Basic profile issuer. Consented
+  bearer UserInfo reads the current native display name; ID tokens and narrower
+  `openid` grants omit it. The installed issuer history is unchanged.
+
 - Compose the opt-in default-subject managed Basic email issuer. Keep email
   out of ID tokens and narrowed `openid` grants; serve consented email and
   native verification status only through bearer UserInfo.
