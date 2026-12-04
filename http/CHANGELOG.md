@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize the original stored synchronizer for own OAuth consent narrowing.
+  Use the shared secret IP budget and original-key subject admission separately.
+
 - Record the original-session synchronizer and separate shared secret IP and
   subject admission for the repeatable OAuth consent-withdrawal route. This
   adds no route and does not create an application idempotency key.

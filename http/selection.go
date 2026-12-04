@@ -449,9 +449,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
-		// Own-consent withdrawal checks the original stored synchronizer in
+		// Own-consent mutations check the original stored synchronizer in
 		// native mutation work, without an independently aged transport token.
-		if r.OperationID == "identity.oauth-server.consent-delete" &&
+		if (r.OperationID == "identity.oauth-server.consent-delete" || r.OperationID == "identity.oauth-server.consent-update") &&
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
