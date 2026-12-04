@@ -4,7 +4,9 @@
 
 - Register OIDC logout form arrival and the separate issuer-origin
   confirmation route. Existing GET may select destination-bound arrival;
-  registering these records alone does not enable logout.
+  the form arrival may document its successful 303 without a fictitious
+  2xx response. Explicit destination-only form navigation grants no CORS
+  access and applies to arrival only. These records do not enable logout.
 
 - Recognize the explicit issuer-bound OAuth authorization navigation and
   original-session synchronizer on continuation. No route is enabled by

@@ -97,6 +97,31 @@ func TestDocumentedSAMLRedirectAdviceIsNarrow(t *testing.T) {
 	}
 }
 
+func TestDocumentedOIDCLogoutFormArrivalUses303(t *testing.T) {
+	const owner = "oauth-server/oidc"
+	const operation = "identity.oauth-server.end-session-form"
+	for _, status := range []string{"303", "302"} {
+		t.Run(status, func(t *testing.T) {
+			op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+				Owner: owner, OperationID: operation, Handler: http.NotFoundHandler(),
+				CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFBoundOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
+				MaximumSerializedBytes: 8192,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op.Wire = &identityhttp.WireOperation{Definition: []byte(`{"operationId":"` + operation + `","responses":{"` + status + `":{"description":"Navigate to issuer confirmation","headers":{"Location":{"schema":{"type":"string"}}}}}}`)}
+			_, document, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Logout", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature(t, owner, nil, op)}})
+			if status == "303" && (err != nil || !bytes.Contains(document.JSON(), []byte(`"/oauth2/end-session":{"post":`))) {
+				t.Fatal("form arrival could not document its actual 303 response", err)
+			}
+			if status != "303" && err == nil {
+				t.Fatal("form arrival accepted a redirect other than 303")
+			}
+		})
+	}
+}
+
 func TestDocumentedSelectionExportsRealProbeWire(t *testing.T) {
 	checks := 0
 	f, err := identityhttp.NewProbeFeature(identityhttp.ProbeConfig{State: func() identityhttp.ServerState { return identityhttp.ServerRunning }, Timeout: time.Second, Readiness: identityhttp.ReadinessProvider{Check: func(context.Context) (identityhttp.ReadinessSnapshot, error) {

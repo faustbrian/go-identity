@@ -44,6 +44,12 @@ const (
 	// preflight; the callback must authenticate the original browser binding and
 	// Google's double-submit proof. Sender Origin is never that authority.
 	CORSOneTapRedirectNavigation
+	// CORSOIDCLogoutPostNavigation forwards RP-Initiated Logout form arrivals
+	// only to the exact tenant HTTPS destination. It grants no script access or
+	// preflight. Arrival only navigates to local confirmation; the separate
+	// confirmation handler owns exact Origin, original session and CSRF proof.
+	// Neither a sender Origin nor its absence grants logout authority.
+	CORSOIDCLogoutPostNavigation
 )
 
 // CORSRoutePolicy binds one exact method/path to copied CORS policy. Methods
@@ -60,6 +66,8 @@ const (
 // ordering on a concrete POST SLO path, but only the IdP is a permitted sender.
 // One Tap redirect requires one exact tenant destination Origin, not a sender
 // list. It applies only to the canonical One Tap POST callback form.
+// OIDC logout has the same destination-only form profile, only on the canonical
+// POST /oauth2/end-session arrival, never the confirmation endpoint.
 // All navigation modes require empty header/exposure and MaxAge settings.
 type CORSRoutePolicy struct {
 	Method, Path   string
@@ -84,7 +92,7 @@ type corsRoute struct {
 	headers           map[string]struct{}
 	bearer            bool
 	navigation        bool
-	oneTapRedirect    bool
+	destinationForm   bool
 	destinationOrigin Origin
 	wrap              func(http.Handler) http.Handler
 }
@@ -121,7 +129,7 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 	}
 	h := &corsHandler{network: config.Network, next: next, routes: make(map[string]corsRoute, len(config.Routes))}
 	for _, policy := range config.Routes {
-		if !corsMethod(policy.Method) || !validPath(policy.Path) || policy.Credentials < CORSNoCredentials || policy.Credentials > CORSOneTapRedirectNavigation || policy.MaxAge < 0 || policy.MaxAge > 24*time.Hour || policy.MaxAge%time.Second != 0 {
+		if !corsMethod(policy.Method) || !validPath(policy.Path) || policy.Credentials < CORSNoCredentials || policy.Credentials > CORSOIDCLogoutPostNavigation || policy.MaxAge < 0 || policy.MaxAge > 24*time.Hour || policy.MaxAge%time.Second != 0 {
 			return nil, ErrInvalidInput
 		}
 		key := policy.Method + " " + policy.Path
@@ -129,7 +137,8 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 			return nil, ErrInvalidInput
 		}
 		route := corsRoute{bearer: policy.Credentials == CORSBearerCredentials,
-			navigation: isNavigationProfile(policy.Credentials), oneTapRedirect: policy.Credentials == CORSOneTapRedirectNavigation}
+			navigation:      isNavigationProfile(policy.Credentials),
+			destinationForm: policy.Credentials == CORSOneTapRedirectNavigation || policy.Credentials == CORSOIDCLogoutPostNavigation}
 		if route.navigation {
 			validPathAndOrigins := validSAMLACSPath(policy.Path) && len(policy.Origins) == 1
 			switch policy.Credentials {
@@ -139,6 +148,8 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 				validPathAndOrigins = validSAMLProviderEndpoint(policy.Path, "/slo") && len(policy.Origins) == 2
 			case CORSOneTapRedirectNavigation:
 				validPathAndOrigins = policy.Path == oneTapRedirectCallbackPath && len(policy.Origins) == 1
+			case CORSOIDCLogoutPostNavigation:
+				validPathAndOrigins = policy.Path == oidcLogoutFormPath && len(policy.Origins) == 1
 			}
 			if policy.Method != http.MethodPost || !validPathAndOrigins || len(policy.AllowedHeaders) != 0 || len(policy.ExposedHeaders) != 0 || policy.MaxAge != 0 {
 				return nil, ErrInvalidInput
@@ -163,7 +174,7 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 			if policy.Credentials == CORSSAMLLogoutPostNavigation {
 				delete(route.origins, route.destinationOrigin)
 			}
-			if route.oneTapRedirect {
+			if route.destinationForm {
 				route.origins = nil // The configured origin is a destination only.
 			}
 			h.routes[key] = route
@@ -250,7 +261,7 @@ func (h *corsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		selectedMethod = method
 	}
 	route, selected := h.routes[selectedMethod+" "+r.URL.Path]
-	if originPresent && !(route.oneTapRedirect && origin == "null") {
+	if originPresent && !(route.destinationForm && origin == "null") {
 		canonical, ok := (&OriginGuard{network: h.network}).canonicalOrigin(origin)
 		if !ok || string(canonical) != origin {
 			deny(http.StatusForbidden)
@@ -258,7 +269,7 @@ func (h *corsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, allowed := route.origins[Origin(origin)]
-	if route.oneTapRedirect {
+	if route.destinationForm {
 		if preflight || facts.Realm() != RealmTenant || facts.Origin() != string(route.destinationOrigin) ||
 			r.URL.RawQuery != "" || r.URL.ForceQuery || !media(r.Header, "application/x-www-form-urlencoded") {
 			deny(http.StatusForbidden)
@@ -313,7 +324,7 @@ func (h *corsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func isNavigationProfile(mode CORSCredentialMode) bool {
-	return mode == CORSSAMLPostNavigation || mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation
+	return mode == CORSSAMLPostNavigation || mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation || mode == CORSOIDCLogoutPostNavigation
 }
 
 func requestHeaders(r *http.Request) http.Header {

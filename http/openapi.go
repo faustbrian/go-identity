@@ -228,6 +228,9 @@ func protocolRedirectResponsesLocation(op OperationDescriptor) string {
 	switch {
 	case op.Record.OperationID == "identity.sso.saml-acs" && op.Route.Method == http.MethodPost && op.Route.Path == "/saml2/{provider_id}/acs":
 		return "/paths/~1saml2~1{provider_id}~1acs/post/responses"
+	case op.Record.OperationID == "identity.oauth-server.end-session-form" && op.Route.Method == http.MethodPost && op.Route.Path == "/oauth2/end-session":
+		// Form arrival succeeds only by navigating to the local confirmation.
+		return "/paths/~1oauth2~1end-session/post/responses"
 	case op.Route.Method != http.MethodGet:
 		return ""
 	case op.Record.OperationID == "identity.sso.saml-start" && op.Route.Path == "/saml2/{provider_id}/login":
