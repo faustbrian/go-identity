@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Record the original-session synchronizer and separate shared secret IP and
+  subject admission for the repeatable OAuth consent-withdrawal route. This
+  adds no route and does not create an application idempotency key.
+
 - Register opt-in private session-token proof preparation with the original
   stored-session synchronizer and keyed secret quota. The closed empty body
   selects no client, audience or scopes; only fresh committed delivery emits

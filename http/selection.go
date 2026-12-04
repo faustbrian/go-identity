@@ -449,6 +449,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
+		// Own-consent withdrawal checks the original stored synchronizer in
+		// native mutation work, without an independently aged transport token.
+		if r.OperationID == "identity.oauth-server.consent-delete" &&
+			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		// Native API-key management requires original keyed custody even for
 		// rotation/revocation. This explicit bearer profile cannot describe a
 		// cookie handler or inherit the older draft's non-keyed labels.
