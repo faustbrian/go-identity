@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the administrative anonymization command and exact pending-cascade
+  receipt. Neither structural validation nor a pending receipt enables
+  anonymization or reports completed cleanup.
+
 - Add a typed audit investigation identifier that preserves opaque identity
   and conveys no authorization.
 

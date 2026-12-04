@@ -116,6 +116,7 @@ type Command struct {
 	privacyProof           *capability.Proof
 	directoryUserImport    *DirectoryUserImportCommand
 	globalAuthorityAdvance *GlobalAuthorityAdvanceCommandSpec
+	userAnonymize          *UserAnonymizeCommandSpec
 }
 
 // NewUserCreationCommand validates and snapshots a creation's structural input.
@@ -211,6 +212,9 @@ type CommandResult struct {
 	// GlobalAuthorityAdvance is the exact deployment epoch and pending cascade
 	// admission. It never authenticates a caller or acknowledges cleanup.
 	GlobalAuthorityAdvance *GlobalAuthorityAdvanceReceipt `json:",omitempty"`
+	// UserAnonymize is present only on committed administrative admission.
+	// The pending receipt does not acknowledge cleanup or grant authority.
+	UserAnonymize *UserAnonymizeReceipt `json:",omitempty"`
 }
 
 // Validate checks the closed receipt shape, immutable operation binding,
@@ -245,6 +249,9 @@ type RecoveryQuery struct {
 }
 
 func validCommandBinding(b CommandBinding) bool {
+	if b.OperationID == UserAnonymizeOperation {
+		return validUserAnonymizeBinding(b)
+	}
 	if b.OperationID == GlobalAuthorityAdvanceOperation {
 		return validGlobalAuthorityAdvanceBinding(b)
 	}
@@ -274,6 +281,9 @@ func cloneUpdates(updates []AttributeUpdate) []AttributeUpdate {
 }
 
 func (r CommandResult) valid() bool {
+	if r.UserAnonymize != nil || r.Binding.OperationID == UserAnonymizeOperation {
+		return validUserAnonymizeResult(r)
+	}
 	if r.GlobalAuthorityAdvance != nil || r.Binding.OperationID == GlobalAuthorityAdvanceOperation {
 		return validGlobalAuthorityAdvanceResult(r)
 	}
