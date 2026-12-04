@@ -1,5 +1,28 @@
 # Session HTTP integration
 
+## Privacy archive holds
+
+Select `NewPrivacyArchiveHoldPlaceOperation` and
+`NewPrivacyArchiveHoldReleaseOperation` independently under `identity/reference`.
+They expose `POST /v1/privacy-export/hold-place` and
+`POST /v1/privacy-export/hold-release`. Both require the mapped tenant's exact
+trusted HTTPS Origin, the original ordinary `__Host-` session cookie, its
+current stored-session `X-CSRF-Token` and one opaque `Idempotency-Key`.
+
+Send only `userID`, `expectedVersion` and `reason` as JSON. The version is an
+exact positive base-10 integer with room for one increment; reason codes are
+native-allowlisted. Native current authentication and administrator and subject
+authority precede the shared audited administrator quota. The subject in JSON
+never selects the authenticated actor, and caller credentials cannot replace
+the original cookie.
+
+Success returns only the original committed `commandID`, `holdVersion` and
+`auditID`, including on a same-key retry. This is not a current hold-state
+read, an erasure result or permission to revive a previously denied download.
+Keep the original cookie, synchronizer, exact proposal and request key across
+an uncertain outcome; the transport does not retry automatically. Neither
+operation changes cookies, and neither route exists unless selected.
+
 ## Browser account enrollment
 
 `NewAccountSetEnrollmentOperation` selects `POST /v1/session/container/enroll`

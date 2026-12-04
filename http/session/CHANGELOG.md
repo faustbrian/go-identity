@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer independently selected HTTPS archive hold placement and release with
+  original-cookie CSRF, an exact request key and shared administrator quota.
+  Return only the original committed command, hold version and audit receipt.
+
 - Offer the opt-in HTTPS Audit Export with original-cookie CSRF, an exact retry
   key and shared administrator quota. Return bounded JSON Lines or CSV with
   the original protected audit ID, exact content digest and optional cursor.
