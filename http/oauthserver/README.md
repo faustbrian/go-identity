@@ -200,6 +200,15 @@ nor creates another recovery owner.
 
 ## First-party session access
 
+Select `base.NewSessionTokenPrepareFeature` to expose
+`POST /v1/oauth-server/session-token-prepare`. It uses the same session
+cookie, exact issuer Origin, and `X-CSRF-Token` policy as exchange. Send
+an `Idempotency-Key` and an empty JSON object (`{}`). The native service
+selects the client, resource, audience, and scopes. Only the first
+acknowledged result contains the short-lived `proof`, `proof_command_id`,
+`grant_id`, and `expires_at`. An exact committed retry returns only
+completion metadata; a 503 never returns a proof.
+
 Select `base.NewSessionTokenFeature` independently to expose
 `POST /v1/oauth-server/session-token`. Pass the configured session service,
 keyed secret-rate limiter, trusted HTTPS network and exact origin, session
@@ -209,8 +218,10 @@ and no separate CSRF age override.
 
 The browser sends its session cookie, original CSRF token, and one
 `Idempotency-Key`. Its JSON body contains the prepared `proof`,
-`proof_command_id`, and `grant_id`. The native issuer derives tenant, actor,
-audience, and scopes from current server-owned state. A fresh acknowledged
+`proof_command_id`, and `grant_id`. Use the original session and those exact
+values before expiry, with a separate key for the exchange command. The native
+issuer derives tenant, actor, audience, and scopes from current server-owned
+state. A fresh acknowledged
 commit returns the signed bearer; retrying the same committed operation
 returns completion metadata only. An unknown outcome returns no credential.
 This private endpoint is not a grant on `/oauth2/token` and does not enable

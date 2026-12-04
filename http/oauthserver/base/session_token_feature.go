@@ -118,9 +118,20 @@ func (SessionTokenHTTPResult) LogValue() slog.Value {
 // Register the returned contribution explicitly with the ordinary HTTP builder.
 // The server retains body closure, blocking-read and response-write deadlines.
 func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (identityhttp.Feature, error) {
-	if ctx == nil || !c.Sessions.Configured() || !c.Rate.Configured() || c.Exchange == nil || c.Now == nil ||
+	if c.Exchange == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newPrivateSessionFeature(ctx, c, nil)
+}
+
+func newPrivateSessionFeature(ctx context.Context, c SessionTokenFeatureConfig, prepare sessionTokenPrepareCall) (identityhttp.Feature, error) {
+	if ctx == nil || !c.Sessions.Configured() || !c.Rate.Configured() || c.Now == nil ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	path, operation := sessionTokenPath, sessionTokenOperation
+	if prepare != nil {
+		path, operation = sessionTokenPreparePath, sessionTokenPrepareOperation
 	}
 	if err := ctx.Err(); err != nil {
 		return identityhttp.Feature{}, err
@@ -167,7 +178,7 @@ func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (i
 			sessionTokenWrite(w, failure.status, sessionTokenResponse{Completion: completion, Error: failure.code})
 		},
 		Decode: func(r *http.Request) (s sessionTokenState, err error) {
-			if r.URL.Path != sessionTokenPath || r.URL.EscapedPath() != sessionTokenPath {
+			if r.URL.Path != path || r.URL.EscapedPath() != path {
 				return s, sessionTokenFailure{status: http.StatusNotFound, code: "not_found"}
 			}
 			if r.Method != http.MethodPost {
@@ -213,13 +224,21 @@ func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (i
 			if err != nil {
 				return s, err
 			}
+			s.input = SessionTokenHTTPInput{TenantID: s.facts.TenantID(), ClientIP: s.facts.ClientIP(),
+				Origin: c.Origin, Bearer: bearer, CSRF: synchronizer, IdempotencyKey: key}
+			if prepare != nil {
+				err := decodeSessionTokenPrepareJSON(decoder, r)
+				if err == nil && len(r.Trailer) != 0 {
+					err = identityhttp.DecodeError{}
+				}
+				return s, err
+			}
 			wire, err := decodeSessionTokenJSON(decoder, r)
 			if err != nil {
 				return s, err
 			}
 			r.Context().Value(sessionTokenAttemptKey{}).(*sessionTokenAttempt).proof = wire.Proof
-			s.input = SessionTokenHTTPInput{TenantID: s.facts.TenantID(), ClientIP: s.facts.ClientIP(), Origin: c.Origin,
-				Bearer: bearer, CSRF: synchronizer, IdempotencyKey: key, Proof: wire.Proof, ProofCommandID: wire.ProofCommandID, GrantID: wire.GrantID}
+			s.input.Proof, s.input.ProofCommandID, s.input.GrantID = wire.Proof, wire.ProofCommandID, wire.GrantID
 			return s, nil
 		},
 		Authenticate: func(r *http.Request, s sessionTokenState) (sessionTokenState, error) {
@@ -245,7 +264,7 @@ func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (i
 				return identityhttp.ErrUnavailable
 			}
 			admitted, err := c.Rate.Admit(r.Context(), s.facts, identityhttp.KeyedSecretRateRequest{
-				OperationID: sessionTokenOperation, UserID: s.actor, IdempotencyKey: s.input.IdempotencyKey,
+				OperationID: operation, UserID: s.actor, IdempotencyKey: s.input.IdempotencyKey,
 			})
 			if errors.Is(err, identityhttp.ErrRateLimited) {
 				return sessionTokenFailure{status: http.StatusTooManyRequests, code: "rate_limited", retry: admitted.RetryAfter}
@@ -260,27 +279,13 @@ func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (i
 				sessionTokenWrite(w, 503, sessionTokenResponse{Error: "unavailable"})
 				return
 			}
+			if prepare != nil {
+				handleSessionTokenPrepare(w, r, s, c.Now, prepare)
+				return
+			}
 			out, err := c.Exchange(r.Context(), s.input)
-			completion, valid := sessionTokenCompletionOf(out.Completion)
-			if valid {
-				r.Context().Value(sessionTokenAttemptKey{}).(*sessionTokenAttempt).completion = completion
-			}
-			if !valid || r.Context().Err() != nil || out.Completion.Outcome == identity.CommitOutcomeUnknown ||
-				out.Completion.Outcome == identity.CommitOutcomeCommitted && err != nil {
-				sessionTokenWrite(w, 503, sessionTokenResponse{Completion: completion, Error: "unavailable"})
-				return
-			}
-			if out.Completion.Outcome == identity.CommitOutcomeConflict || out.Completion.Outcome == identity.CommitOutcomeInProgress {
-				sessionTokenWrite(w, 409, sessionTokenResponse{Completion: completion, Error: completion.Outcome})
-				return
-			}
-			if err != nil {
-				failure := sessionTokenFailureFor(err)
-				sessionTokenWrite(w, failure.status, sessionTokenResponse{Completion: completion, Error: failure.code})
-				return
-			}
-			if out.Completion.Outcome != identity.CommitOutcomeCommitted {
-				sessionTokenWrite(w, 503, sessionTokenResponse{Completion: completion, Error: "unavailable"})
+			completion, committed := acknowledgePrivateSessionResult(w, r, out.Completion, err)
+			if !committed {
 				return
 			}
 			if out.Completion.Replayed {
@@ -315,14 +320,18 @@ func NewSessionTokenFeature(ctx context.Context, c SessionTokenFeatureConfig) (i
 		return identityhttp.Feature{}, err
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
-		Owner: "oauth-server/oidc", OperationID: sessionTokenOperation, Handler: &sessionTokenHandler{pipeline: pipeline},
+		Owner: "oauth-server/oidc", OperationID: operation, Handler: &sessionTokenHandler{pipeline: pipeline},
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: maximumSessionTokenResponse,
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = sessionTokenOperationWire(c, cookie.Name)
+	if prepare != nil {
+		op.Wire = privateSessionOperationWire(c.Origin, cookie.Name, true)
+	} else {
+		op.Wire = sessionTokenOperationWire(c, cookie.Name)
+	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server/oidc", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -383,6 +392,35 @@ func sessionTokenCompletionOf(c oauth.Completion) (*sessionTokenCompletion, bool
 		return nil, false
 	}
 	return &sessionTokenCompletion{Outcome: outcome, CommandID: c.CommandID, Replayed: c.Replayed}, true
+}
+
+// Neither private operation can project credential material until the native
+// owner returns an acknowledged commitment. Keep the same failure and
+// cancellation metadata for preparation and exchange.
+func acknowledgePrivateSessionResult(w http.ResponseWriter, r *http.Request, result oauth.Completion, err error) (*sessionTokenCompletion, bool) {
+	completion, valid := sessionTokenCompletionOf(result)
+	if valid {
+		r.Context().Value(sessionTokenAttemptKey{}).(*sessionTokenAttempt).completion = completion
+	}
+	if !valid || r.Context().Err() != nil || result.Outcome == identity.CommitOutcomeUnknown ||
+		result.Outcome == identity.CommitOutcomeCommitted && err != nil {
+		sessionTokenWrite(w, 503, sessionTokenResponse{Completion: completion, Error: "unavailable"})
+		return nil, false
+	}
+	if result.Outcome == identity.CommitOutcomeConflict || result.Outcome == identity.CommitOutcomeInProgress {
+		sessionTokenWrite(w, 409, sessionTokenResponse{Completion: completion, Error: completion.Outcome})
+		return nil, false
+	}
+	if err != nil {
+		failure := sessionTokenFailureFor(err)
+		sessionTokenWrite(w, failure.status, sessionTokenResponse{Completion: completion, Error: failure.code})
+		return nil, false
+	}
+	if result.Outcome != identity.CommitOutcomeCommitted {
+		sessionTokenWrite(w, 503, sessionTokenResponse{Completion: completion, Error: "unavailable"})
+		return nil, false
+	}
+	return completion, true
 }
 
 func sessionTokenDeliveryCurrent(ctx context.Context, s sessionTokenState, out SessionTokenHTTPResult, now time.Time) bool {
@@ -505,6 +543,10 @@ func (h *sessionTokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 }
 
 func sessionTokenOperationWire(c SessionTokenFeatureConfig, cookie string) *identityhttp.WireOperation {
+	return privateSessionOperationWire(c.Origin, cookie, false)
+}
+
+func privateSessionOperationWire(origin identityhttp.Origin, cookie string, preparing bool) *identityhttp.WireOperation {
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
@@ -521,6 +563,24 @@ func sessionTokenOperationWire(c SessionTokenFeatureConfig, cookie string) *iden
 		"token_type":   map[string]any{"const": "Bearer"}, "expires_at": map[string]any{"type": "string", "format": "date-time"},
 		"scopes": map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$"}},
 	})
+	proof := map[string]any{"type": "string", "minLength": 1, "maxLength": maximumPrivateSessionProof,
+		"pattern":   "^cap1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+		"writeOnly": true, "description": "Canonical bounded capability syntax only; signature, purpose, current validity and consumption remain native authority."}
+	request := object([]string{"proof", "proof_command_id", "grant_id"}, map[string]any{
+		"proof": proof, "proof_command_id": id, "grant_id": id,
+	})
+	operation, cookieScheme := sessionTokenOperation, "PrivateSessionTokenCookie"
+	description := "Opt-in private session JWT exchange only. Exact POST path and HTTPS tenant origin; no query, escaped path, bearer-header fallback or body selectors. Cookie/CSRF/original Idempotency-Key are required. Current session subject supplies shared keyed rate.secret admission; native execution rechecks current browser, transactional CSRF, consent and original one-use proof. Only the first error-free acknowledged commit reveals a JWT once. Committed retry returns completion only; unknown returns 503 with bounded original command metadata when known. No automatic retry, regeneration, recovery-secret delivery or standard token/discovery change."
+	if preparing {
+		operation, cookieScheme = sessionTokenPrepareOperation, "PrivateSessionTokenPrepareCookie"
+		description = "Opt-in private session proof preparation only. Exact tenant HTTPS, original cookie, stored synchronizer and Idempotency-Key are required. The body is an empty object; the native owner selects client, resource, audience and scopes. A first acknowledged commit delivers one short-lived proof and its original custody IDs, not a JWT. A committed retry returns only completion; an unknown outcome returns 503 without proof. Standard OAuth and discovery are unchanged."
+		request = object([]string{}, map[string]any{})
+		first = object([]string{"completion", "proof", "proof_command_id", "grant_id", "expires_at"}, map[string]any{
+			"completion":       completion(map[string]any{"const": "committed"}, map[string]any{"const": false}),
+			"proof":            map[string]any{"type": "string", "minLength": 1, "maxLength": maximumPrivateSessionProof, "pattern": proof["pattern"], "readOnly": true},
+			"proof_command_id": id, "grant_id": id, "expires_at": map[string]any{"type": "string", "format": "date-time"},
+		})
+	}
 	historical := object([]string{"completion"}, map[string]any{"completion": completion(map[string]any{"const": "committed"}, map[string]any{"const": true})})
 	failure := object([]string{"error"}, map[string]any{
 		"error":      map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "unauthenticated", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "conflict", "in_progress", "unavailable"}},
@@ -539,19 +599,16 @@ func sessionTokenOperationWire(c SessionTokenFeatureConfig, cookie string) *iden
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	responses["408"] = map[string]any{"description": "Cancellation during shared origin admission; no token delivery.", "content": map[string]any{"text/plain": map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}}}
 	definition, _ := json.Marshal(map[string]any{
-		"operationId": sessionTokenOperation,
-		"description": "Opt-in private session JWT exchange only. Exact POST path and HTTPS tenant origin; no query, escaped path, bearer-header fallback or body selectors. Cookie/CSRF/original Idempotency-Key are required. Current session subject supplies shared keyed rate.secret admission; native execution rechecks current browser, transactional CSRF, consent and original one-use proof. Only the first error-free acknowledged commit reveals a JWT once. Committed retry returns completion only; unknown returns 503 with bounded original command metadata when known. No automatic retry, regeneration, recovery-secret delivery or standard token/discovery change.",
-		"security":    []any{map[string]any{"PrivateSessionTokenCookie": []string{}}},
+		"operationId": operation,
+		"description": description,
+		"security":    []any{map[string]any{cookieScheme: []string{}}},
 		"parameters": []any{
-			map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "const": string(c.Origin)}},
+			map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "const": string(origin)}},
 			map[string]any{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}},
 			map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": text(256)},
 		},
-		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"proof", "proof_command_id", "grant_id"}, map[string]any{
-			"proof":            map[string]any{"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^cap1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$", "writeOnly": true, "description": "Canonical bounded capability syntax only; signature, purpose, current validity and consumption remain native authority."},
-			"proof_command_id": id, "grant_id": id,
-		})}}}, "responses": responses,
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": request}}}, "responses": responses,
 	})
 	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie, "description": "Exactly the selected secure HttpOnly host-only ordinary session cookie. No Authorization or Proxy-Authorization header or alternative transport."})
-	return &identityhttp.WireOperation{Definition: definition, SecuritySchemes: []identityhttp.WireComponent{{Name: "PrivateSessionTokenCookie", Definition: scheme}}}
+	return &identityhttp.WireOperation{Definition: definition, SecuritySchemes: []identityhttp.WireComponent{{Name: cookieScheme, Definition: scheme}}}
 }

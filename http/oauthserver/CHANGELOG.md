@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in private browser-session proof preparation in the device-free
+  base. Return the native proof and original custody IDs only on a fresh
+  acknowledged commit. The preparation does not issue a JWT or enable any
+  standard OAuth grant.
+
 - Add opt-in OIDC read transport for confidential issuers with native public
   and pairwise subject support. Publish the exact subject types in discovery
   and delegate bearer-only UserInfo to the same native issuer.

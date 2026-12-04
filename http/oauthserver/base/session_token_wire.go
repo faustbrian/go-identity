@@ -11,6 +11,13 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
+const maximumPrivateSessionProof = 16 << 10
+
+func decodeSessionTokenPrepareJSON(decoder *identityhttp.RequestDecoder, request *http.Request) error {
+	_, err := identityhttp.DecodeJSON[struct{}](decoder, request)
+	return err
+}
+
 // sessionTokenWire contains syntax-checked input, not verified authority.
 // The selected handler separately owns request admission and native execution.
 type sessionTokenWire struct {
@@ -75,17 +82,8 @@ func decodeSessionTokenJSON(decoder *identityhttp.RequestDecoder, request *http.
 	limits := capability.DefaultLimits()
 	// Native SessionToken accepts at most 16 KiB of proof custody. Keep this
 	// transport ceiling explicit rather than inheriting future default growth.
-	limits.MaxTokenBytes = 16 << 10
-	if len(proofText) > limits.MaxTokenBytes {
-		return zero, identityhttp.DecodeError{}
-	}
-	// ParseProof's strict base64url decoder still permits CR/LF. The private
-	// JSON contract requires one canonical opaque token, not alternate text.
-	for i := range proofText {
-		c := proofText[i]
-		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' {
-			continue
-		}
+	limits.MaxTokenBytes = maximumPrivateSessionProof
+	if !canonicalPrivateSessionProof([]byte(proofText)) {
 		return zero, identityhttp.DecodeError{}
 	}
 	proof, err := capability.ParseProof(proofText, limits)
@@ -93,4 +91,19 @@ func decodeSessionTokenJSON(decoder *identityhttp.RequestDecoder, request *http.
 		return zero, identityhttp.DecodeError{}
 	}
 	return sessionTokenWire{Proof: proof, ProofCommandID: commandID, GrantID: string(grantID)}, nil
+}
+
+func canonicalPrivateSessionProof(text []byte) bool {
+	if len(text) == 0 || len(text) > maximumPrivateSessionProof {
+		return false
+	}
+	// ParseProof's strict base64url decoder still permits CR/LF. The private
+	// JSON contract requires one canonical opaque token, not alternate text.
+	for _, c := range text {
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
