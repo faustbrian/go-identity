@@ -36,3 +36,12 @@ The module retains the existing capability format and upstream opaque proof.
 It adds no token store, replay cache, key engine or consumption table. PostgreSQL
 workflow composition, HTTP/reference exposure and final release qualification
 remain outstanding.
+
+## Request email language
+
+`RequestRequest.DeliveryLocales` accepts a pre-negotiated delivery chain with at
+most eight unique locale tags of at most 35 ASCII bytes. It does not accept a
+raw language header or persist a preference. Native composition must explicitly
+enable this selection and restrict it to its configured canonical locales;
+an empty chain retains the configured order. It never changes authentication
+scope, link lifetime or consumption policy. See the [native composition](postgres/README.md).

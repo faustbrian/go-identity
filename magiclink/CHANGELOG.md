@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add bounded pre-negotiated request delivery locales. Native composition must
+  explicitly enable and admit the selection; link scope and consumption stay
+  unchanged, and an empty selection retains configured delivery.
+
 - Use authentication v3 sign-in state in consuming results. Stable v2 browser
   bearer custody, explicit MFA selection, original link scope and lifetime,
   one-use consumption and metadata-only recovery remain unchanged.

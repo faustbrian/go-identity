@@ -22,11 +22,17 @@ import (
 // expiry, delivery template or capability can be selected by the caller.
 // Keep borrowed inputs immutable during calls; do not log field projections.
 type RequestRequest struct {
-	TenantID                identity.TenantID
-	CommandID               identity.CommandID
-	Email                   email.AddressInput
-	Intent                  Intent
-	Callback                string
+	TenantID  identity.TenantID
+	CommandID identity.CommandID
+	Email     email.AddressInput
+	Intent    Intent
+	Callback  string
+	// DeliveryLocales is a pre-negotiated email locale chain, not raw language
+	// headers or a saved preference. At most eight unique entries of 35 ASCII
+	// bytes are allowed. Native policy must explicitly enable selection and
+	// admit exact membership in its immutable canonical allowlist. Empty uses
+	// the configured delivery order; it does not select authentication policy.
+	DeliveryLocales         []string
 	IdempotencyKey          identity.IdempotencyKey
 	PreAuthID               identity.PreAuthTransactionID
 	Cookie                  auth.BearerCredential
@@ -41,6 +47,24 @@ func (r RequestRequest) Validate() error {
 	bad := func() error { return identity.InvalidInputError{Field: "magiclink_request"} }
 	if !boundedText(string(r.TenantID), 128) || string(r.Caller.Request.Tenant) != string(r.TenantID) || r.Caller.Request.Action != "identity.magic-link.request" || r.Caller.PolicyRevision == 0 || !boundedText(string(r.Caller.Request.Subject.ID), 128) || r.IdempotencyKey == (identity.IdempotencyKey{}) || r.Intent != SignInOnly && r.Intent != SignupIfAllowed || len(r.Email) == 0 || len(r.Email) > 4096 || !utf8.ValidString(string(r.Email)) || !httpsURL(r.Callback) || !httpsURL(r.Origin) || len(r.Network) == 0 || len(r.Network) > 255 || net.ParseIP(r.Network) == nil || r.Device != "" && !boundedText(r.Device, 255) {
 		return bad()
+	}
+	if len(r.DeliveryLocales) > 8 {
+		return bad()
+	}
+	for i, locale := range r.DeliveryLocales {
+		if len(locale) == 0 || len(locale) > 35 {
+			return bad()
+		}
+		for _, c := range []byte(locale) {
+			if c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+				return bad()
+			}
+		}
+		for _, previous := range r.DeliveryLocales[:i] {
+			if previous == locale {
+				return bad()
+			}
+		}
 	}
 	switch r.Caller.Request.Subject.Kind {
 	case authorization.SubjectUser, authorization.SubjectAPIKey, authorization.SubjectServiceAccount:
