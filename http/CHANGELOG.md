@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the selected native synchronizer profile for account unlink and reject
+  trailers before the protected request can dispatch.
+
 - Recognize the original stored-session CSRF policy and reject late request
   trailers for explicitly selected provider refresh. No route is enabled by
   this change alone.

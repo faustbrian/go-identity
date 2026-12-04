@@ -26,7 +26,15 @@ func (c *Coordinator) ReadPreparedRequestKey(ctx context.Context, scope RequestK
 	return c.readPreparedRequestKey(ctx, scope, key, intent, caller, feature, owner, nil)
 }
 
-func (c *Coordinator) readPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor, canonicalLookup *[32]byte) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
+func (c *Coordinator) readPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor, canonicalLookup *[32]byte) (RequestKeyPreparationBinding, []byte, bool, error) {
+	return c.readAuthorizedPreparedRequestKey(ctx, scope, key, intent, caller, feature, canonicalLookup, func() error {
+		return c.validateRequestPreparation(scope, feature, owner)
+	})
+}
+
+// The registered generic feature and typed owner entry points validate their
+// exact owner before selecting this shared immutable read.
+func (c *Coordinator) readAuthorizedPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
 	defer func() {
 		if recover() != nil {
 			err = identity.UnavailableError{}
@@ -40,7 +48,10 @@ func (c *Coordinator) readPreparedRequestKey(ctx context.Context, scope RequestK
 			binding = RequestKeyPreparationBinding{}
 		}
 	}()
-	if ctx == nil || c == nil || c.pool == nil || c.pool.Raw() == nil || c.requestKeys == nil || !validRequestKeyConfig(*c.requestKeys) || !validRequestKeyScope(scope) || c.maximumDuration <= 0 || c.keys.current == 0 || c.validateRequestPreparation(scope, feature, owner) != nil {
+	if ctx == nil || c == nil || c.pool == nil || c.pool.Raw() == nil || c.requestKeys == nil || !validRequestKeyConfig(*c.requestKeys) || !validRequestKeyScope(scope) || c.maximumDuration <= 0 || c.keys.current == 0 {
+		return binding, nil, false, invalidRequestKey()
+	}
+	if validateFeature != nil && validateFeature() != nil {
 		return binding, nil, false, invalidRequestKey()
 	}
 	lookupKey := c.requestKeys.lookupKey()

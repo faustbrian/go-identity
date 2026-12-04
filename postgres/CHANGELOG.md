@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the enlisted account unlink owner retain and read the original keyed
+  request inputs through the existing immutable request-key store. The read
+  neither reserves a command nor supplies mutation authority.
+
 - Admit a protected Audit Export as one audit-only Identity Work operation.
   The exact registered Audit participant must supply bounded metadata and
   check complete protected custody before commit. No export content enters

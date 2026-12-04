@@ -565,7 +565,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		}
 		// Native provider operations check the original session synchronizer in
 		// protected Work, not a separately aged transport token or origin alone.
-		if (r.OperationID == "identity.account.link-start" || r.OperationID == "identity.account.refresh-token" || r.OperationID == "identity.sso.oidc-logout" ||
+		if (r.OperationID == "identity.account.link-start" || r.OperationID == "identity.account.refresh-token" || r.OperationID == "identity.account.unlink" || r.OperationID == "identity.sso.oidc-logout" ||
 			r.OperationID == "identity.sso.saml-logout-start") &&
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
