@@ -113,6 +113,7 @@ func readRetainedPrivacyExportJob(ctx context.Context, tx pgx.Tx, keys []identit
 			return zero, identity.UnavailableError{}
 		}
 		job.record.ClaimID, job.record.Generation = PrivacyExportWorkerClaimID(*claim), value
+		job.record.LeaseUntil, job.record.Deadline = leaseUntil.UTC(), deadline.UTC()
 	} else if claim != nil || leaseUntil != nil || deadline != nil || job.status == identity.PrivacyExportRunning || job.status == identity.PrivacyExportReady {
 		return zero, identity.UnavailableError{}
 	}

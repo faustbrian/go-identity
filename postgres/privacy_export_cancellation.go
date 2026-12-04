@@ -41,40 +41,17 @@ func applyPrivacyExportCancellation(ctx context.Context, tx pgx.Tx, keys []ident
 	default:
 		return zero, identity.UnavailableError{}
 	}
-	generations, err := lockPrivacyExportCancellationGenerations(ctx, tx, job)
+	objects, err := lockPrivacyExportTerminationObjects(ctx, tx, job)
 	if err != nil {
 		return zero, err
-	}
-	// Authenticate all retained rows before writing anything. A stale
-	// manifest or substituted reservation cannot authorize cleanup.
-	objects := make([]identity.PrivacyExportStatusResult, len(generations))
-	for i, generation := range generations {
-		if err := readPrivacyExportStatusObject(ctx, tx, job, generation, &objects[i]); err != nil {
-			return zero, err
-		}
-		if objects[i].ObjectState == "" || (generation == job.record.Generation && job.status == identity.PrivacyExportReady && objects[i].ObjectState != "published") {
-			return zero, identity.UnavailableError{}
-		}
 	}
 	var now time.Time
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil || !postgresExactTime(now) {
 		return zero, readFailure(ctx, err)
 	}
-	now = now.UTC()
-	result := identity.PrivacyExportCancelResult{Status: target, ErasureStatus: identity.PrivacyExportErasureNotRequired}
-	for i, generation := range generations {
-		object := &objects[i]
-		if object.ErasureOperation == nil {
-			if err := schedulePrivacyExportCancellationObject(ctx, tx, key, generation, object, owner, now); err != nil {
-				return zero, err
-			}
-		}
-		// Return an actionable unresolved operation before reporting that
-		// cleanup finished. Ordered ties prefer the newest retained operation,
-		// so an equally pending current generation matches job status reads.
-		if privacyExportCancellationRank(object.ErasureStatus) >= privacyExportCancellationRank(result.ErasureStatus) {
-			result.ErasureStatus, result.ErasureOperation = object.ErasureStatus, object.ErasureOperation
-		}
+	result, err := projectPrivacyExportTermination(ctx, tx, key, target, objects, owner, now.UTC(), true)
+	if err != nil {
+		return zero, err
 	}
 	if target != job.status {
 		var workerGeneration any
@@ -86,8 +63,59 @@ func applyPrivacyExportCancellation(ctx context.Context, tx pgx.Tx, keys []ident
 			return zero, readFailure(ctx, err)
 		}
 	}
-	if result.Validate() != nil || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return zero, readFailure(ctx, ctx.Err())
+	}
+	return result, nil
+}
+
+type privacyExportTerminationObject struct {
+	generation uint64
+	status     identity.PrivacyExportStatusResult
+}
+
+func lockPrivacyExportTerminationObjects(ctx context.Context, tx pgx.Tx, job privacyWorkerJob) ([]privacyExportTerminationObject, error) {
+	generations, err := lockPrivacyExportCancellationGenerations(ctx, tx, job)
+	if err != nil {
+		return nil, err
+	}
+	// Authenticate all retained rows before writing. A stale manifest or
+	// substituted reservation cannot authorize cleanup.
+	objects := make([]privacyExportTerminationObject, len(generations))
+	for i, generation := range generations {
+		object := &objects[i]
+		object.generation = generation
+		if err := readPrivacyExportStatusObject(ctx, tx, job, generation, &object.status); err != nil {
+			return nil, err
+		}
+		if object.status.ObjectState == "" || (generation == job.record.Generation && job.status == identity.PrivacyExportReady && object.status.ObjectState != "published") {
+			return nil, identity.UnavailableError{}
+		}
+	}
+	return objects, nil
+}
+
+func projectPrivacyExportTermination(ctx context.Context, tx pgx.Tx, key PrivacyExportWorkerJobKey, target identity.PrivacyExportStatus, objects []privacyExportTerminationObject, owner privacyPublicationIdentity, now time.Time, allowSchedule bool) (identity.PrivacyExportCancelResult, error) {
+	var zero identity.PrivacyExportCancelResult
+	result := identity.PrivacyExportCancelResult{Status: target, ErasureStatus: identity.PrivacyExportErasureNotRequired}
+	for i := range objects {
+		object := &objects[i]
+		if object.status.ErasureOperation == nil {
+			if !allowSchedule {
+				return zero, identity.UnavailableError{}
+			}
+			if err := schedulePrivacyExportCancellationObject(ctx, tx, key, object.generation, &object.status, owner, now); err != nil {
+				return zero, err
+			}
+		}
+		// Prefer unresolved cleanup; ties prefer the newest generation, as
+		// in job status reads when the current generation is equally pending.
+		if privacyExportCancellationRank(object.status.ErasureStatus) >= privacyExportCancellationRank(result.ErasureStatus) {
+			result.ErasureStatus, result.ErasureOperation = object.status.ErasureStatus, object.status.ErasureOperation
+		}
+	}
+	if result.Validate() != nil {
+		return zero, identity.UnavailableError{}
 	}
 	return result, nil
 }

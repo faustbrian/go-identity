@@ -147,8 +147,11 @@ func (s *PrivacyExportWorkerStore) ReserveObject(ctx context.Context, lease Priv
 // matchesPrivacyWorkerLease conserves the worker's exact immutable receipt
 // and deadline across separately trusted operations.
 func matchesPrivacyWorkerLease(stored privacyWorkerJob, supplied PrivacyExportWorkerLeaseRecord) bool {
-	record := stored.record
-	return stored.status == identity.PrivacyExportRunning && supplied.Generation != 0 && record.Job == supplied.Job &&
+	return stored.status == identity.PrivacyExportRunning && samePrivacyWorkerLease(stored.record, supplied)
+}
+
+func samePrivacyWorkerLease(record, supplied PrivacyExportWorkerLeaseRecord) bool {
+	return supplied.Generation != 0 && record.Job == supplied.Job &&
 		record.ClaimID == supplied.ClaimID && record.Generation == supplied.Generation &&
 		record.LeaseUntil.Equal(supplied.LeaseUntil) && record.Deadline.Equal(supplied.Deadline) &&
 		record.Snapshot.Valid() && supplied.Snapshot.Valid() && record.Snapshot.Record().Digest == supplied.Snapshot.Record().Digest &&

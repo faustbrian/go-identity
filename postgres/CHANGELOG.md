@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Finalize a known privacy export failure under its exact live worker lease.
+  Close the job and schedule cleanup of its retained objects atomically;
+  retries recover the committed state without renewing cleanup or deleting
+  storage directly.
+
 - Recover an exact sealed reservation under its live worker lease after a
   lost seal acknowledgement. Report existing custody without reopening
   writes or producing a new reservation.

@@ -143,6 +143,8 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 		{"publication-job-status-changed", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-hot", "user-4", "ready", "1"), 0, true},
 		{"publication-job-wrong-generation", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-hot", "user-4", "running", "2"), 0, true},
 		{"publication-job-wrong-tenant", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-absent", "user-4", "running", "1"), 0, true},
+		{"worker-failure-job-hot", updatePrivacyPublicationJobSQL, "privacy_export_jobs", []any{hotExport, "tenant-hot", "user-4", "running", "failed", "1"}, 1, true},
+		{"worker-failure-job-wrong-generation", updatePrivacyPublicationJobSQL, "privacy_export_jobs", []any{hotExport, "tenant-hot", "user-4", "running", "failed", "2"}, 0, true},
 	} {
 		t.Run(query.name, func(t *testing.T) {
 			t.Logf("synthetic native bindings=%#v", query.args)
