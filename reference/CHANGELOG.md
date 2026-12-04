@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally return an investigation handle from direct and HTTPS Search or
+  List after the sealed query and protected access record commit together.
+
 - Compose native audit search as an explicitly selected HTTPS route using
   original cookie custody and the existing shared administrative quota.
 

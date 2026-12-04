@@ -428,6 +428,7 @@ type signupGraphExtensions struct {
 	auditListHTTP               bool
 	auditSearch                 bool
 	auditSearchHTTP             bool
+	auditInvestigationIntents   bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1846,6 +1847,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.auditSearch {
 		auditSearchPolicy = &referenceAuditSearchPolicy{}
 		c.AuditInvestigation.Authorization = auditSearchPolicy
+		c.AuditInvestigation.RetainInvestigationIntents = extensions.auditInvestigationIntents
 	}
 	if extensions.auditGetHTTP {
 		c.HTTPAuditGet = &reference.HTTPAuditGetConfiguration{}
@@ -3887,6 +3889,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.auditSearch {
+		if extensions.auditInvestigationIntents {
+			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP)
+			return
+		}
 		if extensions.auditSearchHTTP {
 			proveReferenceAuditSearchHTTPS(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages)
 			return

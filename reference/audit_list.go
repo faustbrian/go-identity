@@ -39,6 +39,10 @@ type AuditListRequest struct {
 type AuditListResult struct {
 	Records    []AuditProjection
 	NextCursor string
+	// InvestigationID identifies the retained query, when retention is selected.
+	InvestigationID identity.InvestigationID
+	// QueryDigest identifies the retained query independently of page position.
+	QueryDigest [32]byte
 }
 
 // AuditList checks fresh original-cookie authority on every page. It returns
@@ -178,7 +182,10 @@ func (f AuditInvestigator) auditList(ctx context.Context, req AuditListRequest, 
 	}
 	defer clear(encoded)
 	evidence := access.listEvidenceDigest(scope, position.after, encoded)
-	if err := access.appendEvidence(work, audit.OutcomeSucceeded, evidence, len(result.Records), len(encoded)); err != nil {
+	intentQuery := AuditSearchRequest{TenantID: req.TenantID, From: req.From, To: req.To, Limit: req.Limit,
+		Projection: AuditProjectionSpec{Fields: []AuditFieldName{AuditActorID, AuditSubjectID}}}
+	investigationID, digest, err := access.appendQueryEvidence(work, intentQuery, anchor, evidence, len(result.Records), len(encoded))
+	if err != nil {
 		return out, err
 	}
 	if allowed, err := access.allow(work, "audit_investigation", string(req.TenantID), ""); err != nil || !allowed {
@@ -199,6 +206,7 @@ func (f AuditInvestigator) auditList(ctx context.Context, req AuditListRequest, 
 	if !validAuditListCursorAnchor(g.clock(), anchor) {
 		return out, identity.ForbiddenError{}
 	}
+	result.InvestigationID, result.QueryDigest = investigationID, digest
 	return result, nil
 }
 

@@ -31,6 +31,7 @@ func (f AuditInvestigator) auditSearch(ctx context.Context, req AuditSearchReque
 			out, err = AuditSearchResult{}, identity.UnavailableError{}
 		}
 	}()
+	originalFrom, originalTo := req.From, req.To
 	req, query, empty, err := normalizeAuditSearch(req)
 	if err != nil {
 		return out, err
@@ -146,8 +147,16 @@ func (f AuditInvestigator) auditSearch(ctx context.Context, req AuditSearchReque
 	}
 	defer clear(encoded)
 	evidence := access.searchEvidenceDigest(scope, position.after, encoded)
-	if err := access.appendEvidence(work, audit.OutcomeSucceeded, evidence, len(projected), len(encoded)); err != nil {
+	intentQuery := req
+	if empty {
+		intentQuery.From, intentQuery.To = originalFrom, originalTo
+	}
+	investigationID, retainedDigest, err := access.appendQueryEvidence(work, intentQuery, anchor, evidence, len(projected), len(encoded))
+	if err != nil {
 		return out, err
+	}
+	if investigationID != "" && retainedDigest != result.QueryDigest {
+		return out, identity.UnavailableError{}
 	}
 	if err := access.requireSearchSelection(work, req, anchor); err != nil {
 		return out, err
@@ -167,6 +176,7 @@ func (f AuditInvestigator) auditSearch(ctx context.Context, req AuditSearchReque
 	if !validAuditListCursorAnchor(g.clock(), anchor) {
 		return out, identity.ForbiddenError{}
 	}
+	result.InvestigationID = investigationID
 	return result, nil
 }
 

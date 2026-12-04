@@ -79,6 +79,7 @@ func (s httpAuditSearchOwner) AuditSearchWithAdmission(ctx context.Context, inpu
 	}
 	out := sessionhttp.AuditSearchResult{
 		Records: make([]sessionhttp.AuditGetRecord, 0, len(page.Records)), NextCursor: page.NextCursor, QueryDigest: page.QueryDigest,
+		InvestigationID: page.InvestigationID,
 	}
 	for _, record := range page.Records {
 		out.Records = append(out.Records, auditHTTPRecord(record))

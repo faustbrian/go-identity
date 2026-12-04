@@ -77,6 +77,8 @@ type AuditSearchResult struct {
 	NextCursor string
 	// QueryDigest identifies the normalized query independent of page position.
 	QueryDigest [32]byte
+	// InvestigationID identifies the retained query, when retention is selected.
+	InvestigationID identity.InvestigationID
 }
 
 func normalizeAuditSearch(req AuditSearchRequest) (AuditSearchRequest, audit.Query, bool, error) {

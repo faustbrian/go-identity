@@ -51,6 +51,22 @@ predicate matches is separate from permission to return a field. Event and
 keyed query digest identifies the normalized query across pages without
 recording predicate values. Search and List cursors cannot be interchanged.
 
+To retain Search and List queries for a later export, enable
+`AuditInvestigation.RetainInvestigationIntents` after applying Audit PostgreSQL
+migration 11 and `auditpg.InvestigationIntentPrivilegeSQL` for the same
+dedicated roles. Search then returns `InvestigationID` and its existing
+`QueryDigest`; List returns the pair only when retention is enabled. Keep the
+purpose-specific digest key stable across restarts. Independently selected HTTPS
+routes expose the same pair as `investigationId` and lowercase-hex `queryDigest`.
+A handle is neither an access grant nor a continuation cursor. The exact sealed
+query and its protected access record commit together and use the same immutable
+ID, so pruning the query cannot make its handle reusable. The query expires 24
+hours after initial
+database acceptance. The custody directory still retains only original
+redacted access events; reconciliation cannot recreate a query or return
+results. The retention role can prune expired queries independently of the
+protected audit records. This does not enable export.
+
 This selection alone mounts no HTTP audit reads and enables neither export
 nor purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
 the shared `HTTPRate` configuration. When another selected administrative

@@ -30,6 +30,9 @@ type AuditInvestigationConfiguration struct {
 	MaximumDuration time.Duration
 	Reason          string
 	DigestKey       [32]byte
+	// RetainInvestigationIntents stores sealed Search and List queries with
+	// their protected access records. It requires the optional Audit grants.
+	RetainInvestigationIntents bool
 	// CustodyDirectory is a private local parent for the bounded durable spool.
 	CustodyDirectory string
 	// Alerter receives identifier-free failure signals, honors the provided
@@ -116,6 +119,7 @@ func (f FeatureSet) AuditInvestigation(credential session.Credential) (AuditInve
 
 type auditInvestigation struct {
 	reader   *auditpg.Store
+	writer   *auditpg.Store
 	custody  *auditcustody.Custody
 	redactor audit.Redactor
 	session  *session.SessionService
@@ -162,7 +166,7 @@ func composeAuditInvestigation(c StoreConfiguration, d ReferenceDependencies, na
 		_ = custody.Close()
 		return nil, identity.UnavailableError{}
 	}
-	g := &auditInvestigation{reader: reader, custody: custody, redactor: redactor, session: native.reader, clock: c.Session.Native.Execution.Clock.Now, config: o}
+	g := &auditInvestigation{reader: reader, writer: writer, custody: custody, redactor: redactor, session: native.reader, clock: c.Session.Native.Execution.Clock.Now, config: o}
 	if pending != 0 {
 		g.recovery.failed.Add(1)
 	}
@@ -397,7 +401,11 @@ func (a auditPointAccess) append(ctx context.Context, outcome audit.Outcome, gra
 	return a.appendEvidence(ctx, outcome, hex.EncodeToString(digest.Sum(nil)), count, size)
 }
 
-func (a auditReadAccess) appendEvidence(ctx context.Context, outcome audit.Outcome, digest string, count, size int) (outErr error) {
+func (a auditReadAccess) appendEvidence(ctx context.Context, outcome audit.Outcome, digest string, count, size int) error {
+	return a.appendEvidenceWith(ctx, outcome, digest, count, size, nil)
+}
+
+func (a auditReadAccess) appendEvidenceWith(ctx context.Context, outcome audit.Outcome, digest string, count, size int, paired func(context.Context, audit.Record) (audit.AppendResult, error)) (outErr error) {
 	classification := audit.AppendRejected
 	durableCopyPossible := false
 	defer func() {
@@ -428,7 +436,12 @@ func (a auditReadAccess) appendEvidence(ctx context.Context, outcome audit.Outco
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	ack, err := a.owner.custody.Append(ctx, record)
+	var ack audit.AppendResult
+	if paired == nil {
+		ack, err = a.owner.custody.Append(ctx, record)
+	} else {
+		ack, err = a.owner.custody.AppendPaired(ctx, record, paired)
+	}
 	durableCopyPossible = !errors.Is(err, auditcustody.ErrRetentionUnconfirmed)
 	if err != nil {
 		classification = audit.AppendOutcomeOf(err)

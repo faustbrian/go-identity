@@ -513,7 +513,8 @@ func infrastructureMigrationCatalog(ctx context.Context, catalog []migrationHist
 				migrationGuard{version: 6, schema: "audit", functions: []string{"identity_record_status"}},
 				migrationGuard{version: 8, schema: "audit", tables: []string{"retention_policy"}},
 				migrationGuard{version: 9, schema: "audit", tables: []string{"retention_policy_revisions"}},
-				migrationGuard{version: 10, schema: "audit", tables: []string{"committed_query_snapshots"}, columns: []string{"records.accepted_xid"}, functions: []string{"save_committed_query_snapshot", "read_committed_query_snapshot"}})
+				migrationGuard{version: 10, schema: "audit", tables: []string{"committed_query_snapshots"}, columns: []string{"records.accepted_xid"}, functions: []string{"save_committed_query_snapshot", "read_committed_query_snapshot"}},
+				migrationGuard{version: 11, schema: "audit", tables: []string{"investigation_intents", "investigation_intents_expiration"}, functions: []string{"investigation_intent_record_valid", "commit_investigation_intent", "read_investigation_intent", "prune_expired_investigation_intents"}})
 		}
 		for _, step := range steps {
 			owned.owners[step.Version()] = source.owner

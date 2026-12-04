@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/faustbrian/go-audit"
 )
@@ -36,6 +37,8 @@ type Custody struct {
 	privacy       audit.Redactor
 	available     chan struct{}
 	syncDirectory func(*os.Root) error
+	claimMu       sync.Mutex
+	claimed       map[string]struct{}
 }
 
 // Open selects one private child directory beneath directory. The caller owns
@@ -91,6 +94,32 @@ func (a *Custody) Append(ctx context.Context, record audit.Record) (audit.Append
 // AppendBatch retains one or two original redacted events atomically as a
 // batch before native append. Unknown outcomes keep the original bytes and IDs.
 func (a *Custody) AppendBatch(ctx context.Context, records []audit.Record) (audit.BatchResult, error) {
+	if a == nil || a.primary == nil {
+		return audit.BatchResult{}, audit.NewAppendError(audit.AppendRejected, audit.ErrInvalidArgument)
+	}
+	return a.appendBatch(ctx, records, false, a.primary.AppendBatch)
+}
+
+// AppendPaired retains only the original redacted event, then submits it with
+// a distinct durable effect. Reconcile can retry the event, never the paired effect.
+func (a *Custody) AppendPaired(ctx context.Context, record audit.Record, commit func(context.Context, audit.Record) (audit.AppendResult, error)) (audit.AppendResult, error) {
+	if commit == nil {
+		return audit.AppendResult{}, audit.NewAppendError(audit.AppendRejected, audit.ErrInvalidArgument)
+	}
+	result, err := a.appendBatch(ctx, []audit.Record{record}, true, func(ctx context.Context, records []audit.Record) (audit.BatchResult, error) {
+		ack, err := commit(ctx, records[0])
+		if err != nil {
+			return audit.BatchResult{}, err
+		}
+		return audit.BatchResult{Results: []audit.AppendResult{ack}}, nil
+	})
+	if err != nil {
+		return audit.AppendResult{}, err
+	}
+	return result.Results[0], nil
+}
+
+func (a *Custody) appendBatch(ctx context.Context, records []audit.Record, paired bool, commit func(context.Context, []audit.Record) (audit.BatchResult, error)) (audit.BatchResult, error) {
 	if ctx == nil || a == nil || a.root == nil || a.primary == nil || len(records) < 1 || len(records) > 2 {
 		return audit.BatchResult{}, audit.NewAppendError(audit.AppendRejected, audit.ErrInvalidArgument)
 	}
@@ -111,11 +140,18 @@ func (a *Custody) AppendBatch(ctx context.Context, records []audit.Record) (audi
 		return audit.BatchResult{}, audit.NewAppendError(audit.AppendRejected, audit.ErrBatchTooLarge)
 	}
 	name := auditCustodyName(raw)
+	if paired {
+		release := a.claim(name)
+		if release == nil {
+			return audit.BatchResult{}, audit.NewAppendError(audit.AppendRejected, audit.ErrBackpressure)
+		}
+		defer release()
+	}
 	if err := a.retain(ctx, name, raw); err != nil {
 		// No primary append has occurred, even if local publication is uncertain.
 		return audit.BatchResult{}, audit.NewAppendError(audit.AppendRejected, errors.Join(err, ErrRetentionUnconfirmed))
 	}
-	result, err := a.primary.AppendBatch(ctx, records)
+	result, err := commit(ctx, records)
 	if err != nil {
 		return result, err
 	}
@@ -128,6 +164,25 @@ func (a *Custody) AppendBatch(ctx context.Context, records []audit.Record) (audi
 		_ = a.syncDirectory(a.root)
 	}
 	return result, nil
+}
+
+// claim coordinates a paired append and recovery for one exact batch. An
+// audit-only recovery must not win its first commit while a pair is in flight.
+func (a *Custody) claim(name string) func() {
+	a.claimMu.Lock()
+	defer a.claimMu.Unlock()
+	if _, active := a.claimed[name]; active {
+		return nil
+	}
+	if a.claimed == nil {
+		a.claimed = make(map[string]struct{})
+	}
+	a.claimed[name] = struct{}{}
+	return func() {
+		a.claimMu.Lock()
+		delete(a.claimed, name)
+		a.claimMu.Unlock()
+	}
 }
 
 func auditCustodyAcknowledged(result audit.BatchResult, records []audit.Record) bool {
@@ -296,36 +351,45 @@ func (a *Custody) Reconcile(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name := entry.Name()
-		raw, err := a.read(name)
-		if err != nil || name != auditCustodyName(raw) {
-			return errPrivateDirectory
-		}
-		var encoded []json.RawMessage
-		if json.Unmarshal(raw, &encoded) != nil || len(encoded) < 1 || len(encoded) > 2 {
-			return errPrivateDirectory
-		}
-		records := make([]audit.Record, len(encoded))
-		for i, item := range encoded {
-			records[i], err = audit.ParseCanonicalJSON(item, audit.DefaultLimits())
-			if err != nil {
-				return errPrivateDirectory
-			}
-			records[i], err = a.privacy.Redact(ctx, records[i])
-			if err != nil {
-				return errPrivateDirectory
-			}
-			canonical, err := audit.CanonicalJSON(records[i])
-			if err != nil || !bytes.Equal(item, canonical) {
-				// Recovery never repairs content or replaces original record IDs.
-				return errPrivateDirectory
-			}
-		}
-		if _, err := a.AppendBatch(ctx, records); err != nil {
+		if err := a.reconcileEntry(ctx, entry.Name()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (a *Custody) reconcileEntry(ctx context.Context, name string) error {
+	release := a.claim(name)
+	if release == nil {
+		return nil
+	}
+	defer release()
+	raw, err := a.read(name)
+	if err != nil || name != auditCustodyName(raw) {
+		return errPrivateDirectory
+	}
+	var encoded []json.RawMessage
+	if json.Unmarshal(raw, &encoded) != nil || len(encoded) < 1 || len(encoded) > 2 {
+		return errPrivateDirectory
+	}
+	records := make([]audit.Record, len(encoded))
+	for i, item := range encoded {
+		records[i], err = audit.ParseCanonicalJSON(item, audit.DefaultLimits())
+		if err != nil {
+			return errPrivateDirectory
+		}
+		records[i], err = a.privacy.Redact(ctx, records[i])
+		if err != nil {
+			return errPrivateDirectory
+		}
+		canonical, err := audit.CanonicalJSON(records[i])
+		if err != nil || !bytes.Equal(item, canonical) {
+			// Recovery never repairs content or replaces original record IDs.
+			return errPrivateDirectory
+		}
+	}
+	_, err = a.AppendBatch(ctx, records)
+	return err
 }
 
 // Pending counts retained batches (not events), bounded to the same 256-batch

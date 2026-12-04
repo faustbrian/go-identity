@@ -290,6 +290,87 @@ func (s *observedAuditSink) AppendBatch(ctx context.Context, records []audit.Rec
 	return s.Sink.AppendBatch(ctx, records)
 }
 
+func TestPairedAppendRetainsOnlyOriginalEvent(t *testing.T) {
+	ctx := t.Context()
+	store := custodySink(t)
+	primary := &observedAuditSink{Sink: store}
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	custody, err := openTestCustody(directory, primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer custody.Close()
+	record := custodyRecord(t)
+	canonical, err := audit.CanonicalJSON(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := 0
+	result, err := custody.AppendPaired(ctx, record, func(ctx context.Context, retained audit.Record) (audit.AppendResult, error) {
+		called++
+		count, pendingErr := custody.Pending(ctx)
+		checks, checkErr := audit.CanonicalJSON(retained)
+		if pendingErr != nil || count != 1 || checkErr != nil || !bytes.Equal(checks, canonical) {
+			t.Fatal("original canonical event not retained before primary append", count, pendingErr, checkErr)
+		}
+		if err := custody.Reconcile(ctx); err != nil || primary.batches != 0 {
+			t.Fatal("reconciliation submitted an audit-only row while the paired append was still active", err)
+		}
+		return audit.AppendResult{}, audit.NewAppendError(audit.AppendUnknown, errors.New("paired acknowledgement lost"))
+	})
+	if called != 1 || primary.batches != 0 || result.RecordID != "" || audit.AppendOutcomeOf(err) != audit.AppendUnknown {
+		t.Fatal("unknown paired append fell back to the ordinary sink or reported success", result, err)
+	}
+	if err := custody.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := custody.Pending(ctx); err != nil || count != 0 || called != 1 || primary.batches != 1 {
+		t.Fatal("reconciliation did not resolve only the original event", count, err)
+	}
+	tenant, _ := audit.Tenant(baselineTenant)
+	query, _ := audit.NewQuery(audit.QueryInput{Tenant: tenant, RecordID: record.ID(), Limit: 2})
+	page, err := store.Query(ctx, query)
+	if err != nil || len(page.Records) != 1 {
+		t.Fatal("original event not reconciled exactly once", err)
+	}
+	recovered, err := audit.CanonicalJSON(page.Records[0])
+	if err != nil || !bytes.Equal(recovered, canonical) {
+		t.Fatal("reconciliation changed the original bytes", err)
+	}
+}
+
+func TestPairedAppendRequiresMatchingAcknowledgement(t *testing.T) {
+	ctx := t.Context()
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	primary := &observedAuditSink{Sink: custodySink(t)}
+	custody, err := openTestCustody(directory, primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer custody.Close()
+	record := custodyRecord(t)
+	if _, err := custody.AppendPaired(ctx, record, func(context.Context, audit.Record) (audit.AppendResult, error) {
+		return audit.AppendResult{RecordID: "another-record", Status: audit.AppendAccepted}, nil
+	}); audit.AppendOutcomeOf(err) != audit.AppendUnknown {
+		t.Fatal("nonmatching acknowledgement released custody", err)
+	}
+	if count, err := custody.Pending(ctx); err != nil || count != 1 {
+		t.Fatal("nonmatching acknowledgement lost the original event", count, err)
+	}
+	if result, err := custody.AppendPaired(ctx, record, primary.Sink.Append); err != nil || result.RecordID != record.ID() {
+		t.Fatal("successful exact paired acknowledgement was lost", result, err)
+	}
+	if count, err := custody.Pending(ctx); err != nil || count != 0 || primary.batches != 0 {
+		t.Fatal("known paired append did not only remove the retained event", count, err)
+	}
+}
+
 func TestPendingCountsOnlySelectedCustodyWithoutPrimaryIO(t *testing.T) {
 	directory := t.TempDir()
 	if err := os.Chmod(directory, 0700); err != nil {

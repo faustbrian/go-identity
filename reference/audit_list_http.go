@@ -56,7 +56,10 @@ func (s httpAuditListOwner) AuditListWithAdmission(ctx context.Context, input se
 	if err != nil {
 		return sessionhttp.AuditListResult{}, err
 	}
-	out := sessionhttp.AuditListResult{Records: make([]sessionhttp.AuditGetRecord, 0, len(page.Records)), NextCursor: page.NextCursor}
+	out := sessionhttp.AuditListResult{
+		Records: make([]sessionhttp.AuditGetRecord, 0, len(page.Records)), NextCursor: page.NextCursor,
+		InvestigationID: page.InvestigationID, QueryDigest: page.QueryDigest,
+	}
 	for _, record := range page.Records {
 		out.Records = append(out.Records, auditHTTPRecord(record))
 	}
