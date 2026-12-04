@@ -19,6 +19,14 @@ proofs and one-use records are unchanged. The old guard denies anonymization
 until cutover. Apply all three steps before enabling any anonymization writer;
 this source does not consume proofs or authorize a mutation.
 
+`NewUserAnonymizePrimarySource` selects the original password policy audience,
+cookie synchronizer keys and maximum proof age (at most fifteen minutes).
+`Prepare` checks the existing administrator's cookie, synchronizer, current
+credential and signed proof against the exact typed distinct-target command.
+It returns opaque original custody with the original session/expiry bounds;
+preparing again cannot renew or consume the proof. Only the native mutation
+owner can recheck and consume it in the later protected transaction.
+
 ## Passkey self-deletion prerequisites
 
 Select an exact `identity.passkey.delete` target/audience in the existing

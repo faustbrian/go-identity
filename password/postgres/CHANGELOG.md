@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare opaque original password-proof custody for the exact administrative
+  anonymization command without consuming it or extending its freshness.
 - Add a forward-only migration that admits only the new anonymization purpose
   to the existing one-use password proof tuple after staged validation.
 - Add selected cookie password verification for one exact administrative

@@ -229,6 +229,14 @@ func testNativeUserAnonymizeReauthentication(t *testing.T, ctx context.Context, 
 		proof.SessionID != original.SessionID || proof.SessionVersion != original.Version {
 		t.Fatal("signed proof lost original administrator, session or exact target-intent audience")
 	}
+	primaryConfig := UserAnonymizePrimaryConfig{Audience: target.Audience, MaximumAge: time.Minute, CSRFKeys: []session.CSRFKey{config.CSRFKey}}
+	primaryRequest := UserAnonymizePrimaryRequest{Session: input.Request.Session, Proof: issued.Proof, Caller: caller, CSRFToken: input.CSRFToken}
+	testUserAnonymizePrimaryAdmission(t, ctx, owner, primaryConfig, command, primaryRequest)
+	var unused bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT consumed_command_id IS NULL FROM identity_password.reauthentication_records WHERE proof_id=$1`,
+		string(proof.Proof.ID)).Scan(&unused); err != nil || !unused {
+		t.Fatal("preparation consumed the original proof outside the native command", err)
+	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version+1
  WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, targetUser); err != nil {
 		t.Fatal("advance the target after its original intent was frozen", err)
