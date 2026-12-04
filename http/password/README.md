@@ -104,6 +104,26 @@ exercises request, captured delivery, completion and session revocation.
 See the Reference module for executable composition. This is not full reset
 unit qualification.
 
+### CAPTCHA-protected password-reset request
+
+Select `NewFeatureWithResetRequestCaptcha(featureConfig)` with
+`FeatureConfig.ResetRequest` configured as above. Its same `Service` must also
+implement `password.CaptchaResetRequester` and have native CAPTCHA verification
+configured. Construction rejects an ordinary-only service; there is no second
+normalization, rate or recipient owner and no ordinary-reset fallback.
+
+The existing reset-request route additionally requires the exact camel-case
+`captchaToken` JSON string: 1 through 8192 UTF-8 bytes, passed without trimming or
+normalization. Its selected OpenAPI field is required and write-only. Local
+borrowed token bytes are cleared when the request returns. The HTTP layer does
+not verify providers, issue evidence or retain the response for replay.
+
+Origin, signed device, original command/key, admission order and neutral recovery
+acknowledgement remain unchanged. Preserve commandID and key for explicit native
+retry; CAPTCHA never grants recovery authority. The ordinary `NewFeature` and
+standalone reset handler continue rejecting `captchaToken`. Sibling password
+operations are not opted into CAPTCHA by this constructor.
+
 ### Explicit password-reset completion
 
 Select `FeatureConfig.ResetComplete` with `ResetCompleteConfig`, alone or

@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/http v0.0.0-20261018162531-1dbef2229cce
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
+	github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84
 	github.com/faustbrian/go-identity/session v0.0.0-20261202124101-1079de44ba58
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820

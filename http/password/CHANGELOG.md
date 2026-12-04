@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Select CAPTCHA-protected reset initiation with
+  `NewFeatureWithResetRequestCaptcha` and the same configured native reset
+  service's typed CAPTCHA port. Require a bounded write-only `captchaToken`,
+  preserve its exact bytes during the native call and clear local custody on
+  return. Existing browser admission, neutral receipts and ordinary reset wire
+  contracts stay unchanged; no provider verification or reset fallback runs in
+  transport.
+
 - Opt into localized public password-reset completion errors with frozen
   catalogs and bounded language negotiation. Preserve status, machine code,
   original command/recovery metadata and successful response bytes.

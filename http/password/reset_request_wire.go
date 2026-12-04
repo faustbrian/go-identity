@@ -3,10 +3,11 @@ package passwordhttp
 import (
 	"encoding/json"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/password"
 )
 
-func resetRequestOperation(c ResetRequestConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.OperationDescriptor, error) {
-	h, e := NewResetRequestHandlerWithMiddleware(c, m)
+func resetRequestOperation(c ResetRequestConfig, m []identityhttp.MiddlewareDescriptor, captcha password.CaptchaResetRequester) (identityhttp.OperationDescriptor, error) {
+	h, e := newResetRequestHandler(c, m, captcha)
 	if e != nil {
 		return identityhttp.OperationDescriptor{}, e
 	}
@@ -14,11 +15,11 @@ func resetRequestOperation(c ResetRequestConfig, m []identityhttp.MiddlewareDesc
 	if e != nil {
 		return identityhttp.OperationDescriptor{}, e
 	}
-	op.Wire = resetRequestWire(c)
+	op.Wire = resetRequestWire(c, captcha != nil)
 	return op, nil
 }
 
-func resetRequestWire(c ResetRequestConfig) *identityhttp.WireOperation {
+func resetRequestWire(c ResetRequestConfig, requireCaptcha bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, p map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": p}
@@ -44,6 +45,13 @@ func resetRequestWire(c ResetRequestConfig) *identityhttp.WireOperation {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}, "description": "Bounded whole seconds, not permission to replace an uncertain attempt."}}
 	}
 	body := object([]string{"commandID", "identifier", "callbackURL"}, map[string]any{"commandID": id, "identifier": text(4096), "callbackURL": map[string]any{"const": c.CallbackURL}})
+	if requireCaptcha {
+		body["required"] = append(body["required"].([]string), "captchaToken")
+		body["properties"].(map[string]any)["captchaToken"] = map[string]any{
+			"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(resetRequestCaptchaMaximumTokenBytes)), "writeOnly": true,
+			"description": "Exact provider response for selected native CAPTCHA reset admission. At most 8192 UTF-8 bytes; never log or return it. Provider verification, action binding, one-use evidence and original keyed reset effects remain native-owned.",
+		}
+	}
 	definition := map[string]any{"operationId": "identity.password.reset-request", "description": "Opt-in original reset request. Exact mapped HTTPS tenant and Origin, signed device cookie and one Idempotency-Key header. Preserve commandID and key across explicit retries. IP admission precedes native normalization and shared destination admission. Native selection, factor authority, risk, issuance and encrypted delivery remain authoritative. Eligible and suppressed recipients receive identical acknowledgement; no automatic retry, recovery, redirect or credential delivery.", "security": []any{map[string]any{"PasswordResetBrowserDevice": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text(2048)}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	if c.DeliveryLocales != nil {
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{

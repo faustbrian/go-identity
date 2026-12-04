@@ -101,8 +101,12 @@ type ResetRequestResponse struct {
 type resetRequestAttempt struct {
 	out     ResetRequestResponse
 	entered bool
+	captcha []byte
 }
 type resetRequestAttemptKey struct{}
+
+// The native password.CaptchaResetRequest owns this provider-response limit.
+const resetRequestCaptchaMaximumTokenBytes = 8192
 
 // ResetRequestState holds immutable request-local custody for synchronous
 // hooks. It is not authority, cannot be exported, and must not be retained.
@@ -165,6 +169,10 @@ func NewResetRequestHandler(c ResetRequestConfig) (http.Handler, error) {
 // NewResetRequestHandlerWithMiddleware binds existing typed owner phases. Hooks
 // cannot replace frozen input, select a recipient or grant native authority.
 func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	return newResetRequestHandler(c, m, nil)
+}
+
+func newResetRequestHandler(c ResetRequestConfig, m []identityhttp.MiddlewareDescriptor, captcha password.CaptchaResetRequester) (http.Handler, error) {
 	if c.Service == nil || c.Rate == nil || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -266,13 +274,25 @@ func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if err != nil || len(body) != 3 {
+			requiredFields := 3
+			if captcha != nil {
+				requiredFields++
+			}
+			if err != nil || len(body) != requiredFields {
 				return s, identityhttp.ErrInvalidInput
 			}
 			var command, input, callback string
 			for name, dst := range map[string]*string{"commandID": &command, "identifier": &input, "callbackURL": &callback} {
 				raw, ok := body[name]
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, dst) != nil {
+					return s, identityhttp.ErrInvalidInput
+				}
+			}
+			var captchaToken string
+			if captcha != nil {
+				raw := body["captchaToken"]
+				defer clear(raw)
+				if len(raw) == 0 || json.Unmarshal(raw, &captchaToken) != nil || len(captchaToken) == 0 || len(captchaToken) > resetRequestCaptchaMaximumTokenBytes {
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
@@ -296,6 +316,9 @@ func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp
 			s.request = password.ResetRequestRequest{TenantID: facts.TenantID(), CommandID: id, Identifier: identifierInput, CallbackURL: callback, IdempotencyKey: key, Caller: caller(facts.TenantID(), string(correlation)), Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), DeliveryLocales: locales}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if captcha != nil {
+				s.attempt.captcha = []byte(captchaToken)
 			}
 			return s, nil
 		},
@@ -324,7 +347,13 @@ func NewResetRequestHandlerWithMiddleware(c ResetRequestConfig, m []identityhttp
 			a := s.attempt
 			a.entered = true
 			a.out.CommitOutcome = "unknown"
-			result, err := c.Service.ResetRequest(r.Context(), s.request)
+			var result password.ResetRequestResult
+			var err error
+			if captcha != nil {
+				result, err = captcha.ResetRequestWithCaptcha(r.Context(), password.CaptchaResetRequest{Request: s.request, CaptchaToken: a.captcha})
+			} else {
+				result, err = c.Service.ResetRequest(r.Context(), s.request)
+			}
 			if result.Validate() != nil {
 				var conflict identity.ConflictError
 				if errors.As(err, &conflict) && r.Context().Err() == nil {
@@ -377,6 +406,7 @@ func (p *resetRequestPipeline) WithOperationMiddleware(m []identityhttp.Middlewa
 }
 func (p *resetRequestPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a := &resetRequestAttempt{out: ResetRequestResponse{CommitOutcome: "none"}}
+	defer func() { clear(a.captcha) }()
 	r = r.WithContext(context.WithValue(r.Context(), resetRequestAttemptKey{}, a))
 	servePasswordPipeline(w, r, p.pipeline)
 }

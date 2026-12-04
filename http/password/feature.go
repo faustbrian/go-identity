@@ -61,7 +61,23 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // they cannot replace input or grant transaction authority. Returned selection
 // is frozen; changing configuration pointers later cannot change its profile.
 func NewFeatureWithMiddleware(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	return newFeature(c, middleware, featureLocalization{})
+	return newFeature(c, middleware, featureProfile{})
+}
+
+// NewFeatureWithResetRequestCaptcha selects CAPTCHA-protected reset initiation
+// alongside the other configured password operations. ResetRequest is required,
+// and its same Service must implement password.CaptchaResetRequester. The token
+// is borrowed only for the native call; provider verification and atomic reset
+// effects remain native-owned. No ordinary reset fallback is permitted.
+func NewFeatureWithResetRequestCaptcha(c FeatureConfig) (identityhttp.Feature, error) {
+	if c.ResetRequest == nil || nilOwner(c.ResetRequest.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	requester, ok := c.ResetRequest.Service.(password.CaptchaResetRequester)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newFeature(c, nil, featureProfile{resetRequestCaptcha: requester})
 }
 
 // NewFeatureWithSigninLocalization contributes the ordinary password feature
@@ -75,7 +91,7 @@ func NewFeatureWithSigninLocalization(c FeatureConfig, config SigninLocalization
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newFeature(c, nil, featureLocalization{signin: localization})
+	return newFeature(c, nil, featureProfile{signin: localization})
 }
 
 // NewFeatureWithSignupLocalization adds translated public error text only to
@@ -88,15 +104,16 @@ func NewFeatureWithSignupLocalization(c FeatureConfig, config SignupLocalization
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newFeature(c, nil, featureLocalization{signup: localization})
+	return newFeature(c, nil, featureProfile{signup: localization})
 }
 
-type featureLocalization struct {
-	signin *signinLocalization
-	signup *signupLocalization
+type featureProfile struct {
+	signin              *signinLocalization
+	signup              *signupLocalization
+	resetRequestCaptcha password.CaptchaResetRequester
 }
 
-func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor, localization featureLocalization) (identityhttp.Feature, error) {
+func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor, profile featureProfile) (identityhttp.Feature, error) {
 	verificationProfiles := 0
 	if c.BearerVerification != nil {
 		verificationProfiles++
@@ -131,21 +148,21 @@ func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor,
 		ops = append(ops, op)
 	}
 	if c.ResetRequest != nil {
-		op, err := resetRequestOperation(*c.ResetRequest, middleware)
+		op, err := resetRequestOperation(*c.ResetRequest, middleware, profile.resetRequestCaptcha)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
 		ops = append(ops, op)
 	}
 	if c.Signup != nil {
-		op, err := signupOperationProfileLocalized(*c.Signup, middleware, false, localization.signup)
+		op, err := signupOperationProfileLocalized(*c.Signup, middleware, false, profile.signup)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
 		ops = append(ops, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfileLocalized(*c.Signin, middleware, emailSigninProfile, localization.signin)
+		op, err := signinOperationProfileLocalized(*c.Signin, middleware, emailSigninProfile, profile.signin)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
