@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opaque, case-preserving Audit record identifiers for tenant-scoped
+  investigation inputs. Structural validity does not grant record access.
+
 - Define the native archive erasure consumer and exact original operation
   custody. Distinguish an unsealed staging reservation from a verified seal;
   a pending or unknown result does not attest physical erasure.
