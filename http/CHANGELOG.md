@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recognize the explicit issuer-bound OAuth authorization navigation and
+  original-session synchronizer on continuation. No route is enabled by
+  this change alone.
+
 - Recognize explicitly selected archive hold placement and release with the
   original stored session synchronizer and shared administrative policy.
 

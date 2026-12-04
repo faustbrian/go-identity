@@ -15,6 +15,49 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
+func TestCanonicalOAuthIssuerNavigationAndOriginalSynchronizer(t *testing.T) {
+	bound := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFBoundOrigin, RefererFallback: identityhttp.RefererFallbackDeny}
+	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	for _, row := range []struct {
+		id, method, path, idempotency string
+		policy                        identityhttp.CSRFPolicy
+	}{
+		{"authorize", http.MethodGet, "/oauth2/authorize", "protocol-command", bound},
+		{"continue", http.MethodPost, "/oauth2/continue", "once", stored},
+	} {
+		cfg := identityhttp.CanonicalOperationConfig{
+			Owner: "oauth-server", OperationID: "identity.oauth-server." + row.id,
+			Handler: handler, CSRF: row.policy, MaximumSerializedBytes: 16384,
+		}
+		op, err := identityhttp.NewCanonicalOperation(cfg)
+		if err != nil {
+			t.Fatal("explicit OAuth browser policy unavailable", row.id, err)
+		}
+		if op.Route.Method != row.method || op.Route.Path != row.path || op.Route.CSRF != row.policy ||
+			op.Record.Idempotency != row.idempotency || op.Record.RatePolicy != "rate.protocol" {
+			t.Fatal("OAuth browser profile changed the canonical operation", row.id)
+		}
+		for _, invalid := range []identityhttp.CSRFPolicy{
+			{Mode: identityhttp.CSRFNone},
+			{Mode: row.policy.Mode, TokenHeader: row.policy.TokenHeader, RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+		} {
+			cfg.CSRF = invalid
+			if _, err := identityhttp.NewCanonicalOperation(cfg); err == nil {
+				t.Fatal("explicit OAuth browser profile admitted another policy", row.id)
+			}
+		}
+	}
+	for _, policy := range []identityhttp.CSRFPolicy{bound, stored} {
+		if _, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+			Owner: "oauth-server", OperationID: "identity.oauth-server.token",
+			Handler: handler, CSRF: policy, MaximumSerializedBytes: 16384,
+		}); err == nil {
+			t.Fatal("OAuth browser policy changed token endpoint selection")
+		}
+	}
+}
+
 func TestCanonicalProviderRefreshStoredSynchronizer(t *testing.T) {
 	csrf := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{

@@ -430,6 +430,19 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == oneTapCallbackOperation && r.CSRFOrigin.Mode == CSRFBoundOrigin && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// OAuth authorization is a top-level GET to the issuer, not a
+		// same-origin form submission. An explicit navigation handler binds the
+		// trusted HTTPS destination; the native owner validates the registered
+		// RP redirect. Continuing that interaction is still a same-origin POST
+		// with the original session's synchronizer, not an aged standalone token.
+		if r.OperationID == "identity.oauth-server.authorize" &&
+			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFBoundOrigin, RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
+		if r.OperationID == "identity.oauth-server.continue" &&
+			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		// Native API-key management requires original keyed custody even for
 		// rotation/revocation. This explicit bearer profile cannot describe a
 		// cookie handler or inherit the older draft's non-keyed labels.
