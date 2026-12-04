@@ -55,6 +55,9 @@ type SessionConfiguration struct {
 	// DeviceHistory selects the shared session label and inventory history.
 	// Keep it selected after installation even when inventory routes are off.
 	DeviceHistory bool
+	// OrganizationSelectionHistory retains the session-owned selection history
+	// after the native organization selection feature is disabled.
+	OrganizationSelectionHistory bool
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
@@ -68,26 +71,27 @@ type SessionConfiguration struct {
 }
 
 type sessionState struct {
-	reader                 *session.SessionService
-	cache                  *sessionCacheState
-	cookieCompanion        *sessionhttp.GetCookieCacheConfig
-	stateless              *session.StatelessSessionCodec
-	bearer                 *session.SignOutService
-	cookie                 *session.CookieSignOutService
-	auditExportSession     *sessionpg.CookieRevokeOneExecutor
-	revoke                 *sessionpg.RevokeOneExecutor
-	config                 sessionpg.SignOutServiceConfig
-	readerAudience         string
-	refresh                *sessionRefreshState
-	transferHistory        *sessionTransferHistory
-	accountSets            *sessionpg.AccountSetExecutor
-	accountSetSchema       string
-	deviceHistorySchema    string
-	selfDevices            *session.ListService
-	selfDevicesClock       func() time.Time
-	labelUpdate            *sessionLabelUpdateState
-	lastLoginHistorySchema string
-	lastLogin              *sessionLastLoginMethodsState
+	reader                      *session.SessionService
+	cache                       *sessionCacheState
+	cookieCompanion             *sessionhttp.GetCookieCacheConfig
+	stateless                   *session.StatelessSessionCodec
+	bearer                      *session.SignOutService
+	cookie                      *session.CookieSignOutService
+	auditExportSession          *sessionpg.CookieRevokeOneExecutor
+	revoke                      *sessionpg.RevokeOneExecutor
+	config                      sessionpg.SignOutServiceConfig
+	readerAudience              string
+	refresh                     *sessionRefreshState
+	transferHistory             *sessionTransferHistory
+	accountSets                 *sessionpg.AccountSetExecutor
+	accountSetSchema            string
+	deviceHistorySchema         string
+	organizationSelectionSchema string
+	selfDevices                 *session.ListService
+	selfDevicesClock            func() time.Time
+	labelUpdate                 *sessionLabelUpdateState
+	lastLoginHistorySchema      string
+	lastLogin                   *sessionLastLoginMethodsState
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority) (*sessionState, error) {
@@ -213,8 +217,19 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 			enterpriseSAML = &sessionpg.SSOSAMLSessionAdmission{Profile: profile, Authority: authority}
 		}
 	}
+	var organizationPassword *sessionpg.OrganizationPasswordSessionAdmission
+	if c.Organization != nil && c.Organization.ActiveSelection {
+		if selection.Verified == nil {
+			return nil, invalid
+		}
+		authority, err := organizationpg.NewRepository(d.PostgreSQL, c.Organization.Repository)
+		if err != nil {
+			return nil, err
+		}
+		organizationPassword = &sessionpg.OrganizationPasswordSessionAdmission{Profile: *selection.Verified, Authority: authority}
+	}
 	readerConfig := sessionpg.SelectedSessionServiceConfig{Repository: e.Repository, Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: selection,
-		MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise}, Validation: validation}
+		MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}, Validation: validation}
 	var reader *session.SessionService
 	switch {
 	case enterpriseSAML != nil:
@@ -227,7 +242,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if err != nil {
 		return nil, invalid
 	}
-	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise}
+	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}
 	if selection.Verified == nil && selection.OAuth == nil && selection.OTP == nil && selection.MagicLink == nil {
 		execution.Admission = nil
 	}
@@ -253,6 +268,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.DeviceHistory {
 		state.deviceHistorySchema = e.Repository.Schema
+	}
+	if c.Session.OrganizationSelectionHistory || organizationPassword != nil {
+		state.organizationSelectionSchema = e.Repository.Schema
 	}
 	if c.Session.LastLoginMethodHistory {
 		state.lastLoginHistorySchema = e.Repository.Schema

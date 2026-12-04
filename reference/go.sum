@@ -117,6 +117,8 @@ github.com/faustbrian/go-identity/http v0.0.0-20261204104056-993062a5b392 h1:3hN
 github.com/faustbrian/go-identity/http v0.0.0-20261204104056-993062a5b392/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
 github.com/faustbrian/go-identity/http v0.0.0-20261204111446-f1a6d9063894 h1:OlOYxY73dJSUnbQSGFYd24aNXELWTgzHjfMygPrwF+w=
 github.com/faustbrian/go-identity/http v0.0.0-20261204111446-f1a6d9063894/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
+github.com/faustbrian/go-identity/http v0.0.0-20261204125228-b48ca0b9469f h1:Bu+EScSI08zWYukTVDjj8dn1k9myqB1USF0QiUyUaI0=
+github.com/faustbrian/go-identity/http v0.0.0-20261204125228-b48ca0b9469f/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
 github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261130100723-5d83ad7e79cf h1:ugj0JrIEDAKY1OHjtaQhtoIjTM0R7yQjgoiQ1hpjbW8=
 github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261130100723-5d83ad7e79cf/go.mod h1:imFGl4C4dk53z53KURBKhZ/MNiOiRvnZPSz0sIt/dv8=
 github.com/faustbrian/go-identity/http/apikey v0.0.0-20261130103105-ef7be5273c3c h1:3JC2kTysxfN83fGFDXx04rN0/fE1AzAIp2CGYcC1NKo=
@@ -159,6 +161,8 @@ github.com/faustbrian/go-identity/http/organization v0.0.0-20261204063833-f054aa
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261204063833-f054aa7e419d/go.mod h1:QdxGo3Zcs6Y6PEuXEXyrjnGUIlxM1ktk8RkGYBphbEs=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261204082239-3ab87708df70 h1:3yGPAmyJeqxLHsob3Xqr/pBLS4WmOh3qPWR58ZfpU1E=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261204082239-3ab87708df70/go.mod h1:QdxGo3Zcs6Y6PEuXEXyrjnGUIlxM1ktk8RkGYBphbEs=
+github.com/faustbrian/go-identity/http/organization v0.0.0-20261204125715-7feab571f78d h1:wFibAgREe6B9WOIT3PTHqTYpiIGHThjFE9wVdLg/Tjw=
+github.com/faustbrian/go-identity/http/organization v0.0.0-20261204125715-7feab571f78d/go.mod h1:tkOMLp3w9wAbC06/3oaisv+rSciMNshE8nS0IcIT94A=
 github.com/faustbrian/go-identity/http/otp v0.0.0-20261130095311-3747b08ccf1d h1:HPE6rMQlXGtLjkD3URFtXz9JH0KDWefcxGJoT3f7dEw=
 github.com/faustbrian/go-identity/http/otp v0.0.0-20261130095311-3747b08ccf1d/go.mod h1:ApEjGCoZ81dXJI68NXcvlncMWwP4CQ3gaDY3E9il+98=
 github.com/faustbrian/go-identity/http/passkey v0.0.0-20261130100206-37ef49012e02 h1:aVjItZOlzJSaIss/VhST82tlLGh6aB/6tqLc/gcP3S4=

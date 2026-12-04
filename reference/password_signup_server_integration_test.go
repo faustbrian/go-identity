@@ -425,6 +425,7 @@ type signupGraphExtensions struct {
 	apiKeyMetadata              bool
 	apiKeyUpdate                bool
 	organization                bool
+	organizationActiveSelection bool
 	organizationUpgrade         bool
 	organizationTransfer        bool
 	organizationExpiry          bool
@@ -874,6 +875,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enforcementOrganization *reference.OrganizationConfiguration
 	if extensions.organization {
 		configureReferenceOrganization(t, &c, origin)
+		if extensions.organizationActiveSelection {
+			// This graph only registers the real user. The second graph selects
+			// its own exact set/get endpoints with the genuine bearer profile.
+			c.HTTPOrganization = nil
+		}
 	}
 	if extensions.enforcementAdminAdmission {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
@@ -3230,6 +3236,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.organization {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.organizationActiveSelection {
+				proveReferenceOrganizationActiveSelection(t, ctx, c, deps, workerConfigs, config, origin, user)
+				return
+			}
 			selected, selectedConfig := features, c
 			if organizationUpgrade != nil {
 				var installed *referenceTeamUpgrade

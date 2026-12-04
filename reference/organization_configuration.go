@@ -48,6 +48,9 @@ type OrganizationConfiguration struct {
 	Invitations          *OrganizationInvitationConfiguration
 	OwnerTransfer        *OrganizationOwnerTransferConfiguration
 	Lifecycle            *OrganizationLifecycleConfiguration
+	// ActiveSelection enables native exact password-bearer session selection.
+	// HTTP set/read operations remain separately opt-in.
+	ActiveSelection bool
 	// DirectRoleBindings selects native keyed assignment/natural revocation and
 	// its independent optional migration history. Core.DynamicRoles is required;
 	// neither team bindings nor HTTP binding mutations are enabled by this flag.
@@ -162,6 +165,7 @@ type organizationState struct {
 	teamRoleBindings    bool
 	directRoleBindings  bool
 	teamRoleOperations  bool
+	activeSelection     bool
 }
 
 func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState) (*organizationState, error) {
@@ -203,6 +207,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		lookup[digest.KeyVersion] = key
 	}
 	admission := organizationpg.ContributorConfig{Session: e.Repository, Profile: *selection.Verified, LookupKeys: lookup, PolicyID: n.Core.PolicyID, PolicyVersion: n.Core.PolicyVersion, MaximumMembers: n.Core.MaximumMembers, MaximumPerUser: n.Core.MaximumPerUser, MaximumPerTenant: n.Core.MaximumPerTenant}
+	admission.ActiveOrganization = n.ActiveSelection
 	admission.Teams = n.Core.Teams
 	admission.DynamicRoles = n.Core.DynamicRoles
 	if n.OwnerTransfer != nil {
@@ -282,6 +287,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, identity.InvalidInputError{Field: "reference_organization_operations"}
 	}
 	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
+	state.activeSelection = n.ActiveSelection
 	state.dynamicRoles, state.teamRoleBindings = n.Core.DynamicRoles.Version != 0, n.Core.DynamicRoles.TeamBindingsVersion == 1
 	state.directRoleBindings = n.DirectRoleBindings
 	state.teamRoleOperations = n.TeamRoleBindings

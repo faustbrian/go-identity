@@ -55,6 +55,19 @@ func (referenceOrganizationPolicy) Decide(ctx context.Context, c authorization.D
 		if c.Request.Action == authorization.Action(organization.ListOrganizations) && c.Request.Resource.Type == "organization" {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
+		if (c.Request.Action == authorization.Action(organization.ActiveSet) || c.Request.Action == authorization.Action(organization.ActiveGet)) && c.Request.Resource.Type == "organization" {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+		if c.Request.Action == authorization.Action(organization.ActiveSet) &&
+			(c.Request.Resource.Type == "identity.request-admission" && c.Request.Resource.ID == authorization.ResourceID(organization.ActiveSet) ||
+				c.Request.Resource.Type == "session" && c.Request.Resource.ID != "") {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+		if c.Request.Action == authorization.Action(organization.ActiveSet) && c.Request.Resource.Type == "identity.user" && c.Request.Resource.ID == authorization.ResourceID(c.Request.Subject.ID) {
+			if recovery, _ := c.Request.Resource.Attributes["identity.command.recovery"].Bool(); recovery {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		}
 		if c.Request.Action == authorization.Action(organization.InvitationList) && c.Request.Resource.Type == "organization" {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}

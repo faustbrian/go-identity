@@ -1,5 +1,25 @@
 # Identity reference composition
 
+## Select an active organization for one session
+
+Use the ordinary single-factor password bearer profile and enable
+`StoreConfiguration.Organization.ActiveSelection`. Apply the native
+`identity/session/postgres` selection migration after the identity and
+session base histories, and initialize the graph. The selected session
+reader and signout both use current organization membership authority.
+Set `Session.OrganizationSelectionHistory` to retain the installed migration
+history if you later disable active selection.
+
+Enable `HTTPOrganization.ActiveSet` and/or `ActiveGet` separately and
+configure the shared safe rate limiter. An authenticated bearer can
+`POST /v1/organization/active-set` with an idempotency key and
+`{"organizationID":"<id>"}`, or use `null` to clear. A repeated key recovers
+the original receipt; use `GET /v1/organization/active-get` for current state.
+Configure native policy for active-set request admission and the target
+organization, active-get on the current organization (or explicit absence),
+and active-set receipt recovery for the exact session and own user. No
+cookie, MFA, passkey or team profile is selected.
+
 ## Read audit records as an investigator
 
 Select `StoreConfiguration.AuditInvestigation`. Provision separate read-only

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose exact-session active organization for ordinary password-bearer
+  sessions. Opt in separately to HTTPS set and get. Selected sessions keep
+  native reads and signout, and installed selection history can be retained
+  without enabling the runtime.
+
 - Optionally select magic-link email templates from request language with a
   configured default and unchanged sign-in and acknowledgement behavior.
 
