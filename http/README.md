@@ -505,6 +505,11 @@ It is a fresh, unkeyed possession check: charge the shared secret IP budget
 before container verification, then the shared subject budget for the original
 user admitted by the primary owner. An enrollment receipt is not a credential.
 
+Archive hold placement and release use `http/privacy_archive_hold_contracts.json`.
+Only those two canonical rows extend the embedded catalog. Their opt-in
+HTTPS routes consume the original stored synchronizer, share `rate.admin`,
+and observe one native keyed receipt. The catalog does not mount either route.
+
 The generator accepts an optional fifth `NATIVE_CONTRACTS.json` input for
 new native-owned operation/semantics/type definitions not yet present in the
 preserved planning snapshot. Duplicate operation/type authority is rejected

@@ -113,7 +113,23 @@ func (PrivacyArchiveHoldRequest) MarshalJSON() ([]byte, error) {
 // Change places or releases an exact native hold. Placement fences storage
 // before primary Work begins. Release advances storage only after a confirmed,
 // current primary release. Retrying the same key never invents a second receipt.
-func (g *PrivacyArchiveHoldAdministrator) Change(ctx context.Context, req PrivacyArchiveHoldRequest, held bool) (out identity.CommandResult, err error) {
+func (g *PrivacyArchiveHoldAdministrator) Change(ctx context.Context, req PrivacyArchiveHoldRequest, held bool) (identity.CommandResult, error) {
+	return g.change(ctx, req, held, nil)
+}
+
+// ChangeWithAdmission invokes a trusted transport's synchronous admission
+// callback for the authenticated actor after fresh password/TOTP, CSRF and
+// target policy validation. Admission runs before command preparation, even
+// on an exact retry. It must finish in the original bounded authorization
+// window and cannot grant write authority. A nil callback is invalid.
+func (g *PrivacyArchiveHoldAdministrator) ChangeWithAdmission(ctx context.Context, req PrivacyArchiveHoldRequest, held bool, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	if admit == nil {
+		return identity.CommandResult{}, session.ErrInvalidInput
+	}
+	return g.change(ctx, req, held, admit)
+}
+
+func (g *PrivacyArchiveHoldAdministrator) change(ctx context.Context, req PrivacyArchiveHoldRequest, held bool, admit func(context.Context, identity.UserID) error) (out identity.CommandResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = identity.CommandResult{}, session.ErrUnavailable
@@ -137,6 +153,14 @@ func (g *PrivacyArchiveHoldAdministrator) Change(ctx context.Context, req Privac
 		return out, err
 	}
 	defer stop()
+	if admit != nil {
+		if err := admit(original, p.actor.UserID); err != nil {
+			return out, err
+		}
+		if err := p.eligible(original); err != nil {
+			return out, err
+		}
+	}
 	coordinator, registry, err := g.coordinator(p)
 	if err != nil {
 		return out, err

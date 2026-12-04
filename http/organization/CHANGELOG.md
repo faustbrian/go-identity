@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit exact privacy archive hold placement and release through the existing
+  shared actor, tenant and IP budgets, charging every attempt and retaining the
+  exact operation in denial auditing without granting hold authority.
+
 - Opt in to setting, clearing and reading the active organization of an
   exact password-bearer session. Replaying a request key returns the original
   selection receipt without changing the current selection.

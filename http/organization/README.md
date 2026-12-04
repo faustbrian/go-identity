@@ -463,6 +463,16 @@ records limit and infrastructure denials without actor, tenant, IP, credentials,
 submitted values or underlying diagnostics. Audit failure itself fails closed.
 Protected native domain audit and risk counters remain separately mandatory.
 
+`AdmitPrivacyArchiveHold(ctx, facts, operationID, authenticatedUser)` accepts
+only `identity.privacy-export.hold-place` and
+`identity.privacy-export.hold-release`. Supply resolver-owned HTTPS tenant
+facts and the actual current authenticated actor, not the target user. Both
+operations and their retries debit the same administrative budgets, and denial
+auditing retains the exact operation ID. A nil error admits the attempt; audited
+limits return `ErrRateLimited` with bounded retry-after duration. Unavailable
+admission or failed auditing returns `ErrRateUnavailable` without a retry hint.
+This method grants no hold authority and selects no route or persistence policy.
+
 Reads use the actual base `rate.safe` owner, including its documented bounded
 emergency behavior. Neither rate owner authenticates or authorizes a mutation.
 

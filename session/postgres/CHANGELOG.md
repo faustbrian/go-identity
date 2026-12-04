@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow trusted archive-hold transports to admit the authenticated administrator
+  before keyed command preparation without extending the original session window.
+
 - Reuse configured original-cookie custody to check the stored synchronizer
   and hold current native session authority through the protected Audit Export
   commit. No session is revoked or renewed by the check.

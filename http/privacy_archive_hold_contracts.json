@@ -1,0 +1,84 @@
+{
+  "operations": [
+    {
+      "id": "identity.privacy-export.hold-place",
+      "owner": "identity/reference",
+      "declared_owners": ["identity/reference", "identity/session"],
+      "method": {"interface": "go:identity/reference:PrivacyArchiveHoldAdministrationService", "name": "Place", "signature": "Place(context.Context, AdminPrivacyArchiveHoldRequest) (identity.CommandResult, error)"},
+      "request_type": "identity.privacy-export.hold-place.request.v1",
+      "result_type": "identity.privacy-export.hold-place.result.v1",
+      "error_types": ["identity.privacy-export.hold-place.error.v1"],
+      "transport": {"exposure": "both", "http_method": "POST", "http_path": "/v1/privacy-export/hold-place", "openapi_operation_id": "identity.privacy-export.hold-place"}
+    },
+    {
+      "id": "identity.privacy-export.hold-release",
+      "owner": "identity/reference",
+      "declared_owners": ["identity/reference", "identity/session"],
+      "method": {"interface": "go:identity/reference:PrivacyArchiveHoldAdministrationService", "name": "Release", "signature": "Release(context.Context, AdminPrivacyArchiveHoldRequest) (identity.CommandResult, error)"},
+      "request_type": "identity.privacy-export.hold-release.request.v1",
+      "result_type": "identity.privacy-export.hold-release.result.v1",
+      "error_types": ["identity.privacy-export.hold-release.error.v1"],
+      "transport": {"exposure": "both", "http_method": "POST", "http_path": "/v1/privacy-export/hold-release", "openapi_operation_id": "identity.privacy-export.hold-release"}
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.privacy-export.hold-place",
+      "owners": ["identity/reference", "identity/session"],
+      "access": "fresh privacy admin",
+      "authorization": "current target policy and original password/TOTP administrator session",
+      "csrf_origin": "CSRF",
+      "event_semantics": "Fence the selected subject's private archives before committing the next legal-hold version and privacy epoch. The exact original request recovers one protected audit and lifecycle receipt; it cannot start another transition.",
+      "exposure": "both", "http_method": "POST", "http_path": "/v1/privacy-export/hold-place", "openapi_operation_id": "identity.privacy-export.hold-place",
+      "idempotency": "keyed", "idempotency_transport": "exactly one Idempotency-Key header binds the original native request", "rate_policy": "rate.admin", "risk_class": "admin"
+    },
+    {
+      "id": "identity.privacy-export.hold-release",
+      "owners": ["identity/reference", "identity/session"],
+      "access": "fresh privacy admin",
+      "authorization": "current target policy and original password/TOTP administrator session",
+      "csrf_origin": "CSRF",
+      "event_semantics": "Verify the exact committed release before advancing the private storage fence. Release does not revive an earlier download or erase an archive. An exact keyed retry recovers only its original protected receipt.",
+      "exposure": "both", "http_method": "POST", "http_path": "/v1/privacy-export/hold-release", "openapi_operation_id": "identity.privacy-export.hold-release",
+      "idempotency": "keyed", "idempotency_transport": "exactly one Idempotency-Key header binds the original native request", "rate_policy": "rate.admin", "risk_class": "admin"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.privacy-export.hold-place.request.v1", "owner": "identity/reference", "category": "operation_request",
+      "definition": {
+        "name": "AdminPrivacyArchiveHoldRequest",
+        "fields": [
+          {"name": "TenantID", "type": "identity.TenantID", "required": true, "semantics": "Resolved from trusted HTTPS ingress, never from the body."},
+          {"name": "Bearer", "type": "authentication.BearerCredential", "required": true, "semantics": "Original ordinary password/TOTP cookie only; not an HTTP bearer header."},
+          {"name": "CSRF", "type": "session.CSRFToken", "required": true, "semantics": "Must match the original session's stored synchronizer."},
+          {"name": "Key", "type": "identity.IdempotencyKey", "required": true},
+          {"name": "UserID", "type": "identity.UserID", "required": true, "semantics": "Exact target; it does not identify the actor."},
+          {"name": "ExpectedVersion", "type": "uint64", "required": true, "bounds": "1..18446744073709551614"},
+          {"name": "Reason", "type": "string", "required": true, "semantics": "Configured reason code, not free-form text."}
+        ],
+        "http": "Closed JSON body: userID, expectedVersion, reason. Original cookie, matching stored synchronizer and one exact Idempotency-Key are transported separately."
+      }
+    },
+    {
+      "id": "identity.privacy-export.hold-place.result.v1", "owner": "identity/reference", "category": "operation_result",
+      "definition": {"name": "identity.CommandResult", "representation": "Validated original committed placement result. HTTP projects commandID, next holdVersion and protected auditID only. This is a receipt, not a read of current hold state or an erasure authorization."}
+    },
+    {
+      "id": "identity.privacy-export.hold-place.error.v1", "owner": "identity/reference", "category": "operation_error",
+      "definition": {"name": "error", "representation": "No receipt on unsuccessful, busy or unknown results. HTTP returns fixed safe errors without credentials, private reasons or backend diagnostics; only confirmed quota denial includes a bounded Retry-After."}
+    },
+    {
+      "id": "identity.privacy-export.hold-release.request.v1", "owner": "identity/reference", "category": "operation_request",
+      "definition": {"name": "AdminPrivacyArchiveHoldRequest", "shape": "identity.privacy-export.hold-place.request.v1", "representation": "Same typed fields as placement, independently keyed to release. ExpectedVersion is the exact current held version; the request cannot release a different generation."}
+    },
+    {
+      "id": "identity.privacy-export.hold-release.result.v1", "owner": "identity/reference", "category": "operation_result",
+      "definition": {"name": "identity.CommandResult", "representation": "Validated original committed release result after storage fence acknowledgement. HTTP projects commandID, next holdVersion and protected auditID only; it does not assert erasure or restoration of downloads."}
+    },
+    {
+      "id": "identity.privacy-export.hold-release.error.v1", "owner": "identity/reference", "category": "operation_error",
+      "definition": {"name": "error", "shape": "identity.privacy-export.hold-place.error.v1", "representation": "Same fixed safe error shape as placement. Missing current committed release authority or missing fence acknowledgement cannot produce a receipt."}
+    }
+  ]
+}

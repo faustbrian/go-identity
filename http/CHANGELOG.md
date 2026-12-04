@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize explicitly selected archive hold placement and release with the
+  original stored session synchronizer and shared administrative policy.
+
 - Admit the explicitly selected bearer-only active-organization setter in
   canonical route composition without changing the existing cookie policy.
 

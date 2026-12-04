@@ -23,8 +23,9 @@ import (
 // retains the exact selected organization, directory-sync, SCIM connection,
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status,
-// session-administration, audit-get, audit-list, audit-search or
-// audit-retention-policy-update ID. Reason is exactly limited or unavailable.
+// session-administration, audit-get, audit-list, audit-search,
+// audit-retention-policy-update or privacy archive hold place/release ID.
+// Reason is exactly limited or unavailable.
 // This event is not a protected domain audit.
 type AdminRateEvent struct {
 	Operation organization.Operation
@@ -85,6 +86,7 @@ type adminRateState struct {
 // AdmitAuditSearch selects only audit search.
 // AdmitAuditExport selects only audit export.
 // AdmitAuditRetentionPolicyUpdate selects only audit retention policy update.
+// AdmitPrivacyArchiveHold selects only privacy archive hold place/release.
 // All use the same budgets and mandatory denial auditor.
 func NewAdminRateLimiter(c AdminRateConfig) (out *AdminRateLimiter, err error) {
 	defer func() {
@@ -290,6 +292,34 @@ func (l *AdminRateLimiter) AdmitAuditRetentionPolicyUpdate(ctx context.Context, 
 		return 0, identityhttp.ErrInvalidInput
 	}
 	out, err := l.admitOperation(ctx, facts, "identity.audit-retention.policy.update", user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitPrivacyArchiveHold admits only identity.privacy-export.hold-place and
+// identity.privacy-export.hold-release through this owner's existing atomic
+// actor, tenant and trusted full-IP budgets. The caller must supply resolver-
+// owned HTTPS tenant facts and the actual current authenticated user, not the
+// target user; admission grants no archive hold authority. Each call charges a
+// fresh attempt, including a keyed retry. Nil error means admitted; an audited
+// limit returns ErrRateLimited and bounded ceiling seconds in retryAfter.
+// Backend ambiguity or failed auditing returns ErrRateUnavailable without a
+// retry hint. Invalid inputs and nil/closed owners return ErrInvalidInput before
+// backend access. Denial audits retain the exact operation without broadening
+// other admission methods.
+func (l *AdminRateLimiter) AdmitPrivacyArchiveHold(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
+	if operationID != "identity.privacy-export.hold-place" && operationID != "identity.privacy-export.hold-release" {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
 	if err != nil {
 		return out.RetryAfter, err
 	}
