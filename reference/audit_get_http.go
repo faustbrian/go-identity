@@ -104,6 +104,16 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 		}
 		ops = append(ops, op)
 	}
+	if h := s.state.features.auditExportHTTP; h != nil {
+		op, err := sessionhttp.NewAuditExportOperation(sessionhttp.AuditExportConfig{
+			Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
+			Native: httpAuditExportOwner{features: FeatureSet{state: s.state}}, Rate: h.admin, MaximumDuration: h.duration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
 	if update := s.state.features.auditPolicyHTTP; update != nil {
 		op, err := s.auditRetentionPolicyUpdateOperation(update, network)
 		if err != nil {

@@ -33,6 +33,10 @@ type AuditInvestigationConfiguration struct {
 	// RetainInvestigationIntents stores sealed Search and List queries with
 	// their protected access records. It requires the optional Audit grants.
 	RetainInvestigationIntents bool
+	// Export independently selects authorized, keyed native JSON Lines/CSV
+	// downloads from retained investigations. Nil does not mount HTTP or
+	// enable any export mutation or disclosure.
+	Export *AuditExportConfiguration
 	// CustodyDirectory is a private local parent for the bounded durable spool.
 	CustodyDirectory string
 	// Alerter receives identifier-free failure signals, honors the provided
@@ -126,6 +130,7 @@ type auditInvestigation struct {
 	clock    func() time.Time
 	config   AuditInvestigationConfiguration
 	recovery auditInvestigationRecovery
+	export   *auditExportService
 }
 
 func composeAuditInvestigation(c StoreConfiguration, d ReferenceDependencies, native *sessionState) (*auditInvestigation, error) {
@@ -166,7 +171,14 @@ func composeAuditInvestigation(c StoreConfiguration, d ReferenceDependencies, na
 		_ = custody.Close()
 		return nil, identity.UnavailableError{}
 	}
-	g := &auditInvestigation{reader: reader, writer: writer, custody: custody, redactor: redactor, session: native.reader, clock: c.Session.Native.Execution.Clock.Now, config: o}
+	selectedExport, err := composeAuditExport(o, d, native.auditExportSession)
+	if err != nil {
+		_ = custody.Close()
+		return nil, err
+	}
+	// The native export service owns its frozen configuration.
+	o.Export = nil
+	g := &auditInvestigation{reader: reader, writer: writer, custody: custody, redactor: redactor, session: native.reader, clock: c.Session.Native.Execution.Clock.Now, config: o, export: selectedExport}
 	if pending != 0 {
 		g.recovery.failed.Add(1)
 	}
@@ -319,10 +331,12 @@ type auditPointAccess struct {
 }
 
 type auditReadAccess struct {
-	owner    *auditInvestigation
-	original session.SessionSpec
-	id       identity.CommandID
-	action   string
+	owner              *auditInvestigation
+	original           session.SessionSpec
+	id                 identity.CommandID
+	action             string
+	eventInvestigation identity.InvestigationID
+	eventReason        string
 }
 
 func (a auditReadAccess) allow(ctx context.Context, kind, id, event string) (bool, error) {
@@ -418,14 +432,18 @@ func (a auditReadAccess) appendEvidenceWith(ctx context.Context, outcome audit.O
 	}()
 	now := a.owner.clock().UTC()
 	id := string(a.id)
+	investigation, reason := id, a.owner.config.Reason
+	if a.eventInvestigation != "" {
+		investigation, reason = string(a.eventInvestigation), a.eventReason
+	}
 	builder, err := audit.NewBuilder(audit.BuilderConfig{Clock: func() time.Time { return now }, IDGenerator: func() (string, error) { return id, nil }})
 	if err != nil {
 		return identity.UnavailableError{}
 	}
 	record, err := builder.Build(audit.RecordInput{
-		OccurredAt: now, Action: a.action, Outcome: outcome, ReasonCode: a.owner.config.Reason,
+		OccurredAt: now, Action: a.action, Outcome: outcome, ReasonCode: reason,
 		Actor:   audit.ActorInput{Kind: audit.ActorHuman, ID: string(a.original.UserID)},
-		Subject: audit.SubjectInput{Type: "audit_investigation", ID: id},
+		Subject: audit.SubjectInput{Type: "audit_investigation", ID: investigation},
 		Context: audit.ContextInput{TenantID: string(a.original.TenantID)}, Changes: audit.ChangeSetInput{NoChange: true},
 		Attributes: map[string]string{"retention.class": "protected", "query_projection_digest": digest, "result_count": strconv.Itoa(count), "result_bytes": strconv.Itoa(size)},
 	})

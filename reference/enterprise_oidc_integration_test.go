@@ -498,10 +498,10 @@ func proveReferenceEnterpriseAllowsLaterSocialSelection(t *testing.T, ctx contex
 
 func proveReferenceEnterpriseOIDCJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned) {
 	t.Helper()
-	proveReferenceEnterpriseOIDCCookieJourney(t, ctx, base, origin, features, provider, selected, nil)
+	proveReferenceEnterpriseOIDCCookieJourney(t, ctx, base, origin, features, provider, selected, nil, nil)
 }
 
-func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID)) {
+func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID), whileAuthenticated func(identity.UserID, *http.Cookie, string)) {
 	t.Helper()
 	previousPosts := provider.posts.Load()
 	method, callbackPath := "sso-oidc", "/sso/oidc/callback"
@@ -609,6 +609,7 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 		t.Fatal("OAuth2 sign-in must authenticate the separate identity endpoint")
 	}
 	var csrf, token string
+	var sessionCookie *http.Cookie
 	for _, cookie := range callback.Cookies() {
 		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
 			t.Fatal("enterprise cookies lost original browser scope or lifetime")
@@ -618,6 +619,7 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 			csrf = cookie.Value
 		case cookie.HttpOnly:
 			token = cookie.Value
+			sessionCookie = cookie
 		}
 	}
 	if csrf == "" || token == "" {
@@ -649,6 +651,9 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 		created(selected.user)
 	}
 	checkReferenceEnterpriseOrganization(t, ctx, features, token, public.Session.ID, method, selected)
+	if whileAuthenticated != nil {
+		whileAuthenticated(selected.user, sessionCookie, csrf)
+	}
 	wrong := request(http.MethodPost, "/v1/session/signout", []byte(`{}`), "", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	_ = wrong.Body.Close()
 	if wrong.StatusCode != http.StatusForbidden || len(wrong.Cookies()) != 0 {

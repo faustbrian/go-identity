@@ -429,6 +429,8 @@ type signupGraphExtensions struct {
 	auditSearch                 bool
 	auditSearchHTTP             bool
 	auditInvestigationIntents   bool
+	auditExport                 bool
+	auditExportHTTPS            bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -589,6 +591,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.completionCommitFault {
 		f.completionFault = &completionCommitFault{factorProof: extensions.activeStepUp, regeneration: extensions.regeneration, factorManagement: extensions.factorManagement || extensions.disable || extensions.mfaOTPManage, replacementConfirmation: extensions.factorReplacementConfirmationFault, emailRemoval: extensions.emailRemoval}
+		f.completionFault.auditExport = extensions.auditExport
 		f.completionFault.phoneRemoval = extensions.phoneRemoval != ""
 		f.completionFault.phonePasswordReset = extensions.phonePasswordReset
 		f.completionFault.beforeCommit = extensions.phoneRemoval == "before-commit"
@@ -1848,6 +1851,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		auditSearchPolicy = &referenceAuditSearchPolicy{}
 		c.AuditInvestigation.Authorization = auditSearchPolicy
 		c.AuditInvestigation.RetainInvestigationIntents = extensions.auditInvestigationIntents
+		if extensions.auditExport {
+			keys := c.OTP.RequestKeys
+			keys.Namespace = "reference-test-audit-export"
+			keys.Policy.Authorization = auditSearchPolicy
+			coord, policy := c.OTP.Coordinator, keys.Policy
+			coord.MaximumDuration = c.AuditInvestigation.MaximumDuration
+			coord.QueryPolicy, coord.AdmissionPolicy = &policy, &policy
+			c.AuditInvestigation.Export = &reference.AuditExportConfiguration{PolicyID: "reference-audit-export", Coordinator: coord,
+				RequestKeys: keys, RetentionPolicyVersion: c.Session.Native.Execution.AuditRetentionVersion, Reasons: []string{"reviewed"}}
+		}
 	}
 	if extensions.auditGetHTTP {
 		c.HTTPAuditGet = &reference.HTTPAuditGetConfiguration{}
@@ -1871,6 +1884,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPAuditSearch.AdminNamespace = "reference-test-admin"
 			c.HTTPAuditSearch.AdminKey = [32]byte{0x75}
 			c.HTTPAuditSearch.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
+		}
+	}
+	if extensions.auditExportHTTPS {
+		c.HTTPAuditExport = &reference.HTTPAuditExportConfiguration{
+			TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
+		}
+		if c.HTTPOrganization == nil && c.HTTPAuditGet == nil && c.HTTPAuditList == nil && c.HTTPAuditSearch == nil && c.HTTPAuditRetentionPolicyUpdate == nil {
+			c.HTTPAuditExport.AdminNamespace = "reference-test-admin"
+			c.HTTPAuditExport.AdminKey = [32]byte{0x76}
+			c.HTTPAuditExport.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
 		}
 	}
 	var stores reference.StoreSet
@@ -2256,6 +2279,12 @@ END $$`); err != nil {
 		t.Fatal("AuditSearch OpenAPI differs from explicit HTTP selection")
 	}
 	if extensions.auditSearchHTTP {
+		wantOperations++
+	}
+	if seen["identity.audit.export"] != extensions.auditExportHTTPS {
+		t.Fatal("audit export selection differs from the Reference OpenAPI document")
+	}
+	if extensions.auditExportHTTPS {
 		wantOperations++
 	}
 	for _, op := range []string{"identity.impersonation.start", "identity.impersonation.stop"} {
@@ -2937,6 +2966,14 @@ END $$`); err != nil {
 			proveReferenceEnterpriseOIDCLogoutJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, enterpriseLogoutRequests)
 			return
 		}
+		if extensions.auditExportHTTPS {
+			proveReferenceEnterpriseOIDCCookieJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, nil,
+				func(actor identity.UserID, cookie *http.Cookie, csrf string) {
+					proveReferenceAuditInvestigationForCookie(t, ctx, f, features, auditGetPolicy, auditSearchPolicy, client, network.URL, origin,
+						actor, cookie, csrf, false, true, true)
+				})
+			return
+		}
 		proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, features, enterpriseIssuer, selected)
 		if extensions.enterpriseOAuth2Upgrade {
 			upgraded, upgradedFeatures := proveReferenceEnterpriseOAuth2Upgrade(t, ctx, c, deps, config, selected, workerConfigs, modules, origin)
@@ -3479,6 +3516,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate)
 		}
 	}
+	passkeyAuditExport := extensions.passkeyTOTP && extensions.auditExportHTTPS
+	var passkeyAuditExportProved bool
 	if extensions.passkey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			selected, selectedConfig := features, c
@@ -3503,7 +3542,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 			}
 			if extensions.passkeyTOTP {
-				proveReferencePasskeyTOTPFromEnrollment(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument)
+				var whileAuthenticated func(*http.Client, *http.Cookie, string)
+				if passkeyAuditExport {
+					whileAuthenticated = func(browser *http.Client, cookie *http.Cookie, proof string) {
+						proveReferenceAuditInvestigationForCookie(t, ctx, f, selected, auditGetPolicy, auditSearchPolicy, browser, network.URL, origin,
+							user, cookie, proof, false, true, true)
+						passkeyAuditExportProved = true
+					}
+				}
+				proveReferencePasskeyTOTPFromEnrollment(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, whileAuthenticated)
 			} else if extensions.passkeyHTTP {
 				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument)
 			} else {
@@ -3888,9 +3935,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceAuditGet(t, ctx, f, features, workers, c, auditGetPolicy, server, client, network.URL, origin, messages)
 		return
 	}
-	if extensions.auditSearch {
+	if extensions.auditSearch && !passkeyAuditExport {
 		if extensions.auditInvestigationIntents {
-			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP)
+			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP, extensions.auditExport, extensions.auditExportHTTPS)
 			return
 		}
 		if extensions.auditSearchHTTP {
@@ -3992,6 +4039,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.passwordRecovery)
+	if passkeyAuditExport && !passkeyAuditExportProved {
+		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
+	}
 	if extensions.sessionSelfDeviceList {
 		if err := stores.Close(ctx); err != nil {
 			t.Fatal("close enabled inventory graph", err)

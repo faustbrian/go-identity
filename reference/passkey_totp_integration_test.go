@@ -155,7 +155,7 @@ func configureReferencePasskeyTOTP(t *testing.T, c *reference.StoreConfiguration
 // Registration, key enrollment and confirmed TOTP all use their actual public
 // owners. Only authenticator bytes are controlled; no account, key mapping,
 // factor secret, original challenge, session or successful receipt is seeded.
-func proveReferencePasskeyTOTPFromEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, client *http.Client, base, enrollmentOrigin string, user identity.UserID, cookies []*http.Cookie, csrf string, discoverable bool, sessionHandler http.Handler, document []byte) {
+func proveReferencePasskeyTOTPFromEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, client *http.Client, base, enrollmentOrigin string, user identity.UserID, cookies []*http.Cookie, csrf string, discoverable bool, sessionHandler http.Handler, document []byte, whileAuthenticated func(*http.Client, *http.Cookie, string)) {
 	t.Helper()
 	// A populated upgrade closes the baseline graph. Enrollment and logout
 	// must reach the actual successor, not its retired HTTP handlers. Origins
@@ -176,7 +176,7 @@ func proveReferencePasskeyTOTPFromEnrollment(t *testing.T, ctx context.Context, 
 		local := f
 		local.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
 			if c.HTTPPasskey != nil && c.HTTPPasskey.MFAContinuation {
-				proveReferencePasskeyTOTPHTTPS(t, ctx, f, features, c, client, base, enrollmentOrigin, user, credential, key, id, factor, secret, discoverable, sessionHandler, document)
+				proveReferencePasskeyTOTPHTTPS(t, ctx, f, features, c, client, base, enrollmentOrigin, user, credential, key, id, factor, secret, discoverable, sessionHandler, document, whileAuthenticated)
 			} else {
 				proveReferencePasskeyTOTP(t, ctx, f, features, c, client, base, enrollmentOrigin, user, credential, key, id, factor, secret, discoverable, sessionHandler)
 			}

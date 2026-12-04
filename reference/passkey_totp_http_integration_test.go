@@ -37,7 +37,7 @@ type passkeyTOTPHTTPObservation struct {
 // Registration, the credential and confirmed factor come from their real public
 // owners. This consumer controls only authenticator bytes and HTTP inputs; SQL
 // below observes durable effects or injects a reversible account suspension.
-func proveReferencePasskeyTOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, logoutClient *http.Client, base, logoutOrigin string, user identity.UserID, credential webauthn.Credential, key *ecdsa.PrivateKey, id []byte, factor mfa.FactorID, secret []byte, discoverable bool, handler http.Handler, document []byte) {
+func proveReferencePasskeyTOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, logoutClient *http.Client, base, logoutOrigin string, user identity.UserID, credential webauthn.Credential, key *ecdsa.PrivateKey, id []byte, factor mfa.FactorID, secret []byte, discoverable bool, handler http.Handler, document []byte, whileAuthenticated func(*http.Client, *http.Cookie, string)) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -275,6 +275,9 @@ func proveReferencePasskeyTOTPHTTPS(t *testing.T, ctx context.Context, f liveSto
 	retry := request("/v1/mfa/totp-verify", completion, cookies, "passkey", "", origin)
 	if retry.status != 409 || len(retry.cookies) != 0 || retry.header.Get("X-CSRF-Token") != "" || observe() != after {
 		t.Fatal("HTTP completion retry redisclosed credentials or repeated effects", retry.status)
+	}
+	if whileAuthenticated != nil {
+		whileAuthenticated(logoutClient, issued.cookies[0], issued.header.Get("X-CSRF-Token"))
 	}
 	var afterLogout func()
 	if c.HTTPPasskey.SessionUpdate {

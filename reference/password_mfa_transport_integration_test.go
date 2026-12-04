@@ -33,6 +33,7 @@ type completionCommitFault struct {
 	socialLinkAttachment     bool
 	socialUnlink             bool
 	privacyExport            bool
+	auditExport              bool
 	armed                    atomic.Bool
 	hit                      atomic.Bool
 }
@@ -106,6 +107,9 @@ func (c *completionCommitConn) Write(p []byte) (int, error) {
 	}
 	if c.fault.privacyExport {
 		selected = bytes.Contains(p, []byte("INSERT INTO identity.privacy_export_jobs("))
+	}
+	if c.fault.auditExport {
+		selected = bytes.Contains(p, []byte("SELECT audit.stage_audit_export_artifact("))
 	}
 	if c.fault.emailVerification {
 		selected = bytes.Contains(p, []byte("UPDATE identity.identifiers SET kind="))

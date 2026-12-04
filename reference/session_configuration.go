@@ -74,6 +74,7 @@ type sessionState struct {
 	stateless              *session.StatelessSessionCodec
 	bearer                 *session.SignOutService
 	cookie                 *session.CookieSignOutService
+	auditExportSession     *sessionpg.CookieRevokeOneExecutor
 	revoke                 *sessionpg.RevokeOneExecutor
 	config                 sessionpg.SignOutServiceConfig
 	readerAudience         string
@@ -308,6 +309,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		state.cookie, err = session.NewCookieSignOutService(base, c.Session.CSRFKeys)
 		if err != nil {
 			return nil, invalid
+		}
+		if c.AuditInvestigation != nil && c.AuditInvestigation.Export != nil {
+			state.auditExportSession = executor
 		}
 	}
 	state.refresh, err = composeSessionRefresh(c, d, reader)

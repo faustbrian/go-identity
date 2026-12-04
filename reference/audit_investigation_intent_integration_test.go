@@ -40,7 +40,20 @@ func TestReferencePostgresAuthenticatedAuditInvestigationIntentHTTPS(t *testing.
 	}, true)
 }
 
-func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, messages <-chan string, https bool) {
+func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, messages <-chan string, https, export, exportHTTPS bool) {
+	t.Helper()
+	transport := *client
+	transport.Jar = nil
+	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "audit-intent-investigator")
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal("resolve genuine password/TOTP investigator session", err)
+	}
+	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+	proveReferenceAuditInvestigationForCookie(t, ctx, f, features, pools, policy, &transport, base, origin, actor.user, cookies[0], csrf, https, export, exportHTTPS)
+}
+
+func proveReferenceAuditInvestigationForCookie(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, actor identity.UserID, cookie *http.Cookie, csrf string, https, export, exportHTTPS bool) {
 	t.Helper()
 	if pools == nil || policy == nil {
 		t.Fatal("retained investigation intent requires the restricted audit pools and exact-predicate policy")
@@ -57,16 +70,10 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 	assertReferenceAuditGetPrivileges(t, ctx, pools)
 	transport := *client
 	transport.Jar = nil
-	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "audit-intent-investigator")
-	sessions, err := features.Sessions()
-	if err != nil {
-		t.Fatal("resolve genuine password/TOTP investigator session", err)
-	}
-	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly {
+	if actor == "" || cookie == nil || !cookie.HttpOnly {
 		t.Fatal("retained query requires one genuine original ordinary session cookie")
 	}
-	token, err := session.ParseToken(cookies[0].Value)
+	token, err := session.ParseToken(cookie.Value)
 	if err != nil {
 		t.Fatal("parse original investigation intent cookie", err)
 	}
@@ -83,7 +90,7 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 		t.Fatal("generate isolated exact query predicate", err)
 	}
 	policy.mu.Lock()
-	policy.actor = actor.user
+	policy.actor = actor
 	policy.predicates = map[[2]string]bool{{"audit_search_subject", string(subject)}: true}
 	policy.mu.Unlock()
 	from := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
@@ -143,7 +150,7 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 			t.Fatal("construct retained-query HTTPS request", err)
 		}
 		httpRequest.Header.Set("Origin", origin)
-		httpRequest.AddCookie(cookies[0])
+		httpRequest.AddCookie(cookie)
 		response, err := transport.Do(httpRequest)
 		if err != nil {
 			t.Fatal("perform original-cookie retained-query HTTPS read", err)
@@ -155,7 +162,7 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 			len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("retained-query HTTPS response lost bounded TLS JSON and original-cookie custody", response.StatusCode)
 		}
-		for _, secret := range []string{string(subject), cookies[0].Value, csrf} {
+		for _, secret := range []string{string(subject), cookie.Value, csrf} {
 			if bytes.Contains(data, []byte(secret)) {
 				t.Fatal("retained-query HTTPS response disclosed a hidden subject or credential")
 			}
@@ -233,12 +240,12 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 	if err != nil {
 		t.Fatal("encode exact query for plaintext exclusion witness", err)
 	}
-	excluded := []string{string(subject), record.ID(), "identity.session.create", request.From.Format(time.RFC3339Nano), request.To.Format(time.RFC3339Nano), string(queryJSON), cookies[0].Value, csrf}
+	excluded := []string{string(subject), record.ID(), "identity.session.create", request.From.Format(time.RFC3339Nano), request.To.Format(time.RFC3339Nano), string(queryJSON), cookie.Value, csrf}
 	assertIntent := func(investigation identity.InvestigationID, digest [32]byte, action string) {
 		t.Helper()
-		intent, err := durable.ReadInvestigationIntent(ctx, string(otpTenant), string(investigation), string(actor.user), digest)
+		intent, err := durable.ReadInvestigationIntent(ctx, string(otpTenant), string(investigation), string(actor), digest)
 		if err != nil || intent.TenantID != string(otpTenant) || intent.InvestigationID != string(investigation) ||
-			intent.ActorID != string(actor.user) || intent.QueryDigest != digest || intent.AuditRecordID != string(investigation) || len(intent.Sealed) < 28 {
+			intent.ActorID != string(actor) || intent.QueryDigest != digest || intent.AuditRecordID != string(investigation) || len(intent.Sealed) < 28 {
 			t.Fatal("a new restricted pool could not recover the exact committed sealed query association", err)
 		}
 		var canonical []byte
@@ -247,7 +254,7 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 		}
 		access, err := audit.ParseCanonicalJSON(canonical, audit.DefaultLimits())
 		if err != nil || access.Action() != action || access.Outcome() != audit.OutcomeSucceeded || access.Actor().Kind() != audit.ActorHuman ||
-			access.Actor().ID() != string(actor.user) || access.Context().TenantID() != string(otpTenant) ||
+			access.Actor().ID() != string(actor) || access.Context().TenantID() != string(otpTenant) ||
 			access.Subject().Type() != "audit_investigation" || access.Subject().ID() != string(investigation) || access.ReasonCode() != "reviewed" {
 			t.Fatal("sealed intent lost its original exact protected investigator access record", err)
 		}
@@ -268,7 +275,7 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 		for _, lookup := range []struct {
 			actor  string
 			digest [32]byte
-		}{{string(subject), digest}, {string(actor.user), changedDigest}} {
+		}{{string(subject), digest}, {string(actor), changedDigest}} {
 			denied, err := durable.ReadInvestigationIntent(ctx, string(otpTenant), string(investigation), lookup.actor, lookup.digest)
 			if !errors.Is(err, auditpg.ErrInvestigationIntentNotFound) || denied.AuditRecordID != "" || len(denied.Sealed) != 0 {
 				t.Fatal("different valid original actor or digest recovered retained query custody", err)
@@ -307,10 +314,10 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 	counts := func() (int, int) {
 		t.Helper()
 		var accesses, intents int
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND actor_id=$2 AND action IN ('identity.audit.search','identity.audit.list')`, otpTenant, string(actor.user)).Scan(&accesses); err != nil {
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND actor_id=$2 AND action IN ('identity.audit.search','identity.audit.list')`, otpTenant, string(actor)).Scan(&accesses); err != nil {
 			t.Fatal("count exact original investigation access records", err)
 		}
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.investigation_intents WHERE tenant_id=$1 AND actor_id=$2`, otpTenant, string(actor.user)).Scan(&intents); err != nil {
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.investigation_intents WHERE tenant_id=$1 AND actor_id=$2`, otpTenant, string(actor)).Scan(&intents); err != nil {
 			t.Fatal("count exact durable investigation intents", err)
 		}
 		return accesses, intents
@@ -319,6 +326,13 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 	if beforeAccesses != 2 || beforeIntents != 2 {
 		t.Fatal("successful Search/List did not each commit exactly one original protected access and retained intent")
 	}
+	if export {
+		later := proveReferenceAuditExport(t, ctx, f, investigator, pools, policy, actor, token, csrf, page, record, subject, from, sink)
+		if exportHTTPS {
+			proveReferenceAuditExportHTTPS(t, ctx, &transport, base, origin, cookie, csrf, page, record, later, policy)
+		}
+	}
+	beforeAccesses, beforeIntents = counts()
 	pairedFunction := "audit.commit_investigation_intent(text,text,text,text,bytea,bytea,bytea)"
 	writerRole := pgx.Identifier{pools.roles.Writer}.Sanitize()
 	if _, err := f.pool.Raw().Exec(ctx, "REVOKE EXECUTE ON FUNCTION "+pairedFunction+" FROM "+writerRole); err != nil {

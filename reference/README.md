@@ -99,6 +99,38 @@ identifier. Search debits the same administrative quota as List and Get
 only after native authorization. Neither native Search nor selecting
 other audit routes mounts this endpoint.
 
+### Download a retained audit investigation
+
+Select `AuditInvestigation.Export` on the retained-query graph. Apply Audit
+PostgreSQL migration 12 and provision `auditpg.AuditExportArtifactPrivilegeSQL`
+using the Identity Work writer, the dedicated Audit reader and the retention
+role. Configure the keyed admission and observation/recovery policy for
+`identity.audit.export`, the protected retention policy version, allowed
+reason codes, and original cookie synchronizer keys. Pass the original Search
+or List investigation ID and digest to `AuditInvestigator.AuditExport`.
+Read and close the returned stream. Each attempt rechecks the original read
+and current export policy. A user-target `resource.id` still requires the
+separate subject field grant. The existing Identity command commits encrypted
+output with its protected access event; neither command receipts nor audit
+payloads retain the exported bytes.
+
+To enable transport, select `HTTPAuditExport` separately with trusted HTTPS
+origins and the shared administrative quota. Send `POST /v1/audit/export`
+with the original cookie, `Origin`, `X-CSRF-Token` and one `Idempotency-Key`.
+Use the body fields `investigationId`, lowercase-hex `queryDigest`, `format`
+(`jsonl` or `csv`), `maximumRecords` (1 to 10,000), `maximumBytes`
+(1 to 67,108,864), `reason`, and optional `cursor`. The response is a raw
+attachment with `Content-Length`, `Content-Digest`, `X-Audit-ID` and an
+`X-Continuation-Cursor` only when the traversal can continue. To resume, use a
+new key and the returned cursor before its original five-minute cut expires.
+For retrying the same segment, use the same key and identical intent. The
+stored segment inherits the original investigation expiry; retries cannot
+extend it, and current grant loss denies even exact retries.
+After the original cookie and CSRF proof are verified, a policy denial writes
+protected evidence with zero output. If its append fails, the existing
+investigation reconciliation path retains the denial without disclosing any
+part of the export.
+
 ## Accept an online Audit retention policy revision
 
 Select `StoreConfiguration.AuditRetentionPolicyAdministration` on the native

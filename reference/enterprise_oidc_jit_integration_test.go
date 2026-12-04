@@ -84,7 +84,7 @@ func proveReferenceEnterpriseOIDCJITJourney(t *testing.T, ctx context.Context, c
 			t.Fatal("first-login cookie reused the preexisting administrator instead of a new enterprise identity")
 		}
 		assertReferenceEnterpriseJITGraph(t, ctx, deps, c, existing, user)
-	})
+	}, nil)
 	if created == "" {
 		t.Fatal("reference first login never authenticated a newly created user")
 	}

@@ -32,12 +32,17 @@ func TestReferencePostgresAuthenticatedAuditSearch(t *testing.T) {
 }
 
 type referenceAuditSearchPolicy struct {
-	mu                sync.Mutex
-	actor             identity.UserID
-	predicates        map[[2]string]bool
-	observed          []authorization.Resource
-	firstDecisionTime time.Time
-	subjectVisibleAt  time.Time
+	mu                  sync.Mutex
+	actor               identity.UserID
+	predicates          map[[2]string]bool
+	observed            []authorization.Resource
+	firstDecisionTime   time.Time
+	subjectVisibleAt    time.Time
+	exportInvestigation identity.InvestigationID
+	exportDenyTarget    bool
+	exportDenyField     bool
+	exportDenyEvent     bool
+	exportDenySubject   bool
 }
 
 func (p *referenceAuditSearchPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -50,19 +55,22 @@ func (p *referenceAuditSearchPolicy) Decide(ctx context.Context, c authorization
 	r := c.Request
 	if c.PolicyRevision != 9 || r.Tenant != otpTenant || r.Subject.Kind != authorization.SubjectUser ||
 		p.actor == "" || r.Subject.ID != authorization.SubjectID(p.actor) ||
-		(r.Action != "identity.audit.search" && r.Action != "identity.audit.list") {
+		(r.Action != "identity.audit.search" && r.Action != "identity.audit.list" && (r.Action != "identity.audit.export" || p.exportInvestigation == "")) {
 		return decision, nil
 	}
 	p.observed = append(p.observed, r.Resource)
 	allowed := false
 	switch r.Resource.Type {
 	case "audit_investigation":
-		allowed = r.Resource.ID == authorization.ResourceID(otpTenant)
+		allowed = r.Resource.ID == authorization.ResourceID(otpTenant) || r.Action == "identity.audit.export" && r.Resource.ID == authorization.ResourceID(p.exportInvestigation)
+		if r.Action == "identity.audit.export" && p.exportDenyTarget {
+			allowed = false
+		}
 		if allowed && p.firstDecisionTime.IsZero() {
 			p.firstDecisionTime = r.Environment.Time
 		}
 	case "audit_event":
-		allowed = r.Resource.ID == "identity.session.create"
+		allowed = r.Resource.ID == "identity.session.create" && (r.Action != "identity.audit.export" || !p.exportDenyEvent)
 	case "audit_search_actor", "audit_search_subject", "audit_search_resource":
 		allowed = p.predicates[[2]string{string(r.Resource.Type), string(r.Resource.ID)}]
 	case "audit_field":
@@ -71,11 +79,23 @@ func (p *referenceAuditSearchPolicy) Decide(ctx context.Context, c authorization
 		}) {
 			switch r.Resource.ID {
 			case "actor.id", "resource.id":
-				allowed = true
+				allowed = r.Action != "identity.audit.export" || !p.exportDenyField
 			case "subject.id":
-				allowed = !p.subjectVisibleAt.IsZero() && !r.Environment.Time.Before(p.subjectVisibleAt)
+				allowed = !p.subjectVisibleAt.IsZero() && !r.Environment.Time.Before(p.subjectVisibleAt) &&
+					(r.Action != "identity.audit.export" || !p.exportDenySubject)
 			}
 		}
+	case "identity.request-admission":
+		admission, _ := r.Resource.Attributes["identity.request.admission"].Bool()
+		method, _ := r.Resource.Attributes["identity.request.method"].String()
+		namespace, _ := r.Resource.Attributes["identity.request.namespace"].String()
+		allowed = r.Action == "identity.audit.export" && r.Resource.ID == "identity.audit.export" && admission && method == "POST" && namespace == "reference-test-audit-export"
+	case "identity.user":
+		observation, _ := r.Resource.Attributes["identity.command.read-admission"].Bool()
+		recovery, _ := r.Resource.Attributes["identity.command.recovery"].Bool()
+		record, _ := r.Resource.Attributes["identity.command.record-id"].String()
+		command, _ := r.Resource.Attributes["identity.command.id"].String()
+		allowed = r.Action == "identity.audit.export" && r.Resource.ID == authorization.ResourceID(p.actor) && observation != recovery && record == string(p.exportInvestigation) && command != ""
 	}
 	if allowed {
 		decision.Outcome = authorization.Allow

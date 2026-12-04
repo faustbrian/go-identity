@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Export a retained audit investigation as bounded redacted JSON Lines or
+  CSV. Protect the original output and access evidence in one command; an
+  exact retry returns original bytes only under current authorization.
+  Retain protected evidence for authenticated export-policy denials even when
+  their audit append must be reconciled.
+
 - Optionally return an investigation handle from direct and HTTPS Search or
   List after the sealed query and protected access record commit together.
 
