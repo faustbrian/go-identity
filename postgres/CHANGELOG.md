@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the audit retention-policy update use the same registered contributor
+  for its native mutation and its mandatory protected audit. The existing
+  domain and lifecycle participants remain required.
+
 - Resume cleanup of a retained export object under a newer released hold
   version. The worker schedules one fresh erasure operation without renewing
   an existing successor or contacting storage.

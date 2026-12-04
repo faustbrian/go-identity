@@ -165,6 +165,15 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
+	auditPolicyUpdate := auditRetentionPolicyUpdateSelected(p.Feature)
+	if auditPolicyUpdate {
+		if !validAuditRetentionPolicyUpdateDeclaration(p) {
+			return nil, invalidPlan()
+		}
+		// Only this closed native operation reuses its genuine audit instance
+		// as the feature owner. Domain and lifecycle remain separate owners.
+		count--
+	}
 	if p.OTP != nil && p.Feature.Contributor != otpDescriptor() {
 		count++
 	}
@@ -195,6 +204,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		switch {
 		case d == p.Feature.Contributor:
 			features++
+			if auditPolicyUpdate {
+				audits++
+			}
 			if d == otpDescriptor() {
 				otps++
 			}

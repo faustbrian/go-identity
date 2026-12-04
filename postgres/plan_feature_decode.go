@@ -256,6 +256,9 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	} else if fields >= 9 && !captchaProfile {
 		contributors = 5
 	}
+	if auditRetentionPolicyUpdateSelected(p.Feature) {
+		contributors--
+	}
 	r.expect(4, uint64(contributors))
 	for range contributors {
 		p.Contributors = append(p.Contributors, readFeaturePlanContributor(&r))
