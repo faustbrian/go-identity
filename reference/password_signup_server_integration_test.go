@@ -424,6 +424,7 @@ type signupGraphExtensions struct {
 	apiKeyLegacyNoExpiry        bool
 	apiKeyMetadata              bool
 	apiKeyUpdate                bool
+	oauthUserAPIKeyExchange     bool
 	organization                bool
 	organizationActiveSelection bool
 	organizationUpgrade         bool
@@ -733,6 +734,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.apiKey {
 		selectedAuthorization = referenceAPIKeyPolicy{}
 	}
+	if extensions.oauthUserAPIKeyExchange {
+		selectedAuthorization = referenceOAuthUserAPIKeyExchangePolicy{}
+	}
 	if extensions.organization || extensions.enforcementAdminAdmission {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
@@ -872,6 +876,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+		if extensions.oauthUserAPIKeyExchange {
+			configureReferenceOAuthUserAPIKeySource(t, &c, origin)
+		}
 	}
 	var enforcementOrganization *reference.OrganizationConfiguration
 	if extensions.organization {
@@ -3467,7 +3474,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate)
+			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange)
 		}
 	}
 	if refreshFixture != nil {

@@ -125,6 +125,9 @@ func buildMigrationPlan(snapshots []migrationSnapshot, ids []ModuleID) (Migratio
 		localCurrent := make(map[ModuleID]uint64, len(snapshot.statuses))
 		for owner, status := range snapshot.statuses {
 			localCurrent[owner] = status.CurrentVersion
+			if h.nativeOnly && selected[owner] && status.CurrentVersion < status.RequiredVersion {
+				return MigrationPlan{}, identity.ConflictError{}
+			}
 		}
 		sourceDigest := migrationSourceDigest(h)
 		catalog.string(h.namespace)

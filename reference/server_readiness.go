@@ -110,6 +110,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("native_unavailable")
 		}
 	}
+	if owner := state.features.oauthUserAPIKey; owner != nil {
+		if err := owner.check(bounded); err != nil {
+			return deny("native_unavailable")
+		}
+	}
 	if state.features.auditInvestigation.needsRecovery() {
 		return deny("audit_reconciliation_required")
 	}

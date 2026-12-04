@@ -1710,6 +1710,44 @@ authority and original bounded evidence; HTTPS rotation creates a finite modern
 successor. Default legacy and all modern issuance remain expiry-bound. See the
 [API-key walkthrough](APIKEY.md).
 
+### Exchange a modern user API key for OAuth access
+
+Select `StoreConfiguration.OAuthUserAPIKeyExchange` over the existing
+`APIKey` configuration. Match the OAuth issuer, environment, audience and
+tenant to the active modern USER key authority. Register configured Basic
+clients for this profile; do not reuse their authority namespace for another
+client or subject class. Use a dedicated schema. The configured issuer may
+carry static protocol metadata, but Reference does not mount authorization,
+discovery or device routes for this selection.
+
+1. Apply the ordinary Reference identity and API-key histories. Install the
+   source from `StoreSet.OAuthUserAPIKeyExchangeMigrationSource` with the
+   PostgreSQL migration backend's `ForNamespace` and
+   `OAuthUserAPIKeyExchangeMigrationNamespace`. Use the native runner: this
+   exact history contains a concurrent index and cannot be executed by the
+   transactional Reference migration command. No device history is required.
+2. Explicitly call `StoreSet.BootstrapOAuthUserAPIKeyExchangeClient` for each
+   selected Basic registration, then initialize the feature graph. Missing
+   migration history or client authority keeps the selection unready.
+3. Opt into the required token, introspection and revocation routes with
+   `HTTPOAuthUserAPIKeyExchange`. The token route exchanges an explicit modern
+   USER key or its opaque access descendant. It cannot infer a tenant or
+   expand the source scope. Send one `Idempotency-Key` for each issuance
+   operation. Allow `identity.oauth-server.token` for the configured Basic
+   client's service account on the same-named `identity.request-admission`
+   resource; this permission only correlates requests and never enables token
+   issuance by that service account alone. A configured Go consumer can call
+   `FeatureSet.VerifyOAuthUserAPIKeyAccess` with an opaque access token and a
+   required scope under its selected resource policy. No browser session is
+   issued by exchange or verification.
+
+To turn off the profile without removing its ledger, set
+`RetainOAuthUserAPIKeyExchangeHistorySchema` to the originally installed
+schema. A lost response or server-side `503` does not prove issuance or
+rollback. Repeat the same key and request to reconcile the original operation;
+an already committed exchange returns `invalid_grant` without redisclosing
+credentials. Do not use a new key to retry an unresolved exchange.
+
 Independently select `HTTPAPIKey.Get`/`List` for strict-bearer stored metadata
 without enabling mutation routes or secret-rate credentials. `APIKeys().Get`
 and `.List` retain startup, tenant and shutdown guards. Get needs no new schema;

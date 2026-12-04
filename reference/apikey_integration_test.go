@@ -140,7 +140,7 @@ func proveReferenceAPIKeyOnlyRateMigrations(t *testing.T, ctx context.Context, f
 
 // Reuse the actual registration/verification/browser baseline, then explicitly
 // select native bearer signin. No token is reclassified and no CSRF is stripped.
-func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, server *reference.Server, client *http.Client, origin string, user identity.UserID, cookies []*http.Cookie, upgrade, legacy, noExpiry, metadataRead, update bool) {
+func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, server *reference.Server, client *http.Client, origin string, user identity.UserID, cookies []*http.Cookie, upgrade, legacy, noExpiry, metadataRead, update, oauthUserExchange bool) {
 	t.Helper()
 	if upgrade {
 		for _, op := range server.OpenAPI().Operations() {
@@ -159,6 +159,9 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 			t.Fatal("disabled API-key route exposed")
 		}
 		configureReferenceAPIKey(t, &c, origin)
+		if oauthUserExchange {
+			configureReferenceOAuthUserAPIKeySource(t, &c, origin)
+		}
 	}
 	// Keep all baseline cookie owners intact. Only this password issuer switches
 	// to its supported native bearer profile, and its browser route is unselected.
@@ -170,6 +173,11 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		t.Fatal("native bearer issuer accepted the incompatible browser signin route")
 	}
 	c.HTTPPasswordSignin = nil
+	var oauthFixture *referenceOAuthUserAPIKeyExchangeFixture
+	if oauthUserExchange {
+		selected := configureReferenceOAuthUserAPIKeyExchange(t, &c, &deps, origin)
+		oauthFixture = &selected
+	}
 	stores, features := composeReferenceAPIKeyGraph(t, c, deps, workerConfigs)
 	owner, err := features.APIKeys()
 	if err != nil {
@@ -188,6 +196,10 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 	}
 	before := metadata()
 	modules := []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity", "identity/apikey/postgres"}
+	if oauthFixture != nil {
+		oauthFixture.install(t, ctx, stores, deps.PostgreSQL)
+		modules = append(modules, "oauth-server/postgres")
+	}
 	request := applyRequest(t, ctx, stores, modules)
 	request.CommandID = "migration_apikey_selected_0001"
 	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("apply-api-key-selected-original"))
@@ -199,9 +211,20 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 	}
 	for range 2 {
 		out, err := stores.ReferenceMigrationApply(ctx, request)
+		if oauthFixture != nil {
+			for i := 0; i < 10 && err != nil && out.Result.State() == reference.MigrationApplyUnknown && ctx.Err() == nil; i++ {
+				out, err = stores.ReferenceMigrationApply(ctx, request)
+			}
+		}
 		if err != nil || out.Result.State() != reference.MigrationApplied || metadata() != before {
 			t.Fatal("API-key migration/retry changed populated baseline", err)
 		}
+	}
+	if oauthFixture != nil {
+		if err := features.Initialize(ctx); err == nil {
+			t.Fatal("selected OAuth graph was ready without explicit native client bootstrap")
+		}
+		oauthFixture.bootstrap(t, ctx, stores)
 	}
 	for range 2 {
 		if err := features.Initialize(ctx); err != nil {
@@ -246,6 +269,13 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 	t.Cleanup(api.Close)
 	apiClient := api.Client()
 	apiClient.Timeout = 5 * time.Second
+	if oauthFixture != nil {
+		oauthFixture.prove(t, ctx, stores, features, apiClient, api.URL, origin, caller)
+		if upgrade {
+			proveReferenceRetainedOAuthUserAPIKeyExchangeHistory(t, ctx, c, deps, workerConfigs, config)
+		}
+		return
+	}
 	type reply struct {
 		Committed bool               `json:"committed"`
 		CommandID identity.CommandID `json:"commandID"`

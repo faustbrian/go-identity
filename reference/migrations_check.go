@@ -234,7 +234,7 @@ func checkFailure(ctx context.Context, _ error) error {
 func (h migrationHistory) project(records []migrations.Record) map[ModuleID]ModuleMigrationStatus {
 	result := make(map[ModuleID]ModuleMigrationStatus)
 	for _, step := range h.history {
-		if !h.executesInReference(step) {
+		if !h.nativeOnly && !h.executesInReference(step) {
 			continue
 		}
 		owner := h.owners[step.Version()]

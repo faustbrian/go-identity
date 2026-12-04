@@ -108,6 +108,8 @@ type featureState struct {
 	httpManagedSCIMCreate        *managedSCIMCreateState
 	httpManagedSCIMUsers         *managedSCIMUsersState
 	oauthWorkload                *oauthWorkloadState
+	oauthUserAPIKeyHistorySchema string
+	oauthUserAPIKey              *oauthUserAPIKeyExchangeState
 	oauthDevice                  *oauthDeviceState
 	apiKey                       *apiKeyState
 	httpAPIKey                   *apiKeyHTTPState
@@ -208,6 +210,10 @@ type featureState struct {
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
+	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
+	if err != nil {
+		return err
+	}
 	if err := validateAccountListHTTPSelection(c); err != nil {
 		return err
 	}
@@ -738,6 +744,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	apiKeyOwner, err := composeAPIKey(c, d.PostgreSQL, sessionOwner, organizationOwner, s.policy, evaluator)
+	if err != nil {
+		return err
+	}
+	oauthUserAPIKey, err := s.composeOAuthUserAPIKeyExchange(c, d, apiKeyOwner)
 	if err != nil {
 		return err
 	}
@@ -1289,6 +1299,8 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
+	s.features.oauthUserAPIKey = oauthUserAPIKey
+	s.features.oauthUserAPIKeyHistorySchema = oauthUserAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.httpAccountList = httpAccountList
 	s.features.oauthProxyPreview = oauthProxyPreview
@@ -1532,6 +1544,14 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if owner := s.features.oauthDevice; owner != nil {
 		if err := owner.initialize(w); err != nil {
+			return err
+		}
+	}
+	if owner := s.features.oauthUserAPIKey; owner != nil {
+		if err := (StoreSet{state: s}).requireOAuthUserAPIKeyExchangeMigrations(w); err != nil {
+			return err
+		}
+		if err := owner.check(w); err != nil {
 			return err
 		}
 	}

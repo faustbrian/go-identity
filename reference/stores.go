@@ -207,6 +207,14 @@ type StoreConfiguration struct {
 	OAuthDevice *OAuthDeviceConfiguration
 	// HTTPOAuthDevice opts into the device and token routes independently of storage.
 	HTTPOAuthDevice *HTTPOAuthDeviceConfiguration
+	// OAuthUserAPIKeyExchange selects the real modern USER key owner as an
+	// opaque OAuth grant source. It does not expose protocol routes by itself.
+	OAuthUserAPIKeyExchange *OAuthUserAPIKeyExchangeConfiguration
+	// HTTPOAuthUserAPIKeyExchange opts into selected protocol routes.
+	HTTPOAuthUserAPIKeyExchange *HTTPOAuthUserAPIKeyExchangeConfiguration
+	// RetainOAuthUserAPIKeyExchangeHistorySchema keeps the original schema
+	// visible to migration checks without selecting issue or verify operations.
+	RetainOAuthUserAPIKeyExchangeHistorySchema string
 	// APIKey selects native modern issuance and optional legacy human-owned keys.
 	APIKey *APIKeyConfiguration
 	// HTTPAPIKey independently selects strict-bearer management routes.

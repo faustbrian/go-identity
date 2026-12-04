@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt in to exchanging modern user API keys through Reference and verifying
+  their opaque OAuth access descendants for a configured resource. Preserve
+  native lineage, original-request recovery, explicit client bootstrap and
+  forward migration history. Select token, introspection and revocation
+  routes independently.
+
 - Opt in to HTTPS place/release of legal holds on private archives with the
   existing password/TOTP administrator, shared quota and native keyed receipt.
   Neither route enables physical erasure.

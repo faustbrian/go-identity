@@ -24,6 +24,9 @@ type migrationHistory struct {
 	owners    map[migrations.Version]ModuleID
 	guards    []migrationGuard
 	preflight string // native fresh-install policy; never exposed as executable SQL
+	// nativeOnly requires the entire history to be installed by its native
+	// runner. A transactional Reference command must not skip into its suffix.
+	nativeOnly bool
 	// activationBoundary must be planned separately from this history's expansion.
 	activationBoundary migrations.Version
 }
@@ -32,7 +35,7 @@ type migrationHistory struct {
 // Retain the published step in the same history so validation still checks its
 // identity, checksum and dirty state if installed via the capability runner.
 func (h migrationHistory) executesInReference(step migrations.Migration) bool {
-	return !(h.namespace == "identity_capability" && step.Version() == 8 &&
+	return !h.nativeOnly && !(h.namespace == "identity_capability" && step.Version() == 8 &&
 		step.Name() == "privacy_download_supersession_candidates" && step.TransactionMode() == migrations.TransactionModeNone)
 }
 
@@ -122,6 +125,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 		return nil, err
 	}
 	catalog, err = s.apiKeyMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.oauthUserAPIKeyExchangeMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
