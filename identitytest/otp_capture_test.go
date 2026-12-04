@@ -15,6 +15,34 @@ import (
 	"github.com/faustbrian/go-identity/identitytest"
 )
 
+func TestOTPMailCaptureGetReportsExactCurrentCodeOrAbsence(t *testing.T) {
+	directory := privateVerificationMailbox(t)
+	want := otpRequest("person@example.invalid")
+	writeVerificationMail(t, directory, "other.json", "Person@example.invalid", "111111", time.Now().Add(time.Minute))
+	writeVerificationMail(t, directory, "expired.json", want.Recipient, "222222", time.Now().Add(-time.Minute))
+	writeMailProfile(t, directory, "link.json", want.Recipient, "", verificationEndpoint+"?token=fixture-link", time.Now().Add(time.Minute))
+	capture := newVerificationCapture(t, directory)
+	ctx := t.Context()
+	if out, found, err := capture.GetOTP(ctx, want); err != nil || found || out != (identitytest.CapturedOTP{}) {
+		t.Fatal("unrelated and expired mail must report explicit absence")
+	}
+	writeVerificationMail(t, directory, "code.json", want.Recipient, "001234", time.Now().Add(time.Minute))
+	out, found, err := capture.GetOTP(ctx, want)
+	if code, codeErr := out.Code(); err != nil || !found || codeErr != nil || code != "001234" {
+		t.Fatal("lookup did not return the original exact-recipient code")
+	}
+	writeVerificationMail(t, directory, "another.json", want.Recipient, "333333", time.Now().Add(time.Minute))
+	var conflict identity.ConflictError
+	if out, found, err := capture.GetOTP(ctx, want); !errors.As(err, &conflict) || found || out != (identitytest.CapturedOTP{}) {
+		t.Fatal("multiple live deliveries must report a conflict, not a code")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if out, found, err := capture.GetOTP(cancelled, want); !errors.Is(err, context.Canceled) || found || out != (identitytest.CapturedOTP{}) {
+		t.Fatal("cancelled lookup must not disclose a code")
+	}
+}
+
 func TestOTPMailCaptureReturnsCurrentExactRecipientCodeWithLeadingZeroes(t *testing.T) {
 	directory := privateVerificationMailbox(t)
 	writeVerificationMail(t, directory, "wrong-recipient.json", "other@example.invalid", "malformed", time.Now().Add(time.Minute))

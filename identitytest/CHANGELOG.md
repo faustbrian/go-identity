@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read a private fixture's current email sign-in code or explicit absence
+  with one mailbox scan. The public email OTP driver uses this check before
+  sending and still waits for the actual delivery afterward.
+
 - Drive public organization member admission with exact versions and a
   caller-owned request key; return the original native response.
 

@@ -100,21 +100,13 @@ func IdentitytestEmailOTPLogin(owner testing.TB, ctx context.Context, req EmailO
 		return nil, err
 	}
 	ctx, cancel, client := newLoginClient(owner, ctx, req.Client, transport)
-	callback, err := canonicalVerificationCallback(origin.String() + "/email/confirm")
-	if err != nil {
-		cancel()
-		return nil, identity.InvalidInputError{Field: "login"}
-	}
-	if err := req.Capture.state.check(ctx); err != nil {
-		cancel()
-		return nil, err
-	}
-	previous, err := req.Capture.state.scanOTP(ctx, req.Recipient, callback)
+	lookup := OTPMailRequest{Recipient: req.Recipient, VerificationCallbackURL: origin.String() + "/email/confirm"}
+	_, found, err := req.Capture.GetOTP(ctx, lookup)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	if previous.code != "" {
+	if found {
 		cancel()
 		return nil, identity.ConflictError{}
 	}
@@ -129,7 +121,7 @@ func IdentitytestEmailOTPLogin(owner testing.TB, ctx context.Context, req EmailO
 		cancel()
 		return nil, err
 	}
-	captured, err := req.Capture.WaitOTP(ctx, OTPMailRequest{Recipient: req.Recipient, VerificationCallbackURL: callback.String()})
+	captured, err := req.Capture.WaitOTP(ctx, lookup)
 	if err != nil {
 		cancel()
 		return nil, err

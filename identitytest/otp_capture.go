@@ -58,6 +58,19 @@ func (CapturedOTP) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "identitytest.CapturedOTP([REDACTED])")
 }
 
+// GetOTP scans the private test mailbox once using WaitOTP's exact recipient,
+// mail profile and expiry rules. No current code returns a zero value, false
+// and nil. Ambiguous or malformed matching mail, cancellation and closed
+// capture return errors, not absence. The lookup never polls or changes mail.
+func (c VerificationMailCapture) GetOTP(ctx context.Context, req OTPMailRequest) (CapturedOTP, bool, error) {
+	callback, err := c.otpQuery(ctx, req)
+	if err != nil {
+		return CapturedOTP{}, false, err
+	}
+	code, err := c.state.currentOTP(ctx, req.Recipient, callback)
+	return code, code.state != nil, err
+}
+
 // WaitOTP reads the existing private Reference mailbox for at most five seconds
 // or the earlier caller deadline. Only subject "Verification" and a body of
 // exactly six ASCII digits match the native baseline sign-in code profile;
@@ -67,32 +80,20 @@ func (CapturedOTP) Format(s fmt.State, _ rune) {
 // invalidates waits and results; cancellation preserves errors.Is identity
 // without disclosing caller-controlled causes.
 func (c VerificationMailCapture) WaitOTP(ctx context.Context, req OTPMailRequest) (CapturedOTP, error) {
-	if !testing.Testing() || ctx == nil || c.state == nil {
-		return CapturedOTP{}, identity.InvalidInputError{Field: "capture"}
-	}
-	callback, err := canonicalVerificationCallback(req.VerificationCallbackURL)
-	if err != nil || req.Recipient == "" || len(req.Recipient) > maximumCapturedMailBytes {
-		return CapturedOTP{}, identity.InvalidInputError{Field: "otp"}
+	callback, err := c.otpQuery(ctx, req)
+	if err != nil {
+		return CapturedOTP{}, err
 	}
 	bounded, cancel := context.WithTimeout(ctx, maximumVerificationWait)
 	defer cancel()
 	ticker := time.NewTicker(verificationPollInterval)
 	defer ticker.Stop()
 	for {
-		if err := c.state.check(bounded); err != nil {
-			return CapturedOTP{}, err
-		}
-		candidate, err := c.state.scanOTP(bounded, req.Recipient, callback)
+		candidate, err := c.state.currentOTP(bounded, req.Recipient, callback)
 		if err != nil {
 			return CapturedOTP{}, err
 		}
 		if candidate.code != "" {
-			if err := c.state.check(bounded); err != nil {
-				return CapturedOTP{}, err
-			}
-			if _, err := candidate.Code(); err != nil {
-				return CapturedOTP{}, err
-			}
 			return candidate, nil
 		}
 		select {
@@ -103,6 +104,36 @@ func (c VerificationMailCapture) WaitOTP(ctx context.Context, req OTPMailRequest
 		case <-ticker.C:
 		}
 	}
+}
+
+func (c VerificationMailCapture) otpQuery(ctx context.Context, req OTPMailRequest) (*url.URL, error) {
+	if !testing.Testing() || ctx == nil || c.state == nil {
+		return nil, identity.InvalidInputError{Field: "capture"}
+	}
+	callback, err := canonicalVerificationCallback(req.VerificationCallbackURL)
+	if err != nil || req.Recipient == "" || len(req.Recipient) > maximumCapturedMailBytes {
+		return nil, identity.InvalidInputError{Field: "otp"}
+	}
+	return callback, nil
+}
+
+func (s *verificationMailState) currentOTP(ctx context.Context, recipient string, callback *url.URL) (CapturedOTP, error) {
+	if err := s.check(ctx); err != nil {
+		return CapturedOTP{}, err
+	}
+	candidate, err := s.scanOTP(ctx, recipient, callback)
+	if err != nil {
+		return CapturedOTP{}, err
+	}
+	if err := s.check(ctx); err != nil {
+		return CapturedOTP{}, err
+	}
+	if candidate.state != nil {
+		if _, err := candidate.Code(); err != nil {
+			return CapturedOTP{}, err
+		}
+	}
+	return candidate, nil
 }
 
 func (s *verificationMailState) scanOTP(ctx context.Context, recipient string, callback *url.URL) (CapturedOTP, error) {

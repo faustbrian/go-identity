@@ -160,6 +160,12 @@ unexpected current exact-recipient mail still fails closed, and two live code
 deliveries are ambiguous even when their codes match. Zero live code candidates
 wait until the earlier caller deadline or the shared five-second bound.
 
+Use `capture.GetOTP(ctx, request)` for a single scan with the same rules.
+It returns `found=false` without error when no current code is present;
+uncertain, conflicting or unavailable reads return an error. The email OTP
+sign-in driver uses this lookup before sending and waits only for the new
+delivery.
+
 The same filesystem limits, test-only adoption, cleanup, concurrency and
 cancellation rules apply to both credential types. `Code` is the only OTP
 credential accessor; its return value must not be logged. Formatting capture
