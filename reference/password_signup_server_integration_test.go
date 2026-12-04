@@ -50,6 +50,7 @@ import (
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	oauth "github.com/faustbrian/go-oauth-server"
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
 	organization "github.com/faustbrian/go-organization"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -387,6 +388,7 @@ type signupGraphExtensions struct {
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
 	oauthConfidentialOIDC       bool
+	oauthConfidentialOIDCEmail  bool
 	oauthConfidentialOIDCLogout bool
 	oauthSessionAccess          bool
 	enterpriseOIDC              bool
@@ -740,7 +742,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise
+	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{}
 		selectedAuthorization = oidcManager
@@ -1076,6 +1078,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
+		if extensions.oauthConfidentialOIDCEmail {
+			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.OAuthConfidentialOIDC.Protocol.OIDCScopes = scopes
+			c.OAuthConfidentialOIDC.Protocol.ManagedClients.ConfidentialOIDCScopes = scopes.Scopes()
+		}
 		if extensions.oauthConfidentialOIDCLogout {
 			oidcLogout = configureReferenceConfidentialOIDCLogout(t, &c)
 		}
@@ -2041,6 +2051,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
+	} else if extensions.oauthConfidentialOIDCEmail {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCEmail(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
 	} else if extensions.resetCaptcha != nil {
@@ -2320,6 +2332,8 @@ END $$`); err != nil {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
+		} else if extensions.oauthConfidentialOIDCEmail {
+			composeNativeIssuer = reference.ComposeStoresWithOAuthConfidentialOIDCEmail
 		}
 		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs, composeNativeIssuer)
 	}
@@ -4158,6 +4172,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCEmail {
+				proveReferenceConfidentialOIDCEmailHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
 			if extensions.oauthConfidentialOIDCPairwise {
 				proveReferenceConfidentialOIDCPairwiseHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 				return

@@ -496,6 +496,7 @@ type referenceWorkflowProfiles struct {
 	resetCaptcha       *PasswordResetCaptchaConfiguration
 	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise       *oidc.SubjectPolicyConfig
+	oidcEmail          bool
 	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 

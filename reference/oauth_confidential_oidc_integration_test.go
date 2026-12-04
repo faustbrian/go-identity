@@ -152,15 +152,21 @@ type referenceConfidentialOIDCTrial struct {
 	Label, Redirect     string
 	SubjectRegistration *oauth.OIDCSubjectRegistration
 	InitializeSigning   bool
+	EmailUserInfo       bool
 }
 
 func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, trial referenceConfidentialOIDCTrial, afterTokens ...func(clientID, idToken string)) string {
 	t.Helper()
+	issuer, err := url.Parse(origin)
+	if err != nil || issuer.Scheme != "https" || issuer.Host == "" {
+		t.Fatal("Reference OIDC proof requires its actual HTTPS issuer")
+	}
 	admin, err := features.OAuthConfidentialOIDCAdministration()
 	if err != nil {
 		t.Fatal("selected native OIDC administration unavailable", err)
 	}
 	browser := *client
+	browser.Jar = nil
 	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	request := func(method, path, contentType, body string) *http.Request {
 		t.Helper()
@@ -224,10 +230,14 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
+	scopes := []string{"openid"}
+	if trial.EmailUserInfo {
+		scopes = append(scopes, "email")
+	}
 	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
 		Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
 		Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
-		RequestKey: requestKey, Redirects: []string{trial.Redirect}, Scopes: []string{"openid"},
+		RequestKey: requestKey, Redirects: []string{trial.Redirect}, Scopes: scopes,
 		PostLogoutRedirects: c.OAuthConfidentialOIDC.Protocol.ManagedClients.PostLogoutRedirects,
 		SubjectRegistration: trial.SubjectRegistration,
 	})
@@ -250,7 +260,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	nonce := "reference-nonce" + trial.Label
-	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {trial.Redirect},
+	query := url.Values{"response_type": {"code"}, "scope": {strings.Join(scopes, " ")}, "client_id": {clientID}, "redirect_uri": {trial.Redirect},
 		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"reference-state"}, "nonce": {nonce},
 		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
 	start := request(http.MethodGet, "/oauth2/authorize?"+query.Encode(), "", "")
@@ -289,9 +299,10 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		return req
 	}
 	type tokenResult struct {
-		Access  string `json:"access_token"`
-		Refresh string `json:"refresh_token"`
-		ID      string `json:"id_token"`
+		Access    string `json:"access_token"`
+		Refresh   string `json:"refresh_token"`
+		ID        string `json:"id_token"`
+		ExpiresIn int64  `json:"expires_in"`
 	}
 	var issued, rotated tokenResult
 	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {location.Query().Get("code")},
@@ -303,25 +314,65 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if err != nil || idToken.Nonce != nonce || idToken.Subject == "" {
 		t.Fatal("independent RP did not verify issuer, signature, audience and nonce")
 	}
-	userInfo := func(access string, status int) {
+	var idClaims map[string]json.RawMessage
+	if err := idToken.Claims(&idClaims); err != nil {
+		t.Fatal("decode independently verified ID token claims", err)
+	}
+	for _, name := range []string{"email", "email_verified"} {
+		if _, present := idClaims[name]; present {
+			t.Fatal("independently verified ID token disclosed an email claim")
+		}
+	}
+	userInfo := func(access string, status int, expectedEmail string) {
 		t.Helper()
 		req := request(http.MethodGet, "/oauth2/userinfo", "", "")
 		req.Header.Set("Authorization", "Bearer "+access)
 		wire, _ := call(req, status)
-		var claims map[string]string
-		if json.Unmarshal(wire, &claims) != nil || status == http.StatusOK && (len(claims) != 1 || claims["sub"] != idToken.Subject) ||
-			status != http.StatusOK && claims["sub"] != "" {
-			t.Fatal("bearer UserInfo returned incorrect or partial subject claims")
+		var claims map[string]any
+		if json.Unmarshal(wire, &claims) != nil {
+			t.Fatal("decode bearer-only HTTPS UserInfo claims")
+		}
+		if status != http.StatusOK {
+			for _, name := range []string{"sub", "email", "email_verified"} {
+				if _, present := claims[name]; present {
+					t.Fatal("denied bearer UserInfo disclosed account claims")
+				}
+			}
+			return
+		}
+		if expectedEmail == "" {
+			if len(claims) != 1 || claims["sub"] != idToken.Subject {
+				t.Fatal("openid-only bearer UserInfo did not preserve exactly the independently verified subject")
+			}
+			return
+		}
+		if len(claims) != 3 || claims["sub"] != idToken.Subject || claims["email"] != expectedEmail || claims["email_verified"] != true {
+			t.Fatal("consented bearer UserInfo did not return exactly the verified native email and independently verified subject")
 		}
 	}
-	userInfo(issued.Access, http.StatusOK)
-	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {issued.Refresh}}), http.StatusOK)
+	expectedEmail := ""
+	if trial.EmailUserInfo {
+		expectedEmail = "registered@example.invalid"
+	}
+	userInfo(issued.Access, http.StatusOK, expectedEmail)
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {issued.Refresh}}
+	if trial.EmailUserInfo {
+		refresh.Set("scope", "openid")
+	}
+	refreshStarted := time.Now()
+	wire, _ = call(formRequest("/oauth2/token", refresh), http.StatusOK)
 	if json.Unmarshal(wire, &rotated) != nil || rotated.Access == "" || rotated.Access == issued.Access || rotated.Refresh == "" || rotated.Refresh == issued.Refresh {
 		t.Fatal("durable refresh did not rotate both credentials")
 	}
-	userInfo(rotated.Access, http.StatusOK)
+	if trial.EmailUserInfo && (rotated.ExpiresIn <= 0 || rotated.ExpiresIn > int64(c.OAuthConfidentialOIDC.Protocol.AccessTTL/time.Second)) {
+		t.Fatal("narrowed refresh did not return a bounded live access lifetime")
+	}
+	userInfo(rotated.Access, http.StatusOK, "")
 	call(formRequest("/oauth2/revoke", url.Values{"token": {rotated.Refresh}, "token_type_hint": {"refresh_token"}}), http.StatusOK)
-	userInfo(rotated.Access, http.StatusUnauthorized)
+	userInfo(rotated.Access, http.StatusUnauthorized, "")
+	if trial.EmailUserInfo && !time.Now().Before(refreshStarted.Add(time.Duration(rotated.ExpiresIn)*time.Second)) {
+		t.Fatal("final bearer expired before its revocation denial could be established")
+	}
 	for _, after := range afterTokens {
 		after(clientID, issued.ID)
 	}

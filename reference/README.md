@@ -1698,6 +1698,15 @@ native client and grant custody. There is no consent UI, device prerequisite,
 dynamic registration, pairwise subject, or expanded UserInfo claim set.
 See the [PostgreSQL and HTTPS consumer journey](oauth_confidential_oidc_integration_test.go).
 
+For default-subject managed Basic clients with email, explicitly use
+`ComposeStoresWithOAuthConfidentialOIDCEmail`. Set both `Protocol.OIDCScopes`
+and the managed `ConfidentialOIDCScopes` ceiling to `openid email`. Apply the
+same Reference issuer migration history and select `HTTPOAuthConfidentialOIDC`
+to expose the native issuer over HTTPS. UserInfo returns the consented email
+and its current verification status when present. ID tokens and `openid`-only
+grants omit the email claims. This selection adds neither pairwise subjects
+nor logout. See the [email HTTPS journey](oauth_confidential_oidc_email_integration_test.go).
+
 To additionally advertise and mount RP-initiated logout, use
 `ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
 standard email/password sign-in enabled. Configure distinct Lax session and

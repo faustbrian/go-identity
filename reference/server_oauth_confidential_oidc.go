@@ -60,6 +60,8 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		})
 	} else if n.pairwise != nil {
 		read, err = oauthhttp.NewPairwiseOIDCReadFeature(context.Background(), readConfig)
+	} else if n.email {
+		read, err = oauthhttp.NewEmailOIDCReadFeature(context.Background(), readConfig)
 	} else {
 		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
 	}

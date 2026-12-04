@@ -24,8 +24,8 @@ import (
 )
 
 // OAuthConfidentialOIDCConfiguration selects the native managed Basic issuer
-// over the primary password-session and durable admission graph. Managed OIDC
-// clients use the default public subject and openid only. The native protocol
+// over the primary password-session and durable admission graph. ComposeStores
+// selects the default public subject and openid only. The native protocol
 // still requires at least one configured Basic OAuth client. SigningAuthority
 // is borrowed for this issuer and must outlive the stores; the Reference
 // administration handle uses native durable signing lifecycle operations.
@@ -78,6 +78,7 @@ type oauthConfidentialOIDCState struct {
 	rateBudget    time.Duration
 	logout        *oauthConfidentialOIDCLogoutState
 	pairwise      *oauthConfidentialOIDCPairwiseState
+	email         bool
 }
 
 // OAuthConfidentialOIDCLogoutConfiguration selects the original readable Lax
@@ -114,6 +115,18 @@ func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d Refere
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
 }
 
+// ComposeStoresWithOAuthConfidentialOIDCEmail selects the managed Basic issuer
+// with default subjects and the exact openid/email catalog and confidential
+// scope ceiling. Email comes only from the current native identifier owner
+// on a consented UserInfo read. Apply the existing issuer history before use;
+// HTTP remains opt-in and this does not select pairwise subjects or logout.
+func ComposeStoresWithOAuthConfidentialOIDCEmail(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_email"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcEmail: true})
+}
+
 func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
 	if p == nil {
@@ -148,7 +161,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	protocol, err := p.Protocol.Validated()
 	pairwiseSelected := profiles.oidcPairwise != nil
-	if err != nil || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected) {
+	if err != nil || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, profiles.oidcEmail) {
 		return nil, invalid
 	}
 	var pairwise *oauthConfidentialOIDCPairwiseState
@@ -184,6 +197,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if pairwise != nil {
 		newIssuerStore = oauthpg.NewPairwiseBearerUserInfoStore
+	} else if profiles.oidcEmail {
+		newIssuerStore = oauthpg.NewEmailBearerUserInfoStore
 	}
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
 	if err != nil {
@@ -204,7 +219,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	issuer := protocol.Issuer.String()
 	providerConfig := oidc.Config{Issuer: protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json",
 		UserInfoEndpoint: issuer + "/oauth2/userinfo", Signing: signing, SubjectKey: p.SubjectKey,
-		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration}
+		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration, EmailUserInfo: profiles.oidcEmail}
 	if pairwise != nil {
 		providerConfig.SubjectPolicy = pairwise.policy
 		pairwise.store = store
@@ -221,7 +236,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
-		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise}
+		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise, email: profiles.oidcEmail}
 	if c.HTTPOAuthConfidentialOIDC != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthConfidentialOIDC.Namespace == "" {
 			return nil, invalid
@@ -232,10 +247,17 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	return state, nil
 }
 
-func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool) bool {
+func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise, email bool) bool {
 	m := p.ManagedClients
+	oidcScopes := []string{"openid"}
+	var confidentialScopes []string
+	if email {
+		oidcScopes = []string{"email", "openid"}
+		confidentialScopes = oidcScopes
+	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil || !m.ConfidentialOIDC ||
-		!slices.Equal(p.OIDCScopes.Scopes(), []string{"openid"}) || len(m.ConfidentialOIDCScopes) != 0 || m.ConfidentialOIDCUpdates ||
+		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.ConfidentialOIDCScopes, confidentialScopes) || m.ConfidentialOIDCUpdates ||
+		pairwise && email ||
 		m.PublicClients || m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		pairwise != (len(m.PairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
@@ -248,7 +270,7 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 	}
 	for _, client := range p.Clients {
 		if client.Public || client.AuthenticationMethod != "client_secret_basic" || client.Workload != nil ||
-			client.DeviceAuthorization || client.SubjectRegistration != nil || slices.Contains(client.Scopes, "openid") {
+			client.DeviceAuthorization || client.SubjectRegistration != nil || slices.Contains(client.Scopes, "openid") || email && slices.Contains(client.Scopes, "email") {
 			return false
 		}
 	}

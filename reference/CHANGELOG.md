@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the opt-in default-subject managed Basic email issuer. Keep email
+  out of ID tokens and narrowed `openid` grants; serve consented email and
+  native verification status only through bearer UserInfo.
+
 - Compose opt-in private browser-session proof and JWT issuance with native
   consent, signing and current resource verification. Keep the two HTTPS
   routes separate from standard OAuth grants and discovery.
