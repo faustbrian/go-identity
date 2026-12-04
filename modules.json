@@ -5030,6 +5030,18 @@
           "build_tags": [
             "integration"
           ]
+        },
+        {
+          "module_directory": "reference",
+          "directory": "internal/auditcustody",
+          "name": "auditcustody",
+          "import_path": "github.com/faustbrian/go-identity/reference/internal/auditcustody",
+          "kind": "internal",
+          "production": true,
+          "executable": true,
+          "coverage_required": true,
+          "build_required": true,
+          "build_tags": []
         }
       ],
       "purpose": "Sealed concrete PostgreSQL/Valkey recovery and optional native pre-auth/OTP Send/Signin/delivery composition; full reference server and lifecycle in development.",
