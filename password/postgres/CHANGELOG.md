@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add selected cookie password verification for one exact administrative
+  anonymization intent. The original signed proof binds the distinct target
+  and current authority versions. Generic verification cannot issue it, and
+  this does not start the anonymization or mount a route.
+
 - Add opt-in native CAPTCHA-protected email password reset initiation through
   `NewResetServiceWithRequestCaptcha` and `ResetRequestWithCaptcha`. The same
   public action uses a distinct native schema; accepted eligible and suppressed

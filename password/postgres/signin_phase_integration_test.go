@@ -322,6 +322,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	if err != nil {
 		t.Fatal(err)
 	}
+	if scenario == "user anonymize reauthentication" {
+		testNativeUserAnonymizeReauthentication(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+		return
+	}
 	if scenario == "public native service" {
 		testPublicNativeSignin(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
 		return

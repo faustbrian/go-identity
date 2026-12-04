@@ -162,6 +162,9 @@ func NewReauthenticationService(pool *database.Pool, c ReauthenticationConfig) (
 		if !reauthenticationText(string(target.Purpose), 128) || !reauthenticationText(target.Action, 128) || !reauthenticationText(target.Audience, 256) || seen[target] {
 			return nil, password.ErrPasswordWork
 		}
+		if target.Action == identity.UserAnonymizeOperation && (target.Purpose != "identity.password.verify" || !reauthenticationText(target.Audience, 212)) {
+			return nil, password.ErrPasswordWork
+		}
 		seen[target] = true
 	}
 	if c.PrivacyExport != nil {
@@ -247,6 +250,10 @@ func (s *ReauthenticationService) verify(ctx context.Context, r Reauthentication
 }
 
 func (s *ReauthenticationService) verifySelected(ctx context.Context, r ReauthenticationRequest, csrf *reauthenticationCSRF, privacy *privacyExportVerification) (result ReauthenticationResult, err error) {
+	return s.verifyWithSelectedIntent(ctx, r, csrf, privacy, nil)
+}
+
+func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, r ReauthenticationRequest, csrf *reauthenticationCSRF, privacy *privacyExportVerification, anonymize *userAnonymizeVerification) (result ReauthenticationResult, err error) {
 	if s == nil || s.repository == nil || ctx == nil {
 		return result, password.ErrPasswordWork
 	}
@@ -278,6 +285,10 @@ func (s *ReauthenticationService) verifySelected(ctx context.Context, r Reauthen
 		privacy != nil && (s.c.PrivacyExport == nil || s.c.PrivacyExport.target() != r.Target) {
 		return result, identity.ForbiddenError{}
 	}
+	if anonymize == nil && r.Target.Action == identity.UserAnonymizeOperation ||
+		anonymize != nil && (privacy != nil || csrf == nil || r.Target.Purpose != "identity.password.verify" || r.Target.Action != identity.UserAnonymizeOperation) {
+		return result, identity.ForbiddenError{}
+	}
 	id, err := identity.NewCommandID()
 	if err != nil {
 		return result, password.ErrPasswordWork
@@ -301,6 +312,23 @@ func (s *ReauthenticationService) verifySelected(ctx context.Context, r Reauthen
 	}
 	if err = s.authorize(ctx, r.Caller, b, r.Target); err != nil {
 		return result, err
+	}
+	signedAudience := r.Target.Audience
+	if anonymize != nil {
+		intent, ok := anonymize.command.UserAnonymize()
+		if !ok || intent.Binding.TenantID != r.TenantID || intent.Binding.ActorID != b.ActorID ||
+			intent.Binding.PolicyVersion != s.c.Coordinator.AdmissionPolicy.PolicyVersion || intent.Binding.UserID == spec.UserID {
+			return result, identity.ForbiddenError{}
+		}
+		caller := r.Caller.Clone()
+		caller.Request.Environment.Time = s.c.Verifier.Now().UTC()
+		if caller.Request.Environment.Time.IsZero() {
+			return result, password.ErrPasswordWork
+		}
+		if err = s.authorizeProofMethod(ctx, caller, intent.Binding, r.Target, "password", "single-factor", 1); err != nil {
+			return result, err
+		}
+		signedAudience = anonymize.audience
 	}
 	mac := hmac.New(sha256.New, s.c.IdentifierKey)
 	_, _ = io.WriteString(mac, "identity-password-reauthentication-counter-v1\x00"+string(b.TenantID)+"\x00"+string(b.UserID))
@@ -359,11 +387,11 @@ func (s *ReauthenticationService) verifySelected(ctx context.Context, r Reauthen
 	if !until.After(now) {
 		return result, identity.ForbiddenError{}
 	}
-	record, err := s.c.SigningKey.sign(auth.SignedReauthenticationRecord{Issuer: s.c.Issuer, Environment: s.c.Environment, ProofVersion: 1, CredentialID: string(credential.Credential.ID), CredentialVersion: comparison.CredentialVersion, Proof: auth.ReauthenticationProof{Proof: auth.Proof{ID: auth.ProofID(id), Tenant: string(b.TenantID), Subject: string(b.UserID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: r.Target.Purpose, Audience: r.Target.Audience, IssuedAt: issuedAt, ExpiresAt: until}, SessionID: spec.SessionID, SessionVersion: spec.Version, Action: r.Target.Action}})
+	record, err := s.c.SigningKey.sign(auth.SignedReauthenticationRecord{Issuer: s.c.Issuer, Environment: s.c.Environment, ProofVersion: 1, CredentialID: string(credential.Credential.ID), CredentialVersion: comparison.CredentialVersion, Proof: auth.ReauthenticationProof{Proof: auth.Proof{ID: auth.ProofID(id), Tenant: string(b.TenantID), Subject: string(b.UserID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: r.Target.Purpose, Audience: signedAudience, IssuedAt: issuedAt, ExpiresAt: until}, SessionID: spec.SessionID, SessionVersion: spec.Version, Action: r.Target.Action}})
 	if err != nil {
 		return result, err
 	}
-	phase := &reauthenticationPhase{service: s, original: original, material: reader.last, admission: admission, record: record, csrf: csrf}
+	phase := &reauthenticationPhase{service: s, original: original, material: reader.last, admission: admission, record: record, csrf: csrf, anonymize: anonymize}
 	if privacy != nil {
 		phase.privacy, err = s.c.PrivacyExport.prepare(ctx, b, privacy.intent, record, now)
 		if err != nil {

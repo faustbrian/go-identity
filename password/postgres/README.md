@@ -1044,6 +1044,16 @@ constraints. One-use protected mutation remains separate from verification.
 
 ## Native password reauthentication
 
+`CookieVerificationWorkflow.VerifyUserAnonymize` issues a password proof for
+one frozen `identity.NewUserAnonymizeCommand` intent. Configure a target with
+purpose `identity.password.verify`, action `identity.user.anonymize`, and the
+application's trusted base audience. Pass the original administrator cookie
+and stored CSRF token. The worker authorizes the target, locks both users, and
+checks the four target versions in the password proof transaction. The signed
+audience binds that intent; ordinary verification cannot issue it. A committed
+proof does not start anonymization or replace the mutation owner's current
+authority checks and one-use consumption. No HTTP route is installed.
+
 `NewCookieVerificationWorkflow(service, retainedCSRFKeys)` selects the separate
 portable cookie-verification port. Freeze 1..4 distinct dedicated keys at startup;
 the complete session state names the sole eligible key. Missing, foreign, wrong

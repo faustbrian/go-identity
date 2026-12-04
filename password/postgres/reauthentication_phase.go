@@ -30,6 +30,7 @@ type reauthenticationPhase struct {
 	expected  identity.Command
 	csrf      *reauthenticationCSRF
 	privacy   *privacyExportIssuance
+	anonymize *userAnonymizeVerification
 	recovery  bool
 }
 
@@ -74,6 +75,9 @@ func (p *reauthenticationPhase) command(b identity.CommandBinding, bearer bearer
 	fields = append(fields, identity.FeatureField{Name: "proof.signature", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.record.Signature}})
 	if p.privacy != nil {
 		fields = append(fields, identity.FeatureField{Name: "proof.privacy-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.privacy.intent[:]}})
+	}
+	if p.anonymize != nil {
+		fields = append(fields, identity.FeatureField{Name: "proof.anonymize-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.anonymize.digest[:]}})
 	}
 	return identity.NewFeatureSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: reauthenticationOperation(), Fields: fields}, bearer)
 }
@@ -123,6 +127,11 @@ func (p *reauthenticationPhase) ApplyFeature(ctx context.Context, w kernel.Work,
 	}
 	if err = w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if p.anonymize != nil {
+		if err = w.RequireUserAnonymizeProofTarget(ctx, p, c, p.anonymize.command); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if _, err = w.RequireActiveCredential(ctx, p, credential); err != nil {
 		return identity.FeatureReceipt{}, err
