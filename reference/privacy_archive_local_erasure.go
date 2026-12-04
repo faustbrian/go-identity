@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"errors"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -54,8 +55,37 @@ func (s *PrivacyArchiveErasureService) ResumeHeldErasure(ctx context.Context, jo
 	return owner.store.ResumeHeldErasure(work, job, objectGeneration, releasedVersion)
 }
 
+// PrepareInitialExpiredArchiveErasure installs the original unheld version-1
+// fence only after the primary confirms a genuinely expired publication's
+// exact pending request. It does not schedule an erasure, arm an attempt, or
+// delete bytes. A later hold or a missing later release cannot be repaired by
+// initialization. ApplyExportErasure independently rechecks both owners.
+func (s *PrivacyArchiveErasureService) PrepareInitialExpiredArchiveErasure(ctx context.Context, req identity.ExportErasureRequest) error {
+	if err := req.Validate(); err != nil {
+		return err
+	}
+	owner, work, done, err := s.enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := owner.store.ConfirmInitialExpiredArchiveErasure(work, req); err != nil {
+		return err
+	}
+	if err := owner.storage.initializeInitialUnheld(work, req.TenantID, req.SubjectID); err != nil {
+		if ctxErr := work.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if errors.Is(err, errPrivacyArchiveHoldFence) {
+			return identity.ConflictError{}
+		}
+		return identity.UnavailableError{}
+	}
+	return nil
+}
+
 // ApplyExportErasure attempts the exact scheduled local deletion once. If
-// the released local fence is not ready, report only the durable primary
+// the corresponding local unheld fence is not ready, report only the durable primary
 // status without arming an attempt. The provider rechecks the fence while
 // applying the effect; a race cannot grant deletion.
 func (s *PrivacyArchiveErasureService) ApplyExportErasure(ctx context.Context, req identity.ExportErasureRequest) (identity.ExportErasureResult, error) {

@@ -418,6 +418,7 @@ type signupGraphExtensions struct {
 	userStatusAdministration    bool
 	privacyArchiveHolds         bool
 	privacyArchiveErasure       bool
+	privacyArchiveInitialExpiry bool
 	auditRetentionPolicyAdmin   bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
@@ -502,6 +503,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// The genuine predecessor replay counter needs a later TOTP step. Only
 		// the whole test budget changes; native deadlines remain unchanged.
 		budget = 90 * time.Second
+	}
+	if extensions.privacyArchiveInitialExpiry {
+		// Only the opt-in journey waits for the real minimum artifact TTL;
+		// individual command and worker deadlines remain unchanged.
+		budget = 17 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
@@ -3784,6 +3790,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.privacyArchiveHolds {
 		if extensions.privacyArchiveErasure {
+			if extensions.privacyArchiveInitialExpiry {
+				proveReferenceInitialExpiredArchiveErasure(t, ctx, f, features, workers, c, client, network.URL, origin, messages)
+				return
+			}
 			proveReferenceLocalArchiveErasure(t, ctx, f, features, workers, c, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 			return
 		}

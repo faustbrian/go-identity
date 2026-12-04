@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prepare the initial local fence for an expired never-held archive after
+  exact primary confirmation. Reuse the attempt journal and storage guard;
+  initialization alone never deletes an archive.
+
 - Opt in to direct Go Audit retention policy updates with native password/TOTP,
   CSRF, a protected audit, and exact keyed recovery. Future revisions remain
   inactive until their effective time. No HTTP or purge is enabled.

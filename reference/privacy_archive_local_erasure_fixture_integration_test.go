@@ -41,6 +41,9 @@ type referenceLocalErasureArchive struct {
 	Filename   string
 	Ciphertext []byte
 	Store      *kernel.PrivacyExportWorkerStore
+	Lease      kernel.PrivacyExportWorkerLease
+	Seal       kernel.PrivacyExportWorkerObjectSeal
+	Manifest   identity.PrivacyExportSealedManifestRecordV1
 }
 
 // Install before genuine signup so native tracking, not a version-derived
@@ -112,6 +115,11 @@ func (p referenceLocalErasureArchivePolicy) Decide(ctx context.Context, c author
 
 func prepareReferenceLocalErasureArchive(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman) referenceLocalErasureArchive {
 	t.Helper()
+	return prepareReferenceLocalErasureArchiveWithTTL(t, ctx, f, features, c, target, time.Hour)
+}
+
+func prepareReferenceLocalErasureArchiveWithTTL(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration) referenceLocalErasureArchive {
+	t.Helper()
 	if c.PrivacyArchiveHoldAdministration == nil || len(c.PrivacyArchiveHoldAdministration.EvidenceKeys) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
 		t.Fatal("local archive requires the original selected PostgreSQL password and hold graph")
 	}
@@ -170,7 +178,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 		Binding: identity.CommandBinding{CommandID: commandID, TenantID: otpTenant, UserID: target.user, ActorID: identity.ActorID(target.user), ActorKind: authorization.SubjectUser,
 			OperationID: "identity.privacy-export.request", PolicyID: policyID, PolicyVersion: 9, SchemaID: "identity-privacy-export", SchemaVersion: 1, CorrelationID: string(commandID)},
 		ExpectedIdentityVersion: version, ExpectedAuthorityVersion: authority, ExpectedPrivacyEpoch: epoch,
-		SessionID: original.SessionID, SessionVersion: original.Version, MaximumBytes: 1 << 20, ArtifactTTL: time.Hour,
+		SessionID: original.SessionID, SessionVersion: original.Version, MaximumBytes: 1 << 20, ArtifactTTL: artifactTTL,
 	}
 	for _, owner := range identity.PrivacyExportContributorsV1() {
 		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: identity.PrivacyExportStagedSubjectV1})
@@ -401,7 +409,8 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3 AND object_id=$4 AND status='
 	if files, err := fs.ReadDir(staging.FS(), "."); err != nil || len(files) != 0 {
 		t.Fatal("real local sealer retained private staging files", err)
 	}
-	return referenceLocalErasureArchive{Job: job, Generation: leased.Generation, ObjectID: object, Filename: filename, Ciphertext: ciphertext, Store: store}
+	return referenceLocalErasureArchive{Job: job, Generation: leased.Generation, ObjectID: object, Filename: filename, Ciphertext: ciphertext, Store: store,
+		Lease: lease, Seal: seal, Manifest: record}
 }
 
 func referenceLocalErasureRisk(t *testing.T, f liveStores, c reference.StoreConfiguration) risk.Evaluator {

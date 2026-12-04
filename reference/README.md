@@ -72,6 +72,15 @@ release. Preserve `RetainPrivacyArchiveErasureHistory` when disabling an
 installed feature. The caller owns scheduling and retry; no route or worker
 loop starts implicitly.
 
+For a subject that was never held, retain the original lease and seal. After
+the published manifest expires, resubmit them to the native `PublishObject`
+operation and read its exact scheduled request. Call
+`PrepareInitialExpiredArchiveErasure` on that request before applying
+deletion. Preparation checks the initial unheld primary version and creates
+only its matching local fence; it cannot recreate a later released fence.
+After an attempt has been recorded, use status or reconciliation instead of
+preparing again. Neither operation extends the manifest's expiry.
+
 ## Opt-in HTTPS download for ready privacy exports
 
 Construct `NewPrivacyDownloadHTTPFeature` with the native `PrivacyDownloadIssuer`,
