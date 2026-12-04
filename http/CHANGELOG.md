@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Register opt-in private session-token proof preparation with the original
+  stored-session synchronizer and keyed secret quota. The closed empty body
+  selects no client, audience or scopes; only fresh committed delivery emits
+  the native proof, never a JWT. This record does not enable a route.
+
 - Register OIDC logout form arrival and the separate issuer-origin
   confirmation route. Existing GET may select destination-bound arrival;
   the form arrival may document its successful 303 without a fictitious

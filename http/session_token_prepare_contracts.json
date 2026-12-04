@@ -1,0 +1,39 @@
+{
+  "operations": [
+    {
+      "id": "identity.oauth-server.session-token-prepare",
+      "owner": "oauth-server/oidc",
+      "declared_owners": ["oauth-server/oidc"],
+      "request_type": "identity.oauth-server.session-token-prepare.request.v1",
+      "result_type": "identity.oauth-server.session-token-prepare.result.v1",
+      "error_types": ["identity.oauth-server.session-token-prepare.errors.v1"],
+      "transport": {"exposure": "both", "http_method": "POST", "http_path": "/v1/oauth-server/session-token-prepare", "openapi_operation_id": "identity.oauth-server.session-token-prepare"}
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.oauth-server.session-token-prepare",
+      "owners": ["oauth-server/oidc"],
+      "access": "fresh session",
+      "authorization": "exact HTTPS issuer Origin and original browser cookie plus original persisted session synchronizer; native policy selects client, audience and scopes",
+      "csrf_origin": "CSRF",
+      "event_semantics": "Opt-in native session-token preparation issues only a bound one-use proof, never a JWT. Only first committed delivery returns proof, proof_command_id, grant_id, expires_at and completion; replay returns completion metadata only; unknown or failed outcomes return no credentials.",
+      "exposure": "both", "http_method": "POST", "http_path": "/v1/oauth-server/session-token-prepare", "openapi_operation_id": "identity.oauth-server.session-token-prepare",
+      "idempotency": "keyed", "idempotency_transport": "exactly one Idempotency-Key header -> required request.IdempotencyKey", "rate_policy": "rate.secret", "risk_class": "secret"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.oauth-server.session-token-prepare.request.v1", "owner": "oauth-server/oidc", "category": "operation_request",
+      "definition": {"name": "SessionTokenPreparation", "representation": "Closed JSON body {} with no fields. Exactly one Idempotency-Key, exact configured HTTPS issuer Origin, original browser session cookie and matching stored synchronizer in X-CSRF-Token are transported separately. Native policy alone selects client, audience and scopes; no body-selected authority, bearer fallback, Referer fallback or independent token age."}
+    },
+    {
+      "id": "identity.oauth-server.session-token-prepare.result.v1", "owner": "oauth-server/oidc", "category": "operation_result",
+      "definition": {"name": "SessionTokenPreparationOutcome", "representation": "Only first confirmed committed native delivery emits proof, proof_command_id, grant_id, expires_at and completion. Exact keyed replay emits completion metadata only, without proof or another credential. Preparation issues no JWT and does not redeem its proof or change the separate session-token exchange contract."}
+    },
+    {
+      "id": "identity.oauth-server.session-token-prepare.errors.v1", "owner": "oauth-server/oidc", "category": "operation_error",
+      "definition": {"name": "SessionTokenPreparationError", "representation": "Fixed safe errors for denied, busy, unknown or failed native outcomes. No proof, JWT, cookie, synchronizer or other credential is returned or included in diagnostics."}
+    }
+  ]
+}
