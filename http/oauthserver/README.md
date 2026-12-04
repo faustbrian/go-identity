@@ -122,6 +122,18 @@ Transport tests use explicit native session and storage seams. They do not
 establish durable consent, one-use code consumption, real ID-token signing,
 Reference integration or complete M30/M31 acceptance.
 
+## Own-consent reads
+
+Append `NewConsentReadOperations` to the issuer's `oauth-server` contribution
+to select `GET /v1/oauth-server/consent-list` and `GET /v1/oauth-server/consent-get`.
+Supply the real issuer read port, the same primary session authority, and
+shared safe admission. The routes use only the ordinary host session cookie
+at the exact HTTPS tenant destination. List requires `limit` (1–64) with an
+optional opaque `cursor`; point read requires `consentID`. Responses are
+no-store and contain only native own-consent approval metadata. Pagination
+does not create a snapshot or confer grant authority. These routes never
+change or withdraw a consent, issue tokens, or modify cookies.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol

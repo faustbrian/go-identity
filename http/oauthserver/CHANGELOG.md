@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into paginated own-consent list and point reads under the original
+  session cookie, with canonical safe admission and native issuer ownership.
+
 - Opt into the native default-subject `openid profile` bearer UserInfo routes
   with exact discovery and closed subject-only or display-name responses.
 
