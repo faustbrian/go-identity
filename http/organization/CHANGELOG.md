@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share audited administrative quota with the exact audit-record search.
+
 - Share audited administrative quota with the exact audit-record listing.
 
 - Share audited administrative quota with the exact audit-record lookup.
