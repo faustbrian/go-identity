@@ -1565,13 +1565,22 @@ is absent, the route and its OpenAPI operation are absent.
 The [PostgreSQL/HTTPS example](account_list_integration_test.go) reads an
 account linked through the standard browser flow and checks signed-out denial.
 
-## Optional native social account unlink
+## Optional social account unlink
 
 Select `SocialOAuth.Unlink` with a configured password verification target
 for `identity.account.unlink`, the corresponding native password-proof
 profile, and query and redaction policy. Apply the selected Reference migration
 plan before initialization, then obtain the native service through
-`FeatureSet.SocialAccountUnlink()`. This selection adds no HTTP route.
+`FeatureSet.SocialAccountUnlink()`. This selection alone adds no HTTP route.
+
+Set `SocialOAuth.Unlink.HTTP` to add the local-only cookie endpoint under the
+same origin as the selected password verification and ordinary session routes.
+Authorize both self unlink and its `identity.request-admission` resource for
+the selected policy revision.
+Use the [HTTP contract](../http/oauth/README.md#local-linked-account-unlink) to
+read the account version, verify the current password and unlink. The
+[PostgreSQL/HTTPS journey](social_oauth_unlink_https_integration_test.go)
+also shows how to sign in again and recover the same result using its key.
 
 The [native unlink consumer](social_oauth_unlink_integration_test.go) shows a
 real PostgreSQL link followed by fresh password verification, unlink, exact

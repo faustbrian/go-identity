@@ -399,6 +399,7 @@ type signupGraphExtensions struct {
 	socialOIDCNativeSignin      bool
 	socialOIDCNativeMode        string
 	socialOIDCUnlink            string
+	socialOIDCUnlinkHTTPS       bool
 	linkedAccountList           bool
 	socialOIDCHTTPSignin        bool
 	socialOIDCHTTPRemember      bool
@@ -1095,8 +1096,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if len(protected) != 0 && protected[0] {
 		changeScreens = configureReferencePasswordProtection(t, &c, origin)
 	}
-	if extensions.socialOIDCUnlink != "" {
+	if extensions.socialOIDCUnlink != "" || extensions.socialOIDCUnlinkHTTPS {
 		configureReferenceNativeUnlink(&c)
+	}
+	if extensions.socialOIDCUnlinkHTTPS {
+		c.SocialOAuth.Unlink.HTTP = true
+		f.freshLoginKeepsDevice = true
 	}
 	if extensions.linkedAccountList {
 		configureReferenceLinkedAccountList(&c)
@@ -2226,6 +2231,12 @@ END $$`); err != nil {
 		t.Fatal("linked account list OpenAPI differs from explicit HTTP selection")
 	}
 	if extensions.linkedAccountList {
+		wantOperations++
+	}
+	if seen["identity.account.unlink"] != extensions.socialOIDCUnlinkHTTPS {
+		t.Fatal("account unlink OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.socialOIDCUnlinkHTTPS {
 		wantOperations++
 	}
 	for _, operation := range []string{"read", "opt-in", "clear", "withdraw"} {
@@ -3577,6 +3588,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				current, _ := fresh()
 				proveReferenceLinkedAccountList(t, ctx, client, network.URL, current, accounts, user)
 			}
+			if extensions.socialOIDCUnlinkHTTPS {
+				proveReferenceSocialUnlinkHTTPS(t, ctx, client, network.URL, origin, fresh, readSession)
+			}
 		}
 	}
 	if extensions.organizationKey {
@@ -4377,7 +4391,15 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 			if response.StatusCode != 200 || json.Unmarshal(payload, &login) != nil || !login.SignedIn || len(response.Cookies()) != wantSigninCookies {
 				t.Fatal("fresh genuine login after email authority change", response.StatusCode, login.Error)
 			}
-			return response.Cookies(), response.Header.Get("X-CSRF-Token")
+			cookies := response.Cookies()
+			if f.freshLoginKeepsDevice {
+				for _, cookie := range deviceCookies {
+					if cookie.Name == "__Host-identity_device" {
+						cookies = append(cookies, cookie)
+					}
+				}
+			}
+			return cookies, response.Header.Get("X-CSRF-Token")
 		}
 		readSession := func(cookies []*http.Cookie) bool {
 			request, err := http.NewRequestWithContext(ctx, "GET", base+"/v1/session/get", nil)

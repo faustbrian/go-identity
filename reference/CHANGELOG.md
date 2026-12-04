@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select local account unlink with `SocialOAuth.Unlink.HTTP`. A signed-in
+  user can read the linked account version, verify their password, then
+  unlink it over HTTPS. An old cookie stays revoked; signing in again lets
+  the same user recover the original result with the same request and key.
+
 - Opt in to owned provider metadata over HTTPS. The read returns the exact
   stored token version separately from the account version.
 

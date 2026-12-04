@@ -9,11 +9,14 @@ import (
 )
 
 // SocialOAuthUnlinkConfiguration selects native password-authorized account
-// unlink. It does not enable an HTTP route or provider revocation.
+// unlink. HTTP optionally selects the local-only cookie route with the
+// existing password verification, shared rate and session profiles. Remote
+// provider revocation is never selected by this configuration.
 type SocialOAuthUnlinkConfiguration struct {
 	Primary passwordpg.AccountUnlinkPrimaryConfig
 	Query   identity.UserQueryConfig
 	Redact  identity.RedactFunc
+	HTTP    bool
 }
 
 func composeSocialOAuthUnlink(c *SocialOAuthConfiguration, social *socialOAuthState, verification *passwordVerificationState) error {

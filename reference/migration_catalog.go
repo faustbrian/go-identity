@@ -244,7 +244,8 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 				f.session != nil && f.session.transferHistory != nil ||
 				f.httpSession != nil && f.httpSession.accountSelection != nil ||
 				f.impersonation != nil && f.impersonation.admin != nil ||
-				f.userStatusAdministration != nil && f.userStatusAdministration.http != nil
+				f.userStatusAdministration != nil && f.userStatusAdministration.http != nil ||
+				f.socialOAuth != nil && f.socialOAuth.unlinkHTTP != nil
 		}
 		managedSCIM := s.state.features != nil && (s.state.features.httpManagedSCIMCreate != nil || s.state.features.httpManagedSCIMUsers != nil)
 		if retainAtomic || managedSCIM || s.state.features != nil && (s.state.features.scimBulk != nil || s.state.features.httpAPIKey != nil || s.state.features.httpOrganization != nil && (s.state.features.httpOrganization.admin != nil || s.state.features.httpOrganization.secret != nil) || s.state.features.httpAnonymous != nil && s.state.features.httpAnonymous.secret != nil || s.state.features.httpUsername != nil && s.state.features.httpUsername.rate != nil || s.state.features.httpPasswordReset != nil || s.state.features.httpPhonePasswordReset != nil || s.state.features.httpRegistrationVerification != nil || s.state.features.httpPasswordVerification != nil || s.state.features.httpPasswordChange != nil || s.state.features.httpEmailRequests != nil && s.state.features.httpEmailRequests.secret != nil || s.state.features.httpEmailOTPVerification != nil || s.state.features.httpPhoneVerification != nil || s.state.features.httpPhoneRemoval != nil || s.state.features.httpPhoneChange != nil || s.state.features.httpMagicLink != nil && s.state.features.httpMagicLink.config.Consume || s.state.features.httpPasskey != nil && (s.state.features.httpPasskey.secret != nil || s.state.features.httpPasskey.verification != nil)) {

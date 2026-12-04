@@ -463,7 +463,7 @@ func (p *referenceSocialOIDCPolicy) Decide(ctx context.Context, c authorization.
 		case "identity.account.link-start", "identity.account.link-token", "identity.account.unlink", "identity.oauth.signin-start", "identity.oauth.callback":
 			self := r.Subject.Kind == authorization.SubjectUser && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID)
 			admission := p.actor != "" && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == p.actor && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
-			selfAdmission := r.Action == "identity.account.link-start" && r.Subject.Kind == authorization.SubjectUser && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
+			selfAdmission := (r.Action == "identity.account.link-start" || r.Action == "identity.account.unlink") && r.Subject.Kind == authorization.SubjectUser && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
 			anonymous := (r.Action == "identity.oauth.signin-start" || r.Action == "identity.oauth.callback") && p.actor != "" && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == p.actor && r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != ""
 			if self || admission || selfAdmission || anonymous {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil

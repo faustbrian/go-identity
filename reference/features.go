@@ -701,6 +701,14 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	if err := composeSocialOAuthUnlink(c.SocialOAuth, socialOAuthOwner, passwordVerificationOwner); err != nil {
 		return err
 	}
+	if err := composeAccountUnlinkHTTP(c, socialOAuthOwner, sessionOwner, passwordVerificationOwner, s.httpRate); err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP && socialOAuthOwner != nil && socialOAuthOwner.unlinkHTTP != nil {
+			socialOAuthOwner.unlinkHTTP.config.Rate.Close()
+		}
+	}()
 	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner)
 	if err != nil {
 		return err

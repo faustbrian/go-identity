@@ -72,6 +72,7 @@ type socialOAuthState struct {
 	policy         string
 	signin         *socialSigninState
 	unlink         *oauthpg.UnlinkService
+	unlinkHTTP     *accountUnlinkHTTPState
 	refresh        *oauthpg.ProviderRefreshService
 	refreshHistory bool
 	sessionNow     func() time.Time

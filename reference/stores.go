@@ -816,6 +816,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	if state.features != nil && state.features.httpPasswordChange != nil {
 		state.features.httpPasswordChange.rate.Close()
 	}
+	if state.features != nil && state.features.socialOAuth != nil && state.features.socialOAuth.unlinkHTTP != nil {
+		state.features.socialOAuth.unlinkHTTP.config.Rate.Close()
+	}
 	if state.features != nil && state.features.httpUsername != nil {
 		state.features.httpUsername.close()
 	}
