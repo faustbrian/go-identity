@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Validate the PostgreSQL locale-preference deployment once and bind each
+  request's original credentials to its own handle. Existing direct store
+  construction and persisted preference behavior are unchanged.
+
 - Reproduce the original locale journal fragment through the authenticated
   privacy-export worker lease without reading a newer locale as a fallback.
 

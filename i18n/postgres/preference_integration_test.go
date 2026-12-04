@@ -31,6 +31,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+func TestPreferenceFactoryBindsRequestScopedHandles(t *testing.T) {
+	ctx, stop := context.WithTimeout(context.Background(), 45*time.Second)
+	defer stop()
+	pool, c, credentials := preferenceFixture(t, ctx)
+	factory, err := NewPreferenceStoreFactory(pool, c)
+	if err != nil {
+		t.Fatal("construct preference factory without credentials", err)
+	}
+	c.Supported[1] = "sv"
+	writer, err := factory.ForSession(credentials)
+	if err != nil {
+		t.Fatal("bind preference writer", err)
+	}
+	key := i18n.PreferenceKey{TenantID: "locale-tenant", SubjectID: "locale-user"}
+	var raw [16]byte
+	raw[0] = 1
+	saved, err := writer.SetPreference(ctx, i18n.PreferenceCommand{
+		Key:                  key,
+		Locale:               "fi",
+		ConsentNoticeVersion: c.CurrentNoticeVersion,
+		CommandID:            identity.CommandID(base64.RawURLEncoding.EncodeToString(raw[:])),
+	})
+	if err != nil {
+		t.Fatal("save Finnish after caller changes supported locales", err)
+	}
+	if saved.Locale != "fi" || saved.Version != 1 || saved.ConsentNoticeVersion != c.CurrentNoticeVersion {
+		t.Fatal("saved preference lost locale, version or current notice")
+	}
+	reader, err := factory.ForSession(credentials)
+	if err != nil {
+		t.Fatal("bind fresh preference reader", err)
+	}
+	loaded, err := reader.GetPreference(ctx, key)
+	if err != nil {
+		t.Fatal("read preference through fresh handle", err)
+	}
+	if loaded != saved {
+		t.Fatal("fresh handle did not read the durable saved preference")
+	}
+}
+
 // Risk plan: real primary session/CSRF and policy admission, preference CAS,
 // immutable command replay, journal-owned unknown-outcome reconciliation,
 // lifecycle fences and atomic update/audit/outbox/checkpoint persistence.

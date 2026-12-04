@@ -85,6 +85,31 @@ func (PreferenceStoreConfig) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+// PreferenceStoreFactory validates and retains deployment state once, without
+// any session credentials. Keep it with the selected graph and bind each
+// request separately with ForSession. The borrowed dependencies must outlive
+// the factory and its bound stores.
+type PreferenceStoreFactory struct{ state *preferenceStoreState }
+
+type preferenceStoreState struct {
+	pool     *database.Pool
+	config   PreferenceStoreConfig
+	sessions *session.SessionService
+	domain   *kernel.Repository
+}
+
+func (PreferenceStoreFactory) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.PreferenceStoreFactory(redacted)"))
+}
+
+func (PreferenceStoreFactory) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+func (PreferenceStoreFactory) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
 // PreferenceStore implements the exact core port with actual primary session
 // authentication and scoped current policy. Construct one per request/custody
 // lifetime, discard it after bounded use, and never retain it globally. Copies
@@ -94,11 +119,8 @@ func (PreferenceStoreConfig) MarshalText() ([]byte, error) {
 // Unsupported anonymous, organization, MFA, passkey and other methods deny;
 // this profile never drops an authentication dimension to accept a session.
 type PreferenceStore struct {
-	pool        *database.Pool
-	config      PreferenceStoreConfig
+	*preferenceStoreState
 	credentials PreferenceCredentials
-	sessions    *session.SessionService
-	domain      *kernel.Repository
 	policy      *i18n.PreferencePolicy
 	commit      func(*kernel.Coordinator, kernel.Work, identity.CommandResult) (identity.CommandResult, error)
 }
@@ -109,6 +131,16 @@ var _ i18n.PreferenceStore = (*PreferenceStore)(nil)
 // is invocation-scoped, never part of the shared configuration. The constructor
 // neither authenticates nor initializes authorities; each operation must do so.
 func NewPreferenceStore(pool *database.Pool, c PreferenceStoreConfig, credentials PreferenceCredentials) (*PreferenceStore, error) {
+	factory, err := NewPreferenceStoreFactory(pool, c)
+	if err != nil {
+		return nil, err
+	}
+	return factory.ForSession(credentials)
+}
+
+// NewPreferenceStoreFactory validates the selected primary session,
+// preference policy, and native Work participants without IO or credentials.
+func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*PreferenceStoreFactory, error) {
 	invalid := i18n.PreferenceInputError{}
 	if pool == nil || pool.Raw() == nil || nilPreferenceDependency(c.Authorization) || nilPreferenceDependency(c.Clock) || nilPreferenceDependency(c.Audit) || nilPreferenceDependency(c.Lifecycle) {
 		return nil, invalid
@@ -132,9 +164,6 @@ func NewPreferenceStore(pool *database.Pool, c PreferenceStoreConfig, credential
 	if _, ok := c.Lifecycle.(kernel.RecoveryContributor); !ok {
 		return nil, invalid
 	}
-	if _, err := session.ParseToken(credentials.Bearer.Token()); err != nil {
-		return nil, invalid
-	}
 	sessions, err := sessionpg.NewSessionService(pool, c.Session)
 	if err != nil {
 		return nil, invalid
@@ -153,19 +182,45 @@ func NewPreferenceStore(pool *database.Pool, c PreferenceStoreConfig, credential
 	c.Coordinator.FinalAuthentication = nil
 	c.Coordinator.QueryPolicy = &kernel.CommandQueryPolicy{Authorization: c.Authorization, Clock: c.Clock, PolicyVersion: c.PolicyVersion}
 	c.Coordinator.AdmissionPolicy = c.Coordinator.QueryPolicy
-	s := &PreferenceStore{pool: pool, config: c, credentials: credentials, sessions: sessions, domain: domain, commit: func(c *kernel.Coordinator, w kernel.Work, r identity.CommandResult) (identity.CommandResult, error) {
+	state := &preferenceStoreState{pool: pool, config: c, sessions: sessions, domain: domain}
+	// These constructors validate configuration without invoking the store.
+	// This unbound instance is not retained or returned.
+	configOnly := &PreferenceStore{preferenceStoreState: state}
+	if _, err := configOnly.newPolicy(); err != nil {
+		return nil, invalid
+	}
+	if _, _, err := configOnly.coordinator(&preferencePhase{store: configOnly}); err != nil {
+		return nil, invalid
+	}
+	return &PreferenceStoreFactory{state: state}, nil
+}
+
+// ForSession binds the original credentials to one independent handle. It
+// does not authenticate, read or write; the existing operation owns those
+// checks. The immutable factory never retains credentials across requests.
+func (f *PreferenceStoreFactory) ForSession(credentials PreferenceCredentials) (*PreferenceStore, error) {
+	invalid := i18n.PreferenceInputError{}
+	if f == nil || f.state == nil {
+		return nil, invalid
+	}
+	if _, err := session.ParseToken(credentials.Bearer.Token()); err != nil {
+		return nil, invalid
+	}
+	s := &PreferenceStore{preferenceStoreState: f.state, credentials: credentials, commit: func(c *kernel.Coordinator, w kernel.Work, r identity.CommandResult) (identity.CommandResult, error) {
 		return c.Commit(w, r)
 	}}
-	s.policy, err = i18n.NewPreferencePolicy(i18n.PreferencePolicyConfig{Store: preferenceStorage{s}, Supported: c.Supported, Timeout: c.Coordinator.MaximumDuration})
+	policy, err := s.newPolicy()
 	if err != nil {
 		return nil, invalid
 	}
-	// Validate the real registry/key configuration now, not at the first write.
-	phase := &preferencePhase{store: s}
-	if _, _, err := s.coordinator(phase); err != nil {
-		return nil, invalid
-	}
+	s.policy = policy
 	return s, nil
+}
+
+func (s *PreferenceStore) newPolicy() (*i18n.PreferencePolicy, error) {
+	return i18n.NewPreferencePolicy(i18n.PreferencePolicyConfig{
+		Store: preferenceStorage{s}, Supported: s.config.Supported, Timeout: s.config.Coordinator.MaximumDuration,
+	})
 }
 
 func nilPreferenceDependency(value any) bool {
