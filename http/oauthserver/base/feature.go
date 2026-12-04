@@ -85,6 +85,13 @@ func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (ident
 	return transport.NewFeatureWithConfidentialCode(ctx, transportConfig(c))
 }
 
+// NewFeatureWithPublicCode selects human code/S256 and refresh, plus optional
+// revocation, with native public-none and Basic support. It does not import
+// device support or select introspection.
+func NewFeatureWithPublicCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithPublicCode(ctx, transportConfig(c))
+}
+
 func transportConfig(c FeatureConfig) transport.FeatureConfig {
 	return transport.FeatureConfig{Service: c.Service, Token: c.Token, Introspect: c.Introspect, Revoke: c.Revoke,
 		Network: c.Network, Rate: transport.RateConfig(c.Rate), Now: c.Now, MaximumDuration: c.MaximumDuration}

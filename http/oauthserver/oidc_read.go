@@ -1,6 +1,7 @@
 package oauthserverhttp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/url"
@@ -49,6 +50,13 @@ func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityh
 	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"openid"}, nil)
 }
 
+// NewPublicOIDCReadFeature selects discovery, JWKS and bearer-only UserInfo
+// for the minimal managed public browser issuer. Both Basic and public none
+// must be mounted for token and revocation as advertised by native discovery.
+func NewPublicOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithAuthentication(ctx, c, []string{"public"}, []string{"openid"}, []string{"client_secret_basic", "none"}, nil)
+}
+
 // NewPairwiseOIDCReadFeature selects the same read routes for a native
 // confidential issuer with both default and pairwise subjects. The caller must
 // compose native pairwise subject custody and bearer UserInfo for the matching
@@ -76,6 +84,10 @@ func NewProfileOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (id
 }
 
 func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithAuthentication(ctx, c, subjectTypes, profileScopes, []string{"client_secret_basic"}, logout)
+}
+
+func newOIDCReadWithAuthentication(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes, authMethods []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -90,7 +102,8 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || issuer != "https://"+endpoint.Host ||
 		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
 		!slices.Equal(c.Service.Scopes().Scopes(), profileScopes) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
-		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic"}) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, []string{"client_secret_basic"}) ||
+		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, authMethods) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, authMethods) ||
+		slices.Contains(authMethods, "none") && (metadata.IntrospectionEndpoint != "" || metadata.EndSessionEndpoint != "") ||
 		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
 		return identityhttp.Feature{}, invalid
 	}
@@ -194,6 +207,9 @@ func oidcReadDependencies(features []identityhttp.Feature, metadata oidc.Discove
 			}
 			for _, op := range feature.Operations() {
 				if op.Record.OperationID == "identity.oauth-server."+endpoint.action && op.Route.Method == endpoint.method && op.Route.Path == endpoint.path {
+					if !oidcAdvertisedClientMethodsMatch(endpoint.action, op.Wire, metadata) {
+						return nil, identityhttp.ErrInvalidInput
+					}
 					owner = feature.ID()
 				}
 			}
@@ -206,4 +222,19 @@ func oidcReadDependencies(features []identityhttp.Feature, metadata oidc.Discove
 		}
 	}
 	return requires, nil
+}
+
+func oidcAdvertisedClientMethodsMatch(action string, wire *identityhttp.WireOperation, metadata oidc.Discovery) bool {
+	var methods []string
+	switch action {
+	case "token":
+		methods = metadata.TokenEndpointAuthMethodsSupported
+	case "revoke":
+		methods = metadata.RevocationEndpointAuthMethodsSupported
+	}
+	if !slices.Contains(methods, "none") {
+		return true
+	}
+	mixed := transport.OperationWire(action, false, transport.PublicCodeGrantProfile)
+	return wire != nil && bytes.Equal(wire.Definition, mixed.Definition)
 }

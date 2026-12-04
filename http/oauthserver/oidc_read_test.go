@@ -72,6 +72,11 @@ func oidcReadFixture(t *testing.T, changes ...func(*oidc.Config)) (OIDCReadFeatu
 
 func oidcReadFixtureWithScopes(t *testing.T, selectedScopes []string, changes ...func(*oidc.Config)) (OIDCReadFeatureConfig, *oidcReadStore, *oidcReadSigning, string) {
 	t.Helper()
+	return oidcReadFixtureForProfile(t, selectedScopes, transport.ConfidentialCodeGrantProfile, changes...)
+}
+
+func oidcReadFixtureForProfile(t *testing.T, selectedScopes []string, profile transport.TokenGrantProfile, changes ...func(*oidc.Config)) (OIDCReadFeatureConfig, *oidcReadStore, *oidcReadSigning, string) {
+	t.Helper()
 	c, wire, _ := featureFixture(t)
 	c.Network.PublicHosts = nil
 	c.Network.TenantHosts = []identityhttp.TenantHost{{Host: "issuer.example", TenantID: "tenant"}}
@@ -103,6 +108,13 @@ func oidcReadFixtureWithScopes(t *testing.T, selectedScopes []string, changes ..
 		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"}, Scopes: slices.Clone(selectedScopes), Resource: "https://resource.example"}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke", IntrospectionEndpoint: issuer.String() + "/oauth2/introspect"},
 		Clock:     wire.clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
+	if profile == transport.PublicCodeGrantProfile {
+		native.Clients = append(native.Clients, oauth.Client{
+			ID: "public-client", Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none",
+			Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}, Resource: native.Resource,
+		})
+		native.OwningClientIntrospection, native.Discovery.IntrospectionEndpoint, c.Introspect = false, "", false
+	}
 	store := &oidcReadStore{wireStore: wire}
 	core, err := oauth.NewService(native, oauth.Dependencies{Sessions: sessions, Store: store})
 	if err != nil {
@@ -153,7 +165,11 @@ func oidcReadFixtureWithScopes(t *testing.T, selectedScopes []string, changes ..
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol, err := NewFeatureWithHumanAuthorization(t.Context(), c, HumanAuthorizationConfig{SessionCookie: cookie})
+	build := NewFeatureWithHumanAuthorization
+	if profile == transport.PublicCodeGrantProfile {
+		build = NewFeatureWithPublicHumanAuthorization
+	}
+	protocol, err := build(t.Context(), c, HumanAuthorizationConfig{SessionCookie: cookie})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +187,39 @@ func oidcReadFixtureWithScopes(t *testing.T, selectedScopes []string, changes ..
 		t.Fatal(err)
 	}
 	return OIDCReadFeatureConfig{Service: child, ProtocolFeatures: []identityhttp.Feature{protocol}, Network: c.Network, SafeRate: safe, Rate: c.Rate, MaximumDuration: c.MaximumDuration}, store, lifecycle, bearer
+}
+
+func TestPublicOIDCReadPublishesOnlyMountedAuthenticationMethods(t *testing.T) {
+	c, _, _, _ := oidcReadFixtureForProfile(t, []string{"openid"}, transport.PublicCodeGrantProfile)
+	if _, err := NewOIDCReadFeature(t.Context(), c); err == nil {
+		t.Fatal("Basic-only selection accepted the mixed issuer")
+	}
+	feature, err := NewPublicOIDCReadFeature(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feature.Operations()) != 3 {
+		t.Fatal("mixed issuer did not select exactly the three public OIDC read routes")
+	}
+	if _, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}}); err == nil {
+		t.Fatal("mixed OIDC read feature lost its selected protocol dependency")
+	}
+	for _, op := range feature.Operations() {
+		if op.Record.OperationID != "identity.oauth-server.discovery-oidc" {
+			continue
+		}
+		w := httptest.NewRecorder()
+		op.Handler.ServeHTTP(w, oidcReadRequest("discovery-oidc", ""))
+		var metadata oidc.Discovery
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &metadata) != nil ||
+			!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic", "none"}) ||
+			!slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, metadata.TokenEndpointAuthMethodsSupported) ||
+			metadata.IntrospectionEndpoint != "" || metadata.EndSessionEndpoint != "" {
+			t.Fatal("discovery did not preserve the exact mounted authentication methods and endpoints", w.Code)
+		}
+		return
+	}
+	t.Fatal("public discovery route was not selected")
 }
 
 func oidcReadRequest(action, bearer string) *http.Request {
@@ -294,6 +343,12 @@ func TestOIDCReadRequiresEveryAdvertisedSibling(t *testing.T) {
 	metadata, err := c.Service.Discovery(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	mixed := metadata
+	mixed.TokenEndpointAuthMethodsSupported = []string{"client_secret_basic", "none"}
+	mixed.RevocationEndpointAuthMethodsSupported = []string{"client_secret_basic", "none"}
+	if _, err := oidcReadDependencies(c.ProtocolFeatures, mixed); err == nil {
+		t.Fatal("mixed-method discovery accepted Basic-only token and revocation routes")
 	}
 	metadata.EndSessionEndpoint = metadata.Issuer + "/oauth2/end-session"
 	if _, err := oidcReadDependencies(c.ProtocolFeatures, metadata); err == nil {

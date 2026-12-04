@@ -16,11 +16,24 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	object := func(required []string, fields map[string]any) any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
+	opaque := func() map[string]any {
+		return map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}
+	}
+	publicAllowed := profile.acceptsPublicClient(action)
+	clientForms := func(required []string, fields map[string]any) []any {
+		forms := []any{object(required, fields)}
+		if publicAllowed {
+			public := maps.Clone(fields)
+			public["client_id"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"}
+			forms = append(forms, object(append([]string{"client_id"}, required...), public))
+		}
+		return forms
+	}
 	request := object([]string{"token"}, map[string]any{"token": text(2048), "token_type_hint": text(128)})
 	result := any(nil)
 	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
 	selectedModernUserExchange := action == "token" && profile == ModernUserAPIKeyExchangeGrantProfile
-	selectedConfidentialCode := action == "token" && profile == ConfidentialCodeGrantProfile
+	selectedHumanCode := action == "token" && profile.humanCode()
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})
@@ -30,19 +43,15 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 		}
 		resultFieldsRequired := []string{"access_token", "token_type", "expires_in", "scope"}
 		result = object(resultFieldsRequired, resultFields)
-		if selectedConfidentialCode {
-			opaque := func() map[string]any {
-				return map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}
-			}
-			request = map[string]any{"oneOf": []any{
-				object([]string{"grant_type", "code", "redirect_uri", "code_verifier"}, map[string]any{
-					"grant_type": map[string]any{"const": string(oauth.AuthorizationCodeGrant)}, "code": opaque(), "redirect_uri": text(2048),
-					"code_verifier": map[string]any{"type": "string", "minLength": 43, "maxLength": 128, "pattern": "^[A-Za-z0-9._~-]+$", "writeOnly": true}, "resource": text(2048),
-				}),
-				object([]string{"grant_type", "refresh_token"}, map[string]any{
-					"grant_type": map[string]any{"const": string(oauth.RefreshTokenGrant)}, "refresh_token": opaque(), "scope": text(8192), "resource": text(2048),
-				}),
-			}}
+		if selectedHumanCode {
+			code := clientForms([]string{"grant_type", "code", "redirect_uri", "code_verifier"}, map[string]any{
+				"grant_type": map[string]any{"const": string(oauth.AuthorizationCodeGrant)}, "code": opaque(), "redirect_uri": text(2048),
+				"code_verifier": map[string]any{"type": "string", "minLength": 43, "maxLength": 128, "pattern": "^[A-Za-z0-9._~-]+$", "writeOnly": true}, "resource": text(2048),
+			})
+			refreshForms := clientForms([]string{"grant_type", "refresh_token"}, map[string]any{
+				"grant_type": map[string]any{"const": string(oauth.RefreshTokenGrant)}, "refresh_token": opaque(), "scope": text(8192), "resource": text(2048),
+			})
+			request = map[string]any{"oneOf": append(code, refreshForms...)}
 			refresh := opaque()
 			delete(refresh, "writeOnly")
 			refresh["readOnly"] = true
@@ -87,6 +96,10 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 		inactive := object([]string{"active"}, map[string]any{"active": map[string]any{"const": false}})
 		active := object([]string{"active"}, map[string]any{"active": map[string]any{"const": true}, "client_id": text(128), "sub": text(128), "aud": text(2048), "iss": text(2048), "scope": text(8192), "exp": map[string]any{"type": "integer"}})
 		result = map[string]any{"oneOf": []any{inactive, active}}
+	case "revoke":
+		if publicAllowed {
+			request = map[string]any{"oneOf": clientForms([]string{"token"}, map[string]any{"token": opaque(), "token_type_hint": text(128)})}
+		}
 	}
 	// The shared router can deny before the OAuth pipeline. Its transport
 	// vocabulary/media remain distinct; the feature must not rewrite them.
@@ -131,10 +144,15 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	if profile == ConfidentialCodeGrantProfile {
 		description = "Explicit confidential human code/S256 and refresh profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Code requires the exact redirect and PKCE verifier and forbids scope; refresh permits only an optional non-expanding scope and resource. Native current-client authentication precedes the shared client rate budget; the final native operation owns current grant authority, code consumption, refresh rotation and OIDC selection. Only fresh known-committed output can reveal access, optional rotated refresh and selected native ID-token custody. No proprietary retry header, body/query client credentials, workload, exchange, device, authorization or UserInfo route is selected. Nonfresh/unknown outcomes disclose no credentials. Independently selected introspection/revocation retain their native client-bound behavior."
 	}
+	security := []any{map[string]any{"OAuthWorkloadBasic": []string{}}}
+	if publicAllowed {
+		description = "Managed public and confidential human client profile. Use one Basic Authorization header with no body client_id, or a registered public client_id in the form without Authorization. No secret in the form or URI. The native operation owns current client and grant authority. The public form uses the trusted HTTPS IP budget without charging a Basic client quota. Only fresh known-committed token output reveals credentials."
+		security = append(security, map[string]any{})
+	}
 	definition := map[string]any{
 		"operationId": "identity.oauth-server." + action,
 		"description": description,
-		"security":    []any{map[string]any{"OAuthWorkloadBasic": []string{}}},
+		"security":    security,
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": request}}},
 		"responses":   responses,
 	}
@@ -145,7 +163,11 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	wire, _ := json.Marshal(definition)
 	out := &identityhttp.WireOperation{Definition: wire}
 	if first {
-		out.SecuritySchemes = []identityhttp.WireComponent{{Name: "OAuthWorkloadBasic", Definition: []byte(`{"type":"http","scheme":"basic","description":"RFC6749 section2.3.1: form-encode client identifier and secret separately before Basic encoding. Exactly one Authorization header; no alternative credential channels."}`)}}
+		scheme := `{"type":"http","scheme":"basic","description":"RFC6749 section2.3.1: form-encode client identifier and secret separately before Basic encoding. Exactly one Authorization header; no alternative credential channels."}`
+		if publicAllowed {
+			scheme = `{"type":"http","scheme":"basic","description":"For a Basic client, form-encode client identifier and secret separately before Basic encoding. Send exactly one Authorization header with no client_id in the form."}`
+		}
+		out.SecuritySchemes = []identityhttp.WireComponent{{Name: "OAuthWorkloadBasic", Definition: []byte(scheme)}}
 	}
 	return out
 }

@@ -81,6 +81,15 @@ func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (ident
 	return transport.NewFeatureWithConfidentialCode(ctx, transportConfig(c))
 }
 
+// NewFeatureWithPublicCode selects human code/S256 and refresh for both
+// registered public clients and existing Basic clients. A public request
+// supplies client_id in the form and no Authorization header. Optional
+// revocation honors the same two exclusive native methods. Introspection,
+// other grants, authorization and UserInfo are not selected here.
+func NewFeatureWithPublicCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithPublicCode(ctx, transportConfig(c))
+}
+
 // DeviceFeatureConfig selects device authorization, native session consent,
 // and the device grant on the existing token route. It borrows the configured
 // native device service, including current session and protected rate stores.

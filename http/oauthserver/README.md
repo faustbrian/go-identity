@@ -70,6 +70,25 @@ UserInfo are separate selections, not supplied by this constructor. Focused
 HTTP tests use a native storage seam; they do not prove durable issuance,
 rotation, ID-token signing or Reference M30/M31 completion.
 
+## Managed public browser clients
+
+Select `base.NewFeatureWithPublicCode` (or its facade counterpart) on an issuer
+that advertises both Basic and public `none`. For `none`, send the registered
+`client_id` as a form field and omit the Authorization header. For Basic, send
+the Authorization header and omit `client_id`. The two input shapes cannot be
+combined. Code/S256 and refresh remain native grants; `Revoke` separately
+selects the same two methods on revocation. Token is required and introspection
+is not available through this constructor. Public requests use the trusted IP
+budget and do not consume the authenticated Basic client's budget.
+
+Use `NewFeatureWithPublicHumanAuthorization` for the original session/consent
+routes and `NewPublicOIDCReadFeature` for discovery, JWKS and bearer-only UserInfo
+on the minimal `openid` issuer. The read feature requires the actual mixed
+token and revocation siblings it advertises; Basic-only siblings are not
+sufficient. Compose the public-aware native store before enabling these routes.
+These selectors do not enable device, workload, exchange, pairwise subjects,
+additional identity claims or logout.
+
 ## Human authorization and protected continuation
 
 Select `NewFeatureWithHumanAuthorization(ctx, config,

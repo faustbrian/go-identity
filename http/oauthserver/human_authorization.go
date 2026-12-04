@@ -45,6 +45,21 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, []string{"client_secret_basic"})
+}
+
+// NewFeatureWithPublicHumanAuthorization adds the same original browser
+// session and consent routes to the explicitly selected mixed Basic/none
+// code/refresh profile. The public client ID supplies no browser authority.
+func NewFeatureWithPublicHumanAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
+	feature, err := NewFeatureWithPublicCode(ctx, c)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, []string{"client_secret_basic", "none"})
+}
+
+func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, feature identityhttp.Feature, authMethods []string) (identityhttp.Feature, error) {
 	cookie, err := selected.SessionCookie.DeletionAttributes()
 	if err != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -54,7 +69,7 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	native := metadata.Metadata
-	if native.AuthorizationEndpoint != native.Issuer+"/oauth2/authorize" || !slices.Contains(native.ScopesSupported, "openid") || !slices.Equal(native.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic"}) {
+	if native.AuthorizationEndpoint != native.Issuer+"/oauth2/authorize" || !slices.Contains(native.ScopesSupported, "openid") || !slices.Equal(native.TokenEndpointAuthMethodsSupported, authMethods) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	issuer := native.Issuer

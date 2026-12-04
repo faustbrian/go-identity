@@ -103,6 +103,7 @@ func WriteJSON(w http.ResponseWriter, status int, value any) {
 
 // NewProtocolHandler retains one strict decode/authentication/admission pipeline.
 func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, rate *Rate, selected DeviceSelection, profile TokenGrantProfile) (http.Handler, error) {
+	publicClientAllowed := profile.acceptsPublicClient(action)
 	rejectInput := Reject
 	if selected != nil {
 		if action != "token" || selected.Validate(issuer) != nil || profile != CredentialsGrantProfile {
@@ -175,7 +176,9 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 				return &protocolInput{facts: facts, devicePoll: poll}, nil
 			}
-			if authorizationHeaders != 1 || len(headers) != 1 {
+			basicHeader := authorizationHeaders == 1 && len(headers) == 1
+			publicForm := publicClientAllowed && authorizationHeaders == 0
+			if !basicHeader && !publicForm {
 				return nil, oauth.ErrInvalidClient
 			}
 			in := &protocolInput{facts: facts, key: key}
@@ -190,8 +193,8 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				modernUserExchange := profile == ModernUserAPIKeyExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant &&
 					(in.token.SubjectTokenType == oauth.APIKeyTokenType || in.token.SubjectTokenType == oauth.AccessTokenType)
 				credentialsGrant := (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile) && in.token.GrantType == oauth.ClientCredentialsGrant
-				confidentialCodeGrant := profile == ConfidentialCodeGrantProfile && (in.token.GrantType == oauth.AuthorizationCodeGrant || in.token.GrantType == oauth.RefreshTokenGrant)
-				if err == nil && !credentialsGrant && !workloadExchange && !modernUserExchange && !confidentialCodeGrant {
+				humanCodeGrant := profile.humanCode() && (in.token.GrantType == oauth.AuthorizationCodeGrant || in.token.GrantType == oauth.RefreshTokenGrant)
+				if err == nil && !credentialsGrant && !workloadExchange && !modernUserExchange && !humanCodeGrant {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -207,7 +210,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			if err != nil {
 				return nil, err
 			}
-			if in.credential.Method() != "client_secret_basic" {
+			if in.credential.Method() != "client_secret_basic" && !(publicForm && in.credential.Method() == "none") {
 				return nil, oauth.ErrInvalidClient
 			}
 			return in, nil
@@ -228,6 +231,11 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 		},
 		Admit: func(r *http.Request, in *protocolInput) error {
 			if in.devicePoll != nil {
+				return r.Context().Err()
+			}
+			if publicClientAllowed && in.credential.Method() == "none" {
+				// The earlier trusted IP debit covers the public form. A
+				// registered public ID is not a Basic authentication proof.
 				return r.Context().Err()
 			}
 			retry, err := rate.AdmitClient(r.Context(), in.facts, action, in.client)
@@ -268,7 +276,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					Reject(w, r, oauth.ErrInvalidGrant)
 					return
 				}
-				if profile == ConfidentialCodeGrantProfile {
+				if profile.humanCode() {
 					writeConfidentialCodeToken(w, r, c.Now(), out)
 					return
 				}

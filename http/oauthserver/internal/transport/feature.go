@@ -31,7 +31,16 @@ const (
 	WorkloadExchangeGrantProfile
 	ModernUserAPIKeyExchangeGrantProfile
 	ConfidentialCodeGrantProfile
+	PublicCodeGrantProfile
 )
+
+func (p TokenGrantProfile) humanCode() bool {
+	return p == ConfidentialCodeGrantProfile || p == PublicCodeGrantProfile
+}
+
+func (p TokenGrantProfile) acceptsPublicClient(action string) bool {
+	return p == PublicCodeGrantProfile && (action == "token" || action == "revoke")
+}
 
 // DevicePoll carries one parsed request's native poll invocation and projection.
 // Only the device facade creates it; the shared transport cannot issue grants.
@@ -79,6 +88,15 @@ func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (ident
 	return newWorkloadFeature(ctx, c, ConfidentialCodeGrantProfile)
 }
 
+// NewFeatureWithPublicCode adds the native none method to the Basic human
+// code/refresh and optional revocation routes. Introspection is not selected.
+func NewFeatureWithPublicCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	if !c.Token || c.Introspect {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newWorkloadFeature(ctx, c, PublicCodeGrantProfile)
+}
+
 func newWorkloadFeature(ctx context.Context, c FeatureConfig, profile TokenGrantProfile) (identityhttp.Feature, error) {
 	features, err := NewFeatures(ctx, c, nil, profile)
 	if err != nil {
@@ -122,9 +140,16 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
 		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || workloadToken && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
 		(profile == WorkloadExchangeGrantProfile || profile == ModernUserAPIKeyExchangeGrantProfile) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
-		profile == ConfidentialCodeGrantProfile && (!slices.Contains(m.GrantTypesSupported, string(oauth.AuthorizationCodeGrant)) || !slices.Contains(m.GrantTypesSupported, string(oauth.RefreshTokenGrant)) || !slices.Contains(m.CodeChallengeMethodsSupported, "S256")) ||
+		profile.humanCode() && (!slices.Contains(m.GrantTypesSupported, string(oauth.AuthorizationCodeGrant)) || !slices.Contains(m.GrantTypesSupported, string(oauth.RefreshTokenGrant)) || !slices.Contains(m.CodeChallengeMethodsSupported, "S256")) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid
+	}
+	if profile == PublicCodeGrantProfile {
+		methods := []string{"client_secret_basic", "none"}
+		if !c.Token || c.Introspect || !slices.Equal(m.TokenEndpointAuthMethodsSupported, methods) ||
+			c.Revoke && !slices.Equal(m.RevocationEndpointAuthMethodsSupported, methods) {
+			return nil, invalid
+		}
 	}
 	if selected != nil && (profile != CredentialsGrantProfile || selected.Validate(m.Issuer) != nil) {
 		return nil, invalid

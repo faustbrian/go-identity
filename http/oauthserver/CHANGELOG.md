@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into mixed Basic and public none authentication for browser code/S256,
+  refresh and revocation. Match the mounted routes to OIDC discovery and
+  retain separate admission for authenticated Basic clients.
+
 - Opt into keyed own-consent scope narrowing under the original fresh cookie
   and stored synchronizer, preserving native preconditions and replay.
 
