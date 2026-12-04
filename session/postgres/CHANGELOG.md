@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept a timed Audit retention policy revision through a fresh original
+  password/TOTP administrator session with CSRF and exact keyed recovery.
+  The native Audit guard rechecks current authority through commit.
+
 - Bind native privacy archive holds to the authorized administrator's
   original password/TOTP cookie, CSRF, and required protected effects.
   Order the storage fence without holding a primary transaction across I/O.

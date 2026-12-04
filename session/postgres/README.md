@@ -134,6 +134,23 @@ constraint and two later permanent versions. The first step adds the redemption
 purpose without scanning retained rows under its exclusive lock; the second
 validates those rows. This schema does not enable a redemption service.
 
+## Online Audit retention policy update
+
+Construct `NewAuditRetentionPolicyAdministrator` on the native password/TOTP
+session graph after applying Audit migration 9 and provisioning the explicit
+online updater grants. The borrowed pool must use the same primary as the
+session, command journal, policy revisions, protected audit, and outbox.
+Policy must grant the deployment target, the operation's keyed admission,
+and the original actor's command observation and recovery. No constructor
+initializes policy, mounts a route, or grants retention pruning.
+
+Call `Update` with the original cookie, CSRF, a scoped idempotency key and
+the proposed version, durations, reason and effective boundary. A retry of
+the exact intent can recover the original committed result after a newer
+policy takes effect; changing the proposal or session changes the intent.
+An accepted future revision does not become active before its primary-time
+boundary, and an uncertain result is not proof of acceptance or activation.
+
 ## Single-session administrator revocation
 
 Install `AdminRevokeMigrationSource` after the single-session revocation
