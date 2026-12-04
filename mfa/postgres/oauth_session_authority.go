@@ -45,8 +45,9 @@ func ReadOAuthSessionFactors(ctx context.Context, pool *database.Pool, record se
 }
 
 // RequireOAuthSessionFactors retains the known-empty generation only for an
-// exact native same-user session revoke-one invocation. It accepts the original
-// target or its same-user caller session; the session owner binds both under
+// exact native same-user session revoke-one or audit-only Audit Export invocation.
+// Revoke-one accepts the original target or its same-user caller session;
+// the session owner binds both under
 // its own transaction. Directory, linked credential, policy and session fences
 // remain mandatory. Errors must abort Work. No factor, proof or lease is made.
 func RequireOAuthSessionFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, record session.Session) error {
@@ -64,8 +65,10 @@ func RequireOAuthSessionFactors(ctx context.Context, w kernel.Work, owner kernel
 	if err != nil || b.ValidateFor(f.Operation) != nil || b.TenantID != spec.TenantID || b.UserID != spec.UserID || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(spec.UserID) || b.AnonymousFlowID != "" {
 		return invalidAuthority()
 	}
-	if f.Operation != session.RevokeOneOperation() || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || b.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
-		return invalidAuthority()
+	if !auditExportSessionFactorConsumer(b, f, life) {
+		if f.Operation != session.RevokeOneOperation() || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || b.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
+			return invalidAuthority()
+		}
 	}
 	_, err = readKnownEmptyFactors(ctx, w, b, spec.UserID, version)
 	return err

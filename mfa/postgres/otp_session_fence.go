@@ -11,8 +11,8 @@ import (
 
 // RequireOTPSessionFactor fences the original confirmed OTP enrollment, current
 // verified recipient and account-wide factor epoch inside native session-revoke-
-// one or explicitly selected active-OTP MFA Work. It grants no OTP comparison,
-// TOTP fallback or factor-mutation authority.
+// one, explicitly selected active-OTP MFA, or audit-only Audit Export Work.
+// It grants no OTP comparison, TOTP fallback or factor-mutation authority.
 // Directory, primary credential and policy must already be fenced by that owner.
 // Locks follow account, factor authority, then factor/recipient and remain owned
 // by the coordinator until commit/rollback. Missing, stale or unavailable state
@@ -25,8 +25,13 @@ func RequireOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	b, f, _, err := w.FeatureScope(owner)
-	if err != nil || !nativeOTPSessionFactorConsumer(b, f) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
+	b, f, life, err := w.FeatureScope(owner)
+	if err != nil {
+		return invalidAuthority()
+	}
+	nativeOwner := nativeOTPSessionFactorConsumer(b, f)
+	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
+	if !nativeOwner && !auditExportOwner || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {

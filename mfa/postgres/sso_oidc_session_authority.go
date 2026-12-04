@@ -52,9 +52,10 @@ func ReadSSOOIDCSessionFactors(ctx context.Context, pool *database.Pool, record 
 }
 
 // RequireSSOOIDCSessionFactors locks the original known-empty generation only
-// for the exact registered same-user, same-tenant session revoke-one invocation.
-// It accepts that original target or the caller's same-user source session;
-// the session owner must bind both and independently fence session, directory,
+// for the exact registered same-user, same-tenant session revoke-one or
+// audit-only Audit Export invocation. Revoke-one accepts that original target
+// or the caller's same-user source session; the session owner must bind both
+// and independently fence session, directory,
 // linked credential, policy and organization authority in the same Work.
 // Call in Apply and final checks, propagating every error to abort. Locks stay
 // with the sole coordinator until commit or rollback. No factor, session, proof,
@@ -108,8 +109,10 @@ func requireSSOSessionFactors(ctx context.Context, w kernel.Work, owner kernel.F
 	if err != nil || binding.ValidateFor(feature.Operation) != nil || binding.TenantID != spec.TenantID || binding.UserID != spec.UserID || binding.ActorKind != authorization.SubjectUser || string(binding.ActorID) != string(spec.UserID) || binding.AnonymousFlowID != "" {
 		return invalidAuthority()
 	}
-	if feature.Operation != session.RevokeOneOperation() || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || binding.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
-		return invalidAuthority()
+	if !auditExportSessionFactorConsumer(binding, feature, life) {
+		if feature.Operation != session.RevokeOneOperation() || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || binding.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
+			return invalidAuthority()
+		}
 	}
 	_, err = readKnownEmptyFactors(ctx, w, binding, spec.UserID, version)
 	return err

@@ -35,8 +35,8 @@ func ReadPasskeySessionFactors(ctx context.Context, pool *database.Pool, record 
 
 // RequirePasskeySessionFactors locks the original known-empty MFA generation
 // only in exact native identified passkey signin, action-bound label-update or
-// additional-enrollment/removal phases, or self-session revoke-one Work. The registered
-// owner must already bind the genuine original command
+// additional-enrollment/removal phases, self-session revoke-one, or audit-only
+// Audit Export Work. The registered owner must already bind the genuine original command
 // and record and fence directory, credential, policy and RP/mapping authority.
 // Signin targets this exact new record; revocation also permits the caller's
 // same-user source session when its target is a sibling. Call in Apply and
@@ -71,6 +71,7 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 	enrollmentComplete := identity.FeatureOperation{Owner: "passkey", OperationID: "identity.passkey.register-verify", SchemaID: "identity.passkey.register-verify.session-registration-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	passkeyOwner := kernel.ContributorDescriptor{Owner: "passkey/postgres", ContractID: "identity.passkey", Version: 1}
 	switch {
+	case auditExportSessionFactorConsumer(b, f, life):
 	case f.Operation == signin && f.Contributor == passkeyOwner:
 		if b.RecordID != spec.SessionID || spec.Version != 1 || spec.FamilyVersion != 1 || !spec.LastActivityAt.Equal(spec.IssuedAt) || life != (kernel.LifecyclePlan{EventType: "session.created.v1", AfterVersion: 1}) {
 			return invalidAuthority()

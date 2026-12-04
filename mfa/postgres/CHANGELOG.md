@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recheck original native session factor authority inside the exact protected
+  Audit Export Work. Existing factor, passkey and provider authority rules
+  stay in force; selecting an export grants no new session authority.
+
 - Fence the original human administrator's TOTP enrollment and authority
   for the exact Audit retention-policy update. The guard does not grant
   authorization or renew the original factor proof.
