@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage retained TOTP identifiers and creation times in the original
+  privacy-export transaction for a fully tracked TOTP-only cohort. Reject
+  unsupported factor references and incomplete inventories without staging
+  credentials, names or usage counters.
+
 - Adopt authentication v3 proof, code, recovery-path and signed authority
   contracts, including their validation errors, while retaining v2 bearer
   credentials. Original proof age, scope, replay, custody and stored formats

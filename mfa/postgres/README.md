@@ -498,6 +498,18 @@ protected transaction, excluding revoked history. Unknown/replayed outcomes
 never return this snapshot. Safe metadata failure rolls back the mutation.
 Any overflow or unsupported authority rolls back all effects.
 
+## Opt-in staged TOTP privacy export
+
+Register `NewTOTPPrivacyExportContributor()` as the `identity/mfa` staged V1
+owner only for a native TOTP-only cohort whose writers have always tracked
+the subject lifecycle position. Install the native factor, recovery and
+factor-reference migrations before selection. Installing a position table
+does not qualify an older or imported cohort. The contributor retains only
+original opaque factor IDs, `totp` kind and actual UTC creation timestamps.
+It rejects unsupported reference methods, mismatched native rows, missing
+authority and over-limit history instead of omitting rows. It does not
+provide trusted-device export or enable a worker on its own.
+
 ## Safe selected-profile inventory
 
 `NewTOTPListReader(enrollment)` borrows the existing real TOTP enrollment owner
