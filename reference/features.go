@@ -653,7 +653,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	if err != nil {
 		return err
 	}
-	localePreferences, err := composeLocalePreferences(c, d, sessionOwner)
+	localePreferences, err := composeLocalePreferences(c, d, sessionOwner, crypto)
 	if err != nil {
 		return err
 	}

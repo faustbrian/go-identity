@@ -2378,6 +2378,22 @@ administrative targets. When an authenticated lookup returns its usual
 `Accept-Language`; absence uses normal negotiation. Signed-out responses,
 rate limits, list reads, and other routes do not change.
 
+To also accept an explicit browser choice and a trusted language cookie,
+configure `LocalePreferences.Cookie` with a deployment namespace, dedicated
+envelope key reference and lifetime of at most 30 days, then select
+`HTTPEmailAddresses.GetDenialLocaleHints`. Use `IssueLocaleCookie` only after
+the application presents the current notice and obtains the user's choice;
+pass the selected tenant and effective HTTPS origin from trusted routing.
+The host-only cookie contains language and expiry, not a user ID, session or
+authority. It is bound to the tenant, origin, namespace and notice. Use
+`LocaleCookieDeletion` on opt-out; this does not change the durable preference.
+No HTTP route issues the cookie automatically.
+
+On the selected lookup, supported `locale` query choice comes first, then the
+authenticated saved preference, trusted cookie, `Accept-Language`, and the
+configured fallback. An expired or unreadable cookie is ignored. The response
+code and existing authentication behavior do not change.
+
 To use the same preference for pending-email verification codes, enable
 `Email.OTPVerification.UseStoredLocale`. Select the existing OTP verification
 workflow and supply its versioned email template for the supported languages

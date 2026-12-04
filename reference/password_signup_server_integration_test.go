@@ -362,6 +362,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLoginHTTP bool
 	localePreferences           bool
 	localeEmailDenial           bool
+	localeEmailHints            bool
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
@@ -1751,6 +1752,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceLocalePreferences(t, &c)
 		if extensions.localeEmailDenial {
 			configureReferenceLocalizedEmailGet(t, &c)
+			if extensions.localeEmailHints {
+				configureReferenceLocaleHints(t, &c, &deps)
+			}
 		}
 		if extensions.emailChangeCase == localizedEmailOTPMode {
 			configureReferenceLocalizedEmailOTP(&c)
@@ -3840,6 +3844,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
+				if extensions.localeEmailHints {
+					proveReferenceLocaleHintPrecedence(t, ctx, features, client, network.URL, user, cookies, csrf)
+					return
+				}
 				proveReferenceLocalizedEmailGet(t, ctx, features, client, network.URL, user, cookies, csrf)
 				return
 			}

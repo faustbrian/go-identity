@@ -40,16 +40,20 @@ type HTTPEmailAddressesConfiguration struct {
 	// native denial. Requires LocalePreferences and registration of the
 	// parameter-free message in that configuration's fallback catalogs.
 	LocalizeGetDenial bool
+	// GetDenialLocaleHints also permits an explicit locale query and the
+	// owned browser language cookie when localizing a self GET denial.
+	GetDenialLocaleHints bool
 }
 
 type emailAddressesHTTPState struct {
-	get, list, owned  bool
-	administrative    bool
-	localizeGetDenial bool
-	rate              *identityhttp.SafeRateLimiter
-	now               func() time.Time
-	timeout           time.Duration
-	revision          authorization.Revision
+	get, list, owned     bool
+	administrative       bool
+	localizeGetDenial    bool
+	getDenialLocaleHints bool
+	rate                 *identityhttp.SafeRateLimiter
+	now                  func() time.Time
+	timeout              time.Duration
+	revision             authorization.Revision
 }
 
 func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions *sessionState, existing *sessionHTTPState, mfa *mfaListHTTPState, shared *httpRateState, locales *localePreferenceState) (*emailAddressesHTTPState, error) {
@@ -62,6 +66,9 @@ func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions
 		return nil, invalid
 	}
 	if p.AdministrativeTargets && !owner.addresses.AdministrativeQueriesConfigured() {
+		return nil, invalid
+	}
+	if p.GetDenialLocaleHints && (!p.LocalizeGetDenial || locales == nil || locales.cookie == nil) {
 		return nil, invalid
 	}
 	if p.LocalizeGetDenial {
@@ -77,6 +84,7 @@ func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions
 	}
 	out := &emailAddressesHTTPState{get: p.Get, list: p.List, now: c.Session.Native.Execution.Clock.Now, timeout: c.Email.Addresses.Native.MaximumDuration, revision: authorization.Revision(c.Email.Addresses.Native.PolicyVersion)}
 	out.administrative, out.localizeGetDenial = p.AdministrativeTargets, p.LocalizeGetDenial
+	out.getDenialLocaleHints = p.GetDenialLocaleHints
 	if existing != nil {
 		out.rate = existing.rate
 	} else if mfa != nil {
@@ -116,6 +124,7 @@ func (s *Server) emailAddressHTTPConfig(network identityhttp.NetworkConfig, f Fe
 	config := &emailhttp.AddressQueryConfig{Network: network, Sessions: sessions.reader, Service: owner, Rate: h.rate, Cookie: sessions.config.Cookie, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout, AdministrativeTargets: h.administrative}
 	if h.localizeGetDenial {
 		config.LocalizeGetDenial = f.localizeEmailAddressGetDenial
+		config.GetDenialLocaleHints = h.getDenialLocaleHints
 	}
 	return config, nil
 }
@@ -146,8 +155,10 @@ func (f FeatureSet) localizeEmailAddressGetDenial(ctx context.Context, req email
 	if _, err := i18n.ParseAcceptLanguage(hint); err != nil {
 		hint = ""
 	}
+	explicit, _ := i18n.CanonicalLocale(req.ExplicitLocale)
+	cookie := prefs.selected.cookie.read(ctx, req.TenantID, req.Origin, req.LocaleCookie.Token())
 	result, err := prefs.Resolve(ctx, i18n.PreferenceKey{TenantID: req.TenantID, SubjectID: req.UserID}, i18n.ResolveInput{
-		AcceptLanguage: hint, Error: emailAddressGetDenied{cause: req.Cause},
+		Explicit: string(explicit), Cookie: cookie, AcceptLanguage: hint, Error: emailAddressGetDenied{cause: req.Cause},
 	})
 	if err != nil {
 		return emailhttp.AddressGetDenialLocalization{}, err

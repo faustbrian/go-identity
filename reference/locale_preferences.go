@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
@@ -27,15 +28,19 @@ type LocalePreferenceConfiguration struct {
 	Catalogs             []i18n.Catalog
 	Fallbacks            []i18n.Locale
 	CurrentNoticeVersion uint64
+	// Cookie optionally enables issuing and reading the separate, advisory
+	// browser language hint. It grants no session or account authority.
+	Cookie *LocalePreferenceCookieConfiguration
 }
 
 type localePreferenceState struct {
 	store         *i18npg.PreferenceStoreFactory
 	resolver      *i18n.DefaultResolver
 	defaultLocale string
+	cookie        *localePreferenceCookie
 }
 
-func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, native *sessionState) (*localePreferenceState, error) {
+func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, native *sessionState, crypto *envelope.Service) (*localePreferenceState, error) {
 	n := c.LocalePreferences
 	if n == nil {
 		return nil, nil
@@ -64,6 +69,13 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 		return nil, err
 	}
 	supported, _ := catalogs.Locales()
+	var cookie *localePreferenceCookie
+	if n.Cookie != nil {
+		cookie, err = newLocalePreferenceCookie(*n.Cookie, n.CurrentNoticeVersion, supported, e.Clock, crypto)
+		if err != nil {
+			return nil, err
+		}
+	}
 	validation := c.Session.Native.Validation
 	validation.Clock = e.Clock
 	factory, err := i18npg.NewPreferenceStoreFactory(d.PostgreSQL, i18npg.PreferenceStoreConfig{
@@ -80,7 +92,7 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	if err != nil {
 		return nil, err
 	}
-	return &localePreferenceState{store: factory, resolver: resolver, defaultLocale: string(n.Fallbacks[0])}, nil
+	return &localePreferenceState{store: factory, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie}, nil
 }
 
 // LocalePreferenceService borrows a Reference graph and one request's original

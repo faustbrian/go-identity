@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally honor explicit language choice and a trusted browser language
+  hint on the existing authenticated email-address lookup denial.
+
 - Optionally use the signed-in user's saved language for pending-email
   verification codes. An exact retry retains the first prepared email.
 
