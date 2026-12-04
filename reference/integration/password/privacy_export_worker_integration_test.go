@@ -21,7 +21,8 @@ const (
 )
 
 func nativePrivacyWorkerProfile(profile string) bool {
-	return profile == nativePrivacyWorkerRaceProfile || profile == nativePrivacyWorkerLostAckProfile || profile == nativePrivacyDownloadIssueProfile || profile == nativePrivacyLocaleJournalProfile
+	return profile == nativePrivacyWorkerRaceProfile || profile == nativePrivacyWorkerLostAckProfile || profile == nativePrivacyDownloadIssueProfile ||
+		profile == nativePrivacyLocaleJournalProfile || profile == nativePrivacyLocalSealProfile
 }
 
 func TestNativePrivacyExportWorkerLeaseIntegration(t *testing.T) {

@@ -1,5 +1,23 @@
 # Identity reference composition
 
+## Seal an already leased privacy export
+
+On Linux or Darwin, construct `NewLocalPrivacyExportSealer` with the native
+worker store, staged-fragment reader, original contributor registry, private
+local staging and archive roots, and the retained envelope key references.
+Install the native worker, reservation, seal and publication migrations first.
+The worker's `Seal` call reads every original captured contributor, stages
+the portable JSON without writing plaintext to disk, and seals the exact
+reserved ciphertext on the primary. Keep the same object ID and wrapping-key
+version on retry. An already sealed object can only be recovered from its
+authenticated existing bytes; missing or changed storage fails closed.
+
+The caller can pass the acknowledged seal to `PublishObject` on the same
+native store and lease. Sealing itself does not make an export downloadable.
+If an interrupted installation only left its staging name, cancel the job and
+retain the original object for cleanup; do not overwrite or invent a receipt.
+No worker loop, route, erasure provider or contributor is enabled implicitly.
+
 ## Opt-in HTTPS download for ready privacy exports
 
 Construct `NewPrivacyDownloadHTTPFeature` with the native `PrivacyDownloadIssuer`,

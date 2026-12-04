@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Seal an already leased privacy export using its original contributor vector,
+  private encrypted staging and the fenced local archive store. Restarted
+  workers verify existing ciphertext without replacing it. The caller still
+  owns publication and worker scheduling.
+
 - Restore Reference bootstrap for registration and device sign-in: the
   transactional capability plan leaves the optional concurrent privacy index
   to the native runner, while still validating its installed history.

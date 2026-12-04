@@ -42,7 +42,7 @@ func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *d
 	if nativePrivacyWorkerProfile(profile) {
 		source = kernel.PrivacyExportWorkerMigrationSource{Base: source, Version: first + 4, ValidationVersion: first + 5}
 	}
-	if profile == nativePrivacyDownloadIssueProfile {
+	if profile == nativePrivacyDownloadIssueProfile || profile == nativePrivacyLocalSealProfile {
 		source = kernel.PrivacyExportObjectMigrationSource{Base: source, Version: first + 6}
 		source = kernel.PrivacyExportObjectSealMigrationSource{Base: source, Version: first + 7, ValidationVersion: first + 8}
 		source = kernel.PrivacyExportObjectPublicationMigrationSource{Base: source, Version: first + 9, ValidationVersion: first + 10}
@@ -81,13 +81,18 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 		t.Fatal(err)
 	}
 	owners := []kernel.Contributor{domain, audit, issuer, capabilitypg.NewParticipant(), sessions}
-	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true}
+	localSeal := profile == nativePrivacyLocalSealProfile
+	staged := &freshPrivacyQueueTestCut{owner: intent.Projections[0].ContributorID, denyFragment: true, portableAbsent: localSeal}
 	var originalSession nativePrivacySessionWitness
 	var originalPasskey nativePrivacyPasskeyWitness
 	var originalConsent nativePrivacyConsentWitness
 	for _, projection := range intent.Projections {
-		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/i18n" {
+		if (profile == nativePrivacyLocaleJournalProfile || localSeal) && projection.ContributorID == "identity/i18n" {
 			owners = append(owners, prepareNativePrivacyLocaleJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID))
+			continue
+		}
+		if localSeal && projection.ContributorID == "identity" {
+			owners = append(owners, kernel.NewIdentityPrivacyExportContributor())
 			continue
 		}
 		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/session" {
@@ -115,7 +120,7 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 			owners = append(owners, staged)
 			continue
 		}
-		owners = append(owners, &freshPrivacyQueueTestCut{owner: projection.ContributorID})
+		owners = append(owners, &freshPrivacyQueueTestCut{owner: projection.ContributorID, portableAbsent: localSeal})
 	}
 	registry, err := kernel.NewContributorRegistry(owners)
 	if err != nil {
@@ -229,6 +234,11 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	if profile == nativePrivacyLocaleJournalProfile {
 		wantFragments = 8
 	}
+	if localSeal {
+		// One envelope per staged owner, plus a chunk for real identity data;
+		// the real locale owner uses its historical journal instead.
+		wantFragments = len(intent.Projections)
+	}
 	readEffects(1, 1, wantFragments, 2)
 	if profile == nativePrivacyDownloadIssueProfile {
 		admission, err := native.RecoverPrivacyExport(ctx, intent)
@@ -237,6 +247,9 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		}
 		publication, manifest, ciphertext := publishNativePrivacyDownloadArtifact(t, ctx, pool, key, *admission.PrivacyExport)
 		proveNativePrivacyDownloadIssue(t, ctx, pool, config, primary, issuer, key, intent, publication, manifest, ciphertext)
+	}
+	if localSeal {
+		proveNativePrivacyLocalSeal(t, ctx, pool, key, intent, queued.ExportID, registry)
 	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 		t.Fatal("could not revoke the fixture session", err)
@@ -259,9 +272,10 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 }
 
 type freshPrivacyQueueTestCut struct {
-	owner         string
-	denyFragment  bool
-	fragmentCalls int
+	owner          string
+	denyFragment   bool
+	fragmentCalls  int
+	portableAbsent bool
 }
 
 func (c *freshPrivacyQueueTestCut) Descriptor() kernel.ContributorDescriptor {
@@ -275,6 +289,12 @@ func (c *freshPrivacyQueueTestCut) CapturePrivacyExportCut(_ context.Context, wo
 
 func (c *freshPrivacyQueueTestCut) CapturePrivacyExportFragment(ctx context.Context, work kernel.PrivacyExportFragmentWork) (kernel.PrivacyExportFragmentCapture, error) {
 	c.fragmentCalls++
+	if c.portableAbsent && !c.denyFragment {
+		if _, _, _, err := work.Scope(c); err != nil {
+			return kernel.PrivacyExportFragmentCapture{}, err
+		}
+		return kernel.PrivacyExportFragmentCapture{Position: 1, Classification: identity.PrivacyExportFragmentNotApplicable}, nil
+	}
 	if err := work.Stage(ctx, c, []byte(`{"sample":"fresh-password-queue"}`)); err != nil {
 		return kernel.PrivacyExportFragmentCapture{}, err
 	}
