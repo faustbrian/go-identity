@@ -144,14 +144,20 @@ UserInfo. Discovery preserves the child metadata; transport does not derive
 subjects or select clients. The default and browser logout constructors
 retain their public-subject profiles.
 
-### Optional browser logout
-
 Select `NewEmailOIDCReadFeature` for a native, default-subject managed Basic
 issuer with the exact `openid email` profile and email-capable bearer UserInfo
 store. It publishes the native discovery document and uses the same bearer
 endpoint. UserInfo omits email on an `openid`-only grant and otherwise
 preserves the native email and boolean verification status when present.
 It does not select pairwise subjects, logout, or any other account claims.
+
+Select `NewProfileOIDCReadFeature` for a native default-subject issuer with the
+exact `openid profile` scope catalog and the matching profile bearer store.
+UserInfo returns the independently bound subject and the current display name
+only when present and consented. A narrower `openid` grant returns the subject
+alone. This selection neither modifies ID tokens nor enables other claims.
+
+### Optional browser logout
 
 Select `NewOIDCReadFeatureWithLogout` when the native issuer is configured
 with the exact `/oauth2/end-session` endpoint and the original session-cookie

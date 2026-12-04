@@ -67,6 +67,14 @@ func NewEmailOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (iden
 	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"email", "openid"}, nil)
 }
 
+// NewProfileOIDCReadFeature selects discovery, JWKS and bearer-only UserInfo
+// for a native default-subject issuer with exactly openid and profile. The
+// native child and bearer store must already select consented display-name
+// policy. This constructor does not select other claims or browser logout.
+func NewProfileOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"openid", "profile"}, nil)
+}
+
 func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
@@ -86,10 +94,19 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
 		return identityhttp.Feature{}, invalid
 	}
-	email := slices.Contains(profileScopes, "email")
-	if email && (!slices.Contains(metadata.ScopesSupported, "email") || !slices.Contains(metadata.ClaimsSupported, "email") ||
-		!slices.Contains(metadata.ClaimsSupported, "email_verified") || metadata.EndSessionEndpoint != "") {
-		return identityhttp.Feature{}, invalid
+	claims := oidcSubjectOnly
+	switch {
+	case slices.Contains(profileScopes, "email"):
+		if !slices.Contains(metadata.ScopesSupported, "email") || !slices.Contains(metadata.ClaimsSupported, "email") ||
+			!slices.Contains(metadata.ClaimsSupported, "email_verified") || metadata.EndSessionEndpoint != "" {
+			return identityhttp.Feature{}, invalid
+		}
+		claims = oidcEmailClaims
+	case slices.Contains(profileScopes, "profile"):
+		if !slices.Contains(metadata.ScopesSupported, "profile") || !slices.Contains(metadata.ClaimsSupported, "name") || metadata.EndSessionEndpoint != "" {
+			return identityhttp.Feature{}, invalid
+		}
+		claims = oidcNameClaim
 	}
 	host := endpoint.Hostname()
 	if strings.Contains(host, ":") {
@@ -136,7 +153,7 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = oidcReadWire(action, metadata, email)
+		op.Wire = oidcReadWire(action, metadata, claims)
 		operations = append(operations, op)
 	}
 	if logout != nil {

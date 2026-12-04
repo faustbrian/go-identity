@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into the native default-subject `openid profile` bearer UserInfo routes
+  with exact discovery and closed subject-only or display-name responses.
+
 - Opt into bearer-only UserInfo for a native default-subject `openid email`
   issuer. Match discovery to native metadata and document the closed
   subject-only and email response variants without expanding other profiles.
