@@ -134,6 +134,17 @@ no-store and contain only native own-consent approval metadata. Pagination
 does not create a snapshot or confer grant authority. These routes never
 change or withdraw a consent, issue tokens, or modify cookies.
 
+Append `NewConsentDeleteOperation` separately to select the canonical
+`POST /v1/oauth-server/consent-delete`. Send only `consentID` and its current
+positive `version` in JSON, the original fresh password session cookie, the
+exact HTTPS issuer `Origin`, and its `X-CSRF-Token`. No idempotency key is
+accepted. On committed withdrawal the response contains `deleted` and native
+`completion` (`outcome`, `commandID`, `replayed`). An authenticated repeat can
+recover the original completion. A 503 `unknown_completion` is not a successful
+withdrawal; repeat the original request to reconcile with the native owner.
+The native consent generation denies all affected grants. Their IDs and token
+material are never enumerated by this result, and unrelated approvals survive.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol

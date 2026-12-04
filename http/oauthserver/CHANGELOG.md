@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into own-consent withdrawal with a fresh original cookie and stored
+  synchronizer. Return only closed native withdrawal or replay completion.
+
 - Opt into paginated own-consent list and point reads under the original
   session cookie, with canonical safe admission and native issuer ownership.
 
