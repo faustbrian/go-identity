@@ -171,6 +171,22 @@ func verifyPrivacyErasureAttemptPlans(t *testing.T, ctx context.Context, conn *p
 					t.Fatal("complete native erased state before replay", tag.RowsAffected(), err)
 				}
 			}
+			prepareHeld := func(heldOperation, priorGeneration string) func(*testing.T, pgx.Tx) {
+				return func(t *testing.T, tx pgx.Tx) {
+					t.Helper()
+					preparePending(t, tx)
+					tag, err := tx.Exec(ctx, `UPDATE identity.privacy_export_objects SET status='retained-encrypted-under-hold',
+ erasure_operation_id=$2,erasure_generation=$3::numeric
+ WHERE export_id=$1 AND worker_generation=1 AND status='erasure-pending'`, export, heldOperation, priorGeneration)
+					if err != nil || tag.RowsAffected() != 1 {
+						t.Fatal("prepare exact held generation for the successor point plan", err)
+					}
+				}
+			}
+			heldOperation := objectID(target.insertNumber)
+			resumeArgs := []any{export, "1", target.tenant, fmt.Sprintf("user-%d", target.number), heldOperation, "2", "1",
+				strings.Repeat("Z", 21) + "Q", "2", observedAt, observedAt.Add(24 * time.Hour)}
+			attemptedResume := changed(changed(resumeArgs, 4, operation), 5, "1")
 			for _, query := range []struct {
 				name, sql, relation string
 				args                []any
@@ -206,6 +222,10 @@ func verifyPrivacyErasureAttemptPlans(t *testing.T, ctx context.Context, conn *p
 				{"move-wrong-operation", moveExportErasureStateSQL, "privacy_export_objects", changed(moveArgs, 5, objectID(target.insertNumber)), 0, preparePending},
 				{"move-wrong-generation", moveExportErasureStateSQL, "privacy_export_objects", changed(moveArgs, 6, "2"), 0, preparePending},
 				{"move-stale-state", moveExportErasureStateSQL, "privacy_export_objects", changed(moveArgs, 7, "erasure-outcome-unknown"), 0, preparePending},
+				{"resume-held", resumeHeldExportErasureSQL, "privacy_export_objects", resumeArgs, 1, prepareHeld(heldOperation, "2")},
+				{"resume-missing", resumeHeldExportErasureSQL, "privacy_export_objects", changed(resumeArgs, 0, strings.Repeat("Z", 22)), 0, prepareHeld(heldOperation, "2")},
+				{"resume-stale-hold", resumeHeldExportErasureSQL, "privacy_export_objects", changed(resumeArgs, 6, "3"), 0, prepareHeld(heldOperation, "2")},
+				{"resume-attempted", resumeHeldExportErasureSQL, "privacy_export_objects", attemptedResume, 0, prepareHeld(operation, "1")},
 			} {
 				t.Run(query.name, func(t *testing.T) {
 					isRead := query.sql == readExportErasureAttemptSQL
@@ -255,6 +275,15 @@ func verifyPrivacyErasureAttemptPlans(t *testing.T, ctx context.Context, conn *p
 									plan := strings.Join(lines, "\n")
 									if err != nil || strings.Contains(plan, "Seq Scan") {
 										t.Fatal("collect normal attempt plan without relation scan", plan, err)
+									}
+									if query.sql == resumeHeldExportErasureSQL && query.name == "resume-held" {
+										indexedAttempt := false
+										for _, index := range uniqueAttemptIndexes {
+											indexedAttempt = indexedAttempt || strings.Contains(plan, "Index Only Scan using "+index) || strings.Contains(plan, "Index Scan using "+index)
+										}
+										if !indexedAttempt || !strings.Contains(plan, "erasure_generation =") {
+											t.Fatal("held resume must use an indexed predecessor attempt lookup", plan)
+										}
 									}
 									if query.relation == "" {
 										if !strings.Contains(plan, "Insert on privacy_export_erasure_attempts") || !strings.Contains(plan, "Result") {

@@ -552,6 +552,11 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			provePrivacyWorkerFinalizationFailure(t, ctx, pool, store, lease, reservation)
 		})
 	})
+	t.Run("released hold schedules one successor for the original reservation", func(t *testing.T) {
+		runScopedStagedExport(t, func(t *testing.T, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, reservation PrivacyExportWorkerObjectReservation) {
+			provePrivacyExportHoldResume(t, ctx, pool, store, lease, reservation)
+		})
+	})
 	t.Run("staged bytes keep original cut or roll back with admission", func(t *testing.T) {
 		const captured = `{"name":"original-private-fixture"}`
 		for _, mode := range []string{"terminal-denial", "aggregate-overflow", "wrong-cut", "false-absence", "commit"} {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resume cleanup of a retained export object under a newer released hold
+  version. The worker schedules one fresh erasure operation without renewing
+  an existing successor or contacting storage.
+
 - Finalize a known privacy export failure under its exact live worker lease.
   Close the job and schedule cleanup of its retained objects atomically;
   retries recover the committed state without renewing cleanup or deleting
