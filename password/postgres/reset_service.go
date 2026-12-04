@@ -98,17 +98,18 @@ func (ResetConfig) LogValue() slog.Value {
 // encrypted delivery. A nil Request remains completion-only and denies request
 // methods. HTTP/reference exposure must be selected and composed separately.
 type ResetService struct {
-	pool          *database.Pool
-	repository    *Repository
-	directory     *kernel.Repository
-	authority     *authoritypg.AuthorityStore
-	issuer        *issuerpg.Issuer
-	verifier      capability.Service
-	crypto        *envelope.Service
-	profile       password.ResetProfile
-	configuration [32]byte
-	config        func() ResetConfig
-	request       *resetRequestRuntime
+	pool           *database.Pool
+	repository     *Repository
+	directory      *kernel.Repository
+	authority      *authoritypg.AuthorityStore
+	issuer         *issuerpg.Issuer
+	verifier       capability.Service
+	crypto         *envelope.Service
+	profile        password.ResetProfile
+	configuration  [32]byte
+	config         func() ResetConfig
+	request        *resetRequestRuntime
+	requestCaptcha *ResetRequestCaptchaConfig
 }
 
 // NewResetService freezes configuration without IO, password work, migration
@@ -117,6 +118,10 @@ type ResetService struct {
 // histories before use. Local keyring custody excludes network decryption under
 // restoration locks. Every dependency must be concurrent-safe and bounded.
 func NewResetService(pool *database.Pool, c ResetConfig, keys *keyring.Provider) (*ResetService, error) {
+	return newResetService(pool, c, keys, nil)
+}
+
+func newResetService(pool *database.Pool, c ResetConfig, keys *keyring.Provider, captcha *ResetRequestCaptchaConfig) (*ResetService, error) {
 	if keys == nil || !reauthenticationText(c.ConfigurationID, 128) || !reauthenticationText(c.PolicyID, 128) || !reauthenticationText(c.GlobalAuthorityID, 128) || !reauthenticationText(c.AuthorizationNamespace, 128) || !reauthenticationText(c.ActiveEnvelopeKeyID, 256) || c.IdentifierKey == ([32]byte{}) || !signinURLs(c.Origins, true) || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy == nil || c.Profile.Audience != c.Issuer.Audience {
 		return nil, password.ErrPasswordWork
 	}
@@ -192,7 +197,7 @@ func NewResetService(pool *database.Pool, c ResetConfig, keys *keyring.Provider)
 	}
 	digest := sha256.Sum256(frame)
 	clear(frame)
-	s := &ResetService{pool: pool, repository: repository, directory: directory, authority: authority, issuer: issuer, verifier: verifier, crypto: crypto, profile: profile, configuration: digest, config: func() ResetConfig { return c }}
+	s := &ResetService{pool: pool, repository: repository, directory: directory, authority: authority, issuer: issuer, verifier: verifier, crypto: crypto, profile: profile, configuration: digest, config: func() ResetConfig { return c }, requestCaptcha: captcha}
 	if c.Request != nil {
 		request := *c.Request
 		request.Delivery.Locales = slices.Clone(request.Delivery.Locales)

@@ -379,4 +379,7 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 			}
 		})
 	}
+	t.Run("native reset request CAPTCHA", func(t *testing.T) {
+		testNativeResetRequestCaptcha(t, ctx, service, keys, canonical)
+	})
 }

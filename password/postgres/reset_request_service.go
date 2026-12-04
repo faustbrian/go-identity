@@ -91,6 +91,13 @@ func (s *ResetService) newRequestRuntime(c ResetRequestConfig) (*resetRequestRun
 	if err != nil {
 		return nil, err
 	}
+	if s.requestCaptcha != nil {
+		hash := sha256.New()
+		_, _ = hash.Write([]byte("identity-password-reset-request-captcha-profile-v1\x00"))
+		_, _ = hash.Write(profile[:])
+		_, _ = hash.Write([]byte(s.requestCaptcha.ConfigurationID))
+		profile = [32]byte(hash.Sum(nil))
+	}
 	r := &resetRequestRuntime{config: c, custody: custody, profile: profile, delivery: resetRequestDeliveryPreparation{issuer: s.issuer, codec: codec, profile: s.profile, owner: d.Owner, renderer: d.Renderer, resolver: d.Resolver, endpoint: d.Endpoint, template: d.TemplateID, templateVersion: d.TemplateVersion, providerVersion: d.ProviderVersion, locales: slices.Clone(d.Locales), scopeKey: d.ScopeKey, timeout: d.Timeout}}
 	if _, _, err = s.requestCoordinator(&resetRequestPhase{service: s, runtime: r}); err != nil {
 		return nil, err
@@ -107,7 +114,12 @@ func (s *ResetService) requestCoordinator(p *resetRequestPhase) (*kernel.Coordin
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, audits, outbox, p, s.issuer, p.runtime.delivery.owner})
+	contributors := []kernel.Contributor{s.directory, audits, outbox, p}
+	if s.requestCaptcha != nil {
+		contributors = append(contributors, s.requestCaptcha.Repository)
+	}
+	contributors = append(contributors, s.issuer, p.runtime.delivery.owner)
+	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -122,6 +134,13 @@ func (s *ResetService) requestCoordinator(p *resetRequestPhase) (*kernel.Coordin
 // eligible and suppressed selections identically, never returning a token.
 // Earlier deadlines win; unknown outcomes retain the original CommandID.
 func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequestRequest) (out password.ResetRequestResult, err error) {
+	if s == nil || s.requestCaptcha != nil {
+		return out, password.ErrPasswordWork
+	}
+	return s.resetRequest(ctx, r, nil)
+}
+
+func (s *ResetService) resetRequest(ctx context.Context, r password.ResetRequestRequest, captchaToken []byte) (out password.ResetRequestResult, err error) {
 	if ctx == nil || s == nil || s.request == nil || r.Validate() != nil {
 		return out, password.ErrPasswordWork
 	}
@@ -154,11 +173,14 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 	if err != nil {
 		return out, err
 	}
+	if s.requestCaptcha != nil {
+		fields = append(fields, resetRequestCaptchaTokenField(s.request.profile, key, captchaToken))
+	}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
 		return out, err
 	}
-	p := &resetRequestPhase{service: s, runtime: s.request, request: r, canonical: address.Canonical().Record().Value}
+	p := &resetRequestPhase{service: s, runtime: s.request, request: r, canonical: address.Canonical().Record().Value, captchaToken: captchaToken}
 	coordinator, _, err := s.requestCoordinator(p)
 	if err != nil {
 		return out, err
@@ -171,7 +193,14 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 	if err != nil {
 		return out, err
 	}
-	op := resetRequestOperation()
+	op := p.operation()
+	if s.requestCaptcha != nil {
+		p.captchaIntent, err = resetRequestCaptchaIntent(scope, fields, key)
+		if err != nil {
+			return out, err
+		}
+	}
+	p.request.Caller = caller
 	// The immutable mapping owns original journal correlation. A fresh HTTP
 	// request correlation must not change the same keyed command's fingerprint.
 	// Admission still receives the current trusted caller and raw intent.
@@ -188,7 +217,7 @@ func (s *ResetService) ResetRequest(ctx context.Context, r password.ResetRequest
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
-	return resetRequestReceipt(k.CommandID, result, err)
+	return resetRequestReceiptForOperation(k.CommandID, result, err, op)
 }
 
 // RecoverResetRequest uses current result-access policy and the original
@@ -200,7 +229,8 @@ func (s *ResetService) RecoverResetRequest(ctx context.Context, q identity.Recov
 	}
 	ctx, stop := context.WithTimeout(ctx, s.config().Repository.MaximumDuration)
 	defer stop()
-	coordinator, _, err := s.requestCoordinator(&resetRequestPhase{service: s, runtime: s.request})
+	p := &resetRequestPhase{service: s, runtime: s.request}
+	coordinator, _, err := s.requestCoordinator(p)
 	if err != nil {
 		return out, err
 	}
@@ -208,12 +238,16 @@ func (s *ResetService) RecoverResetRequest(ctx context.Context, q identity.Recov
 	caller.PolicyRevision = authorization.Revision(s.config().Coordinator.QueryPolicy.PolicyVersion)
 	caller.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(q.AnonymousFlowID)}
 	result, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
-	return resetRequestReceipt(q.CommandID, result, err)
+	return resetRequestReceiptForOperation(q.CommandID, result, err, p.operation())
 }
 
 func resetRequestReceipt(id identity.CommandID, r identity.CommandResult, err error) (password.ResetRequestResult, error) {
+	return resetRequestReceiptForOperation(id, r, err, resetRequestOperation())
+}
+
+func resetRequestReceiptForOperation(id identity.CommandID, r identity.CommandResult, err error, operation identity.FeatureOperation) (password.ResetRequestResult, error) {
 	out := password.ResetRequestResult{CommandID: id, Outcome: r.Outcome, Accepted: err == nil && r.Outcome == identity.CommitOutcomeCommitted}
-	if r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.Operation != resetRequestOperation()) {
+	if r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.Operation != operation) {
 		return password.ResetRequestResult{}, identity.UnavailableError{}
 	}
 	if out.Validate() != nil {

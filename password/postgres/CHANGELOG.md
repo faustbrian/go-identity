@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add opt-in native CAPTCHA-protected email password reset initiation through
+  `NewResetServiceWithRequestCaptcha` and `ResetRequestWithCaptcha`. The same
+  public action uses a distinct native schema; accepted eligible and suppressed
+  requests finalize one-use evidence together with their selected effects.
+  Original keyed retries and proof-free recovery never verify or deliver again.
+  Install existing counter-preparation and selected risk CAPTCHA histories first;
+  default request/completion APIs and configuration shapes remain unchanged.
+
 - Add opt-in native fresh-password issuance of a one-use proof for one exact
   privacy export request. The original password transaction commits custody;
   recovery reports its outcome without redelivering proof. No route is enabled.

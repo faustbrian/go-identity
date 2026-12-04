@@ -707,6 +707,32 @@ revocation, one-time consumption and audit/lifecycle effects commit together.
 Original retries preserve the generated verifier and reject changed input.
 Proof-free recovery returns historical metadata only, not authority or secrets.
 
+Select CAPTCHA-protected email reset initiation with
+`NewResetServiceWithRequestCaptcha(pool, resetConfig, localKeys, captchaConfig)`.
+Keep `ResetConfig.Request` configured and supply `ResetRequestCaptchaConfig`
+with a versioned `ConfigurationID`, the real risk PostgreSQL repository retaining
+original CAPTCHA custody, and the bounded verifier configuration with no
+caller-supplied executor. Use the same `WithPasswordResetRequestCaptcha()` policy
+for replay, counted evaluation and admission. Install kernel
+`CounterPreparationMigrationSource` after the existing preparation/admission
+history, and risk PostgreSQL CAPTCHA, scope, use and durable-counter histories.
+The constructor performs no callbacks or migrations.
+
+Call `ResetRequestWithCaptcha(ctx, password.CaptchaResetRequest{Request: request,
+CaptchaToken: response})` on that instance. Ordinary `ResetRequest` denies there;
+`NewResetService` remains unselected and unchanged. The public action stays
+`identity.password.reset-request`, with a separate native journal schema.
+Complete keyed intent is resolved before any provider access; only its
+acknowledged original generation can verify and count. The provider response is
+call-local and cleared; the original encrypted checkpoint retains only signed
+token-free CAPTCHA custody. Both eligible and suppressed requests consume that
+evidence exactly once in the sole protected transaction; suppressed requests
+issue no reset grant or delivery intent and expose the same accepted receipt.
+Retain the original command, idempotency key and exact input for retries.
+`RecoverResetRequest` remains proof-free and never calls the verifier or sender;
+pending/unknown generations do not authorize a new attempt. This backend
+selection does not enable an HTTP route or select a provider implicitly.
+
 For observed HIBP composition, select `ResetConfig.CollectReset` and leave
 `Screening.Collect` nil. Exactly one mode is required. The native owner invokes
 the attributed collector only after original issuer/proof and counted-admission

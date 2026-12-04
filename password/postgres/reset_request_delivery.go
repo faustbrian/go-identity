@@ -96,6 +96,9 @@ func (r *Repository) generateResetRequestDeliveryMode(ctx context.Context, b ide
 		}
 	}()
 	op, kind, channel := resetRequestOperation(), identity.IdentifierEmail, delivery.ChannelEmail
+	if b.SchemaID == kernel.PasswordResetRequestCaptchaOperation().SchemaID && !phone {
+		op = kernel.PasswordResetRequestCaptchaOperation()
+	}
 	subject, effect := b.AnonymousFlowID, uint16(0)
 	if phone {
 		op, kind, channel = phoneResetRequestOperation(), identity.IdentifierPhone, delivery.ChannelSMS

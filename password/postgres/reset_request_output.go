@@ -46,11 +46,12 @@ type resetStoredRequestOutput struct {
 	Admission                  resetStoredAdmission
 	Issuance                   resetStoredRequestIssuance
 	IssuanceWire, DeliveryWire []byte
+	Captcha                    *resetRequestCaptchaCheckpoint `json:",omitempty"`
 }
 
 func (p *resetRequestPhase) outputAAD(generation uint64) (envelope.Context, error) {
 	spec, ok := p.original.Feature()
-	if !ok || spec.Operation != resetRequestOperation() || spec.Binding.ValidateFor(spec.Operation) != nil || generation == 0 {
+	if !ok || spec.Operation != p.operation() || spec.Binding.ValidateFor(spec.Operation) != nil || generation == 0 {
 		return envelope.Context{}, password.ErrPasswordWork
 	}
 	frame, err := json.Marshal(struct {
@@ -66,13 +67,17 @@ func (p *resetRequestPhase) outputAAD(generation uint64) (envelope.Context, erro
 	return envelope.NewContext(map[string]string{"profile": "identity-password-reset-request-output-v1", "binding": base64.RawURLEncoding.EncodeToString(digest[:])})
 }
 
-func (p *resetRequestPhase) sealOutput(ctx context.Context, generation uint64, s resetRequestSelection, a risk.AuthenticationAdmission, d resetRequestDelivery) ([]byte, error) {
+func (p *resetRequestPhase) sealOutput(ctx context.Context, generation uint64, s resetRequestSelection, a risk.AuthenticationAdmission, d resetRequestDelivery, captcha *resetRequestCaptchaCheckpoint) ([]byte, error) {
 	aad, err := p.outputAAD(generation)
 	if err != nil {
 		return nil, err
 	}
 	r := s.recipient
 	stored := resetStoredRequestOutput{Schema: 1, Recipient: resetStoredRecipient{Query: resetStoredRecipientQuery(r.Query), Suppressed: r.Suppressed, User: r.User, Identifier: r.Identifier, Verification: r.Verification, UserAuthorityVersion: r.UserAuthorityVersion, IdentifierAuthorityVersion: r.IdentifierAuthorityVersion, CredentialAuthorityVersion: r.CredentialAuthorityVersion}, Credential: resetStoredCredential(s.credential), Enabled: s.enabled, Origin: resetRecipientOrigin(s.origin), Global: s.global, Tenant: s.tenant, Admission: resetStoredAdmission(a.Prepared()), IssuanceWire: d.issuanceWire, DeliveryWire: d.deliveryWire}
+	stored.Captcha = captcha
+	if (p.service.requestCaptcha != nil) != (captcha != nil) {
+		return nil, password.ErrPasswordWork
+	}
 	if !r.ObservedAt.IsZero() {
 		stored.Recipient.ObservedAtTime = r.ObservedAt.Format(time.RFC3339Nano)
 	}
@@ -154,7 +159,11 @@ func (p *resetRequestPhase) restoreOutput(ctx context.Context, generation uint64
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	e := &resetRequestExecution{selected: selection, admission: admission, generation: generation, outputDigest: sha256.Sum256(wire)}
+	command, captchaPlan, err := p.restoreCaptchaCheckpoint(out.Captcha)
+	if err != nil {
+		return nil, err
+	}
+	e := &resetRequestExecution{selected: selection, admission: admission, generation: generation, outputDigest: sha256.Sum256(wire), command: command, captchaPlan: captchaPlan}
 	if recipient.Suppressed {
 		if selection.credential != (kernel.CredentialAdmission{}) || selection.enabled || selection.origin != (password.ResetGrantSpec{}) || len(out.Issuance.Grants) != 0 || out.Issuance.Contributor != (kernel.ContributorDescriptor{}) || out.Issuance.ResetRecipientUserID != "" || len(out.IssuanceWire) != 0 || len(out.DeliveryWire) != 0 {
 			return nil, password.ErrPasswordWork

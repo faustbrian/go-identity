@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-audit"
@@ -18,16 +19,18 @@ import (
 // Every public call owns a phase; no request state enters a shared registry.
 // The kernel owns start/output journaling, SQL and all retry/recovery decisions.
 type resetRequestPhase struct {
-	service     *ResetService
-	runtime     *resetRequestRuntime
-	request     password.ResetRequestRequest
-	canonical   string
-	subject     risk.Subject
-	coordinator *kernel.Coordinator
-	registry    *kernel.ContributorRegistry
-	original    identity.Command
-	selected    resetRequestSelection
-	execution   *resetRequestExecution
+	service       *ResetService
+	runtime       *resetRequestRuntime
+	request       password.ResetRequestRequest
+	canonical     string
+	subject       risk.Subject
+	coordinator   *kernel.Coordinator
+	registry      *kernel.ContributorRegistry
+	original      identity.Command
+	selected      resetRequestSelection
+	execution     *resetRequestExecution
+	captchaToken  []byte
+	captchaIntent [32]byte
 }
 
 type resetRequestSelection struct {
@@ -44,6 +47,8 @@ type resetRequestExecution struct {
 	artifacts    resetRequestDelivery
 	outputDigest [32]byte
 	generation   uint64
+	command      identity.Command
+	captchaPlan  *kernel.CaptchaEvidencePlan
 }
 
 var _ kernel.FeatureAdmissionPreparationContributor = (*resetRequestPhase)(nil)
@@ -54,21 +59,27 @@ var _ password.ResetService = (*ResetService)(nil)
 func (*resetRequestPhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
 }
-func (*resetRequestPhase) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{resetRequestOperation()}
+func (p *resetRequestPhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{p.operation()}
 }
 func (p *resetRequestPhase) registration() kernel.FeatureRegistration {
-	return kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: resetRequestOperation()}
+	return kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation()}
 }
 
 func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error) {
-	spec, ok := p.original.Feature()
+	command := p.original
+	if final {
+		command = p.execution.command
+	}
+	spec, ok := command.Feature()
 	if !ok {
 		return kernel.CommandPlan{}, password.ErrPasswordWork
 	}
-	contributors := p.registry.Descriptors()[:4]
+	contributors := slices.Clone(p.registry.Descriptors()[:4])
 	if final && !p.execution.selected.recipient.Suppressed {
 		contributors = p.registry.Descriptors()
+	} else if final && p.service.requestCaptcha != nil {
+		contributors = append(contributors, p.service.requestCaptcha.Repository.Descriptor())
 	}
 	declaration, err := resetServiceAuditDeclaration(spec.Binding, spec.Operation, contributors, "user", 0, 0, at)
 	if err != nil {
@@ -88,18 +99,31 @@ func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, 
 		declaration.Delivery = &message
 	}
 	if final {
-		return p.coordinator.PrepareCommandPlan(spec.Binding, p.original, declaration)
+		declaration.CaptchaEvidence = p.execution.captchaPlan
+		return p.coordinator.PrepareCommandPlan(spec.Binding, command, declaration)
 	}
 	return p.coordinator.PrepareFeaturePreparationPlan(p.original, declaration)
 }
 
 func (p *resetRequestPhase) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
-	if p == nil || p.service == nil || p.runtime == nil || c != p.original || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.requested.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
+	if p == nil || p.service == nil || p.runtime == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.requested.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
 		return password.ErrPasswordWork
 	}
-	return nil
+	if c == p.original && plan.CaptchaEvidence == nil {
+		return nil
+	}
+	if p.execution != nil && c == p.execution.command {
+		expected := p.execution.captchaPlan
+		if plan.CaptchaEvidence == nil && expected == nil || plan.CaptchaEvidence != nil && expected != nil && *plan.CaptchaEvidence == *expected {
+			return nil
+		}
+	}
+	return password.ErrPasswordWork
 }
 func (p *resetRequestPhase) ValidateFeaturePreparation(c identity.Command, plan kernel.CommandPlan) error {
+	if c != p.original {
+		return password.ErrPasswordWork
+	}
 	return p.ValidateFeatureCommand(c, plan)
 }
 
@@ -146,13 +170,17 @@ func (*resetRequestPhase) GenerateFeaturePreparation(context.Context, identity.C
 }
 
 type resetRequestAdmission struct {
-	owner     *resetRequestPhase
-	admission risk.AuthenticationAdmission
+	owner          *resetRequestPhase
+	admission      risk.AuthenticationAdmission
+	captchaPending bool
 }
 
 func (a *resetRequestAdmission) Check(ctx context.Context) error {
 	if a == nil || a.owner == nil || ctx == nil {
 		return password.ErrPasswordWork
+	}
+	if a.captchaPending {
+		return ctx.Err()
 	}
 	return a.admission.CheckAt(ctx, time.Now().UTC())
 }
@@ -161,6 +189,23 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 		return nil, err
 	}
 	p := a.owner
+	var checkpoint *resetRequestCaptchaCheckpoint
+	if a.captchaPending {
+		var use risk.CaptchaEvidenceUse
+		admission, err := p.evaluateAdmission(ctx, func(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+			var err error
+			use, err = p.issueCaptchaUse(ctx, scope)
+			return use, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		checkpoint, err = p.prepareCaptchaCheckpoint(use)
+		if err != nil {
+			return nil, err
+		}
+		a.admission, a.captchaPending = admission, false
+	}
 	if p.selected.recipient.Validate() != nil {
 		return nil, password.ErrPasswordWork
 	}
@@ -175,24 +220,23 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 		defer clear(artifacts.issuanceWire)
 		defer clear(artifacts.deliveryWire)
 	}
-	return p.sealOutput(ctx, generation, p.selected, a.admission, artifacts)
+	return p.sealOutput(ctx, generation, p.selected, a.admission, artifacts, checkpoint)
 }
 
 func (p *resetRequestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.Command) (kernel.FeaturePreparationAdmission, error) {
 	if c != p.original {
 		return nil, password.ErrPasswordWork
 	}
+	a := &resetRequestAdmission{owner: p, captchaPending: p.service.requestCaptcha != nil}
+	if !a.captchaPending {
+		admission, err := p.evaluateAdmission(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		a.admission = admission
+	}
 	spec, _ := c.Feature()
 	b := spec.Binding
-	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
-	evaluation, err := p.service.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
-	if err != nil {
-		return nil, readerFailure(ctx)
-	}
-	admission, err := p.runtime.custody.Prepare(ctx, evaluation, scope, p.subject)
-	if err != nil {
-		return nil, readerFailure(ctx)
-	}
 	// No remote provider is called under SQL. Global/tenant epochs are retained
 	// here and fenced again inside final Work; expiry is never renewed on retry.
 	directory, err := p.service.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.service.config().GlobalAuthorityID, TenantID: b.TenantID})
@@ -203,8 +247,30 @@ func (p *resetRequestPhase) PrepareFeatureAdmission(ctx context.Context, c ident
 		return nil, identity.ForbiddenError{}
 	}
 	p.selected.global, p.selected.tenant = directory.GlobalVersion, directory.TenantVersion
-	a := &resetRequestAdmission{owner: p, admission: admission}
 	return a, a.Check(ctx)
+}
+
+func (p *resetRequestPhase) evaluateAdmission(ctx context.Context, read func(context.Context, risk.Context) (risk.CaptchaEvidenceUse, error)) (risk.AuthenticationAdmission, error) {
+	spec, _ := p.original.Feature()
+	b := spec.Binding
+	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
+	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}
+	evaluator := p.service.config().Risk.Evaluation
+	var evaluation risk.EvaluateResult
+	var err error
+	if read != nil {
+		evaluation, err = evaluator.EvaluateResetRequestWithCaptcha(ctx, request, read)
+	} else {
+		evaluation, err = evaluator.Evaluate(ctx, request)
+	}
+	if err != nil {
+		return risk.AuthenticationAdmission{}, readerFailure(ctx)
+	}
+	admission, err := p.runtime.custody.Prepare(ctx, evaluation, scope, p.subject)
+	if err != nil {
+		return risk.AuthenticationAdmission{}, readerFailure(ctx)
+	}
+	return admission, nil
 }
 
 func (p *resetRequestPhase) RestoreFeatureAdmission(ctx context.Context, c identity.Command, generation uint64, wire []byte) (kernel.FeaturePreparationAdmission, error) {
@@ -228,11 +294,11 @@ func (p *resetRequestPhase) RestoreFeaturePreparation(ctx context.Context, c ide
 		at = time.Now().UTC()
 	}
 	plan, err := p.plan(at, true)
-	return c, plan, err
+	return e.command, plan, err
 }
 
 func (p *resetRequestPhase) checkCurrent(ctx context.Context, w kernel.Work, c identity.Command) error {
-	if p.execution == nil || c != p.original {
+	if p.execution == nil || c != p.execution.command {
 		return password.ErrPasswordWork
 	}
 	e := p.execution
@@ -286,14 +352,14 @@ func (p *resetRequestPhase) ApplyFeature(ctx context.Context, w kernel.Work, c i
 			return identity.FeatureReceipt{}, err
 		}
 	}
-	return identity.FeatureReceipt{Operation: resetRequestOperation()}, nil
+	return identity.FeatureReceipt{Operation: p.operation()}, nil
 }
 func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
 	// Apply retained the primary account/identifier/credential/directory share
 	// locks and factor update lock through this same transaction. The Apply-only
 	// command guard must not be borrowed at commit; recheck expiring admission
 	// against primary time without releasing or renewing any authority fence.
-	if p.execution == nil || c != p.original {
+	if p.execution == nil || c != p.execution.command {
 		return password.ErrPasswordWork
 	}
 	b, f, _, err := w.FeatureScope(p)
