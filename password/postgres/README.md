@@ -9,6 +9,16 @@ chain uses the configured static order. Disabled configurations reject a
 nonempty chain and retain their existing preparation identity. Keep the old
 configuration available for commands admitted before enabling the option.
 
+## Administrative anonymization proof storage
+
+For native anonymization, append `UserAnonymizeConsumptionMigrationSource` to
+the complete selected password history. Allocate distinct ascending versions
+for installation, validation and cutover; the migration connection requires
+PostgreSQL TEMP privilege for the empty constraint comparison. Existing signed
+proofs and one-use records are unchanged. The old guard denies anonymization
+until cutover. Apply all three steps before enabling any anonymization writer;
+this source does not consume proofs or authorize a mutation.
+
 ## Passkey self-deletion prerequisites
 
 Select an exact `identity.passkey.delete` target/audience in the existing

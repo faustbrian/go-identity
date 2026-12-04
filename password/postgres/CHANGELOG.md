@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a forward-only migration that admits only the new anonymization purpose
+  to the existing one-use password proof tuple after staged validation.
 - Add selected cookie password verification for one exact administrative
   anonymization intent. The original signed proof binds the distinct target
   and current authority versions. Generic verification cannot issue it, and
