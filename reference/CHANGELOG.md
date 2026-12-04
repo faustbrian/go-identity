@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into silent managed public `openid` sign-in with current session and
+  original bounded consent. No silent renewal or preexisting expiry backfill.
+
 - Compose the optional managed public `openid` issuer with secretless
   S256, refresh and bearer-only UserInfo over HTTPS. Keep existing Basic
   OAuth registrations and leave confidential OIDC profiles unchanged.

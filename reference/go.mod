@@ -31,7 +31,7 @@ require (
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261204121710-c70be0396b39
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261130100206-37ef49012e02
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261204114509-5b9f8790f30b
-	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261204215120-90574c34d54c
+	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261204220419-6fdf3e76aa97
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261204134830-0d26a52797cf
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261130100206-37ef49012e02

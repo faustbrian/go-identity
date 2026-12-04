@@ -58,6 +58,35 @@ func TestOAuthConfidentialOIDCLogoutAppendsNativeHistory(t *testing.T) {
 	}
 }
 
+func TestOAuthPublicOIDCSilentAppendsExactNativeHistory(t *testing.T) {
+	const owner ModuleID = "oauth-server/postgres"
+	selected := &oauthConfidentialOIDCState{schema: "oauth_store", public: true}
+	baseline, err := oauthConfidentialOIDCSelectedMigrationHistory(t.Context(), selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected.silent = true
+	silent, err := oauthConfidentialOIDCSelectedMigrationHistory(t.Context(), selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := (oauthpg.ConsentExpiryMigrationSource{Base: fixedMigrationSource(baseline.history), Schema: selected.schema, Version: 8}).Load(t.Context())
+	if err != nil || !slices.Equal(silent.history, want) ||
+		silent.namespace != baseline.namespace || len(silent.guards) != len(baseline.guards)+1 ||
+		!reflect.DeepEqual(silent.guards[:len(baseline.guards)], baseline.guards) {
+		t.Fatal("silent mode did not append the exact native expiry suffix", err)
+	}
+	rows := oidcLogoutMigrationRecords(t, baseline.history)
+	plan, err := migrations.PlanUp(silent.history, rows)
+	if err != nil || len(plan.Steps()) != 1 || silent.project(rows)[owner].Compatibility != MigrationRequired {
+		t.Fatal("existing public issuer did not require exactly its forward silent migration", err)
+	}
+	rows = oidcLogoutMigrationRecords(t, silent.history)
+	if status := silent.project(rows)[owner]; status.RequiredVersion != 8 || status.Compatibility != MigrationCompatible {
+		t.Fatal("installed expiry migration did not make the selected issuer ready", status)
+	}
+}
+
 func TestOAuthConfidentialOIDCLogoutReusesSharedSessionHistory(t *testing.T) {
 	const schema = "session_store"
 	native, err := (sessionpg.SSOOIDCLogoutMigrationSource{Schema: schema, Version: 1, ValidationVersion: 2, PreviousConstraint: "session_revocations_purpose_check"}).Load(t.Context())

@@ -33,6 +33,24 @@ func (OAuthPublicOIDCConfiguration) MarshalText() ([]byte, error) {
 // revocation and OIDC read routes for the public-aware issuer.
 type HTTPOAuthPublicOIDCConfiguration HTTPOAuthConfidentialOIDCConfiguration
 
+// OAuthPublicOIDCSilentConfiguration selects reuse of the original explicit
+// approval for a bounded lifetime. It never renews approval on silent sign-in.
+type OAuthPublicOIDCSilentConfiguration struct {
+	ConsentReuseTTL time.Duration
+}
+
+// ComposeStoresWithOAuthPublicOIDCSilent selects prompt=none for the optional
+// managed public openid issuer. Install the selected forward consent-expiry
+// history before enabling any accepting writer. Existing approvals without an
+// original expiry are not reusable. HTTPS selection remains independent.
+func ComposeStoresWithOAuthPublicOIDCSilent(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCSilentConfiguration) (StoreSet, error) {
+	ttl := selection.ConsentReuseTTL
+	if c.OAuthPublicOIDC == nil || ttl < time.Second || ttl > 24*time.Hour || ttl%time.Microsecond != 0 {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_consent_reuse"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPublicSilent: ttl})
+}
+
 func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration) bool {
 	m := p.ManagedClients
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||

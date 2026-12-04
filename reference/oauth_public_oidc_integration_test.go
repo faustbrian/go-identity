@@ -5,7 +5,9 @@ package reference_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	rp "github.com/coreos/go-oidc/v3/oidc"
@@ -33,7 +35,32 @@ func configureReferencePublicOIDC(t *testing.T, c *reference.StoreConfiguration,
 func proveReferencePublicOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
 	t.Helper()
 	proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, wireCSRF,
-		referenceConfidentialOIDCTrial{Redirect: referenceOIDCRedirect, InitializeSigning: true, Public: true})
+		referenceConfidentialOIDCTrial{Redirect: referenceOIDCRedirect, InitializeSigning: true, Public: true, BeforeAuthorization: func(clientID string) {
+			challenge, err := oauth.S256Challenge(strings.Repeat("v", 43))
+			if err != nil {
+				t.Fatal(err)
+			}
+			query := url.Values{
+				"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {referenceOIDCRedirect},
+				"resource": {c.OAuthPublicOIDC.Protocol.Resource}, "scope": {"openid"}, "state": {"public-no-silent-selection"},
+				"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {"none"},
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/oauth2/authorize?"+query.Encode(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			noRedirect := *client
+			noRedirect.Jar = nil
+			noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			response, err := noRedirect.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest || response.Header.Get("Location") != "" {
+				t.Fatal("consent-only public issuer accepted an unselected silent authorization", response.StatusCode)
+			}
+		}})
 }
 
 func assertReferencePublicOIDCMetadata(t *testing.T, provider *rp.Provider, origin string) {

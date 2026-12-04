@@ -179,6 +179,7 @@ type referenceConfidentialOIDCTrial struct {
 	SetDisplayName      func(string)
 	KeepLiveGrant       func(referenceConsentDeleteGrant)
 	ExistingClient      *referenceConsentDeleteGrant
+	BeforeAuthorization func(clientID string)
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -303,6 +304,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		clientID, clientVersion = created.Client.ID, created.Client.Version
 	} else {
 		clientID, secret, clientVersion = trial.ExistingClient.ClientID, trial.ExistingClient.ClientSecret, trial.ExistingClient.ClientVersion
+	}
+	if trial.BeforeAuthorization != nil {
+		trial.BeforeAuthorization(clientID)
 	}
 	rpCtx := rp.ClientContext(ctx, &browser)
 	provider, err := rp.NewProvider(rpCtx, origin)

@@ -344,6 +344,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
+	oauthPublicOIDCSilent              bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -753,7 +754,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	issuerOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCSilent
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate}
@@ -1092,7 +1094,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthSessionAccess {
 		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
 	}
-	if extensions.oauthPublicOIDC {
+	if publicOIDCSelected {
 		configureReferencePublicOIDC(t, &c, origin)
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
@@ -2073,7 +2075,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var stores reference.StoreSet
 	var err error
-	if extensions.oauthConfidentialOIDCLogout {
+	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
+	if extensions.oauthPublicOIDCSilent {
+		stores, err = reference.ComposeStoresWithOAuthPublicOIDCSilent(c, deps, publicSilent)
+	} else if extensions.oauthConfidentialOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
@@ -2362,7 +2367,11 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if extensions.oauthConfidentialOIDCPairwise {
+		if extensions.oauthPublicOIDCSilent {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthPublicOIDCSilent(c, d, publicSilent)
+			}
+		} else if extensions.oauthConfidentialOIDCPairwise {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
@@ -4212,6 +4221,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthPublicOIDCSilent {
+				proveReferencePublicOIDCSilentHTTPS(t, ctx, c, features, f.pool, client, origin, cookies, csrf)
+				return
+			}
 			if extensions.oauthPublicOIDC {
 				proveReferencePublicOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 				return

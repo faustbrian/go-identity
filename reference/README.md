@@ -1696,6 +1696,20 @@ method. A fresh OIDC access bearer retrieves only its subject, which must
 match the independently verified ID token.
 See the [real PostgreSQL and HTTPS journey](oauth_public_oidc_integration_test.go).
 
+Opt into silent sign-in with `ComposeStoresWithOAuthPublicOIDCSilent` and an
+explicit `ConsentReuseTTL` between one second and 24 hours. Before selecting
+it, pause writers, apply the native consent-expiry history through the normal
+Reference plan, and activate only writers with the same selected expiry
+policy. Existing NULL expiries are not backfilled. Rollback to a writer
+that does not record expiry is not supported.
+
+With HTTPS selected, `prompt=none` on an `openid` authorization request can
+return a fresh code from the original current approval and session. Without
+them, it redirects with the native `login_required` or `consent_required`
+condition. No session or approval is created or renewed by silent sign-in.
+Explicit consent uses the original routes, and the ordinary public
+configuration does not accept a silent request.
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

@@ -13,6 +13,7 @@ const oauthConfidentialOIDCMigrationVersion = 6
 const oauthConfidentialOIDCLogoutMigrationVersion = 7
 const oauthConfidentialOIDCPairwiseMigrationVersion = 7
 const oauthPublicOIDCMigrationVersion = 7
+const oauthPublicOIDCSilentMigrationVersion = 8
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -53,6 +54,17 @@ func oauthConfidentialOIDCSelectedMigrationHistory(ctx context.Context, selected
 		history.owners[oauthPublicOIDCMigrationVersion] = "oauth-server/postgres"
 		history.guards = append(history.guards, migrationGuard{version: oauthPublicOIDCMigrationVersion, schema: selected.schema,
 			constraints: []string{"managed_clients.managed_client_secret_class"}})
+		if selected.silent {
+			steps, err = (oauthpg.ConsentExpiryMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthPublicOIDCSilentMigrationVersion}).Load(ctx)
+			if err != nil {
+				return migrationHistory{}, err
+			}
+			history.history = steps
+			history.owners[oauthPublicOIDCSilentMigrationVersion] = "oauth-server/postgres"
+			history.guards = append(history.guards, migrationGuard{version: oauthPublicOIDCSilentMigrationVersion, schema: selected.schema,
+				columns:     []string{"consents.expires_at", "artifacts.silent_code"},
+				constraints: []string{"consents.consent_expiry_bounded", "artifacts.artifacts_silent_code"}})
+		}
 		return history, nil
 	}
 	if selected.logout == nil {
@@ -152,6 +164,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	version := uint64(oauthConfidentialOIDCMigrationVersion)
 	if selected.public {
 		version = oauthPublicOIDCMigrationVersion
+		if selected.silent {
+			version = oauthPublicOIDCSilentMigrationVersion
+		}
 	}
 	if selected.logout != nil {
 		modules = append(modules, "identity/session/postgres")

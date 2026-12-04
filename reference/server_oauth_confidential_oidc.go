@@ -39,6 +39,9 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	if n.public {
 		browserFeature = oauthhttp.NewFeatureWithPublicHumanAuthorization
 	}
+	if n.silent {
+		browserFeature = oauthhttp.NewFeatureWithPublicSilentAuthorization
+	}
 	browser, err := browserFeature(context.Background(), oauthhttp.FeatureConfig{
 		Service: n.core, Token: true, Revoke: true, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
 	}, oauthhttp.HumanAuthorizationConfig{SessionCookie: n.cookie})

@@ -84,6 +84,7 @@ type oauthConfidentialOIDCState struct {
 	consentDelete bool
 	consentUpdate bool
 	public        bool
+	silent        bool
 	publicRate    *identityhttp.SafeRateLimiter
 }
 
@@ -290,7 +291,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: !public, PublicClients: public, RPInitiatedLogout: logout != nil,
-		ConsentNarrowing: profiles.oidcConsentUpdate,
+		ConsentNarrowing: profiles.oidcConsentUpdate, ConsentReuseTTL: profiles.oidcPublicSilent,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if public {
@@ -343,7 +344,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
-		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise, claims: claims, public: public}
+		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
+		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
 	}
