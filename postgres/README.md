@@ -23,6 +23,14 @@ order; it does not authorize or modify them. The mutation owner must
 independently recheck current authority and target versions when it later
 consumes the original proof.
 
+After both fence migrations, `UserAnonymizeCascadeMigrationSource` adds empty
+tables for the pending generation and its immutable consumer contracts. It
+does not backfill users or change their state. Build the command's
+`ConsumerManifestSHA256` with `UserAnonymizeConsumerManifestDigest` and the
+configured version and fingerprint for every `identity.UserAnonymizeConsumers`
+entry. The digest identifies the required snapshot; it does not report
+consumer health, authorizations, or completed cleanup.
+
 ## Protected audit export command
 
 `AuditExportRegistration` selects the exact Audit participant for one owned

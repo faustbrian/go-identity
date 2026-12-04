@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in pending anonymization cascade storage and a deterministic digest
+  for the exact configured consumer snapshot. No writer or cleanup is enabled.
 - Bind administrative password proof issuance to the exact anonymization
   intent and fence both users in the verification Work. A stale privacy,
   hold, user or authority version prevents issuance.
