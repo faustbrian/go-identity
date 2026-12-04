@@ -101,7 +101,25 @@ func (AuditRetentionPolicyUpdateRequest) MarshalJSON() ([]byte, error) {
 // Update accepts one new revision, or recovers the original committed receipt
 // for the same key and intent. Admission never recreates a prior command from
 // the current active policy. An uncertain commit does not imply activation.
-func (s *AuditRetentionPolicyAdministrator) Update(ctx context.Context, req AuditRetentionPolicyUpdateRequest) (out identity.CommandResult, err error) {
+func (s *AuditRetentionPolicyAdministrator) Update(ctx context.Context, req AuditRetentionPolicyUpdateRequest) (identity.CommandResult, error) {
+	return s.update(ctx, req, nil)
+}
+
+// UpdateWithAdmission invokes a trusted transport's admission callback once for
+// the original verified actor after fresh password/TOTP, CSRF and deployment
+// policy checks, before constructing the coordinator or resolving request keys.
+// The synchronous callback must honor the original bounded context; it cannot
+// renew the authentication window or grant write authority. Nil is invalid,
+// denial is propagated unchanged, and panic is contained as ErrUnavailable.
+// Admission is not retained and runs again on a separately authenticated retry.
+func (s *AuditRetentionPolicyAdministrator) UpdateWithAdmission(ctx context.Context, req AuditRetentionPolicyUpdateRequest, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	if admit == nil {
+		return identity.CommandResult{}, session.ErrInvalidInput
+	}
+	return s.update(ctx, req, admit)
+}
+
+func (s *AuditRetentionPolicyAdministrator) update(ctx context.Context, req AuditRetentionPolicyUpdateRequest, admit func(context.Context, identity.UserID) error) (out identity.CommandResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = identity.CommandResult{}, session.ErrUnavailable
@@ -118,6 +136,14 @@ func (s *AuditRetentionPolicyAdministrator) Update(ctx context.Context, req Audi
 		return out, err
 	}
 	defer stop()
+	if admit != nil {
+		if err := admit(window, admission.actor.UserID); err != nil {
+			return out, err
+		}
+		if err := admission.eligible(window); err != nil {
+			return out, err
+		}
+	}
 	coordinator, registry, phase, err := s.coordinator(admission)
 	if err != nil {
 		return out, err

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow the selected Audit policy operator to admit the original verified
+  actor before any request-key write, without extending session freshness.
+
 - Accept a timed Audit retention policy revision through a fresh original
   password/TOTP administrator session with CSRF and exact keyed recovery.
   The native Audit guard rechecks current authority through commit.
