@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in audit listing on mapped HTTPS tenants using the original
+  session cookie and shared administrative admission.
+
 - Add the opt-in original-cookie transport for one protected audit record.
 
 - Offer an opt-in keyed Audit retention policy update with the original
