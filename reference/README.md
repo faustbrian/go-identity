@@ -1,5 +1,29 @@
 # Identity reference composition
 
+## Read one audit record as an investigator
+
+Select `StoreConfiguration.AuditInvestigation`. Provision separate read-only
+and append-only Audit PostgreSQL credentials, then supply their pools as
+`ReferenceDependencies.AuditReader` and `AuditWriter`. Use a private local
+custody directory for each server instance, a purpose-specific digest key,
+and a bounded identifier-free alert handler. Keep each custody directory
+across restarts and run the worker on the instance that owns it.
+
+Use `FeatureSet.AuditInvestigation` with the original ordinary cookie
+credential and call `AuditGet` with the tenant and opaque record ID. The
+current policy must allow `identity.audit.get` for the exact `audit_record`
+and `audit_event`. Separate `audit_field` decisions control `actor.id` and
+`subject.id`; field decisions carry `identity.audit.event-type` in the
+resource attributes. A missing, foreign, or hidden record gives no data.
+Only a protected primary append acknowledgement permits disclosure.
+
+After a failure, inspect `WorkerSet.AuditInvestigationRecoveryStatus` and
+call `ReconcileAuditInvestigation` to append the original retained events
+without reopening any read. The readiness signal clears after reconciliation.
+If local retention itself was unconfirmed, an empty spool is not proof of
+recovery; investigate the alert rather than treating that event as delivered.
+This selection does not enable HTTP audit reads, search, list, export, or purge.
+
 ## Accept an online Audit retention policy revision
 
 Select `StoreConfiguration.AuditRetentionPolicyAdministration` on the native

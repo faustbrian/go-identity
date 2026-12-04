@@ -421,6 +421,7 @@ type signupGraphExtensions struct {
 	privacyArchiveInitialExpiry bool
 	auditRetentionPolicyAdmin   bool
 	auditRetentionPolicyHTTP    bool
+	auditGet                    bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1825,6 +1826,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.auditRetentionPolicyHTTP {
 		configureReferenceAuditRetentionPolicyHTTP(t, &c, origin)
+	}
+	var auditGetPolicy *referenceAuditGetPolicy
+	if extensions.auditGet {
+		auditGetPolicy = configureReferenceAuditGet(t, ctx, f, &c, &deps)
 	}
 	var stores reference.StoreSet
 	var err error
@@ -3816,6 +3821,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.auditRetentionPolicyAdmin {
 		proveReferenceAuditRetentionPolicyAdministrator(t, ctx, f, features, workers, c, auditRetentionPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditGet {
+		if seen["identity.audit.get"] {
+			t.Fatal("direct audit investigation must not enable an HTTP route")
+		}
+		proveReferenceAuditGet(t, ctx, f, features, workers, c, auditGetPolicy, server, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval || extensions.impersonationTyped {

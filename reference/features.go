@@ -114,6 +114,7 @@ type featureState struct {
 	userStatusAdministration     *userStatusAdministrationState
 	auditRetentionPolicyAdmin    *sessionpg.AuditRetentionPolicyAdministrator
 	auditPolicyHTTP              *auditRetentionPolicyHTTPState
+	auditInvestigation           *auditInvestigation
 	privacyArchiveHold           *privacyArchiveHoldOwners
 	archiveHoldHistory           bool
 	archiveErasureHistory        bool
@@ -634,6 +635,15 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	if err != nil {
 		return err
 	}
+	auditInvestigation, err := composeAuditInvestigation(c, d, sessionOwner)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			auditInvestigation.close()
+		}
+	}()
 	migrationConfig.singleSessionRevocation = sessionOwner != nil
 	migrationConfig.sessionRotation = sessionOwner != nil && sessionOwner.refresh != nil
 	sessionTransfer, err := composeSessionTransfer(c, d, sessionOwner, s.httpRate)
@@ -1172,6 +1182,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		s.features.verificationSessionLineage = c.PasswordSignup.VerificationSessionLineage
 	}
 	s.features.session = sessionOwner
+	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
 	s.features.socialOAuth = socialOAuthOwner

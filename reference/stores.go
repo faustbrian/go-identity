@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
@@ -32,6 +34,10 @@ type ReferenceDependencies struct {
 	PostgreSQL     *database.Pool
 	EnvelopeKeys   envelope.KeyProvider
 	DeliverySender delivery.Sender
+	// AuditReader and AuditWriter use separately provisioned audit roles and
+	// are required only for selected audit investigation. The caller owns both.
+	AuditReader *pgxpool.Pool
+	AuditWriter *pgxpool.Pool
 }
 
 // StoreConfiguration contains selected adapter configuration exactly once.
@@ -52,6 +58,8 @@ type StoreConfiguration struct {
 	// AuditRetentionPolicyAdministration opts in to the direct Go online
 	// policy updater. It does not initialize policy, mount HTTP or prune.
 	AuditRetentionPolicyAdministration *AuditRetentionPolicyAdministrationConfiguration
+	// AuditInvestigation selects direct, protected point reads. It mounts no HTTP.
+	AuditInvestigation *AuditInvestigationConfiguration
 	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
 	// operator's canonical HTTPS route with shared administrative admission.
 	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
@@ -718,10 +726,12 @@ func (s StoreSet) Close(ctx context.Context) error {
 	state.closed = true
 	state.cancel()
 	var sessionCache *sessionCacheState
+	var investigation *auditInvestigation
 	if state.features != nil && state.features.session != nil {
 		sessionCache = state.features.session.cache
 	}
 	if state.features != nil {
+		investigation = state.features.auditInvestigation
 		state.features.sessionTransfer.close()
 		state.features.providerDiscovery.close()
 		state.features.httpAPIKey.close()
@@ -826,6 +836,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		// The graph has canceled and joined every cache operation, including
 		// initialization. Closing its idle transport owner cannot outwait ctx.
 		sessionCache.close()
+		investigation.close()
 		return ctx.Err()
 	case <-ctx.Done():
 		return ctx.Err()

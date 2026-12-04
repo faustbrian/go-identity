@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to direct tenant-scoped audit investigation. Govern each projected
+  identifier separately, confirm the protected access record before
+  disclosure, and reconcile retained audit events after a writer outage.
+
 - Prepare the initial local fence for an expired never-held archive after
   exact primary confirmation. Reuse the attempt journal and storage guard;
   initialization alone never deletes an archive.
