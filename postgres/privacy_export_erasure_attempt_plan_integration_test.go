@@ -112,6 +112,9 @@ func verifyPrivacyErasureAttemptPlans(t *testing.T, ctx context.Context, conn *p
 				return strings.Repeat("A", 22-len(text)) + text
 			}
 			operation, export, object := objectID(target.number), exportID(target.number), objectID(target.number)
+			user := func(number int) string { return fmt.Sprintf("user-%d", number) }
+			probeInitialExpiryConfirmation(t, ctx, conn, uniqueAttemptIndexes, target.tenant,
+				exportID(target.insertNumber), user(target.insertNumber), objectID(target.insertNumber), export, user(target.number), operation)
 			var manifest, manifestRecord, wrongSealShape any
 			wrongSealShape = manifestDigest
 			if target.sealed {
@@ -359,4 +362,75 @@ func verifyPrivacyErasureAttemptPlans(t *testing.T, ctx context.Context, conn *p
 	assertCorpus(9997)
 	restore()
 	assertCorpus(0)
+}
+
+func probeInitialExpiryConfirmation(t *testing.T, ctx context.Context, conn *pgx.Conn, attemptIndexes []string, tenant, availableExport, availableUser, availableOperation, attemptedExport, attemptedUser, attemptedOperation string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal("begin bounded initial expiry plan witness", err)
+	}
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+		defer done()
+		if err := tx.Rollback(cleanup); err != nil {
+			t.Error("rollback initial expiry plan witness", err)
+		}
+	}()
+	var now time.Time
+	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal("read isolated primary time", err)
+	}
+	// This rollback-only corpus exercises the actual parameterized SQL with
+	// shape-valid publication metadata. It is not authenticated archive proof.
+	for _, row := range [][3]string{{availableExport, availableUser, availableOperation}, {attemptedExport, attemptedUser, attemptedOperation}} {
+		const shape = `UPDATE identity.privacy_export_objects SET status='erasure-pending',created_at=$5,published_at=$5,sealed_at=$5,
+ manifest_record='{}',manifest_digest=object_ref_digest,ciphertext_digest=object_ref_digest,ciphertext_bytes=1024,
+ erasure_operation_id=$4,erasure_generation=1,erasure_reason='lifetime-expired',
+ erasure_requested_at=$6,erasure_deadline=$7,erasure_legal_hold_version=1
+ WHERE export_id=$1 AND worker_generation=1 AND tenant_id=$2 AND user_id=$3 AND status='staging'`
+		tag, err := tx.Exec(ctx, shape, row[0], tenant, row[1], row[2], now.Add(-time.Hour), now.Add(-time.Minute), now.Add(time.Hour))
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("shape exact plan object", tag.RowsAffected(), err)
+		}
+	}
+	expiry := now.Add(-15 * time.Minute)
+	for _, point := range []struct {
+		name string
+		args []any
+		want bool
+	}{
+		{"pending", []any{availableExport, "1", tenant, availableUser, expiry}, true},
+		{"has-attempt", []any{attemptedExport, "1", tenant, attemptedUser, expiry}, false},
+		{"unexpired", []any{availableExport, "1", tenant, availableUser, now.Add(time.Minute)}, false},
+		{"missing", []any{strings.Repeat("Z", 22), "1", tenant, availableUser, expiry}, false},
+	} {
+		for sample := range 4 {
+			start := time.Now()
+			var have bool
+			if err := tx.QueryRow(ctx, confirmPrivacyExportInitialExpirySQL, point.args...).Scan(&have); err != nil || have != point.want {
+				t.Fatal("initial expiry statement returned wrong eligibility", point.name, have, err)
+			}
+			if sample != 0 {
+				t.Logf("initial expiry %s sample=%d client elapsed=%s eligible=%t; bindings string,string(numeric),string,string,time.Time", point.name, sample, time.Since(start), have)
+			}
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+confirmPrivacyExportInitialExpirySQL, point.args...)
+		if err != nil {
+			t.Fatal("explain exact initial expiry statement", err)
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		plan := strings.Join(lines, "\n")
+		var indexedAttempt bool
+		for _, index := range attemptIndexes {
+			indexedAttempt = indexedAttempt || strings.Contains(plan, "Index Scan using "+index) || strings.Contains(plan, "Index Only Scan using "+index)
+		}
+		if err != nil || strings.Contains(plan, "Seq Scan") || !strings.Contains(plan, "Index Scan using privacy_export_objects_pkey") ||
+			!indexedAttempt || !strings.Contains(plan, "object_generation =") {
+			t.Fatal("initial expiry lost either existing bounded access path", plan, err)
+		}
+		t.Logf("initial expiry %s engine plan:\n%s", point.name, plan)
+	}
 }

@@ -2497,6 +2497,15 @@ outcome. Leave physical erasure disabled unless the deployment has a storage
 provider sharing the subject hold fence and excluding all writes to the exact
 reservation. The migration itself authorizes no deletion.
 
+After a published manifest actually expires, re-submit its original lease
+and seal to `PublishObject` to schedule cleanup without extending the
+manifest lifetime. For a never-held subject,
+`ConfirmInitialExpiredArchiveErasure` lets a trusted caller check the exact
+pending request against current primary version 1 and prior publication.
+It neither creates a local fence nor arms a deletion. Initialization and
+effect must use the same storage subject lock; never repair missing fences
+for a later released version through this path.
+
 `PrivacyExportDownloadIssuanceOperation` opts into the closed native issuance
 plan. It requires the exact session participant and one protected audit; it
 does not advance the publication generation or emit a lifecycle event. During

@@ -130,12 +130,23 @@ func preparePortableReaderJournal(t *testing.T, ctx context.Context, tx pgx.Tx, 
 // Tests the private provisional SQL phase, not configured public execution,
 // native session/proof consumption, contributor cuts or a runnable export.
 func TestPrivacyAllocationIntegration(t *testing.T) {
+	runPrivacyAllocationIntegration(t, nil)
+}
+
+type privacyAllocationSealedWitness func(*testing.T, context.Context, *database.Pool, *PrivacyExportWorkerStore, PrivacyExportWorkerLease, PrivacyExportWorkerObjectSeal, identity.PrivacyExportSealedManifestRecordV1)
+
+func runPrivacyAllocationIntegration(t *testing.T, afterSeal privacyAllocationSealedWitness) {
+	t.Helper()
 	dsn := os.Getenv("IDENTITY_POSTGRES_TEST_DSN")
 	config, err := pgx.ParseConfig(dsn)
 	if dsn == "" || err != nil || config.Host != "127.0.0.1" || config.Database != "identity_test" {
 		t.Fatal("explicit disposable loopback identity_test required")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	timeout := 30 * time.Second
+	if afterSeal != nil {
+		timeout = 17 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	admin, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
@@ -345,6 +356,9 @@ func TestPrivacyAllocationIntegration(t *testing.T) {
 		})
 		seedPrivacyOAuthPortableAccountFixture(t, ctx, pool, canonical)
 		c := request()
+		if afterSeal != nil {
+			c.ArtifactTTL = 15 * time.Minute
+		}
 		journalProbe := &privacyWorkerJournalProbe{}
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
@@ -492,6 +506,10 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 		}
 		manifest := provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
 		sealed, sealedManifest := provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
+		if afterSeal != nil {
+			afterSeal(t, ctx, pool, store, lease, sealed, sealedManifest)
+			return
+		}
 		assertDenied := func(selected PrivacyExportWorkerLease, owner string, remaining uint64) {
 			t.Helper()
 			var content bytes.Buffer
@@ -538,6 +556,12 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			t.Fatal("restore fixture identity fence before publication", err)
 		}
 		provePrivacyObjectPublication(t, ctx, pool, store, lease, sealed, sealedManifest)
+	}
+	if afterSeal != nil {
+		t.Run("original published archive expires", func(t *testing.T) {
+			runScopedStagedExport(t, nil)
+		})
+		return
 	}
 	t.Run("actual staged identity and identifier rows preserve scoped original values", func(t *testing.T) {
 		runScopedStagedExport(t, nil)

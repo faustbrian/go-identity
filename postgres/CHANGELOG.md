@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Confirm eligibility to initialize a never-held archive's local fence only
+  for its original, expired publication with pending cleanup and no attempt.
+  The primary check alone does not grant deletion authority.
+
 - Confirm an archive hold release from its exact committed primary receipt
   and current unheld version. A superseded release cannot authorize the
   storage side to reopen its fence.

@@ -12,10 +12,13 @@ import (
 )
 
 type scheduledExportErasure struct {
-	request  identity.ExportErasureRequest
-	result   identity.ExportErasureResult
-	objectID PrivacyExportWorkerObjectID
-	owner    privacyPublicationIdentity
+	request        identity.ExportErasureRequest
+	result         identity.ExportErasureResult
+	objectID       PrivacyExportWorkerObjectID
+	owner          privacyPublicationIdentity
+	jobStatus      identity.PrivacyExportStatus
+	jobGeneration  uint64
+	manifestExpiry time.Time
 }
 
 // ReadScheduledExportErasure returns the exact retained request and status of
@@ -159,6 +162,7 @@ func (s *PrivacyExportWorkerStore) readScheduledExportErasure(ctx context.Contex
 		return zero, identity.ForbiddenError{}
 	}
 	observed.owner = owner
+	observed.jobStatus, observed.jobGeneration = job.status, currentGeneration
 	return observed, nil
 }
 
@@ -190,6 +194,7 @@ func decodeScheduledExportErasureObject(row pgx.Row, key PrivacyExportWorkerJobK
 	}
 	custody := identity.ExportErasureStagingReservation
 	var retainedManifest [32]byte
+	var manifestExpiry time.Time
 	if sealedAt != nil {
 		if requestedAt.Before(*sealedAt) {
 			return zero, identity.UnavailableError{}
@@ -199,6 +204,7 @@ func decodeScheduledExportErasureObject(row pgx.Row, key PrivacyExportWorkerJobK
 			return zero, err
 		}
 		custody, retainedManifest = identity.ExportErasureSealedArchive, verified.Digest
+		manifestExpiry = time.UnixMicro(verified.ExpiresAtMicroseconds).UTC()
 	} else if manifestWire != nil || manifestDigest != nil || ciphertextBytes != nil || ciphertextDigest != nil {
 		return zero, identity.UnavailableError{}
 	}
@@ -212,7 +218,7 @@ func decodeScheduledExportErasureObject(row pgx.Row, key PrivacyExportWorkerJobK
 		return zero, identity.UnavailableError{}
 	}
 	result := identity.ExportErasureResult{OperationID: request.OperationID, Generation: request.Generation, State: outcome}
-	return scheduledExportErasure{request: request, result: result, objectID: PrivacyExportWorkerObjectID(objectID)}, nil
+	return scheduledExportErasure{request: request, result: result, objectID: PrivacyExportWorkerObjectID(objectID), manifestExpiry: manifestExpiry}, nil
 }
 
 func exportErasureObjectState(state string) (identity.ExportErasureState, bool) {
