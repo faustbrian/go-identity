@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an opt-in keyed Audit retention policy update with the original
+  HTTPS session cookie and stored CSRF. Charge the shared administrative
+  quota after native authorization and return only committed receipt data.
+
 - Offer an opt-in repeatable HTTPS cancellation POST using the original cookie
   and stored CSRF. Acknowledged download denial reports retained cleanup, not
   a successful deletion.
