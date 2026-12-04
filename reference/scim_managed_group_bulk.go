@@ -12,6 +12,7 @@ import (
 
 const managedSCIMGroupBulkField = "reference_http_managed_scim_group_bulk"
 const managedSCIMGroupAndUserDeleteBulkField = "reference_http_managed_scim_group_and_user_delete_bulk"
+const managedSCIMBulkField = "reference_http_managed_scim_bulk"
 
 // HTTPManagedSCIMGroupBulkConfiguration opts into Group-only SCIM Bulk. It
 // borrows the configured managed provisioning owner and protocol rate budget,
@@ -29,14 +30,40 @@ type HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration struct {
 	Policy scimpg.ManagedGroupBulkPolicy
 }
 
-func selectedManagedSCIMBulk(c StoreConfiguration) (*scimpg.ManagedGroupBulkPolicy, string) {
-	if selected := c.HTTPManagedSCIMGroupAndUserDeleteBulk; selected != nil {
-		return &selected.Policy, managedSCIMGroupAndUserDeleteBulkField
+// HTTPManagedSCIMBulkConfiguration selects the managed Bulk route with the
+// same policy for native execution and its published wire contract. User POST
+// creates no membership; only selecting User DELETE adds successor history.
+type HTTPManagedSCIMBulkConfiguration struct {
+	Policy scimpg.ManagedBulkPolicy
+}
+
+type managedSCIMBulkSelection struct {
+	policy scimpg.ManagedBulkPolicy
+	field  string
+}
+
+func selectedManagedSCIMBulk(c StoreConfiguration) (*managedSCIMBulkSelection, error) {
+	var option *managedSCIMBulkSelection
+	var routes int
+	if c.SCIMBulk != nil {
+		routes++
 	}
 	if selected := c.HTTPManagedSCIMGroupBulk; selected != nil {
-		return &selected.Policy, managedSCIMGroupBulkField
+		option = &managedSCIMBulkSelection{policy: scimpg.ManagedBulkPolicy{Group: selected.Policy}, field: managedSCIMGroupBulkField}
+		routes++
 	}
-	return nil, ""
+	if selected := c.HTTPManagedSCIMGroupAndUserDeleteBulk; selected != nil {
+		option = &managedSCIMBulkSelection{policy: scimpg.ManagedBulkPolicy{Group: selected.Policy, UserDelete: true}, field: managedSCIMGroupAndUserDeleteBulkField}
+		routes++
+	}
+	if selected := c.HTTPManagedSCIMBulk; selected != nil {
+		option = &managedSCIMBulkSelection{policy: selected.Policy, field: managedSCIMBulkField}
+		routes++
+	}
+	if routes > 1 {
+		return option, identity.InvalidInputError{Field: option.field}
+	}
+	return option, nil
 }
 
 type referenceManagedGroupBulkExecutor struct {
@@ -65,27 +92,50 @@ func (s referenceManagedGroupAndUserDeleteBulkExecutor) ExecuteManagedGroupAndUs
 	return s.native.ExecuteManagedGroupAndUserDeleteBulkProtocol(bounded, tenant, request, s.policy, admit)
 }
 
-func (s *Server) managedSCIMBulkFeature(selected *managedSCIMUsersState, policy scimpg.ManagedGroupBulkPolicy, network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
-	field := managedSCIMGroupBulkField
-	if selected.bulkUserDelete {
-		field = managedSCIMGroupAndUserDeleteBulkField
+type referenceManagedBulkExecutor struct {
+	state  *storeState
+	native *scimpg.ManagedConnectionService
+	policy scimpg.ManagedBulkPolicy
+}
+
+func (s referenceManagedBulkExecutor) ExecuteManagedBulkProtocol(ctx context.Context, tenant identity.TenantID, request scim.BulkRequest, admit scim.ProtocolAdmission) ([]byte, error) {
+	bounded, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, scim.NewError(503, "")
 	}
+	defer done()
+	return s.native.ExecuteManagedBulkProtocol(bounded, tenant, request, s.policy, admit)
+}
+
+func (s *Server) managedSCIMBulkFeature(selected *managedSCIMUsersState, network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
+	mode := selected.bulk
+	policy := mode.policy.Group
+	field := mode.field
 	if policy.Request.MaxPayloadBytes > selected.limits.BodyBytes || policy.Response.ErrorDetailBytes > selected.limits.ErrorDetailBytes {
 		return identityhttp.Feature{}, identity.InvalidInputError{Field: field}
 	}
 	owner := referenceManagedGroupBulkExecutor{state: s.state, native: selected.native, policy: policy}
 	var feature identityhttp.Feature
 	var err error
-	if selected.bulkUserDelete {
+	switch field {
+	case managedSCIMBulkField:
+		feature, err = scimhttp.NewManagedBulkFeature(scimhttp.ManagedBulkConfig{
+			Network: network, Executor: referenceManagedBulkExecutor{state: s.state, native: selected.native, policy: mode.policy},
+			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
+			UserCreate: mode.policy.UserCreate, UserDelete: mode.policy.UserDelete,
+		})
+	case managedSCIMGroupAndUserDeleteBulkField:
 		feature, err = scimhttp.NewManagedGroupAndUserDeleteBulkFeature(scimhttp.ManagedGroupAndUserDeleteBulkConfig{
 			Network: network, Executor: referenceManagedGroupAndUserDeleteBulkExecutor(owner),
 			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
 		})
-	} else {
+	case managedSCIMGroupBulkField:
 		feature, err = scimhttp.NewManagedGroupBulkFeature(scimhttp.ManagedGroupBulkConfig{
 			Network: network, Executor: owner,
 			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
 		})
+	default:
+		return identityhttp.Feature{}, identity.InvalidInputError{Field: field}
 	}
 	if err != nil {
 		return identityhttp.Feature{}, identity.InvalidInputError{Field: field}

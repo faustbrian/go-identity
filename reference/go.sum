@@ -183,6 +183,8 @@ github.com/faustbrian/go-identity/http/scim v0.0.0-20261204152527-59e2e1211a58 h
 github.com/faustbrian/go-identity/http/scim v0.0.0-20261204152527-59e2e1211a58/go.mod h1:xqi6/WfrW3Zrprgs+z1hwKVWHhrEfPdCelstNKBzlbg=
 github.com/faustbrian/go-identity/http/scim v0.0.0-20261204155051-93f23bd815a9 h1:PBbdqjaoUY7sjCgGQegih15yCm1wVPzt100Ddj717ww=
 github.com/faustbrian/go-identity/http/scim v0.0.0-20261204155051-93f23bd815a9/go.mod h1:xqi6/WfrW3Zrprgs+z1hwKVWHhrEfPdCelstNKBzlbg=
+github.com/faustbrian/go-identity/http/scim v0.0.0-20261204161049-a49d8dbcf246 h1:7H/4SL0uvylrRMrvfQ9dkL2AiOQ7CcpthN4Toe4L0qQ=
+github.com/faustbrian/go-identity/http/scim v0.0.0-20261204161049-a49d8dbcf246/go.mod h1:xqi6/WfrW3Zrprgs+z1hwKVWHhrEfPdCelstNKBzlbg=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204044613-abcd44b94e49 h1:Z6PvB14AGkFMW5b0zDGWGupn4eBbk3cSSopOG9c0Nhs=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204044613-abcd44b94e49/go.mod h1:dAqRybkvGd+9seO66/fuyql9NmgTpS2Vj0KdEAu7Pko=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204052006-dd10f73e1a50 h1:x6UuzqJRV9yJBEvaYDMZJ4yil9e3iVmji0p2GR+WGPU=
@@ -341,6 +343,8 @@ github.com/faustbrian/go-scim/postgres v0.0.0-20261130082849-fc61a5abfced h1:6w5
 github.com/faustbrian/go-scim/postgres v0.0.0-20261130082849-fc61a5abfced/go.mod h1:lIcaq98IRahXYyMZZ6Fz8TBPzvphKd3yRtigAfdPerM=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261204155700-19e3c7891870 h1:PXrKd7AyO4Vdc8/Bj9x1Q17fR1NCkpDxn1/5r1hTQZM=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261204155700-19e3c7891870/go.mod h1:ncQiFNFZUFhtSF9Bo515ZCrvXZE2k7H3tT0vhgWn35M=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261204161055-df7a46d3866f h1:u4uKcJ3LvKwjKnmmbMOeS9LkZ2Hq0SB8ucJhg3m9ckQ=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261204161055-df7a46d3866f/go.mod h1:ncQiFNFZUFhtSF9Bo515ZCrvXZE2k7H3tT0vhgWn35M=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.2 h1:oYeRj9oZGjl2fmsXb1gSXNBwAo3n7ys+hNLQUsdq8i4=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.2/go.mod h1:X8VgGx/HsaHif3pNbS6A35sYg3SzF1+8A1YIZMd6Lnw=
 github.com/faustbrian/go-service v1.1.2 h1:8gKlxhILZzn1gQg5edVzRomlqLLaa07e2nC9dZ2rxIM=

@@ -205,6 +205,10 @@ type StoreConfiguration struct {
 	// acyclic User DELETE through the existing canonical Bulk route. It is
 	// mutually exclusive with the Group-only and preprovisioned Bulk profiles.
 	HTTPManagedSCIMGroupAndUserDeleteBulk *HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration
+	// HTTPManagedSCIMBulk opts into explicit acyclic User operations alongside
+	// Groups. It is an alternative to the existing managed or configured Bulk
+	// selectors, not a second route or source of authority.
+	HTTPManagedSCIMBulk *HTTPManagedSCIMBulkConfiguration
 	// OAuthWorkload selects the configured machine-only native OAuth graph.
 	// Nil preserves existing profiles; HTTP selection remains independent.
 	OAuthWorkload *OAuthWorkloadConfiguration

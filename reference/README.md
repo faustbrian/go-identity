@@ -1919,6 +1919,15 @@ the effective Bulk limits. Other User writes and cycles involving Users stay
 disabled. An exact retry can continue after its own committed withdrawals
 without gaining a new authorization window.
 
+Use `HTTPManagedSCIMBulk` for explicit User method selection. Set
+`Policy.UserCreate` to let a Group forward-reference a User created in the
+same Bulk request. User creation follows the selected managed field mappings
+and does not grant organization membership or verify an identifier. Set
+`Policy.UserDelete` independently to retain the managed withdrawal behavior;
+the Bulk profile installs successor history only for DELETE. This selector
+is also mutually exclusive with the other Bulk selectors. Existing admitted
+Group and managed DELETE requests keep their original retry identities.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

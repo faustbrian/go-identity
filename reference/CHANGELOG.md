@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select acyclic managed User POST through Reference Bulk with independent
+  User DELETE selection. Group forward references use the committed native
+  User allocation; User creation does not grant organization membership.
+
 - Opt in to managed Group and acyclic User DELETE Bulk through Reference.
   Preserve exact-source membership withdrawal, original retry custody and
   selected discovery limits, without replacing the existing Group-only mode.

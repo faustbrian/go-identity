@@ -130,7 +130,7 @@ func ensureSCIMProjectionHistory(ctx context.Context, catalog []migrationHistory
 
 func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
-	if f == nil || f.scimBulk == nil && (f.httpManagedSCIMUsers == nil || f.httpManagedSCIMUsers.groupBulk == nil) {
+	if f == nil || f.scimBulk == nil && (f.httpManagedSCIMUsers == nil || f.httpManagedSCIMUsers.bulk == nil) {
 		return catalog, nil
 	}
 	if len(catalog) == 0 || catalog[0].namespace != "" {
@@ -140,7 +140,7 @@ func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrat
 	if err != nil {
 		return nil, err
 	}
-	if f.httpManagedSCIMUsers != nil && f.httpManagedSCIMUsers.bulkUserDelete {
+	if users := f.httpManagedSCIMUsers; users != nil && users.bulk != nil && users.bulk.policy.UserDelete {
 		catalog, err = appendManagedSCIMBulkUserDeleteHistory(ctx, catalog)
 		if err != nil {
 			return nil, err

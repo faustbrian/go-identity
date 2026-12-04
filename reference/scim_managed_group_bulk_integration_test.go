@@ -35,12 +35,16 @@ func TestReferencePostgresSCIMManagedGroupAndUserDeleteBulkHTTPS(t *testing.T) {
 	})
 }
 
-func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration, withUserDelete bool) {
-	policy := scimpg.ManagedGroupBulkPolicy{
+func referenceManagedGroupBulkPolicy(c *reference.StoreConfiguration) scimpg.ManagedGroupBulkPolicy {
+	return scimpg.ManagedGroupBulkPolicy{
 		MaximumMembers: c.HTTPManagedSCIMGroupsRead.MaximumMembers,
 		Request:        scim.BulkPolicy{MaxOperations: 4, MaxPayloadBytes: 16 << 10, MaxOperationBytes: 4 << 10},
 		Response:       scim.DefaultBulkResponsePolicy(),
 	}
+}
+
+func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration, withUserDelete bool) {
+	policy := referenceManagedGroupBulkPolicy(c)
 	if withUserDelete {
 		c.HTTPManagedSCIMGroupAndUserDeleteBulk = &reference.HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration{Policy: policy}
 	} else {
@@ -90,9 +94,12 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 		}
 	}
 	var policy scim.BulkPolicy
-	if selected := c.HTTPManagedSCIMGroupAndUserDeleteBulk; selected != nil {
-		policy = selected.Policy.Request
-	} else {
+	switch {
+	case c.HTTPManagedSCIMBulk != nil:
+		policy = c.HTTPManagedSCIMBulk.Policy.Group.Request
+	case c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil:
+		policy = c.HTTPManagedSCIMGroupAndUserDeleteBulk.Policy.Request
+	default:
 		policy = c.HTTPManagedSCIMGroupBulk.Policy.Request
 	}
 	if json.Unmarshal(provider, &capabilities) != nil || !capabilities.Bulk.Supported || capabilities.Bulk.MaxOperations != policy.MaxOperations || capabilities.Bulk.MaxPayloadSize != policy.MaxPayloadBytes {
@@ -126,8 +133,11 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	}
 	changed := bytes.Replace(input, []byte(groupName), []byte("Different Group"), 1)
 	call(http.MethodPost, "/scim/v2/Bulk", key, changed, http.StatusConflict)
-	users := []byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],"Operations":[{"method":"POST","path":"/Users","bulkId":"create-user","data":{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"outside-group-profile"}}]}`)
-	call(http.MethodPost, "/scim/v2/Bulk", "reference-user-bulk-unselected", users, http.StatusNotImplemented)
+	userCreateSelected := c.HTTPManagedSCIMBulk != nil && c.HTTPManagedSCIMBulk.Policy.UserCreate
+	if !userCreateSelected {
+		users := []byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],"Operations":[{"method":"POST","path":"/Users","bulkId":"create-user","data":{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"outside-group-profile"}}]}`)
+		call(http.MethodPost, "/scim/v2/Bulk", "reference-user-bulk-unselected", users, http.StatusNotImplemented)
+	}
 	stored, headers := call(http.MethodGet, location.Path, "", nil, http.StatusOK)
 	var resource struct{ DisplayName string }
 	if json.Unmarshal(stored, &resource) != nil || resource.DisplayName != groupName || headers.Get("ETag") != group.Version {
@@ -140,6 +150,9 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	}
 	if c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil {
 		proveReferenceSCIMManagedBulkUserDelete(t, ctx, source, native, connection, call)
+	}
+	if userCreateSelected {
+		proveReferenceSCIMManagedBulkUserCreate(t, ctx, source, connection, call)
 	}
 }
 

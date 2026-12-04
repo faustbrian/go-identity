@@ -199,8 +199,7 @@ type managedSCIMUsersState struct {
 	patchGroup      bool
 	deleteGroup     bool
 	maxGroupMembers int
-	groupBulk       *scimpg.ManagedGroupBulkPolicy
-	bulkUserDelete  bool
+	bulk            *managedSCIMBulkSelection
 }
 
 const (
@@ -209,9 +208,9 @@ const (
 )
 
 func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListConfiguration, string, error) {
-	bulkPolicy, bulkField := selectedManagedSCIMBulk(c)
-	if bulkPolicy != nil && (c.SCIMBulk != nil || c.HTTPManagedSCIMGroupBulk != nil && c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil) {
-		return nil, bulkField, identity.InvalidInputError{Field: bulkField}
+	bulk, err := selectedManagedSCIMBulk(c)
+	if err != nil {
+		return nil, bulk.field, err
 	}
 	if c.HTTPManagedSCIMServiceProviderConfig && c.SCIMBulk != nil {
 		return nil, managedSCIMProviderConfigField, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
@@ -290,10 +289,10 @@ func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListCon
 		}
 		groupCeiling, groupSelected = groups.MaximumMembers, true
 	}
-	if bulkPolicy != nil {
-		maximum := bulkPolicy.MaximumMembers
+	if bulk != nil {
+		maximum := bulk.policy.Group.MaximumMembers
 		if owner == nil || maximum < 0 || maximum > scim.DefaultGroupMembers || groupSelected && maximum != groupCeiling {
-			return nil, bulkField, identity.InvalidInputError{Field: bulkField}
+			return nil, bulk.field, identity.InvalidInputError{Field: bulk.field}
 		}
 	}
 	if c.HTTPManagedSCIMServiceProviderConfig && owner == nil {
@@ -389,10 +388,12 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 	if root := c.HTTPManagedSCIMRootSearch; root != nil {
 		selected.searchRoot, selected.maxGroupMembers = true, root.MaximumMembers
 	}
-	if bulkPolicy, _ := selectedManagedSCIMBulk(c); bulkPolicy != nil {
-		policy := *bulkPolicy
-		selected.groupBulk, selected.maxGroupMembers = &policy, policy.MaximumMembers
-		selected.bulkUserDelete = c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil
+	managedBulk, err := selectedManagedSCIMBulk(c)
+	if err != nil {
+		return nil, err
+	}
+	if managedBulk != nil {
+		selected.bulk, selected.maxGroupMembers = managedBulk, managedBulk.policy.Group.MaximumMembers
 	}
 	if bulk != nil {
 		selected.rate = bulk.rate
@@ -620,8 +621,8 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		}
 		operations = append(operations, feature.Operations()...)
 	}
-	if policy := selected.groupBulk; policy != nil {
-		feature, err := s.managedSCIMBulkFeature(selected, *policy, network)
+	if selected.bulk != nil {
+		feature, err := s.managedSCIMBulkFeature(selected, network)
 		if err != nil {
 			return nil, err
 		}
@@ -636,11 +637,11 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		}
 		var profile scim.ServiceProviderCapabilities
 		var err error
-		if selected.groupBulk != nil {
+		if selected.bulk != nil {
 			// SCIM standard discovery reports Bulk support and limits, not the
 			// selected method matrix. Both routes provide these Group capabilities;
-			// the chosen OpenAPI wire contract separately describes User DELETE.
-			profile, err = scim.NewServiceProviderCapabilitiesWithGroupBulk(selected.groupBulk.Request, selectedOperations...)
+			// OpenAPI separately describes the selected User operations.
+			profile, err = scim.NewServiceProviderCapabilitiesWithGroupBulk(selected.bulk.policy.Group.Request, selectedOperations...)
 		} else {
 			profile, err = scim.NewServiceProviderCapabilities(selectedOperations...)
 		}
