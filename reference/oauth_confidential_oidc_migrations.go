@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -9,6 +10,7 @@ import (
 )
 
 const oauthConfidentialOIDCMigrationVersion = 6
+const oauthConfidentialOIDCLogoutMigrationVersion = 7
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -35,6 +37,49 @@ func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (
 	}}, nil
 }
 
+func oauthConfidentialOIDCSelectedMigrationHistory(ctx context.Context, selected *oauthConfidentialOIDCState) (migrationHistory, error) {
+	history, err := oauthConfidentialOIDCMigrationHistory(ctx, selected.schema)
+	if err != nil || selected.logout == nil {
+		return history, err
+	}
+	steps, err := (oauthpg.EndSessionMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthConfidentialOIDCLogoutMigrationVersion}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	history.history = steps
+	history.owners[oauthConfidentialOIDCLogoutMigrationVersion] = "oauth-server/postgres"
+	history.guards = append(history.guards, migrationGuard{version: oauthConfidentialOIDCLogoutMigrationVersion, schema: selected.schema,
+		tables:  []string{"issued_id_token_hints", "end_session_original"},
+		columns: []string{"issued_id_token_hints.digest", "issued_id_token_hints.grant_id", "issued_id_token_hints.tenant_id", "issued_id_token_hints.client_id", "issued_id_token_hints.command_id", "issued_id_token_hints.projection"}})
+	return history, nil
+}
+
+func oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
+	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == enterpriseOIDCLogoutSessionHistory })
+	if index < 0 {
+		// The shared native expansion preserves installed administrative purposes
+		// and already admits RP logout. The legacy issuer-only suffix would
+		// replace that predicate and cannot follow an installed SSO expansion.
+		var err error
+		catalog, err = appendEnterpriseOIDCLogoutSessionMigrations(ctx, catalog, schema)
+		if err != nil {
+			return nil, err
+		}
+		index = len(catalog) - 1
+	}
+	result := slices.Clone(catalog)
+	history := &result[index]
+	history.guards = slices.Clone(history.guards)
+	guard := slices.IndexFunc(history.guards, func(g migrationGuard) bool {
+		return g.schema == schema && slices.Contains(g.constraints, "session_revocations."+enterpriseOIDCLogoutSessionConstraint)
+	})
+	if guard < 0 {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_session"}
+	}
+	history.guards[guard].constraintValue = "'identity.oauth-server.end-session'"
+	return result, nil
+}
+
 func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
 	if f == nil || f.oauthConfidentialOIDC == nil {
@@ -44,27 +89,58 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 	if err != nil {
 		return nil, err
 	}
-	history, err := oauthConfidentialOIDCMigrationHistory(ctx, f.oauthConfidentialOIDC.schema)
+	history, err := oauthConfidentialOIDCSelectedMigrationHistory(ctx, f.oauthConfidentialOIDC)
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, history), nil
+	catalog = append(catalog, history)
+	if f.oauthConfidentialOIDC.logout != nil {
+		return oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx, catalog, f.oauthConfidentialOIDC.sessionSchema)
+	}
+	return catalog, nil
 }
 
 func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) error {
-	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{"oauth-server/postgres"}})
+	selected := s.state.features.oauthConfidentialOIDC
+	modules := []ModuleID{"oauth-server/postgres"}
+	version := uint64(oauthConfidentialOIDCMigrationVersion)
+	if selected.logout != nil {
+		modules = append(modules, "identity/session/postgres")
+		version = oauthConfidentialOIDCLogoutMigrationVersion
+	}
+	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
 	}
-	if len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != oauthConfidentialOIDCMigrationVersion ||
-		checked.Statuses[0].Compatibility != MigrationCompatible {
+	if len(checked.Statuses) != len(modules) {
 		return identity.UnavailableError{}
 	}
-	history, err := oauthConfidentialOIDCMigrationHistory(ctx, s.state.features.oauthConfidentialOIDC.schema)
+	for _, status := range checked.Statuses {
+		wrongIssuerVersion := status.Module == "oauth-server/postgres" && status.CurrentVersion != version
+		if status.Compatibility != MigrationCompatible || wrongIssuerVersion {
+			return identity.UnavailableError{}
+		}
+	}
+	history, err := oauthConfidentialOIDCSelectedMigrationHistory(ctx, selected)
 	if err != nil {
 		return err
 	}
-	present, err := readinessSchemaPresent(ctx, s.state, []migrationHistory{history})
+	required := []migrationHistory{history}
+	if selected.logout != nil {
+		catalog, err := s.migrationCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		for _, h := range catalog {
+			if h.namespace == enterpriseOIDCLogoutSessionHistory {
+				required = append(required, h)
+			}
+		}
+		if len(required) != 2 {
+			return identity.UnavailableError{}
+		}
+	}
+	present, err := readinessSchemaPresent(ctx, s.state, required)
 	if err != nil {
 		return err
 	}

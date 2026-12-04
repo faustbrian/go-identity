@@ -212,10 +212,11 @@ type featureState struct {
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
-	return s.composeSelectedFeatureStores(c, d, nil)
+	return s.composeSelectedFeatureStores(c, d, referenceWorkflowProfiles{})
 }
 
-func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, resetCaptcha *PasswordResetCaptchaConfiguration) error {
+func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, profiles referenceWorkflowProfiles) error {
+	resetCaptcha := profiles.resetCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -1278,7 +1279,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner)
+	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner, profiles.oidcLogout)
 	if err != nil {
 		return err
 	}

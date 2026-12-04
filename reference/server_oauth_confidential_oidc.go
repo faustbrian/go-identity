@@ -48,11 +48,21 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	if err != nil {
 		return nil, err
 	}
-	read, err := oauthhttp.NewOIDCReadFeature(context.Background(), oauthhttp.OIDCReadFeatureConfig{
+	readConfig := oauthhttp.OIDCReadFeatureConfig{
 		Service: n.provider, ProtocolFeatures: []identityhttp.Feature{browser}, Network: network,
 		SafeRate: safe, Rate: rate, MaximumDuration: n.maximum,
-	})
+	}
+	var read identityhttp.Feature
+	if n.logout != nil {
+		read, err = oauthhttp.NewOIDCReadFeatureWithLogout(context.Background(), readConfig, oauthhttp.OIDCLogoutConfig{
+			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
+			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
+		})
+	} else {
+		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
+	}
 	if err != nil {
+		_ = safe.Close()
 		return nil, err
 	}
 	selected := []identityhttp.Feature{browser, read}

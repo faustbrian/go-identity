@@ -44,7 +44,7 @@ func ComposeStoresWithPasswordResetCaptcha(c StoreConfiguration, d ReferenceDepe
 	if c.PasswordReset == nil {
 		return StoreSet{}, invalidPasswordResetCaptcha()
 	}
-	return composeStores(c, d, nil, nil, 0, &captcha)
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{resetCaptcha: &captcha})
 }
 
 func selectPasswordResetCaptchaRisk(c StoreConfiguration) (StoreConfiguration, error) {

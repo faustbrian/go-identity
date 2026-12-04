@@ -1698,6 +1698,17 @@ native client and grant custody. There is no consent UI, device prerequisite,
 dynamic registration, pairwise subject, or expanded UserInfo claim set.
 See the [PostgreSQL and HTTPS consumer journey](oauth_confidential_oidc_integration_test.go).
 
+To additionally advertise and mount RP-initiated logout, use
+`ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
+standard email/password sign-in enabled. Configure distinct Lax session and
+synchronizer cookies and a continuation key reference in the existing keyring.
+Apply the normal Reference migration plan before initialization; it extends the
+OIDC and shared session histories without changing installed predecessors.
+Register each RP's exact post-logout redirect with the native managed client.
+The RP sends the ID-token hint through the browser; the issuer confirmation
+ends only the original session identified by that hint. See the
+[browser logout consumer journey](oauth_confidential_oidc_logout_integration_test.go).
+
 ## Optional OAuth device authorization
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native

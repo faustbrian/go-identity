@@ -383,6 +383,7 @@ type signupGraphExtensions struct {
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
 	oauthConfidentialOIDC       bool
+	oauthConfidentialOIDCLogout bool
 	enterpriseOIDC              bool
 	enterpriseOIDCRoles         bool
 	enterpriseOIDCJIT           bool
@@ -734,7 +735,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	if extensions.oauthConfidentialOIDC {
+	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
 		oidcManager = &referenceConfidentialOIDCPolicy{}
 		selectedAuthorization = oidcManager
 	}
@@ -1058,8 +1059,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
 		}
 	}
-	if extensions.oauthConfidentialOIDC {
+	var oidcLogout reference.OAuthConfidentialOIDCLogoutConfiguration
+	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
 		configureReferenceConfidentialOIDC(t, &c, origin)
+		if extensions.oauthConfidentialOIDCLogout {
+			oidcLogout = configureReferenceConfidentialOIDCLogout(t, &c)
+		}
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
 	var enterpriseLogoutRequests *atomic.Int32
@@ -2011,7 +2016,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var stores reference.StoreSet
 	var err error
-	if extensions.resetCaptcha != nil {
+	if extensions.oauthConfidentialOIDCLogout {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
+	} else if extensions.resetCaptcha != nil {
 		captcha := extensions.resetCaptcha.configure(t)
 		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
 	} else if proxyPreview != nil && proxyPreview.maintenance {
@@ -2282,7 +2289,7 @@ END $$`); err != nil {
 		}
 		t.Fatal("registration HTTP server", err)
 	}
-	if extensions.oauthDevice || extensions.oauthConfidentialOIDC {
+	if extensions.oauthDevice || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
 		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs)
 	}
 	seen := map[string]bool{}
@@ -2812,6 +2819,9 @@ END $$`); err != nil {
 		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil},
 		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil},
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout},
+		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout},
+		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout},
 	} {
 		if selected.enabled {
 			wantOperations++
@@ -4100,13 +4110,19 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if extensions.oauthConfidentialOIDC {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if !readSession(cookies) {
 				t.Fatal("OIDC authorization requires a genuine current password session")
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCLogout {
+				proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf, func(clientID, idToken string) {
+					proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken, fresh, readSession)
+				})
+				return
+			}
 			proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 		}
 	}
@@ -4270,7 +4286,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, cookies, csrf, fixture.primarySessionID, true)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}
@@ -4297,9 +4313,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 }
 
-func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, recoveryLogin ...bool) {
+func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, recoveryLogin ...bool) {
 	t.Helper()
 	wantSigninCookies := 1
+	if csrfCookie {
+		wantSigninCookies++
+	}
 	if f.config.HTTPSession != nil && f.config.HTTPSession.LastLoginMethod != nil {
 		wantSigninCookies++
 	}

@@ -155,7 +155,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}
-			if history.namespace == adminSessionRevokeHistory {
+			if history.namespace == adminSessionRevokeHistory || history.namespace == enterpriseOIDCLogoutSessionHistory && guard.constraintValue != "" {
 				// These purpose checks are mutually exclusive successors on the
 				// same journal, not a list of objects that must coexist.
 				present, err := guard.exists(ctx, state)

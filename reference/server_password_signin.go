@@ -139,7 +139,17 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	var feature identityhttp.Feature
 	resetCaptcha := config.ResetRequest != nil && s.state.features.resetCaptcha
+	oidcIssuer := s.state.features.oauthConfidentialOIDC
+	withLogout := oidcIssuer != nil && oidcIssuer.logout != nil
+	if withLogout && (localization.signin != nil || localization.signup != nil || resetCaptcha) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_password_profile"}
+	}
 	switch {
+	case withLogout:
+		feature, err = passwordhttp.NewFeatureWithSigninCSRFCookie(config, oidcIssuer.logout.config.CSRFCookie)
+		if err != nil {
+			return nil, err
+		}
 	case localization.signin != nil:
 		feature, err = passwordhttp.NewFeatureWithSigninLocalization(config, *localization.signin)
 		if err != nil {

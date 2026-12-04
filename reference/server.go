@@ -247,6 +247,14 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		return nil, err
 	}
 	contributions = append(contributions, confidentialOIDC...)
+	if n := server.state.features.oauthConfidentialOIDC; n != nil && n.logout != nil {
+		c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), identityhttp.CORSRoutePolicy{
+			Method:      http.MethodPost,
+			Path:        "/oauth2/end-session",
+			Credentials: identityhttp.CORSOIDCLogoutPostNavigation,
+			Origins:     []identityhttp.Origin{identityhttp.Origin(n.issuer.String())},
+		})
+	}
 	apiKeyFeature, err := server.apiKeyFeature(c.HTTP.Network)
 	if err != nil {
 		return nil, err

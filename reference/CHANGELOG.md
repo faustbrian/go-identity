@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in RP-initiated browser logout for the managed confidential
+  OIDC issuer. Install the selected native histories and use the original
+  password-session synchronizer to confirm logout of that session only.
+
 - Opt in to native CAPTCHA-gated email reset initiation and, independently,
   its HTTPS route. Reuse the selected CAPTCHA evidence history and keep the
   original permit, reset delivery and replay in the native transaction.

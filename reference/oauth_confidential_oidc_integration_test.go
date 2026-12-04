@@ -45,7 +45,7 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 	if r.Tenant == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID != "" {
 		ownUser := r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
 		switch r.Action {
-		case "identity.oauth-server.authorize", "identity.oauth-server.continue", "identity.oauth-server.token", "identity.oauth-server.revoke":
+		case "identity.oauth-server.authorize", "identity.oauth-server.continue", "identity.oauth-server.token", "identity.oauth-server.revoke", "identity.oauth-server.end-session":
 			if ownUser {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
@@ -142,7 +142,7 @@ func configureReferenceConfidentialOIDC(t *testing.T, c *reference.StoreConfigur
 		}}
 }
 
-func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, afterTokens ...func(clientID, idToken string)) {
 	t.Helper()
 	admin, err := features.OAuthConfidentialOIDCAdministration()
 	if err != nil {
@@ -214,6 +214,7 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 		Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
 		Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
 		RequestKey: requestKey, Redirects: []string{referenceOIDCRedirect}, Scopes: []string{"openid"},
+		PostLogoutRedirects: c.OAuthConfidentialOIDC.Protocol.ManagedClients.PostLogoutRedirects,
 	})
 	if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine managed Basic OIDC registration did not commit", err)
@@ -304,4 +305,7 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	userInfo(rotated.Access, http.StatusOK)
 	call(formRequest("/oauth2/revoke", url.Values{"token": {rotated.Refresh}, "token_type_hint": {"refresh_token"}}), http.StatusOK)
 	userInfo(rotated.Access, http.StatusUnauthorized)
+	for _, after := range afterTokens {
+		after(clientID, issued.ID)
+	}
 }

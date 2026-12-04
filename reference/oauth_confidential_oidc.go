@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
@@ -63,19 +65,55 @@ type HTTPOAuthConfidentialOIDCConfiguration struct {
 }
 
 type oauthConfidentialOIDCState struct {
-	core       *oauth.Service
-	provider   *oidc.Service
-	signing    *oauth.SigningService
-	issuer     oauth.Issuer
-	tenant     identity.TenantID
-	schema     string
-	cookie     session.CookiePolicy
-	maximum    time.Duration
-	transport  *HTTPOAuthConfidentialOIDCConfiguration
-	rateBudget time.Duration
+	core          *oauth.Service
+	provider      *oidc.Service
+	signing       *oauth.SigningService
+	issuer        oauth.Issuer
+	tenant        identity.TenantID
+	schema        string
+	sessionSchema string
+	cookie        session.CookiePolicy
+	maximum       time.Duration
+	transport     *HTTPOAuthConfidentialOIDCConfiguration
+	rateBudget    time.Duration
+	logout        *oauthConfidentialOIDCLogoutState
 }
 
-func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState) (*oauthConfidentialOIDCState, error) {
+// OAuthConfidentialOIDCLogoutConfiguration selects the original readable Lax
+// synchronizer cookie and local encryption key for browser-only carriage.
+// The continuation does not authenticate a browser or renew native evidence.
+type OAuthConfidentialOIDCLogoutConfiguration struct {
+	CSRFCookie               session.CSRFCookiePolicy
+	ContinuationKeyReference string
+}
+
+func (OAuthConfidentialOIDCLogoutConfiguration) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("reference.OAuthConfidentialOIDCLogoutConfiguration(redacted)"))
+}
+func (OAuthConfidentialOIDCLogoutConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, oauth.ErrInvalidRequest
+}
+func (OAuthConfidentialOIDCLogoutConfiguration) MarshalText() ([]byte, error) {
+	return nil, oauth.ErrInvalidRequest
+}
+
+type oauthConfidentialOIDCLogoutState struct {
+	config   OAuthConfidentialOIDCLogoutConfiguration
+	envelope *envelope.Service
+}
+
+// ComposeStoresWithOAuthConfidentialOIDCLogout opts into managed Basic browser
+// RP logout on the selected HTTPS issuer and ordinary password sign-in graph.
+// Apply the selected native migrations before enabling traffic. The selected
+// continuation key must be retained for at least the two-minute handoff window.
+func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d ReferenceDependencies, selection OAuthConfidentialOIDCLogoutConfiguration) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPPasswordSignin == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
+}
+
+func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, logoutConfig *OAuthConfidentialOIDCLogoutConfiguration) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
 	if p == nil {
 		return nil, nil
@@ -90,8 +128,22 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	selected := c.Session.Native
-	if _, err := selected.Cookie.DeletionAttributes(); err != nil {
+	mainCookie, err := selected.Cookie.DeletionAttributes()
+	if err != nil {
 		return nil, invalid
+	}
+	var logout *oauthConfidentialOIDCLogoutState
+	if logoutConfig != nil {
+		syncCookie, err := logoutConfig.CSRFCookie.DeletionAttributes()
+		if err != nil || mainCookie.Name == syncCookie.Name || mainCookie.SameSite != http.SameSiteLaxMode || syncCookie.SameSite != http.SameSiteLaxMode ||
+			logoutConfig.ContinuationKeyReference == "" || len(logoutConfig.ContinuationKeyReference) > 256 {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout"}
+		}
+		codec, err := envelope.NewService(keys)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout"}
+		}
+		logout = &oauthConfidentialOIDCLogoutState{config: *logoutConfig, envelope: codec}
 	}
 	protocol, err := p.Protocol.Validated()
 	if err != nil || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout) {
@@ -118,7 +170,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
-		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true,
+		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true, RPInitiatedLogout: logout != nil,
 	}, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_store"}
@@ -136,9 +188,13 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	issuer := protocol.Issuer.String()
-	provider, err := oidc.NewService(oidc.Config{Issuer: protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json",
+	providerConfig := oidc.Config{Issuer: protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json",
 		UserInfoEndpoint: issuer + "/oauth2/userinfo", Signing: signing, SubjectKey: p.SubjectKey,
-		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration}, core)
+		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration}
+	if logout != nil {
+		providerConfig.EndSessionEndpoint, providerConfig.SessionCookie = issuer+"/oauth2/end-session", selected.Cookie
+	}
+	provider, err := oidc.NewService(providerConfig, core)
 	if err != nil {
 		return nil, invalid
 	}
@@ -147,7 +203,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
-		tenant: tenant, schema: p.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration}
+		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout}
 	if c.HTTPOAuthConfidentialOIDC != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthConfidentialOIDC.Namespace == "" {
 			return nil, invalid
