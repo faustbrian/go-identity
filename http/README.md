@@ -510,6 +510,12 @@ Only those two canonical rows extend the embedded catalog. Their opt-in
 HTTPS routes consume the original stored synchronizer, share `rate.admin`,
 and observe one native keyed receipt. The catalog does not mount either route.
 
+OIDC browser logout uses `http/oidc_logout_browser_contracts.json` for its two
+additional transport operations. Both canonical GET and form POST arrival
+bind the issuer destination and do not terminate a session. The separate
+confirmation POST requires the original synchronizer under the native session
+owner. These entries do not select a feature or advertise logout by themselves.
+
 The generator accepts an optional fifth `NATIVE_CONTRACTS.json` input for
 new native-owned operation/semantics/type definitions not yet present in the
 preserved planning snapshot. Duplicate operation/type authority is rejected

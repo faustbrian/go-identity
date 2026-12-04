@@ -439,6 +439,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFBoundOrigin, RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
+		// Cross-origin RP logout arrival only selects the trusted HTTPS
+		// destination. The separate issuer-confirmation POST owns mutation.
+		if r.OperationID == "identity.oauth-server.end-session" &&
+			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFBoundOrigin, RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		if r.OperationID == "identity.oauth-server.continue" &&
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true

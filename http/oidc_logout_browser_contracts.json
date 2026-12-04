@@ -1,0 +1,70 @@
+{
+  "operations": [
+    {
+      "id": "identity.oauth-server.end-session-form",
+      "owner": "oauth-server/oidc",
+      "declared_owners": ["oauth-server/oidc"],
+      "request_type": "identity.oauth-server.end-session-form.request.v1",
+      "result_type": "identity.oauth-server.end-session-form.result.v1",
+      "error_types": ["identity.oauth-server.end-session-form.error.v1"],
+      "transport": {"exposure": "protocol", "http_method": "POST", "http_path": "/oauth2/end-session", "openapi_operation_id": "identity.oauth-server.end-session-form"}
+    },
+    {
+      "id": "identity.oauth-server.end-session-continue",
+      "owner": "oauth-server/oidc",
+      "declared_owners": ["oauth-server/oidc", "identity/session"],
+      "request_type": "identity.oauth-server.end-session-continue.request.v1",
+      "result_type": "identity.oauth-server.end-session-continue.result.v1",
+      "error_types": ["identity.oauth-server.end-session-continue.error.v1"],
+      "transport": {"exposure": "protocol", "http_method": "POST", "http_path": "/oauth2/end-session/continue", "openapi_operation_id": "identity.oauth-server.end-session-continue"}
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.oauth-server.end-session-form",
+      "owners": ["oauth-server/oidc"],
+      "access": "issuer browser arrival",
+      "authorization": "exact HTTPS issuer destination; untrusted relying-party form grants no session authority",
+      "csrf_origin": "exact bound origin",
+      "event_semantics": "Carry the four selected RP-Initiated Logout parameters to the same issuer confirmation without emitting a logout event or changing any session.",
+      "exposure": "protocol", "http_method": "POST", "http_path": "/oauth2/end-session", "openapi_operation_id": "identity.oauth-server.end-session-form",
+      "idempotency": "none", "idempotency_transport": "Idempotency-Key forbidden", "rate_policy": "rate.protocol", "risk_class": "protocol"
+    },
+    {
+      "id": "identity.oauth-server.end-session-continue",
+      "owners": ["oauth-server/oidc", "identity/session"],
+      "access": "original issuer browser session",
+      "authorization": "exact issuer Origin and original cookie plus original persisted synchronizer in the explicit confirmation form; native issued-hint and session authority are decisive",
+      "csrf_origin": "origin",
+      "event_semantics": "The confirmed form invokes the existing identity.oauth_server.end_session transition. Only fresh committed native delivery may clear the cookies and send the independently registered redirect or local-only completion.",
+      "exposure": "protocol", "http_method": "POST", "http_path": "/oauth2/end-session/continue", "openapi_operation_id": "identity.oauth-server.end-session-continue",
+      "idempotency": "repeat", "idempotency_transport": "Idempotency-Key forbidden; native exact logout recovery is unchanged", "rate_policy": "rate.protocol", "risk_class": "protocol"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.oauth-server.end-session-form.request.v1", "owner": "oauth-server/oidc", "category": "operation_request",
+      "definition": {"name": "OIDCLogoutBrowserArrival", "representation": "Form-urlencoded id_token_hint and optional client_id, post_logout_redirect_uri and state. No issuer session credential is admitted as authority at arrival."}
+    },
+    {
+      "id": "identity.oauth-server.end-session-form.result.v1", "owner": "oauth-server/oidc", "category": "operation_result",
+      "definition": {"name": "OIDCLogoutBrowserLanding", "representation": "Same-issuer navigation with a bounded encrypted, non-authorizing continuation for the exact submitted parameters. No cookie deletion or RP redirect."}
+    },
+    {
+      "id": "identity.oauth-server.end-session-continue.request.v1", "owner": "oauth-server/oidc", "category": "operation_request",
+      "definition": {"name": "OIDCLogoutBrowserConfirmation", "representation": "Previous encrypted continuation and original synchronizer in an explicit form; exact HTTPS Origin and host session cookie. No alternative bearer or proof."}
+    },
+    {
+      "id": "identity.oauth-server.end-session-continue.result.v1", "owner": "oauth-server/oidc", "category": "operation_result",
+      "definition": {"name": "OIDCLogoutBrowserOutcome", "representation": "Fresh committed original session deletion and exact native RP redirect or local-only completion; no delivery for replay, denial or uncertainty."}
+    },
+    {
+      "id": "identity.oauth-server.end-session-form.error.v1", "owner": "oauth-server/oidc", "category": "operation_error",
+      "definition": {"name": "OIDCLogoutBrowserArrivalError", "representation": "Bounded local arrival errors; never emit supplied hint, state or unvalidated RP redirect."}
+    },
+    {
+      "id": "identity.oauth-server.end-session-continue.error.v1", "owner": "oauth-server/oidc", "category": "operation_error",
+      "definition": {"name": "OIDCLogoutBrowserConfirmationError", "representation": "Bounded local confirmation errors; never emit the supplied hint, state, synchronizer, cookies or unvalidated RP redirect."}
+    }
+  ]
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Register OIDC logout form arrival and the separate issuer-origin
+  confirmation route. Existing GET may select destination-bound arrival;
+  registering these records alone does not enable logout.
+
 - Recognize the explicit issuer-bound OAuth authorization navigation and
   original-session synchronizer on continuation. No route is enabled by
   this change alone.
