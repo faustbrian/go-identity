@@ -27,15 +27,37 @@ func TestReferencePostgresSCIMManagedUsersDeactivationHTTPS(t *testing.T) {
 	})
 }
 
-func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource) {
+func TestReferencePostgresSCIMManagedUsersReplaceDeactivationHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, scimManagedUsersReplace: true,
+		scimManagedUsersDeactivation: true,
+	})
+}
+
+func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, operation scim.Operation) {
 	t.Helper()
-	if c.HTTPManagedSCIMUsersPatch == nil || c.HTTPManagedSCIMUsersPatch.Native == nil {
-		t.Fatal("standalone deactivation requires the selected Patch native owner")
-	}
-	profile := *c.HTTPManagedSCIMUsersPatch.Native
-	native, bearer := referenceManagedUsersConnection(t, ctx, c, features, cookies, csrf, source, profile)
-	credential := authentication.NewBearerCredential(bearer)
 	const userName = "reference-managed-deactivation-user"
+	var profile *reference.ManagedSCIMConnectionConfiguration
+	var method, inactive string
+	switch operation {
+	case scim.UserPatch:
+		if c.HTTPManagedSCIMUsersPatch != nil {
+			profile = c.HTTPManagedSCIMUsersPatch.Native
+		}
+		method = http.MethodPatch
+		inactive = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`
+	case scim.UserReplace:
+		if c.HTTPManagedSCIMUsersReplace != nil && c.HTTPManagedSCIMUsersPatch == nil {
+			profile = c.HTTPManagedSCIMUsersReplace.Native
+		}
+		method = http.MethodPut
+		inactive = `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"` + userName + `","active":false}`
+	}
+	if profile == nil {
+		t.Fatal("standalone deactivation requires the native owner of the selected operation", operation)
+	}
+	native, bearer := referenceManagedUsersConnection(t, ctx, c, features, cookies, csrf, source, *profile)
+	credential := authentication.NewBearerCredential(bearer)
 	created, err := native.ExecuteManagedProvisioning(ctx, otpTenant, scim.Request{
 		Operation: scim.UserCreate, Credential: credential, IdempotencyKey: "reference-managed-deactivation-user-1",
 		ContentType: "application/scim+json", Body: []byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"` + userName + `","active":true}`),
@@ -96,8 +118,8 @@ func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context,
  (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose=$2 AND state='committed'),
  (SELECT count(*) FROM identity.request_key_mappings m JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose=$2),
  (SELECT count(*) FROM audit.identity_command_bindings a JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose=$2),
- (SELECT count(*) FROM public.identity_outbox_bindings o JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose=$2)`, string(otpTenant), string(scim.UserPatch)).Scan(&got[0], &got[1], &got[2], &got[3], &got[4]); err != nil {
-			t.Fatal("observe actual Patch command, request mapping, audit and outbox effects", err)
+ (SELECT count(*) FROM public.identity_outbox_bindings o JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose=$2)`, string(otpTenant), string(operation)).Scan(&got[0], &got[1], &got[2], &got[3], &got[4]); err != nil {
+			t.Fatal("observe actual deactivation command, request mapping, audit and outbox effects", err)
 		}
 		return got
 	}
@@ -115,10 +137,9 @@ func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context,
 		}
 		return state
 	}
-	const patch = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`
 	call := func(body []byte) ([]byte, http.Header) {
 		t.Helper()
-		request, err := http.NewRequestWithContext(ctx, http.MethodPatch, base+"/scim/v2/Users/"+original.ID, bytes.NewReader(body))
+		request, err := http.NewRequestWithContext(ctx, method, base+"/scim/v2/Users/"+original.ID, bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +170,7 @@ func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context,
 		return wire, response.Header.Clone()
 	}
 	before, beforeCounts := snapshot(), counts()
-	first, headers := call([]byte(patch))
+	first, headers := call([]byte(inactive))
 	var deactivated userRepresentation
 	etag := headers.Get("ETag")
 	wantLocation := source.config.BaseURL + "/Users/" + original.ID
@@ -185,14 +206,14 @@ func proveReferenceSCIMUsersDeactivationHTTPS(t *testing.T, ctx context.Context,
 		wantCounts[i]++
 	}
 	if after == before || afterCounts != wantCounts {
-		t.Fatal("deactivation must commit exactly one original Patch command, mapping, audit and outbox effect", afterCounts, wantCounts)
+		t.Fatal("deactivation must commit exactly one original command, mapping, audit and outbox effect", afterCounts, wantCounts)
 	}
 	read, err := native.ExecuteManagedProvisioning(ctx, otpTenant, scim.Request{Operation: scim.UserGet, Credential: credential, ResourceID: original.ID})
 	if err != nil || read.Status != http.StatusOK || !bytes.Equal(read.Body, first) || read.ETag != scim.Version(etag) || read.Location != wantLocation {
 		t.Fatal("deactivation must leave the exact inactive resource readable through the native owner", err)
 	}
 	var equivalent bytes.Buffer
-	if err := json.Indent(&equivalent, []byte(patch), "", "  "); err != nil {
+	if err := json.Indent(&equivalent, []byte(inactive), "", "  "); err != nil {
 		t.Fatal(err)
 	}
 	replayed, replayHeaders := call(equivalent.Bytes())

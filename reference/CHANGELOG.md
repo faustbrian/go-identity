@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Withdraw the exact directory membership source on explicit inactive managed
+  User PUT. Standalone PUT selects the same Organization history as PATCH and
+  DELETE, without enabling either route or changing Bulk selection.
+
 - Select acyclic managed User POST through Reference Bulk with independent
   User DELETE selection. Group forward references use the committed native
   User allocation; User creation does not grant organization membership.

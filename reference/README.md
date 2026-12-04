@@ -1853,8 +1853,10 @@ Select `StoreConfiguration.HTTPManagedSCIMUsersReplace` independently for
 Omitted optional writable attributes are removed; this is not a PATCH merge.
 Success returns the native `200` User, ETag and Location. Missing and stale
 preconditions return `428` and `412`. Resubmit equivalent input with the original
-precondition to recover the original result without a second mutation. No
-caller retry key, cookie authority or new migration is required.
+precondition to recover the original result without a second mutation. An
+explicit `active:false` retires the exact directory membership source in the
+same operation; an omitted `active` or `active:true` grants no membership and
+does not withdraw one. No caller retry key or cookie authority is accepted.
 
 Send the managed connection's issued bearer, not a session cookie or a
 configured Bulk bearer. List supports the SCIM filter, sort,
@@ -1869,8 +1871,10 @@ its exact managed credential owner. Otherwise supply the matching `Native`
 deployment profile; an existing native owner can issue connections
 independently of HTTP.
 Reference applies the existing managed connection and atomic quota histories.
-Delete also selects the organization-owned directory membership history used
-for source withdrawal; apply the selected migration plan before serving it.
+Delete, Patch and Replace also select the existing organization-owned directory
+membership history for source withdrawal. Apply the selected migration plan
+before serving these routes, including when enabling Replace on an existing
+installation that did not previously select that history.
 When Bulk is also enabled, leave the User rate settings empty to share Bulk's
 protocol quota; otherwise configure a stable rate namespace and key across
 instances. Native authorization and quota admission must succeed before any

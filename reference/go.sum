@@ -321,6 +321,8 @@ github.com/faustbrian/go-organization/postgres v0.0.0-20261202055303-de6d0006fdd
 github.com/faustbrian/go-organization/postgres v0.0.0-20261202055303-de6d0006fdd7/go.mod h1:zejOg6Q5DdXS4My93bzmsoPZaXy/ROOeWBwcFeRD68Q=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261204155010-f90d2ff006e1 h1:2NqelswPTOnKa7eLvLc7T23tjPLDYYxIZ+pIsNmWTBM=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261204155010-f90d2ff006e1/go.mod h1:HswpwQwoCVJrfos/l2El1u4OPlb/XylRkeeqD2YL58w=
+github.com/faustbrian/go-organization/postgres v0.0.0-20261204162514-5032dbf6576c h1:8sgDbzDLBvWgxpNK2M8FlyxO3rEWXWyrXYp6KUtwRTY=
+github.com/faustbrian/go-organization/postgres v0.0.0-20261204162514-5032dbf6576c/go.mod h1:HswpwQwoCVJrfos/l2El1u4OPlb/XylRkeeqD2YL58w=
 github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932 h1:S6PxZEGp+D75hhm7Ij5/cJlQ1kLrntBAv6OMbv0pY1w=
 github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932/go.mod h1:xo+sxfPGP2ieP7k8RDdziBimaw4ImeeVZYEQ/s99ICY=
 github.com/faustbrian/go-passkey/postgres v0.0.0-20261203185447-c6c6369d0abd h1:8hBEIT80jzhS12/x+nZ0uUAXdjumg9B7WxV4tTyAUV0=
@@ -345,6 +347,8 @@ github.com/faustbrian/go-scim/postgres v0.0.0-20261204155700-19e3c7891870 h1:PXr
 github.com/faustbrian/go-scim/postgres v0.0.0-20261204155700-19e3c7891870/go.mod h1:ncQiFNFZUFhtSF9Bo515ZCrvXZE2k7H3tT0vhgWn35M=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261204161055-df7a46d3866f h1:u4uKcJ3LvKwjKnmmbMOeS9LkZ2Hq0SB8ucJhg3m9ckQ=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261204161055-df7a46d3866f/go.mod h1:ncQiFNFZUFhtSF9Bo515ZCrvXZE2k7H3tT0vhgWn35M=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261204163256-4d55190a520c h1:CA8vBauzSmqjMq93isU45+gaKDMfF4cX+YFIhHi8smk=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261204163256-4d55190a520c/go.mod h1:9a+9y29P1yoQk0PeS4SjpCj7bEIYmHCrxes1EK86R1c=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.2 h1:oYeRj9oZGjl2fmsXb1gSXNBwAo3n7ys+hNLQUsdq8i4=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.2/go.mod h1:X8VgGx/HsaHif3pNbS6A35sYg3SzF1+8A1YIZMd6Lnw=
 github.com/faustbrian/go-service v1.1.2 h1:8gKlxhILZzn1gQg5edVzRomlqLLaa07e2nC9dZ2rxIM=

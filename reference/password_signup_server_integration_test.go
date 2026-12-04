@@ -53,6 +53,7 @@ import (
 	organization "github.com/faustbrian/go-organization"
 	primitive "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
+	scim "github.com/faustbrian/go-scim"
 	ssopg "github.com/faustbrian/go-sso/postgres"
 	"github.com/jackc/pgx/v5"
 )
@@ -3425,11 +3426,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceSCIMUsersDeleteHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedUsersReplace {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
-				proveReferenceSCIMUsersReplaceHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+				if extensions.scimManagedUsersDeactivation {
+					proveReferenceSCIMUsersDeactivationHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, scim.UserReplace)
+				} else {
+					proveReferenceSCIMUsersReplaceHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+				}
 			} else if extensions.scimManagedUsersPatch {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				if extensions.scimManagedUsersDeactivation {
-					proveReferenceSCIMUsersDeactivationHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+					proveReferenceSCIMUsersDeactivationHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, scim.UserPatch)
 				} else {
 					proveReferenceSCIMUsersPatchHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 				}

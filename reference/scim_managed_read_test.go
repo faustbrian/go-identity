@@ -100,9 +100,8 @@ func TestManagedSCIMConnectionDeleteAppendsSelectedNativeHistory(t *testing.T) {
 	}
 }
 
-func TestManagedSCIMDeleteSelectsOneSharedMembershipHistory(t *testing.T) {
+func TestManagedSCIMDeprovisioningSelectsOneSharedMembershipHistory(t *testing.T) {
 	ctx := t.Context()
-	stores := StoreSet{state: &storeState{features: &featureState{httpManagedSCIMUsers: &managedSCIMUsersState{deleteUser: true}}}}
 	projection, err := ensureSCIMProjectionHistory(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -111,24 +110,36 @@ func TestManagedSCIMDeleteSelectsOneSharedMembershipHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, prior := range [][]migrationHistory{projection, installed} {
-		selected, err := stores.managedSCIMReadMigrationCatalog(ctx, slices.Clone(prior))
-		if err != nil || len(selected) != 4 {
-			t.Fatal("Delete did not select the existing membership, credential and SCIM histories exactly once", err)
-		}
-		owners := 0
-		for _, h := range selected {
-			if h.namespace != directoryMembershipHistory {
-				continue
+	for _, profile := range []struct {
+		name  string
+		state managedSCIMUsersState
+	}{
+		{"Delete", managedSCIMUsersState{deleteUser: true}},
+		{"Patch", managedSCIMUsersState{patchUser: true}},
+		{"Replace", managedSCIMUsersState{replaceUser: true}},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			stores := StoreSet{state: &storeState{features: &featureState{httpManagedSCIMUsers: &profile.state}}}
+			for _, prior := range [][]migrationHistory{projection, installed} {
+				selected, err := stores.managedSCIMReadMigrationCatalog(ctx, slices.Clone(prior))
+				if err != nil || len(selected) != 4 {
+					t.Fatal("missing existing membership, credential or SCIM migration history", err)
+				}
+				owners := 0
+				for _, h := range selected {
+					if h.namespace != directoryMembershipHistory {
+						continue
+					}
+					owners++
+					if len(h.history) != 1 || h.owners[1] != "organization/postgres" || h.history[0].Checksum() != installed[1].history[0].Checksum() {
+						t.Fatal("changed the organization's existing membership migration")
+					}
+				}
+				if owners != 1 {
+					t.Fatal("duplicate or missing membership histories", owners)
+				}
 			}
-			owners++
-			if len(h.history) != 1 || h.owners[1] != "organization/postgres" || h.history[0].Checksum() != installed[1].history[0].Checksum() {
-				t.Fatal("Delete changed the organization's existing membership migration")
-			}
-		}
-		if owners != 1 {
-			t.Fatal("Delete selected duplicate or missing membership histories", owners)
-		}
+		})
 	}
 }
 
