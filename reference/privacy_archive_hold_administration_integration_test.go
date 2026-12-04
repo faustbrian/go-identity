@@ -1,4 +1,4 @@
-//go:build integration && (darwin || linux)
+//go:build integration
 
 package reference_test
 
@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ import (
 )
 
 func TestReferencePostgresAuthenticatedKeyedPrivacyArchiveHoldPlaceRelease(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("local archive holds require the supported filesystem fence")
+	}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, privacyArchiveHolds: true,
 	}, true)
@@ -86,6 +90,9 @@ func proveReferencePrivacyArchiveHoldAdministration(t *testing.T, ctx context.Co
 	owner, err := features.PrivacyArchiveHoldAdministration()
 	if err != nil || owner == nil || config.PrivacyArchiveHoldAdministration == nil {
 		t.Fatal("selected direct archive hold owner unavailable", err)
+	}
+	if erasure, err := features.PrivacyArchiveErasure(); err == nil || erasure != nil {
+		t.Fatal("selecting holds without erasure enabled an erasure worker", err)
 	}
 	sessions, err := features.Sessions()
 	if err != nil {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to direct-Go deletion of a denied local archive after its exact
+  hold release. The worker records one native attempt, fences the original
+  archive against later writes, and reconciles by observing absence without
+  deleting again. No HTTP route or scheduler is added.
+
 - Select direct-Go archive hold administration with a protected local archive
   fence. Exact retries retain the original audit, and releases never revive
   earlier downloads. No HTTP routes or physical erasure are enabled.

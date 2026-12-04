@@ -55,6 +55,9 @@ type StoreConfiguration struct {
 	// RetainPrivacyArchiveHoldHistory preserves installed archive migrations
 	// when the direct administrator is disabled.
 	RetainPrivacyArchiveHoldHistory bool
+	// RetainPrivacyArchiveErasureHistory preserves the attempt journal and its
+	// archive prerequisites when the direct erasure worker is disabled.
+	RetainPrivacyArchiveErasureHistory bool
 	// HTTPUserStatusAdministration independently mounts selected status routes.
 	// Omission keeps the direct Go selection and does not expose HTTP writes.
 	HTTPUserStatusAdministration *HTTPUserStatusAdministrationConfiguration

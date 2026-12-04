@@ -22,6 +22,9 @@ func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalo
 	source = kernel.PrivacyExportObjectSealMigrationSource{Base: source, Version: first + 5, ValidationVersion: first + 6}
 	source = kernel.PrivacyExportObjectPublicationMigrationSource{Base: source, Version: first + 7, ValidationVersion: first + 8}
 	source = kernel.PrivacyExportObjectCancellationMigrationSource{Base: source, Version: first + 9, ValidationVersion: first + 10}
+	if s.state.features.archiveErasureHistory {
+		source = kernel.PrivacyExportErasureAttemptMigrationSource{Base: source, Version: first + 11}
+	}
 	full, err := source.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -31,7 +34,7 @@ func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalo
 	for _, step := range steps {
 		owners[step.Version()] = "identity/postgres"
 	}
-	return append(catalog, migrationHistory{namespace: "identity_privacy_archive", history: steps, owners: owners, guards: []migrationGuard{
+	guards := []migrationGuard{
 		{version: first, schema: "identity", columns: []string{"users.privacy_epoch", "users.privacy_disposition"}},
 		{version: first + 1, schema: "identity", tables: []string{"privacy_export_jobs"}},
 		{version: first + 2, schema: "identity", columns: []string{"privacy_export_jobs.worker_generation"}},
@@ -39,5 +42,9 @@ func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalo
 		{version: first + 5, schema: "identity", columns: []string{"privacy_export_objects.manifest_record"}},
 		{version: first + 7, schema: "identity", columns: []string{"privacy_export_objects.published_at"}},
 		{version: first + 9, schema: "identity", constraints: []string{"privacy_export_objects.identity_privacy_export_object_cancellation_bound"}},
-	}}), nil
+	}
+	if s.state.features.archiveErasureHistory {
+		guards = append(guards, migrationGuard{version: first + 11, schema: "identity", tables: []string{"privacy_export_erasure_attempts"}})
+	}
+	return append(catalog, migrationHistory{namespace: "identity_privacy_archive", history: steps, owners: owners, guards: guards}), nil
 }

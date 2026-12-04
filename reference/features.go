@@ -23,7 +23,6 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -112,8 +111,9 @@ type featureState struct {
 	httpOrganization             *organizationHTTPState
 	impersonation                *impersonationState
 	userStatusAdministration     *userStatusAdministrationState
-	privacyArchiveHold           *sessionpg.PrivacyArchiveHoldAdministrator
+	privacyArchiveHold           *privacyArchiveHoldOwners
 	archiveHoldHistory           bool
+	archiveErasureHistory        bool
 	adminSessionList             *adminSessionListState
 	adminSessionRevoke           *adminSessionRevokeState
 	adminSessionRevokeAll        *adminSessionRevokeAllState
@@ -1167,7 +1167,8 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.impersonation = impersonationOwner
 	s.features.userStatusAdministration = userStatusOwner
 	s.features.privacyArchiveHold = privacyArchiveHold
-	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil
+	s.features.archiveErasureHistory = c.RetainPrivacyArchiveErasureHistory || privacyArchiveHold != nil && privacyArchiveHold.erasure != nil
+	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory
 	s.features.globalAuthorityAdvance = globalAuthorityAdvance
 	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
 	s.features.adminSessionList = adminSessionList

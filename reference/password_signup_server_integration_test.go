@@ -417,6 +417,7 @@ type signupGraphExtensions struct {
 	organizationTeamBindings    bool
 	userStatusAdministration    bool
 	privacyArchiveHolds         bool
+	privacyArchiveErasure       bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1242,6 +1243,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.privacyArchiveHolds {
 		configureReferencePrivacyArchiveHoldAdministration(t, &c)
+		if extensions.privacyArchiveErasure {
+			c.PrivacyArchiveHoldAdministration.EnableErasure = true
+			c.OTP.Coordinator.TrackLifecyclePositions = true
+			c.PasswordSignup.Native.Coordinator.TrackLifecyclePositions = true
+			c.PasswordSignin.Native.Coordinator.TrackLifecyclePositions = true
+			c.Session.Native.Execution.Coordinator.TrackLifecyclePositions = true
+		}
 	}
 	if extensions.impersonation {
 		configureReferenceImpersonation(t, &c, origin)
@@ -1783,6 +1791,19 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		c.PasswordSignin.Native.SigninPolicy = ssopg.EnforcementSigninPolicy{}
 		c.OTP.Signin, c.HTTPEmailSignin = nil, nil
+	}
+	if extensions.privacyArchiveErasure {
+		shortLeaseConfig := c
+		shortOTP := *c.OTP
+		shortOTP.Coordinator.LeaseDuration = 500 * time.Millisecond
+		shortLeaseConfig.OTP = &shortOTP
+		shortLeaseStores, err := reference.ComposeStores(shortLeaseConfig, deps)
+		if err != nil {
+			t.Fatal("erasure selection rejected a valid short OTP command lease", err)
+		}
+		if err := shortLeaseStores.Close(ctx); err != nil {
+			t.Fatal("close short-lease stores without closing the borrowed pool", err)
+		}
 	}
 	var stores reference.StoreSet
 	var err error
@@ -2639,6 +2660,9 @@ END $$`); err != nil {
 		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
 	}
 	client.Timeout = 5 * time.Second
+	if extensions.privacyArchiveErasure {
+		installReferenceLocalErasureArchiveHistory(t, ctx, f)
+	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -3748,6 +3772,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.privacyArchiveHolds {
+		if extensions.privacyArchiveErasure {
+			proveReferenceLocalArchiveErasure(t, ctx, f, features, workers, c, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+			return
+		}
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 		return
 	}

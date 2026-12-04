@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
@@ -19,6 +21,9 @@ type PrivacyArchiveHoldAdministrationConfiguration struct {
 	ArchiveRoot  *os.Root
 	EvidenceKeys []identity.PrivacyExportEvidenceKey
 	Reasons      []string
+	// EnableErasure selects the direct worker handle after the attempt migration.
+	// It shares this archive root and does not start a worker.
+	EnableErasure bool
 }
 
 func (PrivacyArchiveHoldAdministrationConfiguration) Format(w fmt.State, _ rune) {
@@ -54,10 +59,18 @@ func (AdminPrivacyArchiveHoldRequest) MarshalJSON() ([]byte, error) {
 // fencing. They never erase or republish an archive.
 type PrivacyArchiveHoldAdministrationService struct{ state *storeState }
 
+type privacyArchiveHoldOwners struct {
+	admin   *sessionpg.PrivacyArchiveHoldAdministrator
+	erasure *privacyArchiveErasureState
+}
+
 func validatePrivacyArchiveHoldAdministrationSelection(c StoreConfiguration) error {
 	selected := c.PrivacyArchiveHoldAdministration
-	if selected == nil && !c.RetainPrivacyArchiveHoldHistory {
+	if selected == nil && !c.RetainPrivacyArchiveHoldHistory && !c.RetainPrivacyArchiveErasureHistory {
 		return nil
+	}
+	if selected != nil && selected.EnableErasure && !localPrivacyArchiveErasureSupported {
+		return identity.InvalidInputError{Field: "reference_archive_erasure_platform"}
 	}
 	if c.OTP == nil || c.Delivery == nil || c.ProviderDiscovery != nil || c.OAuthWorkload != nil {
 		return identity.InvalidInputError{Field: "reference_archive_hold_history"}
@@ -69,7 +82,7 @@ func validatePrivacyArchiveHoldAdministrationSelection(c StoreConfiguration) err
 	return nil
 }
 
-func composePrivacyArchiveHoldAdministration(c StoreConfiguration, d ReferenceDependencies) (*sessionpg.PrivacyArchiveHoldAdministrator, error) {
+func composePrivacyArchiveHoldAdministration(c StoreConfiguration, d ReferenceDependencies) (*privacyArchiveHoldOwners, error) {
 	n := c.PrivacyArchiveHoldAdministration
 	if n == nil {
 		return nil, nil
@@ -81,12 +94,35 @@ func composePrivacyArchiveHoldAdministration(c StoreConfiguration, d ReferenceDe
 	ordinary, login := c.Session.Native, c.PasswordSignin.Native
 	validation := ordinary.Validation
 	validation.Clock = ordinary.Execution.Clock
-	return sessionpg.NewPrivacyArchiveHoldAdministrator(d.PostgreSQL, sessionpg.PrivacyArchiveHoldAdministratorConfig{
+	admin, err := sessionpg.NewPrivacyArchiveHoldAdministrator(d.PostgreSQL, sessionpg.PrivacyArchiveHoldAdministratorConfig{
 		Source:      sessionpg.SessionServiceConfig{Repository: ordinary.Execution.Repository, Profile: login.Profile, Validation: validation},
 		Coordinator: c.OTP.Coordinator, RequestKeys: c.OTP.RequestKeys, CSRF: login.CSRFKey, PolicyID: "reference-privacy-archive-hold",
 		PolicyVersion: c.OTP.RequestKeys.Policy.PolicyVersion, AuditRetentionVersion: ordinary.Execution.AuditRetentionVersion,
 		Reasons: n.Reasons, EvidenceKeys: n.EvidenceKeys, Fence: archives.advanceErasureHold,
 	})
+	if err != nil {
+		return nil, err
+	}
+	state := &privacyArchiveHoldOwners{admin: admin}
+	if !n.EnableErasure {
+		return state, nil
+	}
+	// This store resumes erasure only. It never leases an export job, so
+	// its unused claim windows must not constrain the OTP command lease.
+	store, err := kernel.NewPrivacyExportWorkerStore(d.PostgreSQL, kernel.PrivacyExportWorkerStoreConfig{
+		MaximumDuration: c.OTP.Coordinator.MaximumDuration, LeaseDuration: time.Second, JobDuration: time.Second,
+		EvidenceKeys: n.EvidenceKeys,
+	})
+	if err != nil {
+		return nil, err
+	}
+	storage := &localPrivacyArchiveErasureStorage{archives: archives}
+	consumer, err := kernel.NewPrivacyExportErasureConsumer(store, storage)
+	if err != nil {
+		return nil, err
+	}
+	state.erasure = &privacyArchiveErasureState{store: store, native: consumer, storage: storage}
+	return state, nil
 }
 
 // PrivacyArchiveHoldAdministration returns the selected direct-Go handle.
@@ -134,7 +170,7 @@ func (s *PrivacyArchiveHoldAdministrationService) change(ctx context.Context, re
 	if err != nil {
 		return identity.CommandResult{}, identity.ForbiddenError{}
 	}
-	return owner.Change(work, sessionpg.PrivacyArchiveHoldRequest{
+	return owner.admin.Change(work, sessionpg.PrivacyArchiveHoldRequest{
 		Source: session.GetRequest{TenantID: req.TenantID, Credential: credential}, CSRF: req.CSRF, Key: req.Key,
 		Subject: req.UserID, ExpectedVersion: req.ExpectedVersion, Reason: req.Reason,
 	}, held)

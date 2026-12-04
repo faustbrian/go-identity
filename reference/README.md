@@ -37,6 +37,24 @@ committed primary receipt and its exact still-current version before reopening
 the storage fence. Release never makes an earlier export downloadable. This
 feature does not register HTTP routes or perform physical erasure.
 
+## Erase an archive denied by a released hold
+
+On Linux or Darwin, explicitly set `EnableErasure` on the same
+`PrivacyArchiveHoldAdministration` configuration and apply the selected
+Reference migrations, including the native attempt history (3511). The
+`FeatureSet.PrivacyArchiveErasure()` handle uses the same primary, private
+root, and retained evidence keys as hold administration.
+
+A trusted worker calls `ResumeHeldErasure` with the original export job,
+object generation, and acknowledged release version. Pass its exact pending
+request to `ApplyExportErasure`; use `ExportErasureStatus` or
+`ReconcileExportErasure` after an uncertain result. Reconciliation checks
+for absence without issuing another deletion. The worker does not accept a
+filename, revive downloads, or erase an archive lacking an acknowledged local
+release. Preserve `RetainPrivacyArchiveErasureHistory` when disabling an
+installed feature. The caller owns scheduling and retry; no route or worker
+loop starts implicitly.
+
 ## Opt-in HTTPS download for ready privacy exports
 
 Construct `NewPrivacyDownloadHTTPFeature` with the native `PrivacyDownloadIssuer`,
