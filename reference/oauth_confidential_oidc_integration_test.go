@@ -1,0 +1,307 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	rp "github.com/coreos/go-oidc/v3/oidc"
+	auth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/risk"
+	"github.com/faustbrian/go-identity/session"
+	oauth "github.com/faustbrian/go-oauth-server"
+	password "github.com/faustbrian/go-password/v2"
+)
+
+const referenceOIDCRedirect = "https://rp.example/callback"
+const referenceOIDCOwner = "reference-issuer"
+
+type referenceConfidentialOIDCPolicy struct {
+	manager atomic.Pointer[authorization.SubjectID]
+}
+
+func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	r := c.Request
+	if r.Tenant == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID != "" {
+		ownUser := r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
+		switch r.Action {
+		case "identity.oauth-server.authorize", "identity.oauth-server.continue", "identity.oauth-server.token", "identity.oauth-server.revoke":
+			if ownUser {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		case "identity.oauth-server.client-create":
+			manager := p.manager.Load()
+			platform := r.Resource.Type == "oauth.platform" && r.Resource.ID == referenceOIDCOwner
+			admission := r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
+			if manager != nil && r.Subject.ID == *manager && (ownUser || platform || admission) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		}
+	}
+	return (referenceRegistrationPolicy{}).Decide(ctx, c)
+}
+
+func TestReferencePostgresManagedConfidentialOIDCHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthConfidentialOIDC: true})
+}
+
+func configureReferenceConfidentialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	issuer, err := oauth.NewIssuer(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := oauth.NewPlatformOwner(referenceOIDCOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes, err := oauth.NewScopeCatalog([]string{"identity:read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openid, err := oauth.NewOIDCScopeCatalog([]string{"openid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokenMaterial, intent, requestMaterial, subjectKey [32]byte
+	for _, key := range []*[32]byte{&tokenMaterial, &intent, &requestMaterial, &subjectKey} {
+		if _, err := rand.Read(key[:]); err != nil {
+			t.Fatal("OIDC fixture entropy unavailable")
+		}
+	}
+	tokenKey, err := oauth.NewTokenDigestKey(1, tokenMaterial[:])
+	clear(tokenMaterial[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestKeys, err := kernel.NewRequestKeyConfig(referenceOIDCOwner, requestMaterial, c.OTP.RequestKeys.Policy)
+	clear(requestMaterial[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	signing, err := oauth.NewSigningAuthority(clock.System{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured := oauth.Client{ID: "reference-configured-oauth", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic",
+		Redirects: []string{referenceOIDCRedirect}, Scopes: scopes.Scopes(), Resource: "https://resource.example"}
+	configuredToken, err := oauth.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuredWire, err := configuredToken.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuredSecret, err := password.NewSecret([]byte(configuredWire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := oauth.NewClientSecretVerifier(configured.ID, configured.Version, configuredSecret)
+	configuredSecret.Destroy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	counters := c.PasswordSignup.Counters
+	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: registrationRiskPolicy(t, 9, false)}
+	counters.EnforceLockouts = true
+	c.OAuthConfidentialOIDC = &reference.OAuthConfidentialOIDCConfiguration{
+		Protocol: oauth.Config{Issuer: issuer, Environment: referenceOIDCOwner, Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
+			Clients: []oauth.Client{configured}, ClientSecrets: []oauth.ClientSecretVerifier{verifier},
+			ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: otpTenant, Redirects: []string{referenceOIDCRedirect}, Scopes: scopes, ConfidentialOIDC: true},
+			Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke"},
+			Clock:          clock.System{}, MaximumDuration: c.OTP.Timeout, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour},
+		Schema: "oauth_store", TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope",
+		Coordinator: c.PasswordSignup.Native.Coordinator, RequestKeys: requestKeys, PolicyID: referenceOIDCOwner, Counters: counters,
+		SigningAuthority: signing, SubjectKey: subjectKey,
+	}
+	c.HTTPOAuthConfidentialOIDC = &reference.HTTPOAuthConfidentialOIDCConfiguration{Namespace: "reference-confidential-oidc-http", EmergencyMaximumKeys: 128,
+		Degraded: func(context.Context, identityhttp.SafeRateEvent) error {
+			t.Error("unexpected shared admission degradation")
+			return nil
+		}}
+}
+
+func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+	t.Helper()
+	admin, err := features.OAuthConfidentialOIDCAdministration()
+	if err != nil {
+		t.Fatal("selected native OIDC administration unavailable", err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.InstallSigningKey(ctx, "reference-key", key); err != nil {
+		t.Fatal("install managed issuer signing key", err)
+	}
+	browser := *client
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request := func(method, path, contentType, body string) *http.Request {
+		t.Helper()
+		var payload io.Reader
+		if body != "" {
+			payload = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, origin+path, payload)
+		if err != nil {
+			t.Fatal("invalid local OIDC request")
+		}
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		return req
+	}
+	call := func(req *http.Request, want int) ([]byte, http.Header) {
+		t.Helper()
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("Reference issuer HTTPS request failed", req.URL.Path)
+		}
+		defer resp.Body.Close()
+		got, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		if err != nil || resp.StatusCode != want {
+			t.Fatalf("%s %s: got %d; want %d", req.Method, req.URL.Path, resp.StatusCode, want)
+		}
+		return got, resp.Header
+	}
+	call(request(http.MethodGet, "/.well-known/jwks.json", "", ""), http.StatusOK)
+	if err := admin.ActivateSigningKey(ctx, "reference-key"); err != nil {
+		t.Fatal("activate the published signing key", err)
+	}
+	csrf, err := session.ParseCSRFToken(wireCSRF)
+	if err != nil {
+		t.Fatal("password signin did not supply the original synchronizer")
+	}
+	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessionWire string
+	for _, cookie := range cookies {
+		if cookie.Name == attrs.Name {
+			sessionWire = cookie.Value
+		}
+	}
+	if sessionWire == "" {
+		t.Fatal("password signin did not supply the ordinary session cookie")
+	}
+	requestKey, err := identity.NewIdempotencyKey([]byte("reference-managed-oidc-client-create"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
+		Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
+		Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
+		RequestKey: requestKey, Redirects: []string{referenceOIDCRedirect}, Scopes: []string{"openid"},
+	})
+	if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("genuine managed Basic OIDC registration did not commit", err)
+	}
+	secret, err := created.Secret.Reveal()
+	if err != nil {
+		t.Fatal("managed client secret was not revealed once")
+	}
+	clientID := created.Client.ID
+	rpCtx := rp.ClientContext(ctx, &browser)
+	provider, err := rp.NewProvider(rpCtx, origin)
+	if err != nil || provider.Endpoint().AuthURL != origin+"/oauth2/authorize" || provider.Endpoint().TokenURL != origin+"/oauth2/token" {
+		t.Fatal("independent RP could not discover the selected issuer routes")
+	}
+	verifier := strings.Repeat("a", 43)
+	challenge, err := oauth.S256Challenge(verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {referenceOIDCRedirect},
+		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"reference-state"}, "nonce": {"reference-nonce"},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
+	start := request(http.MethodGet, "/oauth2/authorize?"+query.Encode(), "", "")
+	for _, cookie := range cookies {
+		start.AddCookie(cookie)
+	}
+	wire, _ := call(start, http.StatusOK)
+	var interaction struct{ Outcome, Continuation string }
+	if err := json.Unmarshal(wire, &interaction); err != nil || interaction.Outcome != "consent_required" || interaction.Continuation == "" {
+		t.Fatal("ordinary signed-in browser did not receive closed native consent")
+	}
+	approval, err := json.Marshal(struct {
+		ClientID     string `json:"client_id"`
+		Continuation string `json:"continuation"`
+		Approve      bool   `json:"approve"`
+	}{clientID, interaction.Continuation, true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	continueRequest := request(http.MethodPost, "/oauth2/continue", "application/json", string(approval))
+	continueRequest.Header.Set("Origin", origin)
+	continueRequest.Header.Set("X-CSRF-Token", wireCSRF)
+	for _, cookie := range cookies {
+		continueRequest.AddCookie(cookie)
+	}
+	wire, headers := call(continueRequest, http.StatusSeeOther)
+	location, err := url.Parse(headers.Get("Location"))
+	if err != nil || len(wire) != 0 || location.Host != "rp.example" || location.Scheme != "https" || location.Path != "/callback" ||
+		location.Query().Get("state") != "reference-state" || location.Query().Get("iss") != origin || location.Query().Get("code") == "" {
+		t.Fatal("consent did not return the exact guarded RP callback")
+	}
+	formRequest := func(path string, form url.Values) *http.Request {
+		req := request(http.MethodPost, path, "application/x-www-form-urlencoded", form.Encode())
+		req.SetBasicAuth(clientID, secret)
+		return req
+	}
+	type tokenResult struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+		ID      string `json:"id_token"`
+	}
+	var issued, rotated tokenResult
+	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {location.Query().Get("code")},
+		"redirect_uri": {referenceOIDCRedirect}, "code_verifier": {verifier}}), http.StatusOK)
+	if json.Unmarshal(wire, &issued) != nil || issued.ID == "" || issued.Access == "" || issued.Refresh == "" {
+		t.Fatal("Basic S256 exchange did not return fresh ID, access and refresh tokens")
+	}
+	idToken, err := provider.Verifier(&rp.Config{ClientID: clientID}).Verify(rpCtx, issued.ID)
+	if err != nil || idToken.Nonce != "reference-nonce" || idToken.Subject == "" {
+		t.Fatal("independent RP did not verify issuer, signature, audience and nonce")
+	}
+	userInfo := func(access string, status int) {
+		t.Helper()
+		req := request(http.MethodGet, "/oauth2/userinfo", "", "")
+		req.Header.Set("Authorization", "Bearer "+access)
+		wire, _ := call(req, status)
+		var claims map[string]string
+		if json.Unmarshal(wire, &claims) != nil || status == http.StatusOK && (len(claims) != 1 || claims["sub"] != idToken.Subject) ||
+			status != http.StatusOK && claims["sub"] != "" {
+			t.Fatal("bearer UserInfo returned incorrect or partial subject claims")
+		}
+	}
+	userInfo(issued.Access, http.StatusOK)
+	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {issued.Refresh}}), http.StatusOK)
+	if json.Unmarshal(wire, &rotated) != nil || rotated.Access == "" || rotated.Access == issued.Access || rotated.Refresh == "" || rotated.Refresh == issued.Refresh {
+		t.Fatal("durable refresh did not rotate both credentials")
+	}
+	userInfo(rotated.Access, http.StatusOK)
+	call(formRequest("/oauth2/revoke", url.Values{"token": {rotated.Refresh}, "token_type_hint": {"refresh_token"}}), http.StatusOK)
+	userInfo(rotated.Access, http.StatusUnauthorized)
+}

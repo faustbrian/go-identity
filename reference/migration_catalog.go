@@ -188,6 +188,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.oauthConfidentialOIDCMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.globalAuthorityAdvanceMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

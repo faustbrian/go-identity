@@ -242,6 +242,11 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		return nil, err
 	}
 	contributions = append(contributions, deviceFeatures...)
+	confidentialOIDC, err := server.oauthConfidentialOIDCFeatures(c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
+	contributions = append(contributions, confidentialOIDC...)
 	apiKeyFeature, err := server.apiKeyFeature(c.HTTP.Network)
 	if err != nil {
 		return nil, err

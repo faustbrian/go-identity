@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose the opt-in PostgreSQL managed confidential OIDC issuer with the
+  primary password session, protected consent, native signing and bearer-only
+  UserInfo. Install only the selected OAuth history; HTTPS selection is
+  independent and does not require device authorization.
+
 - Select acyclic managed User PATCH through Reference Bulk with independent
   User mutation flags. Preserve the committed withdrawal and admission
   for later children and exact retries.

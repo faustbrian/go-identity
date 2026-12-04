@@ -1669,6 +1669,35 @@ current-authority checks and shutdown; consumers do not implement domain stores
 or handlers. No human login, OTP, delivery or device bootstrap is selected.
 See the [selected profile and operator walkthrough](OAUTH_WORKLOAD.md).
 
+## Optional managed confidential OIDC issuer
+
+Select `OAuthConfidentialOIDC` over the primary password-session and durable
+admission graph. Supply the trusted issuer, managed client policy, an existing
+configured Basic OAuth client, dedicated token/intent/subject key custody and
+a native signing authority. The selected issuer history is independent of
+workload, API-key OAuth and device authorization; do not install competing
+issuer profiles into the same schema. Apply `oauth-server/postgres` through
+the normal Reference migration plan before initialization.
+
+Only `HTTPOAuthConfidentialOIDC` mounts the selected issuer routes. Bind the
+issuer host to the exact managed-client tenant and select the shared HTTP
+rate store. A trusted operator installs a signing key through
+`FeatureSet.OAuthConfidentialOIDCAdministration()`, lets an admitted JWKS
+read publish it, and activates the published key. Management uses the actual
+session, fresh password proof, authorization and synchronizer; it is not an
+HTTP registration or administration endpoint.
+
+An RP discovers the issuer at `/.well-known/openid-configuration`. Navigate
+to `/oauth2/authorize` using S256, the configured `resource`, `openid` and
+`prompt=consent`. Send the
+issuer's native continuation decision to `/oauth2/continue` with the original
+session cookie and synchronizer. Redeem the code with `client_secret_basic`,
+verify the ID token against discovery and JWKS, and send the access token as an
+ordinary bearer to `/oauth2/userinfo`. Refresh and revocation use the same
+native client and grant custody. There is no consent UI, device prerequisite,
+dynamic registration, pairwise subject, or expanded UserInfo claim set.
+See the [PostgreSQL and HTTPS consumer journey](oauth_confidential_oidc_integration_test.go).
+
 ## Optional OAuth device authorization
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native

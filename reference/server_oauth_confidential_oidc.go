@@ -1,0 +1,75 @@
+package reference
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"time"
+
+	identityhttp "github.com/faustbrian/go-identity/http"
+	oauthhttp "github.com/faustbrian/go-identity/http/oauthserver"
+)
+
+func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
+	n := s.state.features.oauthConfidentialOIDC
+	if n == nil || n.transport == nil {
+		return nil, nil
+	}
+	issuer, err := url.Parse(n.issuer.String())
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	host := issuer.Hostname()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	var tenantMatched bool
+	for _, binding := range network.TenantHosts {
+		if binding.Host == host && binding.TenantID == n.tenant {
+			tenantMatched = true
+			break
+		}
+	}
+	if !tenantMatched {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	shared := s.state.httpRate.backend
+	rate := oauthhttp.RateConfig{Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget}
+	browser, err := oauthhttp.NewFeatureWithHumanAuthorization(context.Background(), oauthhttp.FeatureConfig{
+		Service: n.core, Token: true, Revoke: true, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
+	}, oauthhttp.HumanAuthorizationConfig{SessionCookie: n.cookie})
+	if err != nil {
+		return nil, err
+	}
+	safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+		Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget,
+		Degraded: n.transport.Degraded, EmergencyMaximumKeys: n.transport.EmergencyMaximumKeys,
+	})
+	if err != nil {
+		return nil, err
+	}
+	read, err := oauthhttp.NewOIDCReadFeature(context.Background(), oauthhttp.OIDCReadFeatureConfig{
+		Service: n.provider, ProtocolFeatures: []identityhttp.Feature{browser}, Network: network,
+		SafeRate: safe, Rate: rate, MaximumDuration: n.maximum,
+	})
+	if err != nil {
+		return nil, err
+	}
+	selected := []identityhttp.Feature{browser, read}
+	for i, feature := range selected {
+		ops := feature.Operations()
+		for j := range ops {
+			ops[j].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[j].Handler}
+		}
+		var requires []identityhttp.ModuleID
+		if feature.ID() == read.ID() {
+			// The browser feature is the only sibling passed to the read constructor.
+			requires = []identityhttp.ModuleID{browser.ID()}
+		}
+		selected[i], err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: feature.ID(), Requires: requires, Operations: ops})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return selected, nil
+}

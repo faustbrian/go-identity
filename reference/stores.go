@@ -225,6 +225,10 @@ type StoreConfiguration struct {
 	OAuthDevice *OAuthDeviceConfiguration
 	// HTTPOAuthDevice opts into the device and token routes independently of storage.
 	HTTPOAuthDevice *HTTPOAuthDeviceConfiguration
+	// OAuthConfidentialOIDC selects the managed confidential issuer graph.
+	OAuthConfidentialOIDC *OAuthConfidentialOIDCConfiguration
+	// HTTPOAuthConfidentialOIDC independently selects the issuer's HTTPS routes.
+	HTTPOAuthConfidentialOIDC *HTTPOAuthConfidentialOIDCConfiguration
 	// OAuthUserAPIKeyExchange selects the real modern USER key owner as an
 	// opaque OAuth grant source. It does not expose protocol routes by itself.
 	OAuthUserAPIKeyExchange *OAuthUserAPIKeyExchangeConfiguration
@@ -511,6 +515,14 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if c.HTTPOAuthDevice != nil && c.OAuthDevice == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_device"}
+	}
+	if c.HTTPOAuthConfidentialOIDC != nil && (c.OAuthConfidentialOIDC == nil || c.HTTPRate == nil) {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_oauth_confidential_oidc"}
+	}
+	if c.OAuthConfidentialOIDC != nil && (c.ProviderDiscovery != nil || c.OAuthWorkload != nil || c.OAuthDevice != nil ||
+		c.OAuthUserAPIKeyExchange != nil || c.Passkey != nil && c.Passkey.Standalone != nil ||
+		c.OTP == nil || c.Delivery == nil || c.Session == nil || c.PasswordSignin == nil || c.DurableAdmission == nil) {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	}
 	if c.APIKey != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPAPIKey != nil && (c.APIKey == nil || c.HTTPRate == nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_api_key"}

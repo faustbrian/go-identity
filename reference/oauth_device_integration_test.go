@@ -5,10 +5,12 @@ package reference_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -258,12 +260,14 @@ func proveReferenceDeviceReadiness(t *testing.T, ctx context.Context, server *re
 	}
 }
 
-func proveReferenceDeviceWithoutHTTP(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, config reference.ReferenceConfig, delivery []deliverypg.WorkerConfig) {
+func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, config reference.ReferenceConfig, origin string, delivery []deliverypg.WorkerConfig) {
 	t.Helper()
+	oidc := c.HTTPOAuthConfidentialOIDC != nil
 	c.HTTPOAuthDevice = nil
+	c.HTTPOAuthConfidentialOIDC = nil
 	stores, err := reference.ComposeStores(c, d)
 	if err != nil {
-		t.Fatal("native device selection required HTTP", err)
+		t.Fatal("native issuer selection required HTTP", err)
 	}
 	defer func() {
 		if err := stores.Close(ctx); err != nil {
@@ -289,6 +293,26 @@ func proveReferenceDeviceWithoutHTTP(t *testing.T, ctx context.Context, c refere
 	for _, op := range server.OpenAPI().Operations() {
 		if strings.HasPrefix(op.Record.OperationID, "identity.oauth-server.") {
 			t.Fatal("native-only selection advertised an issuer operation", op.Record.OperationID)
+		}
+	}
+	if oidc {
+		issuer, err := url.Parse(origin)
+		if err != nil {
+			t.Fatal("invalid fixture issuer origin")
+		}
+		for _, route := range []struct{ method, path string }{
+			{http.MethodGet, "/oauth2/authorize"}, {http.MethodPost, "/oauth2/continue"},
+			{http.MethodPost, "/oauth2/token"}, {http.MethodPost, "/oauth2/revoke"},
+			{http.MethodGet, "/.well-known/openid-configuration"}, {http.MethodGet, "/.well-known/jwks.json"},
+			{http.MethodGet, "/oauth2/userinfo"},
+		} {
+			out := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(ctx, route.method, route.path, nil)
+			req.Host, req.TLS, req.RemoteAddr = issuer.Host, &tls.ConnectionState{}, "127.0.0.1:12345"
+			server.Handler().ServeHTTP(out, req)
+			if out.Code != http.StatusNotFound {
+				t.Fatalf("native-only issuer exposed %s %s: %d", route.method, route.path, out.Code)
+			}
 		}
 	}
 }

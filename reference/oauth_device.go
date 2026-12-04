@@ -92,7 +92,7 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	if err != nil || !validReferenceDeviceProtocol(protocol, p.Device.Policy, c.OTP.Timeout) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_protocol"}
 	}
-	if !sameDeviceAdmission(p, c.OTP.RequestKeys.Policy) {
+	if !sameReferenceOAuthAdmission(p.Coordinator, p.RequestKeys, c.OTP.RequestKeys.Policy) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_admission"}
 	}
 	counters := p.Counters
@@ -181,11 +181,11 @@ func validReferenceDeviceProtocol(p oauth.Config, policy oauth.DevicePolicy, gra
 	return len(p.Clients) != 0
 }
 
-func sameDeviceAdmission(p *OAuthDeviceConfiguration, shared kernel.CommandQueryPolicy) bool {
-	if p.Coordinator.QueryPolicy == nil || p.Coordinator.AdmissionPolicy == nil {
+func sameReferenceOAuthAdmission(coordinator kernel.CoordinatorConfig, keys kernel.RequestKeyConfig, shared kernel.CommandQueryPolicy) bool {
+	if coordinator.QueryPolicy == nil || coordinator.AdmissionPolicy == nil {
 		return false
 	}
-	for _, policy := range []kernel.CommandQueryPolicy{p.RequestKeys.Policy, *p.Coordinator.QueryPolicy, *p.Coordinator.AdmissionPolicy} {
+	for _, policy := range []kernel.CommandQueryPolicy{keys.Policy, *coordinator.QueryPolicy, *coordinator.AdmissionPolicy} {
 		if _, ok := policy.Clock.(clock.System); !ok || policy.PolicyVersion != shared.PolicyVersion ||
 			!sameServerAuthorization(policy.Authorization, shared.Authorization) {
 			return false

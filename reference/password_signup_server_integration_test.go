@@ -381,6 +381,7 @@ type signupGraphExtensions struct {
 	oauthDevice                 bool
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
+	oauthConfidentialOIDC       bool
 	enterpriseOIDC              bool
 	enterpriseOIDCRoles         bool
 	enterpriseOIDCJIT           bool
@@ -728,6 +729,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthDevice {
 		selectedAuthorization = referenceDevicePolicy{}
 	}
+	var oidcManager *referenceConfidentialOIDCPolicy
+	if extensions.oauthConfidentialOIDC {
+		oidcManager = &referenceConfidentialOIDCPolicy{}
+		selectedAuthorization = oidcManager
+	}
 	var socialPolicy *referenceSocialOIDCPolicy
 	if extensions.socialOIDC || extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
 		socialPolicy = &referenceSocialOIDCPolicy{}
@@ -1043,6 +1049,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.oauthDeviceConfidential {
 			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
 		}
+	}
+	if extensions.oauthConfidentialOIDC {
+		configureReferenceConfidentialOIDC(t, &c, origin)
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
 	var enterpriseLogoutRequests *atomic.Int32
@@ -2085,7 +2094,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.SocialOAuth != nil || c.OneTap != nil {
 		modules = append(modules, "identity/oauth/postgres")
 	}
-	if c.OAuthDevice != nil {
+	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil {
 		modules = append(modules, "oauth-server/postgres")
 	}
 	if c.Organization != nil || extensions.enforcementActivation {
@@ -2262,8 +2271,8 @@ END $$`); err != nil {
 		}
 		t.Fatal("registration HTTP server", err)
 	}
-	if extensions.oauthDevice {
-		proveReferenceDeviceWithoutHTTP(t, ctx, c, deps, config, workerConfigs)
+	if extensions.oauthDevice || extensions.oauthConfidentialOIDC {
+		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs)
 	}
 	seen := map[string]bool{}
 	for _, op := range server.OpenAPI().Operations() {
@@ -2785,7 +2794,13 @@ END $$`); err != nil {
 		{"identity.oauth-server.device-inspect", c.HTTPOAuthDevice != nil},
 		{"identity.oauth-server.device-approve", c.HTTPOAuthDevice != nil},
 		{"identity.oauth-server.device-deny", c.HTTPOAuthDevice != nil},
-		{"identity.oauth-server.token", c.HTTPOAuthDevice != nil},
+		{"identity.oauth-server.token", c.HTTPOAuthDevice != nil || c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.authorize", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.continue", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil},
 	} {
 		if selected.enabled {
 			wantOperations++
@@ -4067,6 +4082,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else {
 				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf)
 			}
+		}
+	}
+	if extensions.oauthConfidentialOIDC {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if !readSession(cookies) {
+				t.Fatal("OIDC authorization requires a genuine current password session")
+			}
+			manager := authorization.SubjectID(user)
+			oidcManager.manager.Store(&manager)
+			proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 		}
 	}
 	if extensions.adminSessionListHTTP {

@@ -15,24 +15,9 @@ func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []mig
 	if n == nil || n.oauthDevice == nil {
 		return catalog, nil
 	}
-	var err error
-	catalog, err = counterPreparationMigrationCatalog(ctx, catalog)
+	catalog, err := oauthCounterMigrationCatalog(ctx, catalog, s.state.config.Schema)
 	if err != nil {
 		return nil, err
-	}
-	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_risk_lockouts" }) {
-		schema := s.state.config.Schema
-		base := riskpg.MigrationSource{Schema: schema, Version: 1}
-		issued := riskpg.IssuanceIDMigrationSource{Base: base, Version: 2}
-		reserved := riskpg.ReservationMigrationSource{Base: issued, Version: 3}
-		counted := riskpg.CounterMigrationSource{Base: reserved, Version: 4}
-		steps, err := (riskpg.LockoutMigrationSource{Base: counted, Version: 5}).Load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		catalog = append(catalog, migrationHistory{namespace: "identity_risk_lockouts", history: steps[len(steps)-1:],
-			owners: map[migrations.Version]ModuleID{5: "identity/risk/postgres"},
-			guards: []migrationGuard{{version: 5, schema: schema, tables: []string{"counter_lockouts"}}}})
 	}
 	// The device lineage uses the native human/consent history, not the
 	// independently selected workload lineage at identity_oauth.
@@ -57,4 +42,25 @@ func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []mig
 				constraints: []string{"devices.devices_device_lookup", "devices.devices_user_lookup", "artifacts.artifacts_device_parent", "artifacts.artifacts_device_root_kind", "artifacts.artifacts_device_origin"}},
 		},
 	}), nil
+}
+
+func oauthCounterMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
+	catalog, err := counterPreparationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_risk_lockouts" }) {
+		return catalog, nil
+	}
+	base := riskpg.MigrationSource{Schema: schema, Version: 1}
+	issued := riskpg.IssuanceIDMigrationSource{Base: base, Version: 2}
+	reserved := riskpg.ReservationMigrationSource{Base: issued, Version: 3}
+	counted := riskpg.CounterMigrationSource{Base: reserved, Version: 4}
+	steps, err := (riskpg.LockoutMigrationSource{Base: counted, Version: 5}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: "identity_risk_lockouts", history: steps[len(steps)-1:],
+		owners: map[migrations.Version]ModuleID{5: "identity/risk/postgres"},
+		guards: []migrationGuard{{version: 5, schema: schema, tables: []string{"counter_lockouts"}}}}), nil
 }

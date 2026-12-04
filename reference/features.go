@@ -111,6 +111,7 @@ type featureState struct {
 	oauthUserAPIKeyHistorySchema string
 	oauthUserAPIKey              *oauthUserAPIKeyExchangeState
 	oauthDevice                  *oauthDeviceState
+	oauthConfidentialOIDC        *oauthConfidentialOIDCState
 	apiKey                       *apiKeyState
 	httpAPIKey                   *apiKeyHTTPState
 	organization                 *organizationState
@@ -1269,6 +1270,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	if err != nil {
 		return err
 	}
+	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner)
+	if err != nil {
+		return err
+	}
 	s.features = &featureState{migrations: migrationConfig, otp: otpOwner, signin: signinOwner, reset: resetOwner, passwordSignin: passwordSigninOwner, passwordPreauth: passwordPreauthOwner, preauth: preauthOwner, delivery: deliveryOwner, sender: d.DeliverySender, timeout: o.Timeout, provider: o.ProviderVersion, deliverySlots: make(chan struct{}, int(capacity)), authorize: o.RequestKeys.Policy.Authorization, httpPreAuth: httpPreAuth, httpEmailSignin: httpEmailSignin, httpPasswordReset: httpPasswordReset, httpPasswordSignin: httpPasswordSignin}
 	s.features.passwordSignup = passwordSignupOwner
 	s.features.username = usernameOwner
@@ -1299,6 +1304,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
+	s.features.oauthConfidentialOIDC = oauthConfidentialOIDC
 	s.features.oauthUserAPIKey = oauthUserAPIKey
 	s.features.oauthUserAPIKeyHistorySchema = oauthUserAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
@@ -1544,6 +1550,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if owner := s.features.oauthDevice; owner != nil {
 		if err := owner.initialize(w); err != nil {
+			return err
+		}
+	}
+	if s.features.oauthConfidentialOIDC != nil {
+		if err := (StoreSet{state: s}).requireOAuthConfidentialOIDCMigrations(w); err != nil {
 			return err
 		}
 	}
