@@ -2,6 +2,7 @@ package oauthserverhttp
 
 import (
 	"encoding/json"
+	"slices"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
@@ -49,7 +50,12 @@ func oidcReadWire(action string, metadata oidc.Discovery) *identityhttp.WireOper
 	if action == "jwks" {
 		description += " Native JWKS publication deliberately records public-key publication before projecting its exact keys; HTTP neither filters, activates nor invents rotation/cache policy."
 	} else if action == "userinfo" {
-		description = "Exactly one Authorization Bearer header on trusted issuer HTTPS GET; no query, body, client identifier, Basic credentials, Idempotency-Key or session-cookie fallback. Existing issuer protocol IP/tenant admission precedes native bearer-only UserInfo, whose current token/client/grant/consent/signing/session authority and original deadline remain required. Only the selected default-subject openid projection is exposed."
+		description = "Exactly one Authorization Bearer header on trusted issuer HTTPS GET; no query, body, client identifier, Basic credentials, Idempotency-Key or session-cookie fallback. Existing issuer protocol IP/tenant admission precedes native bearer-only UserInfo, whose current token/client/grant/consent/signing/session authority and original deadline remain required."
+		if slices.Contains(metadata.SubjectTypesSupported, "pairwise") {
+			description += " Only the selected native public or pairwise openid projection is exposed."
+		} else {
+			description += " Only the selected default-subject openid projection is exposed."
+		}
 		security = []any{map[string]any{"OAuthUserInfoBearer": []string{}}}
 	}
 	definition, _ := json.Marshal(map[string]any{"operationId": "identity.oauth-server." + action, "description": description, "security": security, "responses": responses})

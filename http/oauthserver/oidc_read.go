@@ -14,7 +14,7 @@ import (
 )
 
 // OIDCReadFeatureConfig selects the minimal confidential Basic code/refresh,
-// default-subject openid provider's three read routes. Service is the actual
+// openid provider's three read routes. Service is the actual
 // composed native OIDC child. ProtocolFeatures must contain the same selected
 // sibling contributions (including their dependencies) mounted with this feature:
 // every advertised authorization/token/revocation/introspection/logout endpoint
@@ -46,10 +46,19 @@ func (OIDCReadFeatureConfig) Format(f fmt.State, _ rune) {
 // metadata dependencies return no partial feature. Only the Authorization bearer
 // reaches native UserInfoByBearer; no client selector or session fallback exists.
 func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
-	return newOIDCReadFeature(ctx, c, nil)
+	return newOIDCReadFeature(ctx, c, []string{"public"}, nil)
 }
 
-func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
+// NewPairwiseOIDCReadFeature selects the same read routes for a native
+// confidential issuer with both default and pairwise subjects. The caller must
+// compose native pairwise subject custody and bearer UserInfo for the matching
+// registered clients. Discovery must already describe both subject types;
+// this constructor neither enables a native profile nor rewrites metadata.
+func NewPairwiseOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadFeature(ctx, c, []string{"public", "pairwise"}, nil)
+}
+
+func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -63,7 +72,7 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, logout *OI
 	endpoint, err := url.Parse(issuer)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || issuer != "https://"+endpoint.Host ||
 		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
-		!slices.Equal(c.Service.Scopes().Scopes(), []string{"openid"}) || !slices.Equal(metadata.SubjectTypesSupported, []string{"public"}) ||
+		!slices.Equal(c.Service.Scopes().Scopes(), []string{"openid"}) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
 		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic"}) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, []string{"client_secret_basic"}) ||
 		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
 		return identityhttp.Feature{}, invalid

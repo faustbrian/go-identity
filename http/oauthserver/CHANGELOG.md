@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in OIDC read transport for confidential issuers with native public
+  and pairwise subject support. Publish the exact subject types in discovery
+  and delegate bearer-only UserInfo to the same native issuer.
+
 - Add opt-in RP-initiated browser logout for the selected confidential issuer.
   GET and form POST arrive without changing the session; only explicit
   same-issuer confirmation with the original session and synchronizer can

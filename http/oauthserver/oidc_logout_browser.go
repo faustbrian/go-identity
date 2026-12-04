@@ -40,7 +40,7 @@ func (OIDCLogoutConfig) Format(f fmt.State, _ rune) {
 // GET/form POST RP logout with issuer confirmation under one canonical owner.
 // Only an issued hint and the original session can terminate that session.
 func NewOIDCReadFeatureWithLogout(ctx context.Context, c OIDCReadFeatureConfig, logout OIDCLogoutConfig) (identityhttp.Feature, error) {
-	return newOIDCReadFeature(ctx, c, &logout)
+	return newOIDCReadFeature(ctx, c, []string{"public"}, &logout)
 }
 
 type logoutBrowserRoute struct {

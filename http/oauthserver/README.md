@@ -137,6 +137,13 @@ the issuer protocol limit and accepts one opaque Authorization bearer, with
 no caller-supplied client selector or cookie fallback. The native store owns
 bearer-to-client resolution and current grant authority.
 
+Select `NewPairwiseOIDCReadFeature` for the same confidential Basic
+`openid` routes when the native child already supports both public and
+pairwise subjects, and its native store is configured for pairwise bearer
+UserInfo. Discovery preserves the child metadata; transport does not derive
+subjects or select clients. The default and browser logout constructors
+retain their public-subject profiles.
+
 ### Optional browser logout
 
 Select `NewOIDCReadFeatureWithLogout` when the native issuer is configured
