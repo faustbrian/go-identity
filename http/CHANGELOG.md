@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the original stored-session CSRF policy and reject late request trailers
+  for explicitly selected keyed Audit Export. This does not enable its route.
+
 - Require the original stored-session CSRF policy when explicitly selecting
   the keyed Audit retention policy update. This does not enable the route.
 

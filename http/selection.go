@@ -526,9 +526,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
-		// Audit policy mutation authenticates the original stored synchronizer
-		// in the native operator. Do not select the generic aged CSRF profile.
-		if r.OperationID == "identity.audit-retention.policy.update" {
+		// Both protected audit mutations authenticate the original stored
+		// synchronizer in native Work, not the generic aged CSRF profile.
+		if r.OperationID == "identity.audit-retention.policy.update" || r.OperationID == "identity.audit.export" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Verification selects either strict bearer custody or the stored-session
