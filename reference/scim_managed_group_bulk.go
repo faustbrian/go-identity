@@ -14,6 +14,7 @@ const managedSCIMGroupBulkField = "reference_http_managed_scim_group_bulk"
 const managedSCIMGroupAndUserDeleteBulkField = "reference_http_managed_scim_group_and_user_delete_bulk"
 const managedSCIMBulkField = "reference_http_managed_scim_bulk"
 const managedSCIMBulkWithUserReplaceField = "reference_http_managed_scim_bulk_with_user_replace"
+const managedSCIMBulkWithUserMutationsField = "reference_http_managed_scim_bulk_with_user_mutations"
 
 // HTTPManagedSCIMGroupBulkConfiguration opts into Group-only SCIM Bulk. It
 // borrows the configured managed provisioning owner and protocol rate budget,
@@ -38,13 +39,18 @@ type HTTPManagedSCIMBulkConfiguration struct {
 	Policy scimpg.ManagedBulkPolicy
 }
 
-type managedSCIMBulkSelection struct {
-	policy scimpg.ManagedBulkPolicy
-	field  string
+// HTTPManagedSCIMBulkUserMutationsConfiguration applies one selection to the
+// native executor and the documented Bulk operation. Users selects PUT and
+// PATCH; Policy still controls POST and DELETE separately.
+type HTTPManagedSCIMBulkUserMutationsConfiguration struct {
+	Policy scimpg.ManagedBulkPolicy
+	Users  scimpg.ManagedBulkUserMutations
 }
 
-func (s managedSCIMBulkSelection) userReplace() bool {
-	return s.field == managedSCIMBulkWithUserReplaceField
+type managedSCIMBulkSelection struct {
+	policy scimpg.ManagedBulkPolicy
+	users  scimpg.ManagedBulkUserMutations
+	field  string
 }
 
 func selectedManagedSCIMBulk(c StoreConfiguration) (*managedSCIMBulkSelection, error) {
@@ -66,7 +72,11 @@ func selectedManagedSCIMBulk(c StoreConfiguration) (*managedSCIMBulkSelection, e
 		routes++
 	}
 	if selected := c.HTTPManagedSCIMBulkWithUserReplace; selected != nil {
-		option = &managedSCIMBulkSelection{policy: selected.Policy, field: managedSCIMBulkWithUserReplaceField}
+		option = &managedSCIMBulkSelection{policy: selected.Policy, users: scimpg.ManagedBulkUserMutations{Replace: true}, field: managedSCIMBulkWithUserReplaceField}
+		routes++
+	}
+	if selected := c.HTTPManagedSCIMBulkWithUserMutations; selected != nil {
+		option = &managedSCIMBulkSelection{policy: selected.Policy, users: selected.Users, field: managedSCIMBulkWithUserMutationsField}
 		routes++
 	}
 	if routes > 1 {
@@ -102,10 +112,10 @@ func (s referenceManagedGroupAndUserDeleteBulkExecutor) ExecuteManagedGroupAndUs
 }
 
 type referenceManagedBulkExecutor struct {
-	state       *storeState
-	native      *scimpg.ManagedConnectionService
-	policy      scimpg.ManagedBulkPolicy
-	userReplace bool
+	state  *storeState
+	native *scimpg.ManagedConnectionService
+	policy scimpg.ManagedBulkPolicy
+	users  scimpg.ManagedBulkUserMutations
 }
 
 func (s referenceManagedBulkExecutor) ExecuteManagedBulkProtocol(ctx context.Context, tenant identity.TenantID, request scim.BulkRequest, admit scim.ProtocolAdmission) ([]byte, error) {
@@ -114,10 +124,7 @@ func (s referenceManagedBulkExecutor) ExecuteManagedBulkProtocol(ctx context.Con
 		return nil, scim.NewError(503, "")
 	}
 	defer done()
-	if s.userReplace {
-		return s.native.ExecuteManagedBulkWithUserReplaceProtocol(bounded, tenant, request, s.policy, admit)
-	}
-	return s.native.ExecuteManagedBulkProtocol(bounded, tenant, request, s.policy, admit)
+	return s.native.ExecuteManagedBulkWithUserMutationsProtocol(bounded, tenant, request, s.policy, s.users, admit)
 }
 
 func (s *Server) managedSCIMBulkFeature(selected *managedSCIMUsersState, network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
@@ -131,15 +138,18 @@ func (s *Server) managedSCIMBulkFeature(selected *managedSCIMUsersState, network
 	var feature identityhttp.Feature
 	var err error
 	switch field {
-	case managedSCIMBulkField, managedSCIMBulkWithUserReplaceField:
+	case managedSCIMBulkField, managedSCIMBulkWithUserReplaceField, managedSCIMBulkWithUserMutationsField:
 		config := scimhttp.ManagedBulkConfig{
-			Network: network, Executor: referenceManagedBulkExecutor{state: s.state, native: selected.native, policy: mode.policy, userReplace: mode.userReplace()},
+			Network: network, Executor: referenceManagedBulkExecutor{state: s.state, native: selected.native, policy: mode.policy, users: mode.users},
 			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
 			UserCreate: mode.policy.UserCreate, UserDelete: mode.policy.UserDelete,
 		}
-		if mode.userReplace() {
+		switch field {
+		case managedSCIMBulkWithUserMutationsField:
+			feature, err = scimhttp.NewManagedBulkWithUserMutationsFeature(config, scimhttp.ManagedBulkUserMutations{Replace: mode.users.Replace, Patch: mode.users.Patch})
+		case managedSCIMBulkWithUserReplaceField:
 			feature, err = scimhttp.NewManagedBulkWithUserReplaceFeature(config)
-		} else {
+		default:
 			feature, err = scimhttp.NewManagedBulkFeature(config)
 		}
 	case managedSCIMGroupAndUserDeleteBulkField:

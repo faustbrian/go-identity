@@ -42,6 +42,13 @@ func TestReferencePostgresSCIMManagedBulkUserReplaceHTTPS(t *testing.T) {
 	})
 }
 
+func TestReferencePostgresSCIMManagedBulkUserPatchHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, scimManagedGroupsRead: true,
+		scimManagedBulkUserPatch: true, scimManagedServiceProviderConfig: true,
+	})
+}
+
 func referenceManagedGroupBulkPolicy(c *reference.StoreConfiguration) scimpg.ManagedGroupBulkPolicy {
 	return scimpg.ManagedGroupBulkPolicy{
 		MaximumMembers: c.HTTPManagedSCIMGroupsRead.MaximumMembers,
@@ -62,6 +69,13 @@ func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration, wit
 func configureReferenceSCIMManagedBulkUserReplace(c *reference.StoreConfiguration) {
 	c.HTTPManagedSCIMBulkWithUserReplace = &reference.HTTPManagedSCIMBulkConfiguration{
 		Policy: scimpg.ManagedBulkPolicy{Group: referenceManagedGroupBulkPolicy(c)},
+	}
+}
+
+func configureReferenceSCIMManagedBulkUserPatch(c *reference.StoreConfiguration) {
+	c.HTTPManagedSCIMBulkWithUserMutations = &reference.HTTPManagedSCIMBulkUserMutationsConfiguration{
+		Policy: scimpg.ManagedBulkPolicy{Group: referenceManagedGroupBulkPolicy(c)},
+		Users:  scimpg.ManagedBulkUserMutations{Patch: true},
 	}
 }
 
@@ -108,6 +122,8 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	}
 	var policy scim.BulkPolicy
 	switch {
+	case c.HTTPManagedSCIMBulkWithUserMutations != nil:
+		policy = c.HTTPManagedSCIMBulkWithUserMutations.Policy.Group.Request
 	case c.HTTPManagedSCIMBulkWithUserReplace != nil:
 		policy = c.HTTPManagedSCIMBulkWithUserReplace.Policy.Group.Request
 	case c.HTTPManagedSCIMBulk != nil:
@@ -169,6 +185,9 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	if c.HTTPManagedSCIMBulkWithUserReplace != nil {
 		proveReferenceSCIMManagedBulkUserWithdrawal(t, ctx, source, native, connection, call, http.MethodPut)
 	}
+	if c.HTTPManagedSCIMBulkWithUserMutations != nil && c.HTTPManagedSCIMBulkWithUserMutations.Users.Patch {
+		proveReferenceSCIMManagedBulkUserWithdrawal(t, ctx, source, native, connection, call, http.MethodPatch)
+	}
 	if userCreateSelected {
 		proveReferenceSCIMManagedBulkUserCreate(t, ctx, source, connection, call)
 	}
@@ -212,8 +231,12 @@ SELECT m.tenant_id,m.organization_id,m.user_id,1,$4,$5,$6,1,true FROM member m J
 	}
 	child := map[string]any{"method": method, "path": "/Users/" + resource.ID, "version": created.ETag}
 	wantStatus := "204"
-	if method == http.MethodPut {
+	switch method {
+	case http.MethodPut:
 		child["data"] = json.RawMessage(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"reference-managed-bulk-delete-user","active":false}`)
+		wantStatus = "200"
+	case http.MethodPatch:
+		child["data"] = json.RawMessage(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`)
 		wantStatus = "200"
 	}
 	request, err := json.Marshal(map[string]any{
@@ -235,8 +258,8 @@ SELECT m.tenant_id,m.organization_id,m.user_id,1,$4,$5,$6,1,true FROM member m J
 		result.Operations[1].Method != "POST" || result.Operations[1].Status != "201" {
 		t.Fatal("HTTPS did not report the original User withdrawal and the succeeding Group")
 	}
-	if method == http.MethodPut && (result.Operations[0].Version == "" || result.Operations[0].Version == string(created.ETag)) {
-		t.Fatal("the replacement did not advance the exact User version")
+	if method != http.MethodDelete && (result.Operations[0].Version == "" || result.Operations[0].Version == string(created.ETag)) {
+		t.Fatal("the write did not advance the exact User version")
 	}
 	replay, _ := call(http.MethodPost, "/scim/v2/Bulk", key, request, http.StatusOK)
 	if !bytes.Equal(first, replay) {
@@ -253,11 +276,11 @@ WHERE u.tenant_id=$1 AND u.organization_id=$2 AND u.provider_id=$3 AND u.connect
 		string(otpTenant), string(scope.OrganizationID), string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID).Scan(&removed, &withdrawn, &tombstoned, &identityActive, &projectionWire); err != nil || !removed || !withdrawn || tombstoned != (method == http.MethodDelete) || !identityActive {
 		t.Fatal("HTTPS did not withdraw only the selected directory source and retain the global identity", err)
 	}
-	if method == http.MethodPut {
+	if method != http.MethodDelete {
 		var projection scim.Resource
 		if json.Unmarshal(projectionWire, &projection) != nil || projection.ID != resource.ID ||
 			string(projection.Version) != result.Operations[0].Version || projection.Attributes["active"] != false {
-			t.Fatal("the retained User projection did not match the inactive replacement")
+			t.Fatal("the retained User projection did not match the inactive write")
 		}
 	}
 	location, err := url.Parse(result.Operations[1].Location)

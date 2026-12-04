@@ -213,6 +213,9 @@ type StoreConfiguration struct {
 	// existing managed Bulk route. Other User methods are independently
 	// selected by Policy. This cannot coexist with another Bulk selector.
 	HTTPManagedSCIMBulkWithUserReplace *HTTPManagedSCIMBulkConfiguration
+	// HTTPManagedSCIMBulkWithUserMutations selects acyclic User PUT and PATCH
+	// independently on the managed Bulk route. Select at most one Bulk profile.
+	HTTPManagedSCIMBulkWithUserMutations *HTTPManagedSCIMBulkUserMutationsConfiguration
 	// OAuthWorkload selects the configured machine-only native OAuth graph.
 	// Nil preserves existing profiles; HTTP selection remains independent.
 	OAuthWorkload *OAuthWorkloadConfiguration

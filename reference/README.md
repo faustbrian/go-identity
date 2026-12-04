@@ -1942,6 +1942,15 @@ User POST and DELETE still require their own policy flags. This does not
 mount standalone User PUT. Keep the same selected profile and limits while
 retrying original Bulk requests.
 
+Select `HTTPManagedSCIMBulkWithUserMutations` to configure PUT and PATCH
+independently through `Users.Replace` and `Users.Patch`. PATCH accepts the
+standard PatchOp body and a strong child version. A deactivation that advances
+an active User withdraws the exact directory membership source in the same
+child transaction. Later admitted children can complete without renewing the
+original authorization, and an exact retry returns the prior result. Selecting
+PATCH installs its forward successor expansion after DELETE and PUT history
+without selecting those methods. Standalone routes are not enabled.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

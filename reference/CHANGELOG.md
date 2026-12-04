@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select acyclic managed User PATCH through Reference Bulk with independent
+  User mutation flags. Preserve the committed withdrawal and admission
+  for later children and exact retries.
+
 - Select acyclic managed User PUT through Reference Bulk with independent
   User POST and DELETE flags. Explicit deactivation withdraws its source
   and preserves original retry custody for later admitted children.

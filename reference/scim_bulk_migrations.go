@@ -140,16 +140,27 @@ func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrat
 	if err != nil {
 		return nil, err
 	}
-	if users := f.httpManagedSCIMUsers; users != nil && users.bulk != nil && (users.bulk.policy.UserDelete || users.bulk.userReplace()) {
+	if users := f.httpManagedSCIMUsers; users != nil && users.bulk != nil && (users.bulk.policy.UserDelete || users.bulk.users.Replace || users.bulk.users.Patch) {
 		catalog, err = appendManagedSCIMBulkUserDeleteHistory(ctx, catalog)
 		if err != nil {
 			return nil, err
 		}
-		if users.bulk.userReplace() {
+		if users.bulk.users.Replace || users.bulk.users.Patch {
 			history := migrationHistory{namespace: "identity_org_managed_scim_replace_successor", owners: map[migrations.Version]ModuleID{}}
 			err = appendEnterpriseMigration(ctx, &history, "organization/postgres", organizationpg.ManagedSCIMMembershipReplaceSuccessorMigrationSource{Version: 1}, migrationGuard{
 				version: 1, schema: "organization", constraints: []string{"command_effects.organization_directory_successor_scope"},
 				constraintValue: "identity.scim.user-replace",
+			})
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, history)
+		}
+		if users.bulk.users.Patch {
+			history := migrationHistory{namespace: "identity_org_managed_scim_patch_successor", owners: map[migrations.Version]ModuleID{}}
+			err = appendEnterpriseMigration(ctx, &history, "organization/postgres", organizationpg.ManagedSCIMMembershipPatchSuccessorMigrationSource{Version: 1}, migrationGuard{
+				version: 1, schema: "organization", constraints: []string{"command_effects.organization_directory_successor_scope"},
+				constraintValue: "identity.scim.user-patch",
 			})
 			if err != nil {
 				return nil, err
