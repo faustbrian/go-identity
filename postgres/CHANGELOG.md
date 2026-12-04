@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind administrative password proof issuance to the exact anonymization
+  intent and fence both users in the verification Work. A stale privacy,
+  hold, user or authority version prevents issuance.
+
 - Add exact anonymization intent and pending receipt to the existing command
   journal codec. Add the independently validated forward privacy fence so a
   status-only write cannot restore an account with pending destructive work.

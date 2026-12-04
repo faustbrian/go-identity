@@ -15,6 +15,14 @@ status. These migrations do not expose an anonymization operation, process
 cleanup or report a terminal result. They are forward-only; reverting an
 application binary must not remove the required fence.
 
+The selected password-verification participant can call
+`Work.RequireUserAnonymizeProofTarget` after it fences the directory and
+before it locks either user's credential or session. The method validates
+the exact intent digest and locks the two existing user rows in canonical
+order; it does not authorize or modify them. The mutation owner must
+independently recheck current authority and target versions when it later
+consumes the original proof.
+
 ## Protected audit export command
 
 `AuditExportRegistration` selects the exact Audit participant for one owned
