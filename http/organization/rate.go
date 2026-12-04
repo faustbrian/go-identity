@@ -23,8 +23,8 @@ import (
 // retains the exact selected organization, directory-sync, SCIM connection,
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status,
-// session-administration or audit-retention-policy-update ID. Reason is exactly
-// limited or unavailable. This event is not a protected domain audit.
+// session-administration, audit-get or audit-retention-policy-update ID. Reason
+// is exactly limited or unavailable. This event is not a protected domain audit.
 type AdminRateEvent struct {
 	Operation organization.Operation
 	Reason    string
@@ -79,6 +79,7 @@ type adminRateState struct {
 // AdmitImpersonationQuorum selects only the quorum read, and AdmitUserStatus
 // selects only administrative user ban/unban. AdmitSessionAdministration selects
 // only administrative session list/revoke/revoke-all.
+// AdmitAuditGet selects only audit get.
 // AdmitAuditRetentionPolicyUpdate selects only audit retention policy update.
 // All use the same budgets and mandatory denial auditor.
 func NewAdminRateLimiter(c AdminRateConfig) (out *AdminRateLimiter, err error) {
@@ -171,6 +172,30 @@ func (l *AdminRateLimiter) AdmitUserStatus(ctx context.Context, facts identityht
 		return 0, identityhttp.ErrInvalidInput
 	}
 	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitAuditGet admits exactly identity.audit.get through this owner's existing
+// atomic actor, tenant and trusted full-IP budgets selected by http/catalog.json's
+// rate.admin. The caller must supply resolver-owned HTTPS tenant facts and the
+// actual current authenticated user; admission grants no audit read authority.
+// Each call charges a fresh attempt. Nil error means admitted; an audited limit
+// returns ErrRateLimited and bounded ceiling seconds in retryAfter. Backend
+// ambiguity or failed denial auditing returns ErrRateUnavailable without a retry
+// hint. Invalid inputs and nil/closed owners return ErrInvalidInput before
+// backend access. Denial audits retain this exact operation without broadening
+// other admission methods.
+func (l *AdminRateLimiter) AdmitAuditGet(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (retryAfter time.Duration, err error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, "identity.audit.get", user)
 	if err != nil {
 		return out.RetryAfter, err
 	}
