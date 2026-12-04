@@ -338,9 +338,10 @@ type signupGraphExtensions struct {
 	oauthProxyRetirement           bool
 	oauthProxyMaintenance          bool
 
-	oauthConfidentialOIDCPairwise     bool
-	oauthConfidentialOIDCProfile      bool
-	oauthConfidentialOIDCConsentReads bool
+	oauthConfidentialOIDCPairwise      bool
+	oauthConfidentialOIDCProfile       bool
+	oauthConfidentialOIDCConsentReads  bool
+	oauthConfidentialOIDCConsentDelete bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -749,9 +750,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || extensions.oauthConfidentialOIDCConsentReads
+	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete
+	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
-		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: extensions.oauthConfidentialOIDCConsentReads}
+		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected, consentDelete: extensions.oauthConfidentialOIDCConsentDelete}
 		selectedAuthorization = oidcManager
 	}
 	if extensions.oauthSessionAccess {
@@ -2074,6 +2076,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCEmail(c, deps)
 	} else if extensions.oauthConfidentialOIDCProfile {
 		stores, err = composeReferenceConfidentialOIDCProfile(c, deps)
+	} else if extensions.oauthConfidentialOIDCConsentDelete {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c, deps)
 	} else if extensions.oauthConfidentialOIDCConsentReads {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentReads(c, deps)
 	} else if extensions.oauthSessionAccess {
@@ -2897,8 +2901,9 @@ END $$`); err != nil {
 		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil},
 		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil},
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.consent-get", extensions.oauthConfidentialOIDCConsentReads},
-		{"identity.oauth-server.consent-list", extensions.oauthConfidentialOIDCConsentReads},
+		{"identity.oauth-server.consent-get", consentReadsSelected},
+		{"identity.oauth-server.consent-list", consentReadsSelected},
+		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout},
@@ -4199,6 +4204,20 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCConsentDelete {
+				var grants []referenceConsentDeleteGrant
+				for i, label := range []string{"withdrawn-consent", "retained-consent"} {
+					proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+						Label: label, Redirect: referenceOIDCRedirect, InitializeSigning: i == 0,
+						KeepLiveGrant: func(grant referenceConsentDeleteGrant) { grants = append(grants, grant) },
+					})
+				}
+				if len(grants) != 2 {
+					t.Fatal("consent withdrawal requires two genuine live grants")
+				}
+				proveReferenceOIDCConsentDelete(t, ctx, client, origin, cookies, csrf, grants[0], grants[1])
+				return
+			}
 			if extensions.oauthConfidentialOIDCConsentReads {
 				var clients []string
 				for i, label := range []string{"first-consent", "second-consent"} {

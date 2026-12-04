@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose opt-in own-consent withdrawal for the managed confidential issuer.
+  The original password session and synchronizer authorize native withdrawal;
+  authenticated replay preserves the original completion without a client key.
+
 - Expose opt-in own-consent list and point reads for the managed confidential
   HTTPS issuer using its existing PostgreSQL authority and ordinary cookie.
 

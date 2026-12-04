@@ -1727,6 +1727,17 @@ ordinary issuer session cookie and current native own-user authorization.
 They do not withdraw or change approvals. See the
 [consent-read HTTPS journey](oauth_confidential_oidc_consent_reads_integration_test.go).
 
+Use `ComposeStoresWithOAuthConfidentialOIDCConsentDelete` to select those reads
+and withdrawal. Apply its shared atomic rate-limit migration along with the
+unchanged issuer history. POST `{ "consentID": "…", "version": 1 }` to
+`/v1/oauth-server/consent-delete` with exact issuer `Origin`, the original
+fresh password session cookie, and its `X-CSRF-Token`. Do not send an
+`Idempotency-Key`. An authenticated repeat of the original version can report
+the same native completion. The native consent generation denies associated
+grants immediately without enumerating their IDs or revoking unrelated
+approvals or the browser session. See the
+[consent withdrawal HTTPS journey](oauth_confidential_oidc_consent_delete_integration_test.go).
+
 To additionally advertise and mount RP-initiated logout, use
 `ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
 standard email/password sign-in enabled. Configure distinct Lax session and

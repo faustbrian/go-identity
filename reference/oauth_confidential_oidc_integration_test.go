@@ -37,6 +37,7 @@ type referenceConfidentialOIDCPolicy struct {
 	manager             atomic.Pointer[authorization.SubjectID]
 	profile             bool
 	consentReads        bool
+	consentDelete       bool
 	consentReadDisabled atomic.Bool
 }
 
@@ -50,6 +51,10 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 		switch r.Action {
 		case "identity.oauth-server.consent-get", "identity.oauth-server.consent-list":
 			if p.consentReads && ownUser && !p.consentReadDisabled.Load() {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		case "identity.oauth-server.consent-delete":
+			if p.consentDelete && ownUser {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		case "identity.profile.get", "identity.profile.update":
@@ -165,6 +170,7 @@ type referenceConfidentialOIDCTrial struct {
 	InitializeSigning   bool
 	EmailUserInfo       bool
 	SetDisplayName      func(string)
+	KeepLiveGrant       func(referenceConsentDeleteGrant)
 }
 
 func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, trial referenceConfidentialOIDCTrial, afterTokens ...func(clientID, idToken string)) string {
@@ -320,6 +326,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		ExpiresIn int64  `json:"expires_in"`
 	}
 	var issued, rotated tokenResult
+	issueStarted := time.Now()
 	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {location.Query().Get("code")},
 		"redirect_uri": {trial.Redirect}, "code_verifier": {verifier}}), http.StatusOK)
 	if json.Unmarshal(wire, &issued) != nil || issued.ID == "" || issued.Access == "" || issued.Refresh == "" {
@@ -369,6 +376,14 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		expected = map[string]any{"email": "registered@example.invalid", "email_verified": true}
 	}
 	userInfo(issued.Access, http.StatusOK, expected)
+	if trial.KeepLiveGrant != nil {
+		if issued.ExpiresIn <= 0 || issued.ExpiresIn > int64(c.OAuthConfidentialOIDC.Protocol.AccessTTL/time.Second) {
+			t.Fatal("original grant did not return a bounded live access lifetime")
+		}
+		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientSecret: secret, AccessToken: issued.Access,
+			RefreshToken: issued.Refresh, ValidUntil: issueStarted.Add(time.Duration(issued.ExpiresIn) * time.Second)})
+		return idToken.Subject
+	}
 	if trial.SetDisplayName != nil {
 		for _, name := range []string{"First Reference display name", "Changed Reference display name"} {
 			trial.SetDisplayName(name)

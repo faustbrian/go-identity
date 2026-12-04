@@ -80,6 +80,7 @@ type oauthConfidentialOIDCState struct {
 	pairwise      *oauthConfidentialOIDCPairwiseState
 	claims        confidentialOIDCClaims
 	consentReads  *session.SessionService
+	consentDelete *identityhttp.KeyedSecretRateLimiter
 }
 
 type confidentialOIDCClaims uint8
@@ -157,6 +158,20 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentReads(c StoreConfiguration, d 
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_reads"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcConsentReads: true})
+}
+
+// ComposeStoresWithOAuthConfidentialOIDCConsentDelete selects own-consent list,
+// point read and withdrawal for the default-subject openid managed Basic HTTPS
+// issuer. Withdrawal uses the original authenticated session and synchronizer.
+// Apply the existing issuer history and the selected shared atomic rate history.
+func ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_delete"}
+	}
+	rate := *c.HTTPRate
+	rate.AtomicAdmission = true
+	c.HTTPRate = &rate
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcConsentReads: true, oidcConsentDelete: true})
 }
 
 func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
@@ -291,6 +306,15 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		}
 		transport := *c.HTTPOAuthConfidentialOIDC
 		state.transport, state.rateBudget = &transport, c.HTTPRate.MaximumDuration
+		if profiles.oidcConsentDelete {
+			state.consentDelete, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
+				Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
+				Now: protocol.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
+			})
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_delete_rate"}
+			}
+		}
 	}
 	return state, nil
 }
