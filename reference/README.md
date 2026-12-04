@@ -18,6 +18,25 @@ If an interrupted installation only left its staging name, cancel the job and
 retain the original object for cleanup; do not overwrite or invent a receipt.
 No worker loop, route, erasure provider or contributor is enabled implicitly.
 
+## Place or release a local archive hold
+
+On Linux or Darwin, select `StoreConfiguration.PrivacyArchiveHoldAdministration`
+on the native password/TOTP graph. Configure the private root shared by the
+archive store, its retained export evidence keys, and allowed reason codes.
+Apply the selected Reference migrations before using the direct-Go
+`FeatureSet.PrivacyArchiveHoldAdministration()` handle. Preserve
+`RetainPrivacyArchiveHoldHistory` when disabling an installed feature.
+
+Authorize the exact hold place/release action on its `privacy_archive_hold`
+subject and the matching request-admission route. Call `Place` or `Release`
+with the current administrator's password/TOTP cookie and CSRF token, the
+subject, expected hold version, reason, and idempotency key. Retry the same
+intent with the same original session and key. Placement writes the durable
+storage hold before changing the primary. Release requires the original
+committed primary receipt and its exact still-current version before reopening
+the storage fence. Release never makes an earlier export downloadable. This
+feature does not register HTTP routes or perform physical erasure.
+
 ## Opt-in HTTPS download for ready privacy exports
 
 Construct `NewPrivacyDownloadHTTPFeature` with the native `PrivacyDownloadIssuer`,

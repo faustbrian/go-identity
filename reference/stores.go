@@ -49,6 +49,12 @@ type StoreConfiguration struct {
 	// UserStatusAdministration selects authenticated native ban and unban.
 	// It does not select HTTP routes or lifecycle cleanup consumers.
 	UserStatusAdministration *UserStatusAdministrationConfiguration
+	// PrivacyArchiveHoldAdministration selects the direct native privacy
+	// administrator over a private local archive. It mounts no HTTP routes.
+	PrivacyArchiveHoldAdministration *PrivacyArchiveHoldAdministrationConfiguration
+	// RetainPrivacyArchiveHoldHistory preserves installed archive migrations
+	// when the direct administrator is disabled.
+	RetainPrivacyArchiveHoldHistory bool
 	// HTTPUserStatusAdministration independently mounts selected status routes.
 	// Omission keeps the direct Go selection and does not expose HTTP writes.
 	HTTPUserStatusAdministration *HTTPUserStatusAdministrationConfiguration

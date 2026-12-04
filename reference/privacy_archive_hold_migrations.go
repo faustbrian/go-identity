@@ -1,0 +1,43 @@
+package reference
+
+import (
+	"context"
+
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if f := s.state.features; f == nil || !f.archiveHoldHistory {
+		return catalog, nil
+	}
+	// Archive tables are a permanent optional suffix. The existing shared
+	// kernel/status history stays byte-identical across selection and upgrade.
+	const first = 3500
+	base := fixedMigrationSource(catalog[0].history)
+	var source migrations.Source = kernel.PrivacyExportMigrationSource{Base: base, Version: first}
+	source = kernel.PrivacyExportJobMigrationSource{Base: source, Version: first + 1}
+	source = kernel.PrivacyExportWorkerMigrationSource{Base: source, Version: first + 2, ValidationVersion: first + 3}
+	source = kernel.PrivacyExportObjectMigrationSource{Base: source, Version: first + 4}
+	source = kernel.PrivacyExportObjectSealMigrationSource{Base: source, Version: first + 5, ValidationVersion: first + 6}
+	source = kernel.PrivacyExportObjectPublicationMigrationSource{Base: source, Version: first + 7, ValidationVersion: first + 8}
+	source = kernel.PrivacyExportObjectCancellationMigrationSource{Base: source, Version: first + 9, ValidationVersion: first + 10}
+	full, err := source.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	steps := full[len(base):]
+	owners := make(map[migrations.Version]ModuleID, len(steps))
+	for _, step := range steps {
+		owners[step.Version()] = "identity/postgres"
+	}
+	return append(catalog, migrationHistory{namespace: "identity_privacy_archive", history: steps, owners: owners, guards: []migrationGuard{
+		{version: first, schema: "identity", columns: []string{"users.privacy_epoch", "users.privacy_disposition"}},
+		{version: first + 1, schema: "identity", tables: []string{"privacy_export_jobs"}},
+		{version: first + 2, schema: "identity", columns: []string{"privacy_export_jobs.worker_generation"}},
+		{version: first + 4, schema: "identity", tables: []string{"privacy_export_objects"}},
+		{version: first + 5, schema: "identity", columns: []string{"privacy_export_objects.manifest_record"}},
+		{version: first + 7, schema: "identity", columns: []string{"privacy_export_objects.published_at"}},
+		{version: first + 9, schema: "identity", constraints: []string{"privacy_export_objects.identity_privacy_export_object_cancellation_bound"}},
+	}}), nil
+}

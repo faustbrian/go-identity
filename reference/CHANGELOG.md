@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select direct-Go archive hold administration with a protected local archive
+  fence. Exact retries retain the original audit, and releases never revive
+  earlier downloads. No HTTP routes or physical erasure are enabled.
+
 - Seal an already leased privacy export using its original contributor vector,
   private encrypted staging and the fenced local archive store. Restarted
   workers verify existing ciphertext without replacing it. The caller still

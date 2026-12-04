@@ -29,7 +29,24 @@ const privacyArchiveHoldStateSize = 9
 // record an unheld version from acknowledged, committed primary evidence. An
 // interrupted transition must deny deletion rather than recreate absent state.
 func (s *privacyArchiveFileStore) recordErasureHold(ctx context.Context, tenant identity.TenantID, subject identity.UserID, version uint64, held bool) error {
-	gate, err := s.erasureHoldGate(ctx, tenant, subject, version)
+	return s.updateErasureHold(ctx, tenant, subject, privacyArchiveHoldState{version: version, held: held}, nil)
+}
+
+// advanceErasureHold admits the closed command's exact predecessor or its
+// already durable successor. A new placement can establish the first fence;
+// release never creates missing state. The trusted caller still owns command
+// authentication and the order relative to primary admission or commit.
+func (s *privacyArchiveFileStore) advanceErasureHold(ctx context.Context, tenant identity.TenantID, subject identity.UserID, previousVersion uint64, held bool) error {
+	if previousVersion == 0 || previousVersion == ^uint64(0) {
+		return errPrivacyArchiveHoldFence
+	}
+	previous := privacyArchiveHoldState{version: previousVersion, held: !held}
+	next := privacyArchiveHoldState{version: previousVersion + 1, held: held}
+	return s.updateErasureHold(ctx, tenant, subject, next, &previous)
+}
+
+func (s *privacyArchiveFileStore) updateErasureHold(ctx context.Context, tenant identity.TenantID, subject identity.UserID, next privacyArchiveHoldState, previous *privacyArchiveHoldState) error {
+	gate, err := s.erasureHoldGate(ctx, tenant, subject, next.version)
 	if err != nil {
 		return err
 	}
@@ -45,7 +62,9 @@ func (s *privacyArchiveFileStore) recordErasureHold(ctx context.Context, tenant 
 	if err != nil && err != os.ErrNotExist {
 		return err
 	}
-	next := privacyArchiveHoldState{version: version, held: held}
+	if err == os.ErrNotExist && previous != nil && (previous.version != 1 || !next.held) {
+		return errPrivacyArchiveHoldFence
+	}
 	if err == nil {
 		switch {
 		case next == current:
@@ -54,7 +73,7 @@ func (s *privacyArchiveFileStore) recordErasureHold(ctx context.Context, tenant 
 				return errPrivacyArchiveStoreOutcomeUnknown
 			}
 			return ctx.Err()
-		case next.version <= current.version:
+		case next.version <= current.version || previous != nil && current != *previous:
 			return errPrivacyArchiveHoldFence
 		}
 	}

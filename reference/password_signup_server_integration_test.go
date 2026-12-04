@@ -416,6 +416,7 @@ type signupGraphExtensions struct {
 	organizationBindings        bool
 	organizationTeamBindings    bool
 	userStatusAdministration    bool
+	privacyArchiveHolds         bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -671,6 +672,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.userStatusAdministration {
 		userStatusPolicy = &referenceUserStatusAdministrationPolicy{}
 		selectedAuthorization = userStatusPolicy
+	}
+	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
+	if extensions.privacyArchiveHolds {
+		privacyArchiveHoldPolicy = &referencePrivacyArchiveHoldAdministrationPolicy{}
+		selectedAuthorization = privacyArchiveHoldPolicy
 	}
 	if extensions.oauthDevice {
 		selectedAuthorization = referenceDevicePolicy{}
@@ -1233,6 +1239,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.userStatusHTTP {
 			configureReferenceUserStatusHTTP(t, &c, origin)
 		}
+	}
+	if extensions.privacyArchiveHolds {
+		configureReferencePrivacyArchiveHoldAdministration(t, &c)
 	}
 	if extensions.impersonation {
 		configureReferenceImpersonation(t, &c, origin)
@@ -3736,6 +3745,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		} else {
 			proveReferenceUserStatusAdministration(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		}
+		return
+	}
+	if extensions.privacyArchiveHolds {
+		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval || extensions.impersonationTyped {
