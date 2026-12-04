@@ -32,25 +32,31 @@ func (HTTPAuditGetConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
-type auditGetHTTPState struct {
+type auditReadHTTPState struct {
 	cookie    string
 	duration  time.Duration
 	admin     *organizationhttp.AdminRateLimiter
 	ownsAdmin bool
 }
 
-func (h *auditGetHTTPState) close() {
+func (h *auditReadHTTPState) close() {
 	if h != nil && h.ownsAdmin {
 		h.admin.Close()
 	}
 }
 
-func composeAuditGetHTTP(c StoreConfiguration, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter) (*auditGetHTTPState, error) {
+func composeAuditGetHTTP(c StoreConfiguration, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter) (*auditReadHTTPState, error) {
 	h := c.HTTPAuditGet
 	if h == nil {
 		return nil, nil
 	}
-	invalid := identity.InvalidInputError{Field: "reference_http_audit_get"}
+	return composeAuditReadHTTP(c, rate, candidates, organizationhttp.AdminRateConfig{
+		Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied,
+	}, "reference_http_audit_get")
+}
+
+func composeAuditReadHTTP(c StoreConfiguration, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter, config organizationhttp.AdminRateConfig, field string) (*auditReadHTTPState, error) {
+	invalid := identity.InvalidInputError{Field: field}
 	if rate == nil {
 		return nil, invalid
 	}
@@ -58,14 +64,12 @@ func composeAuditGetHTTP(c StoreConfiguration, rate *httpRateState, candidates [
 	if err != nil {
 		return nil, invalid
 	}
-	admin, own, err := selectReferenceAdminRate(organizationhttp.AdminRateConfig{
-		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey,
-		Denied: h.Denied, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
-	}, candidates)
+	config.Shared, config.Now, config.MaximumDuration = rate.backend, time.Now, c.HTTPRate.MaximumDuration
+	admin, own, err := selectReferenceAdminRate(config, candidates)
 	if err != nil {
 		return nil, invalid
 	}
-	return &auditGetHTTPState{cookie: cookie.Name, duration: c.AuditInvestigation.MaximumDuration, admin: admin, ownsAdmin: own}, nil
+	return &auditReadHTTPState{cookie: cookie.Name, duration: c.AuditInvestigation.MaximumDuration, admin: admin, ownsAdmin: own}, nil
 }
 
 func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
@@ -73,6 +77,16 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 	if h := s.state.features.auditGetHTTP; h != nil {
 		op, err := sessionhttp.NewAuditGetOperation(sessionhttp.AuditGetConfig{
 			Network: network, OriginalCookieName: h.cookie, Native: httpAuditGetOwner{features: FeatureSet{state: s.state}},
+			Rate: h.admin, MaximumDuration: h.duration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
+	if h := s.state.features.auditListHTTP; h != nil {
+		op, err := sessionhttp.NewAuditListOperation(sessionhttp.AuditListConfig{
+			Network: network, OriginalCookieName: h.cookie, Native: httpAuditListOwner{features: FeatureSet{state: s.state}},
 			Rate: h.admin, MaximumDuration: h.duration,
 		})
 		if err != nil {
@@ -119,12 +133,15 @@ func (s httpAuditGetOwner) AuditGetWithAdmission(ctx context.Context, input sess
 	if err != nil {
 		return sessionhttp.AuditGetResult{}, err
 	}
-	record := result.Record
+	return sessionhttp.AuditGetResult{Record: auditHTTPRecord(result.Record)}, nil
+}
+
+func auditHTTPRecord(record AuditProjection) sessionhttp.AuditGetRecord {
 	fields := make([]sessionhttp.AuditGetField, 0, len(record.Fields))
 	for _, field := range record.Fields {
 		fields = append(fields, sessionhttp.AuditGetField{Name: string(field.Name), Value: field.Value.String, Redacted: field.Redacted})
 	}
-	return sessionhttp.AuditGetResult{Record: sessionhttp.AuditGetRecord{
+	return sessionhttp.AuditGetRecord{
 		RecordID: record.RecordID, TenantID: record.TenantID, EventType: record.EventType, OccurredAt: record.OccurredAt, Fields: fields,
-	}}, nil
+	}
 }

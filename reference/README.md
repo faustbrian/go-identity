@@ -45,6 +45,14 @@ request consumes shared administrative quota before record lookup. Returned
 identifiers use bounded string values, with an explicit redaction flag and
 an empty value for each redacted field.
 
+For HTTPS listing, explicitly select `HTTPAuditList` with the shared
+`HTTPRate` configuration. Use `GET /v1/audit/list` on the mapped HTTPS
+tenant with the original ordinary session cookie. Supply exactly one UTC
+`from`, `to`, and `limit`; add the returned `cursor` only when continuing
+the same traversal. The route uses the list policy and charges the existing
+administrative quota only after native authorization. It is not enabled by
+the native investigator or by selecting the separate point lookup.
+
 ## Accept an online Audit retention policy revision
 
 Select `StoreConfiguration.AuditRetentionPolicyAdministration` on the native

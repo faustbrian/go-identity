@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally serve chronological audit listing over HTTPS with the original
+  session cookie, shared administrative quota, and native snapshot custody.
+
 - List permission-filtered audit records with a stable chronological snapshot,
   an opaque session-bound cursor, and a protected audit record per page.
 

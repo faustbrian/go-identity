@@ -44,7 +44,11 @@ type AuditListResult struct {
 // AuditList checks fresh original-cookie authority on every page. It returns
 // a page only after its protected access event is acknowledged and the same
 // session and permission decisions still hold.
-func (f AuditInvestigator) AuditList(ctx context.Context, req AuditListRequest) (out AuditListResult, err error) {
+func (f AuditInvestigator) AuditList(ctx context.Context, req AuditListRequest) (AuditListResult, error) {
+	return f.auditList(ctx, req, nil)
+}
+
+func (f AuditInvestigator) auditList(ctx context.Context, req AuditListRequest, admit func(context.Context, identity.UserID) error) (out AuditListResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AuditListResult{}, identity.UnavailableError{}
@@ -106,6 +110,20 @@ func (f AuditInvestigator) AuditList(ctx context.Context, req AuditListRequest) 
 		query, err = audit.NewQuery(audit.QueryInput{Tenant: query.Tenant(), From: query.From(), Through: query.Through(), Limit: req.Limit, After: position.after})
 		if err != nil {
 			return out, identity.UnavailableError{}
+		}
+	}
+	// Admission knows only the currently authenticated investigator and runs
+	// before the adapter opens or advances the committed snapshot. Direct
+	// native callers use the same policy and audit path without HTTP quotas.
+	if admit != nil {
+		if err := admit(work, original.UserID); err != nil {
+			return out, err
+		}
+		if err := work.Err(); err != nil {
+			return out, err
+		}
+		if !freshAuditInvestigator(observed, g.clock()) {
+			return out, identity.ForbiddenError{}
 		}
 	}
 	var page audit.Page
