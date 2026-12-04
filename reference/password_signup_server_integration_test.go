@@ -427,6 +427,7 @@ type signupGraphExtensions struct {
 	auditList                   bool
 	auditListHTTP               bool
 	auditSearch                 bool
+	auditSearchHTTP             bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1862,6 +1863,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPAuditList.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
 		}
 	}
+	if extensions.auditSearchHTTP {
+		c.HTTPAuditSearch = &reference.HTTPAuditSearchConfiguration{}
+		if !extensions.auditListHTTP && !extensions.auditGetHTTP && !extensions.auditRetentionPolicyHTTP {
+			c.HTTPAuditSearch.AdminNamespace = "reference-test-admin"
+			c.HTTPAuditSearch.AdminKey = [32]byte{0x75}
+			c.HTTPAuditSearch.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
+		}
+	}
 	var stores reference.StoreSet
 	var err error
 	if proxyPreview != nil && proxyPreview.maintenance {
@@ -2239,6 +2248,12 @@ END $$`); err != nil {
 		t.Fatal("AuditList OpenAPI differs from explicit HTTP selection")
 	}
 	if extensions.auditListHTTP {
+		wantOperations++
+	}
+	if seen["identity.audit.search"] != extensions.auditSearchHTTP {
+		t.Fatal("AuditSearch OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.auditSearchHTTP {
 		wantOperations++
 	}
 	for _, op := range []string{"identity.impersonation.start", "identity.impersonation.stop"} {
@@ -3872,6 +3887,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.auditSearch {
+		if extensions.auditSearchHTTP {
+			proveReferenceAuditSearchHTTPS(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages)
+			return
+		}
 		proveReferenceAuditSearch(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages)
 		return
 	}

@@ -65,6 +65,8 @@ type StoreConfiguration struct {
 	HTTPAuditGet *HTTPAuditGetConfiguration
 	// HTTPAuditList optionally exposes the selected native list over HTTPS.
 	HTTPAuditList *HTTPAuditListConfiguration
+	// HTTPAuditSearch optionally exposes the selected native indexed search over HTTPS.
+	HTTPAuditSearch *HTTPAuditSearchConfiguration
 	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
 	// operator's canonical HTTPS route with shared administrative admission.
 	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
@@ -746,6 +748,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
+		state.features.auditSearchHTTP.close()
 		state.features.auditListHTTP.close()
 		state.features.auditGetHTTP.close()
 		state.features.auditPolicyHTTP.close()

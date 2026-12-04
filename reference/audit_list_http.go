@@ -46,15 +46,7 @@ func (s httpAuditListOwner) AuditListWithAdmission(ctx context.Context, input se
 	if admit == nil {
 		return sessionhttp.AuditListResult{}, identity.InvalidInputError{Field: "audit_list_admission"}
 	}
-	token, err := session.ParseToken(input.Bearer.Token())
-	if err != nil {
-		return sessionhttp.AuditListResult{}, session.ErrUnauthenticated
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return sessionhttp.AuditListResult{}, session.ErrUnauthenticated
-	}
-	investigator, err := s.features.AuditInvestigation(credential)
+	investigator, err := openAuditHTTPInvestigator(s.features, input.Bearer.Token())
 	if err != nil {
 		return sessionhttp.AuditListResult{}, err
 	}

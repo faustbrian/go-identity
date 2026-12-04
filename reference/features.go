@@ -116,6 +116,7 @@ type featureState struct {
 	auditPolicyHTTP              *auditRetentionPolicyHTTPState
 	auditGetHTTP                 *auditReadHTTPState
 	auditListHTTP                *auditReadHTTPState
+	auditSearchHTTP              *auditReadHTTPState
 	auditInvestigation           *auditInvestigation
 	privacyArchiveHold           *privacyArchiveHoldOwners
 	archiveHoldHistory           bool
@@ -219,6 +220,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	if c.HTTPAuditList != nil && (c.AuditInvestigation == nil || c.Session == nil || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_audit_list"}
+	}
+	if c.HTTPAuditSearch != nil && (c.AuditInvestigation == nil || c.Session == nil || c.HTTPRate == nil) {
+		return identity.InvalidInputError{Field: "reference_http_audit_search"}
 	}
 	if err := validatePrivacyArchiveHoldAdministrationSelection(c); err != nil {
 		return err
@@ -840,6 +844,18 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			httpAuditList.close()
 		}
 	}()
+	if httpAuditList != nil {
+		adminCandidates = append(adminCandidates, httpAuditList.admin)
+	}
+	httpAuditSearch, err := composeAuditSearchHTTP(c, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpAuditSearch.close()
+		}
+	}()
 	managedUsers, err := s.composeManagedSCIMUsers(c, d, sessionOwner, organizationOwner, managedSCIMCreate, scimBulk)
 	if err != nil {
 		return err
@@ -1238,6 +1254,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.auditPolicyHTTP = httpAuditRetentionPolicyUpdate
 	s.features.auditGetHTTP = httpAuditGet
 	s.features.auditListHTTP = httpAuditList
+	s.features.auditSearchHTTP = httpAuditSearch
 	s.features.privacyArchiveHold = privacyArchiveHold
 	s.features.archiveErasureHistory = c.RetainPrivacyArchiveErasureHistory || privacyArchiveHold != nil && privacyArchiveHold.erasure != nil
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory

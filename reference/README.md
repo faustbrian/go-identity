@@ -70,6 +70,19 @@ the same traversal. The route uses the list policy and charges the existing
 administrative quota only after native authorization. It is not enabled by
 the native investigator or by selecting the separate point lookup.
 
+For HTTPS search, explicitly select `HTTPAuditSearch` and the shared
+`HTTPRate` configuration. Send `GET /v1/audit/search` with the original
+ordinary session cookie. Supply singleton `from`, `to`, `limit`, and
+optional `cursor`. Encode `fields` and each supplied predicate family
+(`eventTypes`, `actorIDs`, `subjectIDs`, `resourceIDs`) as one JSON array
+per query parameter, percent-encoded by the HTTP client. For example, the
+unencoded `fields` value can be `["resource.id","actor.id"]`. The whole
+URI must fit the configured request bounds. Use the same query when
+continuing and treat the lowercase-hex `queryDigest` as an opaque
+identifier. Search debits the same administrative quota as List and Get
+only after native authorization. Neither native Search nor selecting
+other audit routes mounts this endpoint.
+
 ## Accept an online Audit retention policy revision
 
 Select `StoreConfiguration.AuditRetentionPolicyAdministration` on the native

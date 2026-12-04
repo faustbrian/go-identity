@@ -21,7 +21,11 @@ const auditSearchAction = "identity.audit.search"
 // indexed matches. An original ordinary session is required on every call.
 // The protected access event must be acknowledged and the original session
 // and policy must remain current before the result or query digest is returned.
-func (f AuditInvestigator) AuditSearch(ctx context.Context, req AuditSearchRequest) (out AuditSearchResult, err error) {
+func (f AuditInvestigator) AuditSearch(ctx context.Context, req AuditSearchRequest) (AuditSearchResult, error) {
+	return f.auditSearch(ctx, req, nil)
+}
+
+func (f AuditInvestigator) auditSearch(ctx context.Context, req AuditSearchRequest, admit func(context.Context, identity.UserID) error) (out AuditSearchResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AuditSearchResult{}, identity.UnavailableError{}
@@ -95,6 +99,20 @@ func (f AuditInvestigator) AuditSearch(ctx context.Context, req AuditSearchReque
 	}
 	if err := access.requireSearchSelection(work, req, anchor); err != nil {
 		return deny(err)
+	}
+	// HTTPS admission charges only the already authorized investigator before
+	// the adapter opens or advances the snapshot. Direct callers do not have
+	// an HTTP quota but follow the identical native policy and audit path.
+	if admit != nil {
+		if err := admit(work, original.UserID); err != nil {
+			return out, err
+		}
+		if err := work.Err(); err != nil {
+			return out, err
+		}
+		if !freshAuditInvestigator(observed, g.clock()) {
+			return out, identity.ForbiddenError{}
+		}
 	}
 	var page audit.Page
 	var snapshot auditpg.QuerySnapshotHandle

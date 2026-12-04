@@ -94,6 +94,16 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 		}
 		ops = append(ops, op)
 	}
+	if h := s.state.features.auditSearchHTTP; h != nil {
+		op, err := sessionhttp.NewAuditSearchOperation(sessionhttp.AuditSearchConfig{
+			Network: network, OriginalCookieName: h.cookie, Native: httpAuditSearchOwner{features: FeatureSet{state: s.state}},
+			Rate: h.admin, MaximumDuration: h.duration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
 	if update := s.state.features.auditPolicyHTTP; update != nil {
 		op, err := s.auditRetentionPolicyUpdateOperation(update, network)
 		if err != nil {
@@ -117,15 +127,7 @@ func (s httpAuditGetOwner) AuditGetWithAdmission(ctx context.Context, input sess
 	if admit == nil {
 		return sessionhttp.AuditGetResult{}, identity.InvalidInputError{Field: "audit_get_admission"}
 	}
-	token, err := session.ParseToken(input.Bearer.Token())
-	if err != nil {
-		return sessionhttp.AuditGetResult{}, session.ErrUnauthenticated
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return sessionhttp.AuditGetResult{}, session.ErrUnauthenticated
-	}
-	reader, err := s.features.AuditInvestigation(credential)
+	reader, err := openAuditHTTPInvestigator(s.features, input.Bearer.Token())
 	if err != nil {
 		return sessionhttp.AuditGetResult{}, err
 	}
@@ -134,6 +136,18 @@ func (s httpAuditGetOwner) AuditGetWithAdmission(ctx context.Context, input sess
 		return sessionhttp.AuditGetResult{}, err
 	}
 	return sessionhttp.AuditGetResult{Record: auditHTTPRecord(result.Record)}, nil
+}
+
+func openAuditHTTPInvestigator(features FeatureSet, bearer string) (AuditInvestigator, error) {
+	token, err := session.ParseToken(bearer)
+	if err != nil {
+		return AuditInvestigator{}, session.ErrUnauthenticated
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		return AuditInvestigator{}, session.ErrUnauthenticated
+	}
+	return features.AuditInvestigation(credential)
 }
 
 func auditHTTPRecord(record AuditProjection) sessionhttp.AuditGetRecord {

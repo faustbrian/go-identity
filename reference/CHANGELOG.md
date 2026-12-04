@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose native audit search as an explicitly selected HTTPS route using
+  original cookie custody and the existing shared administrative quota.
+
 - Add native permission-filtered audit search over exact indexed predicates,
   with a keyed query digest and an operation-bound continuation.
 
