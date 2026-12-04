@@ -26,6 +26,14 @@ type HumanAuthorizationConfig struct {
 	SessionCookie session.CookiePolicy
 }
 
+type humanAuthorizationProfile uint8
+
+const (
+	confidentialHumanConsent humanAuthorizationProfile = iota
+	publicHumanConsent
+	publicHumanSilent
+)
+
 func (HumanAuthorizationConfig) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("oauthserverhttp.HumanAuthorizationConfig(redacted)"))
 }
@@ -45,21 +53,33 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newHumanAuthorizationFeature(ctx, c, selected, feature, []string{"client_secret_basic"})
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, confidentialHumanConsent)
 }
 
 // NewFeatureWithPublicHumanAuthorization adds the same original browser
 // session and consent routes to the explicitly selected mixed Basic/none
 // code/refresh profile. The public client ID supplies no browser authority.
 func NewFeatureWithPublicHumanAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
+	return newPublicHumanAuthorizationFeature(ctx, c, selected, publicHumanConsent)
+}
+
+// NewFeatureWithPublicSilentAuthorization additionally selects prompt=none
+// for the managed public openid issuer. Configure the native owner's bounded
+// approval reuse before enabling it. This route never creates a session,
+// renews consent or substitutes an interaction for the native silent outcome.
+func NewFeatureWithPublicSilentAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
+	return newPublicHumanAuthorizationFeature(ctx, c, selected, publicHumanSilent)
+}
+
+func newPublicHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, profile humanAuthorizationProfile) (identityhttp.Feature, error) {
 	feature, err := NewFeatureWithPublicCode(ctx, c)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newHumanAuthorizationFeature(ctx, c, selected, feature, []string{"client_secret_basic", "none"})
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, profile)
 }
 
-func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, feature identityhttp.Feature, authMethods []string) (identityhttp.Feature, error) {
+func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, feature identityhttp.Feature, profile humanAuthorizationProfile) (identityhttp.Feature, error) {
 	cookie, err := selected.SessionCookie.DeletionAttributes()
 	if err != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -69,6 +89,10 @@ func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	native := metadata.Metadata
+	authMethods := []string{"client_secret_basic"}
+	if profile != confidentialHumanConsent {
+		authMethods = append(authMethods, "none")
+	}
 	if native.AuthorizationEndpoint != native.Issuer+"/oauth2/authorize" || !slices.Contains(native.ScopesSupported, "openid") || !slices.Equal(native.TokenEndpointAuthMethodsSupported, authMethods) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -110,7 +134,7 @@ func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected
 	}
 	ops := feature.Operations()
 	for _, action := range []string{"authorize", "continue"} {
-		h, err := newHumanAuthorizationHandler(c, action, cookie.Name, issuer, network, decoder, origins, csrf, rate)
+		h, err := newHumanAuthorizationHandler(c, action, cookie.Name, issuer, network, decoder, origins, csrf, rate, profile)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
@@ -122,7 +146,7 @@ func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = humanAuthorizationWire(action, cookie.Name, issuer)
+		op.Wire = humanAuthorizationWire(action, cookie.Name, issuer, profile)
 		ops = append(ops, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: feature.ID(), Operations: ops})
@@ -139,7 +163,7 @@ func (humanAuthorizationInput) Format(f fmt.State, _ rune) {
 func (humanAuthorizationInput) MarshalJSON() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
 func (humanAuthorizationInput) MarshalText() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
 
-func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, origins *identityhttp.OriginGuard, csrf *identityhttp.CSRFDecoder, rate *transport.Rate) (http.Handler, error) {
+func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, origins *identityhttp.OriginGuard, csrf *identityhttp.CSRFDecoder, rate *transport.Rate, profile humanAuthorizationProfile) (http.Handler, error) {
 	method := http.MethodGet
 	if action == "continue" {
 		method = http.MethodPost
@@ -200,9 +224,8 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 					return in, oauth.ErrInvalidRequest
 				}
 				request, err := oauth.ParseAuthorizationQueryWithOIDC(fields.Encode())
-				// The first navigation selection is explicit forced consent,
-				// never absent/default/silent cached approval (OIDC Core3.1.2.1).
-				if err != nil || request.Prompt != "consent" {
+				silent := profile == publicHumanSilent && request.Prompt == "none" && slices.Contains(request.Scopes, "openid")
+				if err != nil || request.Prompt != "consent" && !silent {
 					return in, oauth.ErrInvalidRequest
 				}
 				in.authorize = oauth.AuthorizeRequest{TenantID: facts.TenantID(), Session: bearer, Request: request, Network: facts.ClientIP().String()}
@@ -228,6 +251,10 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			var err error
 			if action == "authorize" {
 				out, err = c.Service.Authorize(r.Context(), in.authorize)
+				if in.authorize.Request.Prompt == "none" {
+					writeSilentHumanAuthorization(w, r, c.Now(), issuer, in.authorize.Request, out, err)
+					return
+				}
 			} else {
 				out, err = c.Service.Continue(r.Context(), in.resume)
 			}
@@ -344,18 +371,48 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 			rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 			return
 		}
-		location, err := out.Location()
-		if err != nil || len(location) > 16384 || r.Context().Err() != nil {
-			rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
-			return
-		}
-		w.Header().Set("Location", location)
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Pragma", "no-cache")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.WriteHeader(http.StatusSeeOther)
+		writeHumanAuthorizationRedirect(w, r, method, out)
 	default:
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 	}
+}
+
+func writeSilentHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Time, issuer string, request oauth.AuthorizationRequest, out oauth.AuthorizeResult, err error) {
+	if err != nil {
+		rejectHumanAuthorization(w, r, http.MethodGet, err)
+		return
+	}
+	if r.Context().Err() != nil || now.IsZero() || out.RedirectURI != request.RedirectURI ||
+		out.State != request.State || out.Issuer.String() != issuer {
+		rejectHumanAuthorization(w, r, http.MethodGet, oauth.ErrUnavailable)
+		return
+	}
+	switch out.Outcome {
+	case oauth.AuthorizationProtocolError:
+		// Native Location accepts only the closed no-interaction errors, with
+		// no code, continuation, or credential lifetime attached.
+	case oauth.AuthorizationRedirect:
+		if out.Request.Prompt != "none" || !now.Before(out.ExpiresAt) || out.Continuation != (oauth.Token{}) {
+			rejectHumanAuthorization(w, r, http.MethodGet, oauth.ErrUnavailable)
+			return
+		}
+	default:
+		rejectHumanAuthorization(w, r, http.MethodGet, oauth.ErrUnavailable)
+		return
+	}
+	writeHumanAuthorizationRedirect(w, r, http.MethodGet, out)
+}
+
+func writeHumanAuthorizationRedirect(w http.ResponseWriter, r *http.Request, method string, out oauth.AuthorizeResult) {
+	location, err := out.Location()
+	if err != nil || len(location) > 16384 || r.Context().Err() != nil {
+		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
+		return
+	}
+	w.Header().Set("Location", location)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusSeeOther)
 }

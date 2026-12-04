@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into native silent OpenID browser authorization with an exact code or
+  no-interaction redirect while keeping the original consent routes.
+
 - Opt into mixed Basic and public none authentication for browser code/S256,
   refresh and revocation. Match the mounted routes to OIDC discovery and
   retain separate admission for authenticated Basic clients.

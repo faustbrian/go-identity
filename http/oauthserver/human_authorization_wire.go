@@ -6,7 +6,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func humanAuthorizationWire(action, cookieName, issuer string) *identityhttp.WireOperation {
+func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuthorizationProfile) *identityhttp.WireOperation {
 	text := func(maximum int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": maximum}
 	}
@@ -27,22 +27,32 @@ func humanAuthorizationWire(action, cookieName, issuer string) *identityhttp.Wir
 		"expires_at": map[string]any{"type": "string", "format": "date-time"},
 	})
 	success := any(interaction)
+	clientSelection := "Explicit confidential human code/S256 browser profile."
+	if profile != confidentialHumanConsent {
+		clientSelection = "Explicit managed public human code/S256 browser profile."
+	}
 	definition := map[string]any{
 		"operationId": "identity.oauth-server." + action,
-		"description": "Explicit confidential human code/S256 browser profile. The native service owns current session and client authority, forced consent, original protected continuation, code/PKCE and exact registered RP redirect. No UI, provider callback, body-selected tenant/subject, Idempotency-Key, alternative bearer, token issuance or automatic recovery. Unknown/historical outcomes reveal no material. Every response is bounded and no-store.",
+		"description": clientSelection + " The native service owns current session and client authority, forced consent, original protected continuation, code/PKCE and exact registered RP redirect. No UI, provider callback, body-selected tenant/subject, Idempotency-Key, alternative bearer, token issuance or automatic recovery. Unknown/historical outcomes reveal no material. Every response is bounded and no-store.",
 		"security":    []any{map[string]any{"OAuthHumanSessionCookie": []string{}}},
 	}
 	method := "POST"
 	if action == "authorize" {
 		method = "GET"
 		success = map[string]any{"oneOf": []any{login, interaction}}
-		definition["description"] = definition["description"].(string) + " Standard top-level HTTPS navigation binds the trusted issuer destination and tenant; sender Origin may be absent, but if supplied must equal the issuer. Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required. GET has no body, Content-Type or synchronizer header; Referer is not authority."
+		prompt := map[string]any{"const": "consent"}
+		promptDescription := "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."
+		if profile == publicHumanSilent {
+			prompt = map[string]any{"type": "string", "enum": []string{"consent", "none"}}
+			promptDescription = "Consent returns an interaction. For prompt=none openid is mandatory; the native owner can return only an empty redirect with a fresh code or login_required/consent_required. No interaction is issued and approval is not renewed."
+		}
+		definition["description"] = definition["description"].(string) + " Standard top-level HTTPS navigation binds the trusted issuer destination and tenant; sender Origin may be absent, but if supplied must equal the issuer. " + promptDescription + " GET has no body, Content-Type or synchronizer header; Referer is not authority."
 		definition["security"] = []any{map[string]any{}, map[string]any{"OAuthHumanSessionCookie": []string{}}}
 		definition["parameters"] = []any{
 			parameter("response_type", "query", true, map[string]any{"const": "code"}), parameter("client_id", "query", true, text(128)),
 			parameter("redirect_uri", "query", true, text(2048)), parameter("resource", "query", true, text(2048)), parameter("scope", "query", true, text(1024)),
 			parameter("state", "query", false, map[string]any{"type": "string", "maxLength": 1024}), parameter("code_challenge", "query", true, secret()),
-			parameter("code_challenge_method", "query", true, map[string]any{"const": "S256"}), parameter("prompt", "query", true, map[string]any{"const": "consent"}),
+			parameter("code_challenge_method", "query", true, map[string]any{"const": "S256"}), parameter("prompt", "query", true, prompt),
 			parameter("nonce", "query", false, text(256)), parameter("max_age", "query", false, map[string]any{"type": "integer", "minimum": 0, "maximum": 4294967295}),
 			parameter("Origin", "header", false, map[string]any{"const": issuer}),
 		}
@@ -68,6 +78,8 @@ func humanAuthorizationWire(action, cookieName, issuer string) *identityhttp.Wir
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	if action == "continue" {
 		responses["303"] = map[string]any{"description": "Empty no-store native authorized RP redirect, including original issuer/state and exactly a code or denial.", "headers": map[string]any{"Location": map[string]any{"required": true, "schema": text(16384)}}}
+	} else if action == "authorize" && profile == publicHumanSilent {
+		responses["303"] = map[string]any{"description": "Empty no-store native silent RP redirect with original issuer/state and a fresh code or closed no-interaction error.", "headers": map[string]any{"Location": map[string]any{"required": true, "schema": text(16384)}}}
 	}
 	definition["responses"] = responses
 	wire, _ := json.Marshal(definition)

@@ -89,6 +89,14 @@ sufficient. Compose the public-aware native store before enabling these routes.
 These selectors do not enable device, workload, exchange, pairwise subjects,
 additional identity claims or logout.
 
+Use `NewFeatureWithPublicSilentAuthorization` in place of
+`NewFeatureWithPublicHumanAuthorization` only when the native issuer has
+bounded approval reuse enabled. An `openid` request with `prompt=none` never
+starts a session or asks for new consent: it redirects with a fresh code,
+`login_required`, or `consent_required` as determined by the native owner.
+Unknown outcomes do not redirect. `prompt=consent` still uses the original
+interaction and protected continuation.
+
 ## Human authorization and protected continuation
 
 Select `NewFeatureWithHumanAuthorization(ctx, config,
