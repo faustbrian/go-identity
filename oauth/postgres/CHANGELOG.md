@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read owned provider identity and its exact stored token version through the
+  current browser session and native account policy. The read does not load
+  provider ciphertext or require refresh history.
+
 - Adopt authentication v3 proof, reauthentication and assurance values while
   retaining stable v2 bearer and transport contracts. Original provider proof
   age, OAuth callback and replay policy, stored formats and SQL remain unchanged.

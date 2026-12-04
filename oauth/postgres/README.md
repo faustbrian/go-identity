@@ -643,6 +643,18 @@ while requiring working independent password access. For an uncertain result,
 call `Recover` with the original command, account, tenant and user under current
 authorization. Neither operation requests remote provider revocation.
 
+## Owned provider account info
+
+Call `LinkService.ProviderInfo` with the original cookie credential, routed
+tenant, exact account ID, and the trusted current self-user policy context for
+`identity.account.provider-info`. The method returns a mapped provider subject
+and the latest stored token version under current account authority. It uses
+the existing linked account and base token vault histories; no separate
+refresh, provider call, or secret retrieval is performed. Treat `TokenVersion`
+as the version selector for refresh, never as current token usability or
+authorization. A missing, foreign, or no-longer-current record denies without
+disclosing metadata.
+
 ## Stored provider grant refresh
 
 Construct `NewProviderRefreshService` from an existing `LinkService` and the
