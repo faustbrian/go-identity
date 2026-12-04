@@ -83,6 +83,12 @@ func requestWire(c RequestConfig) *identityhttp.WireOperation {
 	body := object([]string{"commandID", "email", "intent", "callbackURL", "preAuthID"}, map[string]any{"commandID": id, "email": mail, "intent": map[string]any{"type": "string", "enum": []string{"signin-only", "signup-if-allowed"}}, "callbackURL": map[string]any{"const": c.CallbackURL}, "preAuthID": id})
 	definition := map[string]any{"operationId": "identity.magic-link.request", "description": "Opt-in initiation only. Exact HTTPS mapped tenant and Origin, original flow ID/cookie and one Idempotency-Key are required. IP admission precedes owning address normalization and destination admission. Native current browser, factor, recipient and risk authority still apply. Eligible and suppressed recipients receive identical acknowledgement. Preserve original command/key for explicit retry and proof-free recovery; unknown is not rollback. No automatic send, retry, redirect or session.", "security": []any{map[string]any{"MagicLinkOriginalFlow": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": text(256)}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	definition["security"] = []any{map[string]any{"MagicLinkOriginalFlow": []string{}, "MagicLinkBrowserDevice": []string{}}}
+	if c.DeliveryLocale != nil {
+		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(maximumDeliveryLanguageBytes),
+			"description": "Selects only the email template among configured languages. Preserve the effective locale order across retries. The acknowledgement is unchanged.",
+		})
+	}
 	data, _ := json.Marshal(definition)
 	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original server-issued browser flow; possession is authenticated by the native workflow, not by transport metadata."})
 	device, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device", "description": "Signed original browser correlation under selected tenant/origin policy; not a session or MFA factor."})

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"reflect"
-	"slices"
 	"strconv"
 	"time"
 
@@ -27,6 +26,41 @@ type requestArtifacts struct {
 	issuance                   issuerpg.PreparedIssuance
 	delivery                   deliverypg.PreparedDelivery
 	issuanceWire, deliveryWire []byte
+}
+
+const (
+	maximumDeliveryLinkBytes = 2048
+	deliveryTokenFragment    = "token="
+)
+
+func deliveryLinkTokenCapacity(endpoint string) int {
+	return maximumDeliveryLinkBytes - len(endpoint) - len("#"+deliveryTokenFragment)
+}
+
+func (c RequestDeliveryConfig) linkForToken(token string) (string, error) {
+	// The unchanged fragment keeps the link credential out of landing
+	// requests and Referer. The renderer accepts at most 2048 URL bytes.
+	if len(token) > deliveryLinkTokenCapacity(c.Endpoint) {
+		return "", invalid()
+	}
+	u, err := url.Parse(c.Endpoint)
+	if err != nil {
+		return "", invalid()
+	}
+	u.Fragment = deliveryTokenFragment + token
+	link := u.String()
+	if len(link) > maximumDeliveryLinkBytes {
+		return "", invalid()
+	}
+	return link, nil
+}
+
+func (c RequestDeliveryConfig) message(purpose string, recipient delivery.Recipient, locales []string, link string) delivery.Message {
+	return delivery.Message{
+		Purpose: purpose, Channel: delivery.ChannelEmail, Recipient: recipient,
+		TemplateID: c.TemplateID, TemplateVersion: uint64(c.TemplateVersion), LocaleChain: locales,
+		Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}},
+	}
 }
 
 func (p *requestPhase) flowDigest() ([32]byte, error) {
@@ -199,19 +233,9 @@ func (p *requestPhase) generateDelivery(ctx context.Context, generation uint64, 
 				return invalid()
 			}
 		}
-		// Fragments are not sent by browsers in landing requests or Referer.
-		// The explicit consumer must POST the proof; inspection never consumes.
-		if len(token) > 2048-len(c.Delivery.Endpoint)-7 {
-			return invalid()
-		}
-		u, e := url.Parse(c.Delivery.Endpoint)
+		link, e := c.Delivery.linkForToken(string(token))
 		if e != nil {
-			return invalid()
-		}
-		u.Fragment = "token=" + string(token)
-		link := u.String()
-		if len(link) > 2048 {
-			return invalid()
+			return e
 		}
 		frame, e := json.Marshal(struct {
 			Binding       identity.CommandBinding
@@ -225,7 +249,11 @@ func (p *requestPhase) generateDelivery(ctx context.Context, generation uint64, 
 		m.Write([]byte("identity-magic-link-recipient-v1\x00"))
 		m.Write(frame)
 		recipient := delivery.Recipient{Channel: delivery.ChannelEmail, Address: payload.Caveats["magiclink.canonical-email"], ScopeDigest: hex.EncodeToString(m.Sum(nil))}
-		message := delivery.Message{Purpose: b.OperationID, Channel: delivery.ChannelEmail, Recipient: recipient, TemplateID: c.Delivery.TemplateID, TemplateVersion: uint64(c.Delivery.TemplateVersion), LocaleChain: slices.Clone(c.Delivery.Locales), Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}}}
+		locales := p.request.DeliveryLocales
+		if len(locales) == 0 {
+			locales = c.Delivery.Locales
+		}
+		message := c.Delivery.message(b.OperationID, recipient, locales, link)
 		rendered, e := c.Delivery.Renderer.Render(ctx, message)
 		if e != nil {
 			return invalid()

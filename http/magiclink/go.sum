@@ -28,8 +28,12 @@ github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c h1:Ci
 github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c/go.mod h1:AENKqgtmrzG/X0DwFtCtG5LCOjzdxV4kkPoloR0mtn8=
 github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8 h1:V6t0GN0m+1jwRb3cJB5Qhepl08kzJcHf1H/fqaAnWUA=
 github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e h1:f0HjL3gZg2HQWn1Rmvi03kx0O3YiHqElNslzdDwx+xQ=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e/go.mod h1:zzEa62EXtyMG/mVtF0gaBX8GyUAzgKcor2lp5xuuouw=
 github.com/faustbrian/go-identity/magiclink v0.0.0-20261130095311-3747b08ccf1d h1:OtDh+bJ5hvGVzhvHnV7+nnLi/lbiBjOY+dGrRet8+xw=
 github.com/faustbrian/go-identity/magiclink v0.0.0-20261130095311-3747b08ccf1d/go.mod h1:iCTjMgijSrcDTU/2CQb427fxrjL3RruSusyatUbrfOQ=
+github.com/faustbrian/go-identity/magiclink v0.0.0-20261204121231-633213d99d6b h1:cQiF6vZlBmMuyqsQLBFArWnvGX/W4vTF0FMQ+ThXEF4=
+github.com/faustbrian/go-identity/magiclink v0.0.0-20261204121231-633213d99d6b/go.mod h1:iCTjMgijSrcDTU/2CQb427fxrjL3RruSusyatUbrfOQ=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2 h1:DCU+mh/FgcFd/lxqi97mK9PR+JI3jE23W1qIFcnPtFk=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=

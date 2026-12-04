@@ -46,8 +46,13 @@ type RequestDeliveryConfig struct {
 	TemplateVersion      uint32
 	ProviderVersion      uint64
 	Locales              []string
-	ScopeKey             [32]byte
-	Timeout              time.Duration
+	// RequestLocales opts into pre-negotiated per-request delivery language.
+	// Locales then holds one to eight unique canonical tags of at most 35 bytes.
+	// Requests may reorder or select a subset; empty uses this frozen order.
+	// This is display policy only, not preference storage or authentication scope.
+	RequestLocales bool
+	ScopeKey       [32]byte
+	Timeout        time.Duration
 }
 
 // RequestConfig selects immutable native request composition. ConfigurationID
@@ -149,6 +154,12 @@ func NewRequestService(pool *database.Pool, c RequestConfig, keys *keyring.Provi
 	}
 	u, _ := url.Parse(d.Endpoint)
 	if u.RawQuery != "" || u.ForceQuery {
+		return nil, invalid()
+	}
+	if validateRequestDeliveryLocalePolicy(d) != nil {
+		return nil, invalid()
+	}
+	if validateRequestDeliveryLocaleTemplates(d, c.Issuer.Crypto.Limits.MaxTokenBytes) != nil {
 		return nil, invalid()
 	}
 	for _, v := range c.Origins {
@@ -281,6 +292,13 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 		}
 	}()
 	c := s.config()
+	locales, err := selectRequestDeliveryLocales(r.DeliveryLocales, c.Delivery)
+	if err != nil {
+		return out, err
+	}
+	// Own the effective chain before any policy, lookup or preparation work.
+	// Both keyed intent and first-generation rendering use this same snapshot.
+	r.DeliveryLocales = locales
 	if r.Intent == magiclink.SignupIfAllowed && (c.Signup == nil || c.Possession == nil || s.registration == nil) {
 		return out, identity.InvalidInputError{Field: "magiclink_signup_disabled"}
 	}
@@ -298,22 +316,10 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 	if err = s.admitFlow(r, flow, time.Now().UTC()); err != nil {
 		return out, err
 	}
-	frame, err := json.Marshal(struct {
-		Profile                                          [32]byte
-		Tenant                                           identity.TenantID
-		Command                                          identity.CommandID
-		Flow                                             identity.PreAuthTransactionID
-		Email, Callback, Cookie, Origin, Network, Device string
-		Intent                                           magiclink.Intent
-	}{s.configuration, r.TenantID, r.CommandID, r.PreAuthID, string(r.Email), r.Callback, r.Cookie.Token(), r.Origin, r.Network, r.Device, r.Intent})
+	fields, err := s.intentFields(r, locales)
 	if err != nil {
-		return out, invalid()
+		return out, err
 	}
-	defer clear(frame)
-	mac := hmac.New(sha256.New, c.IntentKey[:])
-	mac.Write([]byte("identity-magic-link-request-input-v1\x00"))
-	mac.Write(frame)
-	fields := []identity.FeatureField{{Name: "request.intent", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(mac.Sum(nil))}}, {Name: "request.configuration", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(s.configuration[:])}}}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
 		return out, err
@@ -344,7 +350,7 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 	if err != nil {
 		return out, err
 	}
-	mac = hmac.New(sha256.New, c.IntentKey[:])
+	mac := hmac.New(sha256.New, c.IntentKey[:])
 	mac.Write([]byte("identity-magic-link-request-counter-v1\x00" + string(r.TenantID) + "\x00" + p.canonical))
 	p.subject = risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: hex.EncodeToString(mac.Sum(nil))}
 	plan, err := p.plan(time.Now().UTC(), false)

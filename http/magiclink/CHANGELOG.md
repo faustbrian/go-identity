@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in request-language selection for magic-link email templates, with
+  unchanged neutral request acknowledgements and bounded fallback.
+
 - Adopt authentication v3 signin-state values without changing selected routes,
   wire responses, original proof age, one-use policy or credential delivery.
 

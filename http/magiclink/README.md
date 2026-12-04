@@ -34,6 +34,12 @@ Cookie parsing is not authentication: native processing rechecks current
 tenant/browser/intent custody and authority. The native profile must support
 the requested intent; `signup-if-allowed` does not bypass account/factor policy.
 
+Optional `RequestConfig.DeliveryLocale` selects email templates using a bounded
+`Accept-Language` header. Match the native owner's supported locales and
+configure a default. Unsupported or malformed hints fall back to that default;
+explicit exclusions are honored. Reuse the effective language order on retries.
+Language selection does not change the acknowledgement or authenticate a caller.
+
 ## API and outcomes
 
 `RequestService` supplies processing and frozen normalization ports.

@@ -47,6 +47,8 @@ type RequestConfig struct {
 	Device          session.BrowserDeviceConfig
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// DeliveryLocale selects email template ordering. Nil ignores language hints.
+	DeliveryLocale *RequestDeliveryLocaleConfig
 }
 
 // RequestResponse acknowledges accepted processing, never recipient eligibility
@@ -151,6 +153,10 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 	if caller("configuration", "").Validate() != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	deliveryLocale, err := newRequestDeliveryLocaleSelector(c.DeliveryLocale)
+	if err != nil {
+		return nil, err
+	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := attempt(r)
 		a.out.Accepted = false
@@ -247,8 +253,13 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 			if e != nil {
 				return s, identityhttp.ErrUnavailable
 			}
+			locales, e := deliveryLocale.selectLocales(r.Header)
+			if e != nil {
+				return s, e
+			}
 			s.facts = facts
 			s.request = magiclink.RequestRequest{TenantID: facts.TenantID(), CommandID: id, Email: email.AddressInput(rawEmail), Intent: selected, Callback: callback, IdempotencyKey: key, PreAuthID: preAuth, Cookie: cookie, Caller: caller(facts.TenantID(), string(correlation)), Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: device.DeviceID()}
+			s.request.DeliveryLocales = locales
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -274,6 +285,11 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 			a.out.CommitOutcome = "unknown"
 			result, e := c.Service.Request(r.Context(), s.request)
 			if result.Validate() != nil {
+				if _, conflict := errors.AsType[identity.ConflictError](e); deliveryLocale != nil && conflict && r.Context().Err() == nil {
+					a.out.CommitOutcome = "conflict"
+					reject(w, r, failure{status: http.StatusConflict, code: "conflict"})
+					return
+				}
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}

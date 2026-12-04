@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into canonical request-selected email locales through the existing
+  renderer and encrypted delivery owner. Bind the effective chain in keyed
+  request intent: identical retries retain the original result, while changed
+  chains conflict without another message. Disabled profile and intent bytes,
+  credential scope and recovery custody remain unchanged.
+
 - Adopt authentication v3 proof identity and signin-state values while
   retaining v2 browser bearer credentials. Original proof age, one-use policy,
   expiry, transaction/recovery behavior and stored formats remain unchanged.

@@ -254,7 +254,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	}
 	var public magiclink.RequestService = service
 	workerHistoryInstalled := false
-	for _, mode := range []string{"commit", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled"} {
+	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled"} {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "mfa-enabled" {
 				selected := config
@@ -308,6 +308,11 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			key, _ := identity.NewIdempotencyKey([]byte("magic-request-" + mode))
 			caller := authorization.DecisionContext{PolicyRevision: 3, CorrelationID: string(id), Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.magic-link.request", Subject: authorization.Subject{ID: "ingress", Kind: authorization.SubjectServiceAccount}}}
 			r := magiclink.RequestRequest{TenantID: requestTestTenant, CommandID: id, Email: "person@example.test", Intent: magiclink.SignInOnly, Callback: "https://app.test/login", IdempotencyKey: key, PreAuthID: flowID, Cookie: cookie, Caller: caller, Origin: "https://app.test", Network: "192.0.2.1", Device: "fixture"}
+			if mode == "locales" {
+				testNativeMagicLinkRequestLocales(t, ctx, pool, config, keys, crypto, r, workerHistoryInstalled)
+				workerHistoryInstalled = true
+				return
+			}
 			if mode == "absent" {
 				r.Email = "absent@example.test"
 			}
@@ -772,8 +777,12 @@ func captureMagicLinkDelivery(t *testing.T, ctx context.Context, pool *database.
 	return captureMagicLinkDeliveryFor(t, ctx, pool, c, crypto, "person@example.test", len(historyInstalled) != 0 && historyInstalled[0])
 }
 
-func captureMagicLinkDeliveryFor(t *testing.T, ctx context.Context, pool *database.Pool, c RequestConfig, crypto *envelope.Service, address string, historyInstalled bool) capability.Proof {
+func captureMagicLinkDeliveryFor(t *testing.T, ctx context.Context, pool *database.Pool, c RequestConfig, crypto *envelope.Service, address string, historyInstalled bool, bodyPrefix ...string) capability.Proof {
 	t.Helper()
+	prefix := "Sign in: "
+	if len(bodyPrefix) != 0 {
+		prefix = bodyPrefix[0]
+	}
 	history, err := (deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 20, WorkerVersion: 23, PolicyVersion: 24, KeyedVersion: 25, StateVersion: 26}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -798,10 +807,10 @@ func captureMagicLinkDeliveryFor(t *testing.T, ctx context.Context, pool *databa
 	calls := 0
 	worker, err := s.NewWorker(deliverypg.WorkerConfig{Scope: authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "magic-worker", Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.delivery.process", Subject: authorization.Subject{ID: "magic-worker", Kind: authorization.SubjectServiceAccount}, Resource: authorization.Resource{Type: "identity.delivery-worker", ID: "magic-worker"}}}, ProviderConfigVersion: 1}, requestTestSender(func(_ context.Context, a delivery.Attempt) (delivery.DeliveryResult, error) {
 		calls++
-		if a.Recipient != address || !strings.HasPrefix(string(a.Body), "Sign in: ") {
+		if a.Recipient != address || !strings.HasPrefix(string(a.Body), prefix) {
 			return delivery.DeliveryResult{}, delivery.ErrInvalidInput
 		}
-		link, e := url.Parse(strings.TrimPrefix(string(a.Body), "Sign in: "))
+		link, e := url.Parse(strings.TrimPrefix(string(a.Body), prefix))
 		if e != nil || link.RawQuery != "" || !strings.HasPrefix(link.Fragment, "token=") {
 			return delivery.DeliveryResult{}, delivery.ErrInvalidInput
 		}

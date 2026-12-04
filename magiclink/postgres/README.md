@@ -16,6 +16,30 @@ share the existing coordinator transaction. The caller receives a neutral
 acknowledgement, not a bearer or selected account. A configured delivery worker
 sends only committed encrypted custody through the consumer's bounded sender.
 
+### Optional request email language
+
+Set `RequestConfig.Delivery.RequestLocales` to accept the transport's
+pre-negotiated `RequestRequest.DeliveryLocales`. The configured `Delivery.Locales`
+must then contain one to eight unique canonical BCP 47 tags, each at most 35
+bytes, and is copied at construction. A request may select any bounded unique
+subset/order from that allowlist; an empty selection uses the configured order.
+Raw headers, unsupported tags, aliases and noncanonical spellings are rejected
+at this native boundary rather than normalized or persisted.
+
+The effective chain is copied before recipient/custody work and used unchanged
+in first-generation rendering and the existing keyed intent. The same chain
+recovers the original request; a changed effective chain returns the existing
+typed `identity.ConflictError` without another issuance or message. The delivery
+owner retains the realized encrypted output, so retries do not render or send
+again. This adds no preference read, storage, queue or recovery result field.
+
+With `RequestLocales` disabled, only an empty request selection is accepted and
+the shipped configuration and intent serialization stay unchanged. The opted-in
+display policy is bound inside `request.intent`; credential profiles, consumption
+scope and origin-output custody keep their existing meaning. Construct templates
+with the delivery owner's `NewTemplateRenderer`; that owner validates the catalog
+and resolves the selected chain during rendering.
+
 Select `RequestConfig.Signup` and its matching `Possession` policy to admit
 `SignupIfAllowed`. An unused mailbox receives a signed prospective creation;
 request/delivery creates no user. Existing verified accounts use the normal
