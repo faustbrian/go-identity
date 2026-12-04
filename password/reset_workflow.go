@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
@@ -181,6 +182,50 @@ type ResetService interface {
 	ResetComplete(context.Context, ResetCompleteRequest) (ResetCompleteResult, error)
 	RecoverResetRequest(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (ResetRequestResult, error)
 	RecoverResetComplete(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (ResetCompleteResult, error)
+}
+
+// CaptchaResetRequest selects CAPTCHA-protected reset initiation. CaptchaToken
+// borrows the original provider response, which the caller must keep immutable
+// during the call. It does not carry evidence or authorize recovery. The native
+// implementation binds provider evidence to this request's original command and
+// consumes it atomically with the reset outcome.
+type CaptchaResetRequest struct {
+	Request      ResetRequestRequest
+	CaptchaToken []byte
+}
+
+// Validate checks the ordinary request and bounded opaque input, without
+// normalizing, contacting a provider, issuing evidence, or inspecting an account.
+func (r CaptchaResetRequest) Validate() error {
+	if r.Request.Validate() != nil || len(r.CaptchaToken) == 0 || len(r.CaptchaToken) > 8192 || !utf8.Valid(r.CaptchaToken) {
+		return ErrPasswordWork
+	}
+	return nil
+}
+
+// CaptchaResetRequester is the opt-in reset initiation port. A selected service
+// must not fall back to ResetService.ResetRequest if provider evidence is absent
+// or unavailable. Eligible and suppressed recipients are acknowledged alike
+// after commitment. Retry and result access retain the existing reset command's
+// correlation and never disclose a token or issue a second message.
+type CaptchaResetRequester interface {
+	ResetRequestWithCaptcha(context.Context, CaptchaResetRequest) (ResetRequestResult, error)
+}
+
+// Format prevents diagnostic output from revealing the provider response.
+func (CaptchaResetRequest) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "password.CaptchaResetRequest(redacted)")
+}
+
+// MarshalJSON rejects implicit export of borrowed input.
+func (CaptchaResetRequest) MarshalJSON() ([]byte, error) { return nil, ErrSensitiveSerialization }
+
+// MarshalText rejects export of opaque input.
+func (CaptchaResetRequest) MarshalText() ([]byte, error) { return nil, ErrSensitiveSerialization }
+
+// LogValue returns a constant redacted marker.
+func (CaptchaResetRequest) LogValue() slog.Value {
+	return slog.StringValue("password.CaptchaResetRequest(redacted)")
 }
 
 // Format redacts reset input including malformed values.

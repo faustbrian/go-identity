@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the opt-in CAPTCHA reset initiation request and port. Preserve the
+  ordinary reset interface and keep opaque provider input out of diagnostics
+  and serialization.
+
 - Adopt authentication v3 proof, purpose, recovery-path and signin-state values
   while retaining v2 bearer transport. Callers must use matching proof types;
   password policy, original scope/freshness and durable effects are unchanged.

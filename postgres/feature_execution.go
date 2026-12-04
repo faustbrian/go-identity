@@ -393,6 +393,13 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
+	if resetRequestCaptchaSelected(p) {
+		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
+		_, final := feature.contributor.(FeatureCommitContributor)
+		if !gated || !final || !validResetRequestCaptchaPlan(b, p) || preparation != (p.CaptchaEvidence == nil) {
+			return nil, invalidPlan()
+		}
+	}
 	if oneTapStartSelected(p) {
 		_, gated := feature.contributor.(FeatureAdmissionPreparationContributor)
 		_, final := feature.contributor.(FeatureCommitContributor)

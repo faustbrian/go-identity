@@ -16,6 +16,19 @@ import (
 // dates are never renewed. This prepares a decision only: durable reservation,
 // current authority and protected command finalization remain separate.
 func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request EvaluateRequest, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateAnonymousCaptcha(ctx, request, passwordSignupCaptchaAction, read)
+}
+
+// EvaluateResetRequestWithCaptcha evaluates the explicitly selected non-issuing
+// email reset initiation using the exact command's bounded anonymous CAPTCHA
+// use. Unavailable, stale or unrelated use never falls back to a generic source.
+// A decision does not consume evidence or authorize reset issuance: the native
+// command must reserve and finalize it under current authority.
+func (e Evaluator) EvaluateResetRequestWithCaptcha(ctx context.Context, request EvaluateRequest, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateAnonymousCaptcha(ctx, request, passwordResetRequestCaptchaAction, read)
+}
+
+func (e Evaluator) evaluateAnonymousCaptcha(ctx context.Context, request EvaluateRequest, operation Action, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
 	if e.state == nil {
 		return evaluationFailure(ErrInvalidPolicy)
 	}
@@ -28,7 +41,7 @@ func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request Evalua
 	if request.Phase != NonIssuing {
 		return evaluationFailure(ErrUnsupportedIssuance)
 	}
-	if request.Context.Operation != passwordSignupCaptchaAction {
+	if request.Context.Operation != operation || operation == passwordResetRequestCaptchaAction && !e.state.policy.state.ownsAnonymousCaptcha(operation) {
 		return evaluationFailure(ErrInvalidAction)
 	}
 	admission, err := e.state.policy.Admit(request.Context.Operation)
@@ -41,10 +54,10 @@ func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request Evalua
 	if read == nil {
 		return evaluationFailure(ErrInvalidContext)
 	}
-	return e.evaluateWithSignupCaptcha(ctx, request, false, read)
+	return e.evaluateWithScopedCaptcha(ctx, request, false, read)
 }
 
-func readSignupCaptchaUse(ctx context.Context, c Context, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (use CaptchaEvidenceUse, err error) {
+func readScopedCaptchaUse(ctx context.Context, c Context, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (use CaptchaEvidenceUse, err error) {
 	defer func() {
 		if recover() != nil {
 			use, err = CaptchaEvidenceUse{}, ErrEvidenceUnavailable
@@ -53,7 +66,7 @@ func readSignupCaptchaUse(ctx context.Context, c Context, read func(context.Cont
 	return read(ctx, c)
 }
 
-func signupCaptchaSignal(use CaptchaEvidenceUse, c Context, policyVersion uint64) (Signal, error) {
+func scopedCaptchaSignal(use CaptchaEvidenceUse, c Context, policyVersion uint64) (Signal, error) {
 	if use.state == nil {
 		return Signal{}, ErrInvalidSignal
 	}

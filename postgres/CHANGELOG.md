@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the selected email reset preparation schema with exact original CAPTCHA
+  issuance binding and atomic one-use finalization. Retain the ordinary reset
+  command and recovery encoding unchanged.
+
 - Keep the exact managed SCIM User DELETE registration when a Bulk child
   records its original command audit, User lifecycle and retry result. This
   does not enable managed User Bulk or add a new transaction owner.

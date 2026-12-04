@@ -228,10 +228,10 @@ func (e Evaluator) Evaluate(ctx context.Context, request EvaluateRequest) (resul
 }
 
 func (e Evaluator) evaluate(ctx context.Context, request EvaluateRequest, protected bool) (result EvaluateResult, err error) {
-	return e.evaluateWithSignupCaptcha(ctx, request, protected, nil)
+	return e.evaluateWithScopedCaptcha(ctx, request, protected, nil)
 }
 
-func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request EvaluateRequest, protected bool, signupCaptcha func(context.Context, Context) (CaptchaEvidenceUse, error)) (result EvaluateResult, err error) {
+func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request EvaluateRequest, protected bool, captcha func(context.Context, Context) (CaptchaEvidenceUse, error)) (result EvaluateResult, err error) {
 	var counted *CounterEvaluation
 	defer func() { result.counter = counted }()
 	if e.state == nil {
@@ -359,7 +359,7 @@ func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request Evalua
 			continue
 		}
 		source := e.state.sources[name]
-		scopedCaptcha := name == "captcha" && c.Operation == passwordSignupCaptchaAction && e.state.policy.state.passwordSignupCaptcha
+		scopedCaptcha := name == "captcha" && e.state.policy.state.ownsAnonymousCaptcha(c.Operation)
 		if scopedCaptcha {
 			// The invocation and provider supply their own shorter deadlines.
 			// A generic reader is never authoritative for this selected slot.
@@ -374,8 +374,8 @@ func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request Evalua
 		var signal Signal
 		var use CaptchaEvidenceUse
 		var readErr error
-		if name == "captcha" && signupCaptcha != nil {
-			use, readErr = readSignupCaptchaUse(child, c, signupCaptcha)
+		if name == "captcha" && captcha != nil {
+			use, readErr = readScopedCaptchaUse(child, c, captcha)
 		} else if scopedCaptcha {
 			readErr = ErrEvidenceUnavailable
 		} else {
@@ -406,8 +406,8 @@ func (e Evaluator) evaluateWithSignupCaptcha(ctx context.Context, request Evalua
 				}
 			}
 			signal = Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: name, State: SignalUnavailable, Trust: ServerVerified, Failure: failure}
-		} else if name == "captcha" && signupCaptcha != nil {
-			signal, err = signupCaptchaSignal(use, c, e.state.policy.state.version)
+		} else if name == "captcha" && captcha != nil {
+			signal, err = scopedCaptchaSignal(use, c, e.state.policy.state.version)
 			if err != nil {
 				return evaluationFailure(err)
 			}

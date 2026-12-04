@@ -100,7 +100,7 @@ func validRegistrationIssuance(b identity.CommandBinding, p CommandPlan) bool {
 }
 
 func passwordResetRequestOperation(op identity.FeatureOperation) bool {
-	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.reset-request", SchemaID: "password-reset-request", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+	return op == PasswordResetRequestCaptchaOperation() || op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.reset-request", SchemaID: "password-reset-request", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
 }
 
 func validResetRecipientIssuance(b identity.CommandBinding, p CommandPlan) bool {

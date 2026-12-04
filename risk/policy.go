@@ -144,16 +144,17 @@ type PolicyConfig struct {
 // invalid. It owns no store, clock or provider and never issues evidence.
 type Policy struct{ state *policyState }
 type policyState struct {
-	version               uint64
-	limits                VelocityLimits
-	profiles              map[ProfileClass]Profile
-	hibpTTL               time.Duration
-	hibpOperations        map[Action]bool
-	passkeyDiscovery      bool
-	oauthDiscovery        bool
-	ssoDiscovery          bool
-	oauthProxyForward     bool
-	passwordSignupCaptcha bool
+	version                     uint64
+	limits                      VelocityLimits
+	profiles                    map[ProfileClass]Profile
+	hibpTTL                     time.Duration
+	hibpOperations              map[Action]bool
+	passkeyDiscovery            bool
+	oauthDiscovery              bool
+	ssoDiscovery                bool
+	oauthProxyForward           bool
+	passwordSignupCaptcha       bool
+	passwordResetRequestCaptcha bool
 }
 
 type profileBounds struct {
@@ -179,8 +180,9 @@ func NewSSODiscoveryPolicy(c PolicyConfig) (Policy, error) {
 }
 
 const (
-	oauthProxyForwardAction     Action = "identity.oauth.proxy-forward"
-	passwordSignupCaptchaAction Action = "identity.password.signup"
+	oauthProxyForwardAction           Action = "identity.oauth.proxy-forward"
+	passwordSignupCaptchaAction       Action = "identity.password.signup"
+	passwordResetRequestCaptchaAction Action = "identity.password.reset-request"
 )
 
 // WithOAuthProxyForward selects the exact production proxy callback profile.
@@ -206,20 +208,44 @@ func (p Policy) WithOAuthProxyForward() (Policy, error) {
 // Signup must call EvaluateSignupWithCaptcha. Regular evaluation cannot
 // substitute a configured source for authenticated use on this action.
 func (p Policy) WithPasswordSignupCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(passwordSignupCaptchaAction)
+}
+
+// WithPasswordResetRequestCaptcha requires authenticated one-use CAPTCHA for
+// email reset initiation only. It preserves policy version and counter scope.
+// Use the returned immutable policy for counters and evaluation, and call
+// EvaluateResetRequestWithCaptcha for this selected operation.
+func (p Policy) WithPasswordResetRequestCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(passwordResetRequestCaptchaAction)
+}
+
+func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 	if p.state == nil {
 		return Policy{}, ErrInvalidPolicy
 	}
-	if p.state.passwordSignupCaptcha {
+	if p.state.ownsAnonymousCaptcha(action) {
 		return p, nil
 	}
-	signup, err := p.Admit(passwordSignupCaptchaAction)
-	if err != nil || signup.Preflight != "" || signup.Profile.Class != Authentication ||
-		(len(signup.Profile.RequiredSignals) >= 32 && !slices.Contains(signup.Profile.RequiredSignals, "captcha")) {
+	selectedAction, err := p.Admit(action)
+	if err != nil || selectedAction.Preflight != "" || selectedAction.Profile.Class != Authentication ||
+		(len(selectedAction.Profile.RequiredSignals) >= 32 && !slices.Contains(selectedAction.Profile.RequiredSignals, "captcha")) {
 		return Policy{}, ErrInvalidPolicy
 	}
 	selected := *p.state
-	selected.passwordSignupCaptcha = true
+	switch action {
+	case passwordSignupCaptchaAction:
+		selected.passwordSignupCaptcha = true
+	case passwordResetRequestCaptchaAction:
+		selected.passwordResetRequestCaptcha = true
+	default:
+		return Policy{}, ErrInvalidPolicy
+	}
 	return Policy{state: &selected}, nil
+}
+
+func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
+	return action == passwordSignupCaptchaAction && p.passwordSignupCaptcha ||
+		action == passwordResetRequestCaptchaAction && p.passwordResetRequestCaptcha
 }
 
 func newPolicy(c PolicyConfig, ssoDiscovery bool) (Policy, error) {
@@ -332,7 +358,7 @@ func (p Policy) Admit(action Action) (Admission, error) {
 		a.Profile.Dimensions = slices.Clone(a.Profile.Dimensions)
 	}
 	a.Profile.RequiredSignals = slices.Clone(a.Profile.RequiredSignals)
-	if action == passwordSignupCaptchaAction && p.state.passwordSignupCaptcha && !slices.Contains(a.Profile.RequiredSignals, "captcha") {
+	if p.state.ownsAnonymousCaptcha(action) && !slices.Contains(a.Profile.RequiredSignals, "captcha") {
 		a.Profile.RequiredSignals = append(a.Profile.RequiredSignals, "captcha")
 	}
 	if p.state.hibpOperations[action] {

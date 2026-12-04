@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select authenticated one-use CAPTCHA for email password reset initiation
+  without changing existing signup, signin or reset-completion policies.
+
 - Use separate protected counter scopes for browser account enrollment and
   active account selection.
 

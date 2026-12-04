@@ -82,6 +82,42 @@ func TestResetWorkflowInputPreservesOriginalCustody(t *testing.T) {
 	}
 }
 
+func TestCaptchaResetRequestPreservesOpaqueInputWithoutExportingIt(t *testing.T) {
+	base := signupInput(t)
+	base.Caller.Request.Action = "identity.password.reset-request"
+	id, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := password.ResetRequestRequest{TenantID: base.TenantID, CommandID: id,
+		Identifier: identifier.Input("reader@example.test"), CallbackURL: "https://identity.test/reset",
+		IdempotencyKey: base.IdempotencyKey, Caller: base.Caller, Origin: base.Origin, Network: base.Network, Device: base.Device}
+	const original = " opaque-synthetic-reset-response-é "
+	input := password.CaptchaResetRequest{Request: request, CaptchaToken: []byte(original)}
+	if err := input.Validate(); err != nil || string(input.CaptchaToken) != original {
+		t.Fatal("selected reset request changed or rejected bounded opaque input")
+	}
+	for _, token := range [][]byte{nil, {0xff}, bytes.Repeat([]byte("x"), 8193)} {
+		input := password.CaptchaResetRequest{Request: request, CaptchaToken: token}
+		if input.Validate() == nil {
+			t.Fatal("missing or unbounded provider input accepted")
+		}
+	}
+	input.Request.CommandID = ""
+	if input.Validate() == nil || request.Validate() != nil {
+		t.Fatal("selection relaxed ordinary reset-input checks or changed the old API")
+	}
+	if strings.Contains(fmt.Sprintf("%#v %s %v", input, input, input.LogValue()), "opaque-synthetic") {
+		t.Fatal("provider input appeared in diagnostic output")
+	}
+	if _, err := json.Marshal(input); err == nil {
+		t.Fatal("provider input was implicitly serialized")
+	}
+	if _, err := input.MarshalText(); err == nil {
+		t.Fatal("provider input was implicitly exported as text")
+	}
+}
+
 func TestResetWorkflowResultsDoNotReportEffectsBeforeCommit(t *testing.T) {
 	id, _ := identity.NewCommandID()
 	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeNotCommitted, identity.CommitOutcomeUnknown, identity.CommitOutcomeInProgress, identity.CommitOutcomeConflict} {

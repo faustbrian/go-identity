@@ -171,7 +171,8 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 		oauthProviderRefreshPreparationClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	relayIssue := ssoSAMLLogoutRelayIssueClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	transfer := feature != nil && (*feature == SessionTransferGenerateRegistration().Operation || *feature == SessionTransferConsumeRegistration().Operation)
-	selected := refreshPending || relayIssue || transfer || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
+	resetCaptcha := feature != nil && *feature == PasswordResetRequestCaptchaOperation()
+	selected := refreshPending || relayIssue || transfer || resetCaptcha || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
 	}
@@ -469,6 +470,16 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 		if *feature == SSOSAMLLogoutRelayIssueOperation() {
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
 			if err != nil || *observed.preparationProfile != 4 || !validSSOSAMLLogoutRelayIssuePlanMode(binding, plan, true) {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
+		if *feature == PasswordResetRequestCaptchaOperation() {
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			// Provider issuance has its own command. An unattached reset cannot
+			// report CAPTCHA consumption, capability issuance or delivery.
+			if err != nil || *observed.preparationProfile != 4 || !validResetRequestCaptchaPlan(binding, plan) ||
+				plan.CaptchaEvidence != nil || plan.CapabilityIssuance != nil {
 				return CommandPlan{}, false, identity.UnavailableError{}
 			}
 			return plan, true, nil
