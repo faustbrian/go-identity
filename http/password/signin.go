@@ -133,10 +133,10 @@ const (
 )
 
 func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile) (http.Handler, error) {
-	return newSigninHandlerLocalized(c, middleware, profile, nil)
+	return newSigninHandlerSelected(c, middleware, profile, nil, nil)
 }
 
-func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization) (http.Handler, error) {
+func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy) (http.Handler, error) {
 	action, route, identifierField := "identity.password.signin", "/v1/password/signin", "identifier"
 	switch profile {
 	case usernameSigninProfile:
@@ -197,6 +197,18 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}
+	if csrfCookie != nil {
+		attributes, err := csrfCookie.DeletionAttributes()
+		if profile != emailSigninProfile || err != nil || attributes.Name == flowCookie.Name || attributes.Name == cookie.Name || attributes.Name == "__Host-identity_device" {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		if c.LastLoginMethod != nil {
+			hint, err := c.LastLoginMethod.ClearAttributes()
+			if err != nil || attributes.Name == hint.Name {
+				return nil, identityhttp.ErrInvalidInput
+			}
+		}
+	}
 	devices, err := session.NewBrowserDeviceCodec(c.Device)
 	if err != nil {
 		return nil, identityhttp.ErrInvalidInput
@@ -213,6 +225,7 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := signinAttemptFor(r)
 		a.cookie, a.csrf, a.lastLoginMethod = "", "", ""
+		a.csrfCookie = ""
 		a.challenge, a.deliveryFresh = "", nil
 		a.out.ChallengeRequired = false
 		a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
@@ -448,6 +461,20 @@ func newSigninHandlerLocalized(c SigninConfig, middleware []identityhttp.Middlew
 				return
 			}
 			a.cookie, a.csrf = cookie, csrf
+			if csrfCookie != nil {
+				spec, err := result.Issuance.Session.Bindings()
+				if err != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				attributes, err := csrfCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
+				if err != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				attributes.Value = csrf
+				a.csrfCookie = attributes.String()
+			}
 			if c.LastLoginMethod != nil {
 				// The optional display hint must never undo a committed signin.
 				// Its cookie joins the same protected, cancellation-aware delivery.

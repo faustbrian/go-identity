@@ -5,6 +5,27 @@ Go 1.27. Base `identity/http` does not import this optional module.
 
 ## Adoption and API
 
+### Readable synchronizer cookie for browser email/password signin
+
+Select `NewFeatureWithSigninCSRFCookie(featureConfig, policy)` with `Signin`
+configured and a `session.CSRFCookiePolicy` using an explicit `__Host-` name
+and Lax or Strict SameSite. Its name must differ from the selected signin's
+flow, device, session, optional last-login method and any selected sibling
+session cookies.
+
+Only a fresh error-free committed authentication sends this additional
+`Set-Cookie`. It is Secure, host-only, Path=/ and deliberately not HttpOnly:
+same-origin browser code can copy its value into `X-CSRF-Token` for protected
+requests. The cookie contains exactly the original response header's session
+synchronizer, never the session bearer. Remember choice and absolute expiry
+are unchanged. Challenge-only results, replay, errors and cancellation issue
+no synchronizer cookie. The selected OpenAPI `Set-Cookie` header documents
+the additional cookie; keep separate cookie fields separate.
+
+Ordinary constructors, sibling operations, response JSON, session-cookie
+custody, Origin admission and the existing `X-CSRF-Token` header are unchanged.
+This selection adds no session state, token generation or CSRF validator.
+
 ### Last-login method hint for direct email/password signin
 
 Set `SigninConfig.LastLoginMethod` to an explicitly configured session hint

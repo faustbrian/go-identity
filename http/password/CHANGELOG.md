@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into a separate browser-readable `__Host-` synchronizer cookie through
+  `NewFeatureWithSigninCSRFCookie`. Fresh committed email/password signin
+  delivers exactly the original `X-CSRF-Token` value with its existing Remember
+  lifetime; legacy constructors, session bearers and non-successes are unchanged.
+
 - Select CAPTCHA-protected reset initiation with
   `NewFeatureWithResetRequestCaptcha` and the same configured native reset
   service's typed CAPTCHA port. Require a bounded write-only `captchaToken`,

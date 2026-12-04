@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // NewSigninFeature selects only browser password signin and its concrete wire
@@ -29,17 +30,17 @@ func signinOperation(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (ide
 	return signinOperationProfile(c, m, emailSigninProfile)
 }
 func signinOperationProfile(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile) (identityhttp.OperationDescriptor, error) {
-	return signinOperationProfileLocalized(c, m, profile, nil)
+	return signinOperationProfileSelected(c, m, profile, nil, nil)
 }
 
-func signinOperationProfileLocalized(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization) (identityhttp.OperationDescriptor, error) {
+func signinOperationProfileSelected(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy) (identityhttp.OperationDescriptor, error) {
 	owner, action := identityhttp.ModuleID("identity/password"), "identity.password.signin"
 	if profile == usernameSigninProfile {
 		owner, action = "identity/username", "identity.username.signin"
 	} else if profile == phoneSigninProfile {
 		owner, action = "identity/phone", "identity.phone.password-signin"
 	}
-	h, err := newSigninHandlerLocalized(c, m, profile, localization)
+	h, err := newSigninHandlerSelected(c, m, profile, localization, csrfCookie)
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
@@ -47,7 +48,7 @@ func signinOperationProfileLocalized(c SigninConfig, m []identityhttp.Middleware
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	op.Wire = signinWireProfileLocalized(c, profile, localization != nil)
+	op.Wire = signinWireProfileSelected(c, profile, localization != nil, csrfCookie)
 	return op, nil
 }
 
@@ -55,10 +56,10 @@ func signinWire(c SigninConfig) *identityhttp.WireOperation {
 	return signinWireProfile(c, emailSigninProfile)
 }
 func signinWireProfile(c SigninConfig, profile signinProfile) *identityhttp.WireOperation {
-	return signinWireProfileLocalized(c, profile, false)
+	return signinWireProfileSelected(c, profile, false, nil)
 }
 
-func signinWireProfileLocalized(c SigninConfig, profile signinProfile, localized bool) *identityhttp.WireOperation {
+func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized bool, csrfCookie *session.CSRFCookiePolicy) *identityhttp.WireOperation {
 	text := func(max any) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -89,6 +90,11 @@ func signinWireProfileLocalized(c SigninConfig, profile signinProfile, localized
 	if profile == emailSigninProfile && c.LastLoginMethod != nil {
 		cookies := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
 		cookies["description"] = "Original session cookie and a separate optional host-only last-login method cookie for a fresh direct password commit. The display hint never accompanies a failed, partial or replayed signin. Do not combine the two Set-Cookie fields."
+	}
+	if csrfCookie != nil {
+		attributes, _ := csrfCookie.DeletionAttributes()
+		cookies := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+		cookies["description"] = cookies["description"].(string) + " A separate " + attributes.Name + " Secure, host-only, Path=/, browser-readable cookie carries exactly the original X-CSRF-Token value with the original Remember lifetime and explicit SameSite. It is not the session bearer. Never delivered on challenge, replay, error or cancellation. Keep each Set-Cookie field separate."
 	}
 	if c.MFAContinuation {
 		responses["200"].(map[string]any)["headers"].(map[string]any)["X-MFA-Token"] = map[string]any{"description": "Reveal-once original continuation proof only for fresh challenge-only commitment; never with session cookie/CSRF.", "schema": text(4096)}

@@ -534,7 +534,7 @@ func servePasswordPipelineWithDelivery(w http.ResponseWriter, r *http.Request, p
 	}, nil)
 }
 
-type passwordResponseCustody struct{ cookie, csrf, challenge, lastLoginMethod string }
+type passwordResponseCustody struct{ cookie, csrf, csrfCookie, challenge, lastLoginMethod string }
 
 // Password credential output has one commitment owner. Challenge custody is
 // disjoint from session/CSRF custody; informational output and middleware
@@ -554,6 +554,9 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		cookie, csrf, challenge := delivered.cookie, delivered.csrf, delivered.challenge
 		if cookie != "" && csrf != "" && challenge == "" {
 			w.Header().Set("Set-Cookie", cookie)
+			if delivered.csrfCookie != "" {
+				w.Header().Add("Set-Cookie", delivered.csrfCookie)
+			}
 			if delivered.lastLoginMethod != "" {
 				w.Header().Add("Set-Cookie", delivered.lastLoginMethod)
 			}
@@ -571,6 +574,7 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 			delivered = delivery()
 			if status != http.StatusOK {
 				delivered.lastLoginMethod = ""
+				delivered.csrfCookie = ""
 			}
 			committed = true
 		}

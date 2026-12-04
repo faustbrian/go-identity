@@ -22,6 +22,7 @@ type signinAttempt struct {
 	out             SigninResponse
 	attempted       bool
 	cookie, csrf    string
+	csrfCookie      string
 	lastLoginMethod string
 	ctx             context.Context
 	child           capability.Proof
@@ -139,7 +140,7 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
 	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody {
 		if a.out.SignedIn && a.ctx != nil && a.ctx.Err() == nil {
-			return passwordResponseCustody{cookie: a.cookie, csrf: a.csrf, lastLoginMethod: a.lastLoginMethod}
+			return passwordResponseCustody{cookie: a.cookie, csrf: a.csrf, csrfCookie: a.csrfCookie, lastLoginMethod: a.lastLoginMethod}
 		}
 		if a.out.ChallengeRequired && a.ctx != nil && a.ctx.Err() == nil {
 			return passwordResponseCustody{challenge: a.challenge}

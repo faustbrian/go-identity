@@ -56,6 +56,38 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	return NewFeatureWithMiddleware(c, nil)
 }
 
+// NewFeatureWithSigninCSRFCookie additionally delivers the original session
+// synchronizer in a separate browser-readable cookie on fresh committed email
+// password signin. Signin is required. The selected cookie must be distinct
+// from its flow, device, session, optional last-login method and selected
+// sibling session cookies. It
+// retains the original Remember lifetime and never carries the session bearer.
+// Other operations, response bodies and the X-CSRF-Token header are unchanged.
+// Construction performs no IO; native owners remain borrowed.
+func NewFeatureWithSigninCSRFCookie(c FeatureConfig, policy session.CSRFCookiePolicy) (identityhttp.Feature, error) {
+	if c.Signin == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	attributes, err := policy.DeletionAttributes()
+	if err != nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	var siblingCookies []session.CookiePolicy
+	if c.Change != nil && c.Change.Transport == session.CredentialCookie {
+		siblingCookies = append(siblingCookies, c.Change.Cookie)
+	}
+	if c.CookieVerification != nil {
+		siblingCookies = append(siblingCookies, c.CookieVerification.Cookie)
+	}
+	for _, policy := range siblingCookies {
+		cookie, err := policy.DeletionAttributes()
+		if err != nil || cookie.Name == attributes.Name {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+	}
+	return newFeature(c, nil, featureProfile{signinCSRFCookie: &policy})
+}
+
 // NewFeatureWithMiddleware binds the trusted synchronous owner hooks to each
 // selected operation. Hooks must handle the operation's distinct typed state;
 // they cannot replace input or grant transaction authority. Returned selection
@@ -109,6 +141,7 @@ func NewFeatureWithSignupLocalization(c FeatureConfig, config SignupLocalization
 
 type featureProfile struct {
 	signin              *signinLocalization
+	signinCSRFCookie    *session.CSRFCookiePolicy
 	signup              *signupLocalization
 	resetRequestCaptcha password.CaptchaResetRequester
 }
@@ -162,7 +195,7 @@ func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor,
 		ops = append(ops, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfileLocalized(*c.Signin, middleware, emailSigninProfile, profile.signin)
+		op, err := signinOperationProfileSelected(*c.Signin, middleware, emailSigninProfile, profile.signin, profile.signinCSRFCookie)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
