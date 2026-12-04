@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recognize the original stored-session CSRF policy and reject late request
+  trailers for explicitly selected provider refresh. No route is enabled by
+  this change alone.
+
 - Use the original stored-session CSRF policy and reject late request trailers
   for explicitly selected keyed Audit Export. This does not enable its route.
 

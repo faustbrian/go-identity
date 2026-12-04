@@ -15,6 +15,21 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
+func TestCanonicalProviderRefreshStoredSynchronizer(t *testing.T) {
+	csrf := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+		Owner: "identity/oauth", OperationID: "identity.account.refresh-token",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: csrf, MaximumSerializedBytes: 16384,
+	})
+	if err != nil {
+		t.Fatal("original stored synchronizer rejected for provider refresh", err)
+	}
+	if op.Route.Method != http.MethodPost || op.Route.Path != "/v1/account/refresh-token" || op.Route.CSRF != csrf ||
+		op.Record.Idempotency != "rotate" || op.Record.RatePolicy != "rate.provider" || op.Record.Access != "fresh" {
+		t.Fatal("provider refresh selection changed its existing transport or custody policy")
+	}
+}
+
 func TestCanonicalOAuthLinkStartStoredSynchronizer(t *testing.T) {
 	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 	c := identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: "identity.account.link-start", Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: stored, MaximumSerializedBytes: 16384}

@@ -563,10 +563,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.username.update" && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
-		// Native provider initiation checks the original session synchronizer in
-		// its protected Work; a separately aged transport token is not its
-		// authority. This exception does not admit origin-only initiation.
-		if (r.OperationID == "identity.account.link-start" || r.OperationID == "identity.sso.oidc-logout" ||
+		// Native provider operations check the original session synchronizer in
+		// protected Work, not a separately aged transport token or origin alone.
+		if (r.OperationID == "identity.account.link-start" || r.OperationID == "identity.account.refresh-token" || r.OperationID == "identity.sso.oidc-logout" ||
 			r.OperationID == "identity.sso.saml-logout-start") &&
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
