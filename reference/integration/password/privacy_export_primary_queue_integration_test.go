@@ -86,7 +86,16 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 	var originalSession nativePrivacySessionWitness
 	var originalPasskey nativePrivacyPasskeyWitness
 	var originalConsent nativePrivacyConsentWitness
+	var proveTOTPCapture func(identity.PrivacyExportEvidenceKey, identity.PrivacyExportJobID)
 	for _, projection := range intent.Projections {
+		if profile == nativePrivacyTOTPCaptureProfile && projection.ContributorID == "identity/mfa" {
+			owner, witness := prepareNativePrivacyTOTPCapture(t, ctx, pool, intent)
+			owners = append(owners, owner)
+			proveTOTPCapture = func(key identity.PrivacyExportEvidenceKey, exportID identity.PrivacyExportJobID) {
+				proveNativePrivacyTOTPCapture(t, ctx, pool, key, intent, exportID, witness)
+			}
+			continue
+		}
 		if (profile == nativePrivacyLocaleJournalProfile || localSeal) && projection.ContributorID == "identity/i18n" {
 			owners = append(owners, prepareNativePrivacyLocaleJournal(t, ctx, pool, intent.Binding.TenantID, intent.Binding.UserID))
 			continue
@@ -234,6 +243,9 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	if profile == nativePrivacyLocaleJournalProfile {
 		wantFragments = 8
 	}
+	if profile == nativePrivacyTOTPCaptureProfile {
+		wantFragments = 4
+	}
 	if localSeal {
 		// One envelope per staged owner, plus a chunk for real identity data;
 		// the real locale owner uses its historical journal instead.
@@ -250,6 +262,9 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	}
 	if localSeal {
 		proveNativePrivacyLocalSeal(t, ctx, pool, key, intent, queued.ExportID, registry)
+	}
+	if proveTOTPCapture != nil {
+		proveTOTPCapture(key, queued.ExportID)
 	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE reauth_sessions.sessions SET state='revoked' WHERE session_id=$1`, intent.SessionID); err != nil {
 		t.Fatal("could not revoke the fixture session", err)

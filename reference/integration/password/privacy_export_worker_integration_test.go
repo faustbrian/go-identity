@@ -22,7 +22,7 @@ const (
 
 func nativePrivacyWorkerProfile(profile string) bool {
 	return profile == nativePrivacyWorkerRaceProfile || profile == nativePrivacyWorkerLostAckProfile || profile == nativePrivacyDownloadIssueProfile ||
-		profile == nativePrivacyLocaleJournalProfile || profile == nativePrivacyLocalSealProfile
+		profile == nativePrivacyLocaleJournalProfile || profile == nativePrivacyLocalSealProfile || profile == nativePrivacyTOTPCaptureProfile
 }
 
 func TestNativePrivacyExportWorkerLeaseIntegration(t *testing.T) {

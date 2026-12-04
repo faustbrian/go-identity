@@ -100,6 +100,9 @@ func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *dat
 		if profile == nativePrivacyLocalSealProfile && owner != "identity/i18n" {
 			projection = identity.PrivacyExportStagedSubjectV1
 		}
+		if profile == nativePrivacyTOTPCaptureProfile && owner == "identity/mfa" {
+			projection = identity.PrivacyExportStagedSubjectV1
+		}
 		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: projection})
 	}
 	if _, err := identity.PrivacyExportIntentDigest(intent); err != nil {
