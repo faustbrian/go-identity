@@ -254,7 +254,7 @@ func (c ProviderRefreshConfig) serveRefresh(w http.ResponseWriter, r *http.Reque
 	if !result.AccessExpiresAt.IsZero() {
 		response.AccessExpiresAt = new(result.AccessExpiresAt.UTC())
 	}
-	writeProviderRefresh(w, http.StatusOK, response)
+	writeProviderAccountJSON(w, http.StatusOK, response)
 }
 
 func providerRefreshOutcomeError(native, request error, sessionCurrent bool) error {
@@ -300,10 +300,10 @@ func rejectProviderRefresh(w http.ResponseWriter, _ *http.Request, err error) {
 			}
 		}
 	}
-	writeProviderRefresh(w, status, out)
+	writeProviderAccountJSON(w, status, out)
 }
 
-func writeProviderRefresh(w http.ResponseWriter, status int, out any) {
+func writeProviderAccountJSON(w http.ResponseWriter, status int, out any) {
 	body, err := json.Marshal(out)
 	if err != nil {
 		status, body = http.StatusServiceUnavailable, []byte(`{"error":"unavailable"}`)

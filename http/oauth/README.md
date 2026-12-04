@@ -156,6 +156,16 @@ Accounts hidden by native policy are omitted. An empty list is `{"accounts":[]}`
 This read never returns provider subjects, issuers or credentials, issues a
 cookie, or refreshes a session.
 
+## Owned provider account info
+
+Select `FeatureConfig.ProviderInfo` with the native provider-info reader,
+matching provider ID, original cookie, primary session reader, and shared
+provider quota. `GET /v1/account/provider-info?accountID=…` returns the
+stored `providerID`, `providerSubject`, and `tokenVersion` for the currently
+authorized owner. The route makes no provider request, returns no credentials,
+and does not issue or refresh a session. The token version is a refresh
+selector, not permission to refresh or evidence that the upstream grant works.
+
 ## Stored provider-token refresh
 
 Select `FeatureConfig.Refresh` with the native stored-refresh service, its

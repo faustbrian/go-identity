@@ -68,11 +68,13 @@ type FeatureConfig struct {
 	SigninStart         *SigninStartConfig
 	// Refresh selects stored provider refresh independently of linking and signin.
 	Refresh *ProviderRefreshConfig
+	// ProviderInfo selects one current-cookie read of an owned provider account.
+	ProviderInfo *ProviderInfoConfig
 }
 
 // NewFeature contributes only actual selected handlers and their wire contracts.
 func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
-	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil && c.Refresh == nil {
+	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil && c.Refresh == nil && c.ProviderInfo == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -114,6 +116,13 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	}
 	if c.Refresh != nil {
 		op, err := newProviderRefreshOperation(*c.Refresh)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, op)
+	}
+	if c.ProviderInfo != nil {
+		op, err := newProviderInfoOperation(*c.ProviderInfo)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

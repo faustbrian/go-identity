@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to an HTTPS read of an owned provider account's mapped subject
+  and current stored token version. The route returns no credentials and
+  does not call the provider.
+
 - Opt in to stored provider-token refresh over HTTPS. The original account
   and expected token version identify the attempt; responses contain only
   committed metadata or the original uncertain command reference.
