@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose native authenticated saved-language preferences on Reference's
+  password cookie profile. Apply the owned PostgreSQL migration, then use the
+  stored locale to render typed public messages without changing their codes.
+
 - Export a retained audit investigation as bounded redacted JSON Lines or
   CSV. Protect the original output and access evidence in one command; an
   exact retry returns original bytes only under current authorization.

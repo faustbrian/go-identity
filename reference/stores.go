@@ -46,6 +46,13 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// LocalePreferences selects native saved-language preferences for ordinary
+	// password cookie sessions. It does not expose any HTTP routes.
+	LocalePreferences *LocalePreferenceConfiguration
+	// RetainLocalePreferenceHistory preserves installed migration history when
+	// the native feature is disabled.
+	RetainLocalePreferenceHistory bool
+
 	// GlobalAuthorityAdvance selects a private platform operator for this
 	// graph's exact deployment. It never mounts an HTTP route.
 	GlobalAuthorityAdvance *kernel.GlobalAuthorityAdvanceServiceConfig

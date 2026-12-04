@@ -2336,6 +2336,38 @@ following signin. Replay and recovery never retry callbacks. Unknown/rollback
 do not invoke After. These existing verification fields do not select OTP or
 email-change callbacks.
 
+## Saved language in native Reference
+
+Set `StoreConfiguration.LocalePreferences` with typed error registrations,
+catalogs and a nonempty fallback list. Set `CurrentNoticeVersion` to the
+version the user must accept before saving. This profile requires the same
+verified-email, single-factor password cookie session used by the Reference
+session owner. Include `identity/i18n` alongside the baseline owners in
+`ReferenceMigrationApply` before using the feature.
+
+The current policy must authorize `identity.i18n.get` and
+`identity.i18n.set` on the authenticated user's own `locale_preference`
+resource as applicable. A write also requires `identity.i18n.set` on the
+same `identity.user` for native command admission and recovery.
+
+Bind a request-scoped handle with `features.LocalePreferences(credentials)`,
+where `credentials` is an `i18n/postgres.PreferenceCredentials` with the
+original session cookie and, for writes, the current CSRF synchronizer.
+`SetPreference` accepts the current notice, a supported locale, an expected
+version and a command ID. Use the same command when retrying an uncertain
+outcome. `GetPreference` returns the stored value without persisting a fallback.
+
+Call `Resolve(ctx, key, input)` with the tenant, subject and original typed
+error. Leave `input.Session` empty. An explicit supported locale comes first,
+then the stored language, then the trusted cookie, language header and default.
+Continue branching on the original machine code and use the translated text
+for display. An unavailable or unauthorized read does not fall back.
+
+This selection adds no HTTP routes and does not apply the preference to
+delivery templates or existing HTTPS responses. To turn it off without
+discarding the installed history, clear `LocalePreferences` and set
+`RetainLocalePreferenceHistory`.
+
 ## Localized email password-signin errors
 
 Compose the existing `HTTPPasswordSignin` graph, then use

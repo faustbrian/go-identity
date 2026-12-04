@@ -88,6 +88,8 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	localePreferences                   *localePreferenceState
+	retainLocalePreferenceHistory       bool
 	globalAuthorityAdvance              *kernel.GlobalAuthorityAdvanceService
 	retainGlobalAuthorityAdvanceHistory bool
 
@@ -648,6 +650,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		migrationConfig.preauthIssue = true
 	}
 	sessionOwner, err := composeSession(c, d, passkeyAuthority)
+	if err != nil {
+		return err
+	}
+	localePreferences, err := composeLocalePreferences(c, d, sessionOwner)
 	if err != nil {
 		return err
 	}
@@ -1246,6 +1252,8 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		s.features.verificationSessionLineage = c.PasswordSignup.VerificationSessionLineage
 	}
 	s.features.session = sessionOwner
+	s.features.localePreferences = localePreferences
+	s.features.retainLocalePreferenceHistory = c.RetainLocalePreferenceHistory || localePreferences != nil
 	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice

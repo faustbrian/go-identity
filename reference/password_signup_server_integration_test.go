@@ -88,6 +88,14 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			case session.LastLoginMethodReadAction, "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			case "identity.i18n.set":
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		}
+		if c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Resource.Type == "locale_preference" && string(c.Request.Resource.ID) == string(c.Request.Subject.ID) {
+			switch c.Request.Action {
+			case "identity.i18n.get", "identity.i18n.set":
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		}
 	}
@@ -352,6 +360,7 @@ type signupGraphExtensions struct {
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
 	sessionDurableLastLogin     bool
 	sessionDurableLastLoginHTTP bool
+	localePreferences           bool
 	sessionRefresh              bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
@@ -1737,6 +1746,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionDurableLastLoginHTTP {
 		c.HTTPSession.DurableLastLoginMethod = &reference.HTTPSessionDurableLastLoginMethodConfiguration{RequestKeys: c.OTP.RequestKeys}
 	}
+	if extensions.localePreferences {
+		configureReferenceLocalePreferences(t, &c)
+	}
 	if extensions.directorySyncSCIMStart {
 		configureReferenceSCIMManagedCreate(t, &c, *directorySCIMStartSource)
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *directorySCIMStartSource, origin)
@@ -1983,6 +1995,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Fatal(err)
 	}
 	modules := []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity"}
+	if extensions.localePreferences {
+		modules = append(modules, "identity/i18n")
+	}
 	if c.SocialOAuth != nil || c.OneTap != nil {
 		modules = append(modules, "identity/oauth/postgres")
 	}
@@ -3808,6 +3823,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			assertReferenceDurableLastLoginHTTPUnselected(t, ctx, client, network.URL)
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
+		}
+	}
+	if extensions.localePreferences {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceLocalePreferences(t, ctx, features, user, cookies, csrf)
 		}
 	}
 	if extensions.sessionRefresh {
