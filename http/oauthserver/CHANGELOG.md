@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into keyed own-consent scope narrowing under the original fresh cookie
+  and stored synchronizer, preserving native preconditions and replay.
+
 - Opt into own-consent withdrawal with a fresh original cookie and stored
   synchronizer. Return only closed native withdrawal or replay completion.
 

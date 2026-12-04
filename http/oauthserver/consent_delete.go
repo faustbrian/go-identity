@@ -55,8 +55,34 @@ func (ConsentDeleteConfig) MarshalText() ([]byte, error) { return nil, oauth.Err
 // performs no IO, and starts no work. The original stored X-CSRF-Token and
 // current fresh password session must authorize each request, including replay.
 func NewConsentDeleteOperation(c ConsentDeleteConfig) (identityhttp.OperationDescriptor, error) {
+	return newConsentMutationOperation(consentMutationConfig{
+		deleter: c.Native, Sessions: c.Sessions, SessionCookie: c.SessionCookie,
+		Network: c.Network, Origin: c.Origin, TenantID: c.TenantID,
+		Rate: c.Rate, Now: c.Now, MaximumDuration: c.MaximumDuration,
+	})
+}
+
+type consentMutationConfig struct {
+	deleter         ConsentDeleter
+	updater         ConsentUpdater
+	Sessions        *session.SessionService
+	SessionCookie   session.CookiePolicy
+	Network         identityhttp.NetworkConfig
+	Origin          identityhttp.Origin
+	TenantID        identity.TenantID
+	Rate            *identityhttp.KeyedSecretRateLimiter
+	Now             func() time.Time
+	MaximumDuration time.Duration
+}
+
+func newConsentMutationOperation(c consentMutationConfig) (identityhttp.OperationDescriptor, error) {
 	invalid := identityhttp.ErrInvalidInput
-	native := reflect.ValueOf(c.Native)
+	operation, path := consentDeleteOperation, consentDeletePath
+	native := reflect.ValueOf(c.deleter)
+	if c.updater != nil {
+		operation, path = consentUpdateOperation, consentUpdatePath
+		native = reflect.ValueOf(c.updater)
+	}
 	if !native.IsValid() || native.Kind() == reflect.Pointer && native.IsNil() || !c.Sessions.Configured() ||
 		!c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return identityhttp.OperationDescriptor{}, invalid
@@ -95,43 +121,49 @@ func NewConsentDeleteOperation(c ConsentDeleteConfig) (identityhttp.OperationDes
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	handler, err := newConsentDeleteHandler(c, cookie.Name, network, decoder, csrf)
+	handler, err := newConsentMutationHandler(c, path, cookie.Name, network, decoder, csrf)
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
-		Owner: "oauth-server", OperationID: consentDeleteOperation, Handler: handler,
+		Owner: "oauth-server", OperationID: operation, Handler: handler,
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: 4096,
 	})
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	op.Wire = consentDeleteWire(cookie.Name)
+	op.Wire = consentMutationWire(cookie.Name, c.updater != nil)
 	return op, nil
 }
 
-type consentDeleteInput struct {
+type consentMutationInput struct {
 	facts     identityhttp.NetworkFacts
 	execution oauth.ConsentExecution
+	update    oauth.ConsentUpdateRequest
 	user      identity.UserID
 }
 
-func (consentDeleteInput) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("oauthserverhttp.consentDeleteInput(redacted)"))
+func (consentMutationInput) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("oauthserverhttp.consentMutationInput(redacted)"))
 }
 
-func (consentDeleteInput) MarshalJSON() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
-func (consentDeleteInput) MarshalText() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
+func (consentMutationInput) MarshalJSON() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
+func (consentMutationInput) MarshalText() ([]byte, error) { return nil, oauth.ErrInvalidRequest }
 
-func newConsentDeleteHandler(c ConsentDeleteConfig, cookie string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, csrf *identityhttp.CSRFDecoder) (http.Handler, error) {
+func newConsentMutationHandler(c consentMutationConfig, path, cookie string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, csrf *identityhttp.CSRFDecoder) (http.Handler, error) {
 	invalid := transport.Failure{Status: 400, Code: "invalid_request"}
 	denied := transport.Failure{Status: 403, Code: "authorization_denied"}
-	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[consentDeleteInput]{
+	hasUpdate := c.updater != nil
+	keyPolicy, operation, fieldCount := identityhttp.HeaderForbidden, oauth.ConsentRemove, 2
+	if hasUpdate {
+		keyPolicy, operation, fieldCount = identityhttp.HeaderRequired, oauth.ConsentNarrow, 6
+	}
+	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[consentMutationInput]{
 		MaximumDuration: c.MaximumDuration,
-		Decode: func(r *http.Request) (consentDeleteInput, error) {
-			var in consentDeleteInput
-			if r == nil || r.URL == nil || r.URL.Path != consentDeletePath || r.URL.RawPath != "" {
+		Decode: func(r *http.Request) (consentMutationInput, error) {
+			var in consentMutationInput
+			if r == nil || r.URL == nil || r.URL.Path != path || r.URL.RawPath != "" {
 				return in, transport.Failure{Status: 404, Code: "not_found"}
 			}
 			if r.Method != http.MethodPost {
@@ -140,14 +172,20 @@ func newConsentDeleteHandler(c ConsentDeleteConfig, cookie string, network *iden
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil || r.URL.Fragment != "" || len(r.Trailer) != 0 || len(r.TransferEncoding) != 0 {
 				return in, invalid
 			}
-			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
+			key, _, err := decoder.IdempotencyKey(r, keyPolicy)
+			if err != nil {
 				return in, invalid
 			}
 			facts, err := network.Resolve(r)
 			if err != nil || facts.Scheme() != "https" || facts.Origin() != string(c.Origin) || facts.TenantID() != c.TenantID {
 				return in, transport.Failure{Status: 421, Code: "misdirected_request"}
 			}
-			admission, err := c.Rate.AdmitOAuthConsentDeleteIP(r.Context(), facts)
+			var admission identityhttp.AuthRateResult
+			if hasUpdate {
+				admission, err = c.Rate.AdmitOAuthConsentUpdateIP(r.Context(), facts)
+			} else {
+				admission, err = c.Rate.AdmitOAuthConsentDeleteIP(r.Context(), facts)
+			}
 			if err != nil || !admission.Allowed {
 				return in, transport.RateFailure(admission.RetryAfter, err)
 			}
@@ -165,45 +203,58 @@ func newConsentDeleteHandler(c ConsentDeleteConfig, cookie string, network *iden
 			fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
 			var id string
 			var version uint64
-			if err != nil || len(fields) != 2 || json.Unmarshal(fields["consentID"], &id) != nil || json.Unmarshal(fields["version"], &version) != nil {
+			if err != nil || len(fields) != fieldCount || json.Unmarshal(fields["consentID"], &id) != nil || json.Unmarshal(fields["version"], &version) != nil {
 				return in, invalid
 			}
 			command, err := oauth.NewConsentCommand(oauth.ConsentCommandSpec{
-				Operation: oauth.ConsentRemove, TenantID: facts.TenantID(), Session: bearer,
+				Operation: operation, TenantID: facts.TenantID(), Session: bearer,
 				ID: id, Version: version, Origin: facts.Origin(), CSRF: sync, Network: facts.ClientIP().String(),
 			})
 			if err != nil {
 				return in, invalid
 			}
-			return consentDeleteInput{facts: facts, execution: oauth.ConsentExecution{Command: command}}, nil
+			in.facts, in.execution.Command = facts, command
+			if hasUpdate {
+				in.update, err = decodeConsentUpdate(fields, command, key)
+				if err != nil {
+					return consentMutationInput{}, invalid
+				}
+			}
+			return in, nil
 		},
-		Authenticate: func(r *http.Request, in consentDeleteInput) (consentDeleteInput, error) {
+		Authenticate: func(r *http.Request, in consentMutationInput) (consentMutationInput, error) {
 			input := in.execution.Command.Input()
 			token, err := session.ParseToken(input.Session.Token())
 			if err != nil {
-				return consentDeleteInput{}, denied
+				return consentMutationInput{}, denied
 			}
 			credential, err := session.NewCredential(session.CredentialCookie, token)
 			if err != nil {
-				return consentDeleteInput{}, denied
+				return consentMutationInput{}, denied
 			}
 			observed, err := c.Sessions.Get(r.Context(), session.GetRequest{TenantID: in.facts.TenantID(), Credential: credential})
 			if err != nil {
-				return consentDeleteInput{}, identityhttp.ErrUnavailable
+				return consentMutationInput{}, identityhttp.ErrUnavailable
 			}
 			in.execution.Session = observed
 			if in.execution.ValidateAt(c.Now()) != nil {
-				return consentDeleteInput{}, denied
+				return consentMutationInput{}, denied
 			}
 			bindings, err := observed.Session.Bindings()
 			if err != nil || bindings.UserID == "" {
-				return consentDeleteInput{}, denied
+				return consentMutationInput{}, denied
 			}
 			in.user = bindings.UserID
 			return in, nil
 		},
-		Admit: func(r *http.Request, in consentDeleteInput) error {
-			admission, err := c.Rate.AdmitOAuthConsentDeleteSubject(r.Context(), in.facts, in.user)
+		Admit: func(r *http.Request, in consentMutationInput) error {
+			var admission identityhttp.AuthRateResult
+			var err error
+			if hasUpdate {
+				admission, err = c.Rate.AdmitOAuthConsentUpdateSubject(r.Context(), in.facts, in.user, in.update.RequestKey)
+			} else {
+				admission, err = c.Rate.AdmitOAuthConsentDeleteSubject(r.Context(), in.facts, in.user)
+			}
 			if err != nil || !admission.Allowed {
 				return transport.RateFailure(admission.RetryAfter, err)
 			}
@@ -212,7 +263,7 @@ func newConsentDeleteHandler(c ConsentDeleteConfig, cookie string, network *iden
 			}
 			return r.Context().Err()
 		},
-		Handle: func(w http.ResponseWriter, r *http.Request, in consentDeleteInput) {
+		Handle: func(w http.ResponseWriter, r *http.Request, in consentMutationInput) {
 			now := c.Now()
 			if in.execution.ValidateAt(now) != nil {
 				consentReadReject(w, r, denied)
@@ -220,7 +271,12 @@ func newConsentDeleteHandler(c ConsentDeleteConfig, cookie string, network *iden
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), in.execution.Session.ValidUntil().Sub(now))
 			defer cancel()
-			out, err := c.Native.ConsentDelete(ctx, oauth.ConsentDeleteRequest{Consent: in.execution.Command})
+			if hasUpdate {
+				out, err := c.updater.ConsentUpdate(ctx, in.update)
+				writeConsentUpdateResult(w, r.WithContext(ctx), out, err)
+				return
+			}
+			out, err := c.deleter.ConsentDelete(ctx, oauth.ConsentDeleteRequest{Consent: in.execution.Command})
 			writeConsentDeleteResult(w, r.WithContext(ctx), out, err)
 		},
 		Reject: func(w http.ResponseWriter, r *http.Request, err error) {

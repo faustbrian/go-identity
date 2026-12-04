@@ -145,6 +145,16 @@ withdrawal; repeat the original request to reconcile with the native owner.
 The native consent generation denies all affected grants. Their IDs and token
 material are never enumerated by this result, and unrelated approvals survive.
 
+Append `NewConsentUpdateOperation` separately to select the canonical
+`POST /v1/oauth-server/consent-update`. Supply `consentID`, `version`,
+`clientID`, `clientVersion`, `resource`, and the strict subset `scopes`.
+It requires the original fresh session, exact issuer `Origin`, stored
+`X-CSRF-Token`, and exactly one `Idempotency-Key`. Client, resource, and
+both versions are exact native preconditions. Success returns only `updated`
+and `completion`; repeat the same key and request to obtain the original
+completion. A changed intent under the same key is rejected. This profile
+does not edit claims or audiences or return credentials.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol
