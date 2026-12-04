@@ -74,19 +74,35 @@ type AddressQueryConfig struct {
 	// request/credential and return already rendered public text, never raw errors.
 	// Failure or malformed output retains the original machine-only denial.
 	LocalizeGetDenial func(context.Context, AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error)
+	// GetDenialLocaleHints selects optional locale query and browser-cookie hints
+	// for self get denial localization only. Get requires LocalizeGetDenial and
+	// forbids AdministrativeTargets; a shared list configuration ignores this flag.
+	GetDenialLocaleHints bool
 }
+
+// AddressLocaleCookieName selects an optional opaque browser display hint.
+// It is not a session credential; only the locale owner validates its contents.
+const AddressLocaleCookieName = "__Host-identity_locale"
 
 // AddressGetDenialLocalizationRequest borrows the original authenticated cookie
 // bearer for this synchronous call only. It grants no new authority or lifetime.
 // Cause is the unchanged native ForbiddenError. AcceptLanguage is an advisory
 // single field of at most 4096 bytes; absent/ambiguous/oversized hints become
 // empty. Implementations own locale matching, saved preference and rendering.
+// ExplicitLocale and LocaleCookie are optional display hints selected by
+// GetDenialLocaleHints. ExplicitLocale is a nonempty ASCII hint of at most 64
+// bytes when supplied; locale syntax and cookie authenticity belong to the
+// owner. Missing or ambiguous locale cookies become empty custody. Origin is
+// the original canonical effective HTTPS origin from the network resolver.
 // Never retain, log or serialize this request or its fields.
 type AddressGetDenialLocalizationRequest struct {
 	TenantID       identity.TenantID
 	UserID         identity.UserID
 	Bearer         auth.BearerCredential
 	AcceptLanguage string
+	ExplicitLocale string
+	LocaleCookie   auth.BearerCredential
+	Origin         identityhttp.Origin
 	Cause          error
 }
 
@@ -215,6 +231,7 @@ type addressState struct {
 	parameters addressParameters
 	bearer     auth.BearerCredential
 	language   string
+	locale     string
 }
 
 func (addressState) Format(s fmt.State, _ rune) {
@@ -229,6 +246,7 @@ func (addressState) MarshalText() ([]byte, error) { return nil, email.ErrSensiti
 // duplicate queries and unselected target overrides also deny. Absence/foreign/forbidden
 // addresses share one denial. No credentials,
 // cookies, refresh, mutation, command or recovery are emitted.
+// GetDenialLocaleHints additionally selects one optional locale query hint.
 func NewAddressGetHandler(c AddressQueryConfig) (http.Handler, error) {
 	return newAddressQueryHandler(c, nil, true)
 }
@@ -249,6 +267,9 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.AdministrativeTargets && c.LocalizeGetDenial != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if get && c.GetDenialLocaleHints && (c.LocalizeGetDenial == nil || c.AdministrativeTargets) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.Cookie.DeletionAttributes()
@@ -311,6 +332,13 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 			values, e := decoder.Query(r)
 			if e != nil {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if get && c.GetDenialLocaleHints {
+				s.locale, e = addressExplicitLocale(values)
+				if e != nil {
+					return s, e
+				}
+				delete(values, "locale")
 			}
 			s.parameters, e = decodeAddressQuery(values, get, c.AdministrativeTargets)
 			if e != nil {
@@ -381,12 +409,15 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 				out, e := c.Service.AddressGet(r.Context(), email.AddressGetRequest{TenantID: s.facts.TenantID(), TargetSubjectID: target, AddressID: s.parameters.id, Caller: caller})
 				if e != nil {
 					if _, denied := errors.AsType[identity.ForbiddenError](e); denied && c.LocalizeGetDenial != nil {
-						body, locale, localizationErr := localizeAddressGetDenial(c, r, s, e)
+						body, locale, localizationErr := localizeAddressGetDenial(c, decoder, r, s, e)
 						if localizationErr != nil {
 							reject(w, r, localizationErr)
 							return
 						}
 						w.Header().Add("Vary", "Accept-Language")
+						if c.GetDenialLocaleHints {
+							w.Header().Add("Vary", "Cookie")
+						}
 						if len(body) != 0 {
 							defer clear(body)
 							writeAddressResponseJSON(w, r, http.StatusForbidden, body, locale, func() bool { return s.original.ValidateAt(c.Now()) == nil })
@@ -460,11 +491,19 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 	return &confirmationPipeline{pipeline: &addressPipeline{pipeline: pipeline}}, nil
 }
 
-func localizeAddressGetDenial(c AddressQueryConfig, r *http.Request, s addressState, cause error) ([]byte, string, error) {
+func localizeAddressGetDenial(c AddressQueryConfig, decoder *identityhttp.RequestDecoder, r *http.Request, s addressState, cause error) ([]byte, string, error) {
 	if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
 		return nil, "", identityhttp.ErrUnavailable
 	}
-	localized, err := c.LocalizeGetDenial(r.Context(), AddressGetDenialLocalizationRequest{TenantID: s.facts.TenantID(), UserID: s.user, Bearer: s.bearer, AcceptLanguage: s.language, Cause: cause})
+	var localeCookie auth.BearerCredential
+	if c.GetDenialLocaleHints {
+		// Display hints never replace the already authenticated primary cookie.
+		// The existing decoder remains the only opaque cookie-custody boundary.
+		if cookie, present, err := decoder.CookieBearer(r, AddressLocaleCookieName, identityhttp.HeaderOptional); err == nil && present {
+			localeCookie = cookie
+		}
+	}
+	localized, err := c.LocalizeGetDenial(r.Context(), AddressGetDenialLocalizationRequest{TenantID: s.facts.TenantID(), UserID: s.user, Bearer: s.bearer, AcceptLanguage: s.language, ExplicitLocale: s.locale, LocaleCookie: localeCookie, Origin: identityhttp.Origin(s.facts.Origin()), Cause: cause})
 	if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
 		return nil, "", identityhttp.ErrUnavailable
 	}
@@ -484,6 +523,22 @@ func localizeAddressGetDenial(c AddressQueryConfig, r *http.Request, s addressSt
 		return nil, "", nil
 	}
 	return body, localized.Locale, nil
+}
+
+func addressExplicitLocale(values url.Values) (string, error) {
+	items, present := values["locale"]
+	if !present {
+		return "", nil
+	}
+	if len(items) != 1 || len(items[0]) == 0 || len(items[0]) > maximumAddressLocale {
+		return "", identityhttp.ErrInvalidInput
+	}
+	for i := range len(items[0]) {
+		if items[0][i] < 0x21 || items[0][i] > 0x7e {
+			return "", identityhttp.ErrInvalidInput
+		}
+	}
+	return items[0], nil
 }
 
 func addressAcceptLanguage(headers http.Header) string {

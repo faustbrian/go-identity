@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select optional explicit-locale and opaque browser-cookie display hints with
+  `AddressQueryConfig.GetDenialLocaleHints` for the existing localized self get
+  denial. Pass original canonical effective origin and unchanged hints to the
+  locale owner only; retain primary authority, no-store, final freshness and
+  machine errors. Selected OpenAPI documents the query/cookie and `Vary: Cookie`;
+  ordinary list and unselected grammar stay unchanged. No cookie issuance.
+
 - Opt into a localized public message for the authenticated native self email
   get denial with `AddressQueryConfig.LocalizeGetDenial`. Preserve the original
   403/error code, safe-rate and session checks, no-store and machine-only

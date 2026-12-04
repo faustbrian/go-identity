@@ -192,6 +192,7 @@ func TestAddressGetLocalizedDenialWithholdsExpiredOrCancelledResult(t *testing.T
 	for _, mode := range []string{"expired", "cancelled", "buffered-expiry", "buffered-body-expiry", "buffered-stream-expiry"} {
 		t.Run(mode, func(t *testing.T) {
 			c, _, clock, r := addressLocaleFixture(t)
+			c.GetDenialLocaleHints = true
 			ctx, cancel := context.WithCancel(r.Context())
 			defer cancel()
 			r = r.WithContext(ctx)
@@ -254,6 +255,7 @@ func TestAddressGetLocalizationDoesNotChangeOtherOutcomes(t *testing.T) {
 	for _, mode := range []string{"pre-auth", "list", "owner-unavailable", "success"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, clock, r := addressLocaleFixture(t)
+			c.GetDenialLocaleHints = true
 			c.LocalizeGetDenial = func(context.Context, AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error) {
 				t.Fatal("localization ran outside actual get denial")
 				return AddressGetDenialLocalization{}, nil
@@ -344,6 +346,164 @@ func TestAddressGetLocalizationWireAddsOnlySelectedForbiddenMessage(t *testing.T
 				if hasMessage != want || hasLanguage != want {
 					t.Fatal("localized schema widened another response", status)
 				}
+			}
+		})
+	}
+}
+
+func TestAddressGetDenialLocaleHintsBorrowOriginalDisplayInputs(t *testing.T) {
+	for _, mode := range []string{"present", "absent", "duplicate-cookie", "owner-syntax", "maximum-hint"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _, _, r := addressLocaleFixture(t)
+			c.GetDenialLocaleHints = true
+			r.Host = "tenant.example:443"
+			wantExplicit, wantCookie := "fi", "opaque-locale-envelope"
+			if mode == "owner-syntax" {
+				wantExplicit = "not_a_language"
+			}
+			if mode == "maximum-hint" {
+				wantExplicit = strings.Repeat("a", 64)
+			}
+			if mode == "absent" {
+				wantExplicit, wantCookie = "", ""
+			} else {
+				query := r.URL.Query()
+				query.Set("locale", wantExplicit)
+				r.URL.RawQuery = query.Encode()
+				r.AddCookie(&http.Cookie{Name: AddressLocaleCookieName, Value: wantCookie})
+			}
+			if mode == "duplicate-cookie" {
+				r.AddCookie(&http.Cookie{Name: AddressLocaleCookieName, Value: "another-envelope"})
+				wantCookie = ""
+			}
+			r.RequestURI = r.URL.RequestURI()
+			called := false
+			c.LocalizeGetDenial = func(_ context.Context, q AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error) {
+				called = true
+				if q.ExplicitLocale != wantExplicit || q.LocaleCookie.Token() != wantCookie || q.Origin != identityhttp.Origin("https://tenant.example") {
+					t.Fatal("display hints lost original optional custody or effective origin")
+				}
+				return AddressGetDenialLocalization{Locale: "fi", Message: "Osoitetta ei voi lukea."}, nil
+			}
+			h, err := NewAddressGetHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if !called || w.Code != 403 || !strings.Contains(w.Body.String(), `"error":"denied"`) || w.Header().Get("Content-Language") != "fi" || w.Header().Get("Cache-Control") != "no-store" || len(w.Result().Cookies()) != 0 {
+				t.Fatal("display hints altered the native denial or emitted credentials", w.Code)
+			}
+			vary := strings.Join(w.Header().Values("Vary"), ", ")
+			if !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
+				t.Fatal("selected display hints omitted cookie variation")
+			}
+		})
+	}
+}
+
+func TestAddressGetDenialLocaleHintsKeepSelectedQueryGrammar(t *testing.T) {
+	for _, mode := range []string{"unselected", "list", "empty", "duplicate", "oversized", "non-ascii"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _, _, r := addressLocaleFixture(t)
+			c.GetDenialLocaleHints = mode != "unselected"
+			c.LocalizeGetDenial = func(context.Context, AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error) {
+				t.Fatal("invalid query reached localization")
+				return AddressGetDenialLocalization{}, nil
+			}
+			query := r.URL.Query()
+			query.Set("locale", "fi")
+			get := mode != "list"
+			switch mode {
+			case "list":
+				r.URL.Path = "/v1/email/address-list"
+				query.Del("addressID")
+			case "empty":
+				query.Set("locale", "")
+			case "duplicate":
+				query.Add("locale", "en")
+			case "oversized":
+				query.Set("locale", strings.Repeat("a", 65))
+			case "non-ascii":
+				query.Set("locale", "suomi-ä")
+			}
+			r.URL.RawQuery, r.RequestURI = query.Encode(), ""
+			r.RequestURI = r.URL.RequestURI()
+			h, err := newAddressQueryHandler(c, nil, get)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != 400 || w.Body.String() != `{"error":"invalid_request"}` || w.Header().Get("Vary") != "" {
+				t.Fatal("optional hint widened another grammar or changed invalid input", w.Code)
+			}
+		})
+	}
+}
+
+func TestAddressGetDenialLocaleHintsRequireLocalizerOnlyForGet(t *testing.T) {
+	c, _, _, r := addressLocaleFixture(t)
+	c.GetDenialLocaleHints = true
+	if h, err := NewAddressGetHandler(c); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("selected get hints lack a locale owner")
+	}
+	h, err := NewAddressListHandler(c)
+	if err != nil {
+		t.Fatal("get hints prevented co-selected ordinary list", err)
+	}
+	r.URL.Path, r.URL.RawQuery = "/v1/email/address-list", ""
+	r.RequestURI = r.URL.RequestURI()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 403 || w.Body.String() != `{"error":"denied"}` || w.Header().Get("Vary") != "" {
+		t.Fatal("co-selected list acquired localized behavior", w.Code)
+	}
+}
+
+func TestAddressGetDenialLocaleHintsWireOnlySelectedSelfGet(t *testing.T) {
+	for _, mode := range []string{"selected", "unselected", "list", "admin"} {
+		t.Run(mode, func(t *testing.T) {
+			c := AddressQueryConfig{GetDenialLocaleHints: mode != "unselected", AdministrativeTargets: mode == "admin"}
+			c.LocalizeGetDenial = func(context.Context, AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error) {
+				return AddressGetDenialLocalization{}, nil
+			}
+			var operation struct {
+				Parameters []struct {
+					Name    string         `json:"name"`
+					In      string         `json:"in"`
+					Schema  map[string]any `json:"schema"`
+					Content map[string]struct {
+						Schema struct {
+							Type      string `json:"type"`
+							MinLength int    `json:"minLength"`
+							MaxLength int    `json:"maxLength"`
+						} `json:"schema"`
+					} `json:"content"`
+				} `json:"parameters"`
+				Responses map[string]struct {
+					Headers map[string]struct {
+						Description string `json:"description"`
+					} `json:"headers"`
+				} `json:"responses"`
+			}
+			if err := json.Unmarshal(addressQueryWire(c, mode != "list").Definition, &operation); err != nil {
+				t.Fatal(err)
+			}
+			locale, cookie := false, false
+			for _, p := range operation.Parameters {
+				locale = locale || p.Name == "locale" && p.In == "query"
+				cookie = cookie || p.Name == AddressLocaleCookieName && p.In == "cookie"
+				if p.Name == AddressLocaleCookieName && p.In == "cookie" {
+					schema := p.Content["text/plain"].Schema
+					if len(p.Schema) != 0 || len(p.Content) != 1 || schema.Type != "string" || schema.MinLength != 1 || schema.MaxLength != 3800-len(AddressLocaleCookieName)-1 {
+						t.Fatal("locale cookie wire lost portable opaque text content")
+					}
+				}
+			}
+			want := mode == "selected"
+			if locale != want || cookie != want || strings.Contains(operation.Responses["403"].Headers["Vary"].Description, "Cookie") != want {
+				t.Fatal("wire did not retain the selected self-get hint boundary")
 			}
 		})
 	}

@@ -39,11 +39,21 @@ func addressQueryWire(c AddressQueryConfig, get bool) *identityhttp.WireOperatio
 			"error":   map[string]any{"type": "string", "enum": []string{"denied"}},
 			"message": map[string]any{"type": "string", "minLength": 1, "maxLength": maximumAddressMessage},
 		}))
+		varyDescription := "Includes Accept-Language after authenticated native get denial localization."
+		if c.GetDenialLocaleHints {
+			varyDescription = "Includes Accept-Language and Cookie after authenticated native get denial localization."
+		}
 		responses["403"].(map[string]any)["headers"] = map[string]any{
 			"Content-Language": map[string]any{"description": "Actual rendered language, only when the optional public message is emitted.", "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": maximumAddressLocale}},
-			"Vary":             map[string]any{"description": "Includes Accept-Language after authenticated native get denial localization.", "schema": map[string]any{"type": "string"}},
+			"Vary":             map[string]any{"description": varyDescription, "schema": map[string]any{"type": "string"}},
 		}
 		parameters = append(parameters, map[string]any{"name": "Accept-Language", "in": "header", "required": false, "description": "One advisory field of at most 4096 bytes; missing, repeated or oversized hints become empty. The selected owner resolves saved preferences and renders the message only after an authenticated native self get denial.", "schema": map[string]any{"type": "string", "maxLength": maximumAddressLanguage}})
+		if c.GetDenialLocaleHints {
+			parameters = append(parameters,
+				map[string]any{"name": "locale", "in": "query", "required": false, "description": "One optional nonempty ASCII display hint, at most 64 bytes; repeated or out-of-shape values are invalid input. The locale owner validates language syntax and matching, not the transport.", "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": maximumAddressLocale, "pattern": "^[!-~]+$"}},
+				map[string]any{"name": AddressLocaleCookieName, "in": "cookie", "required": false, "description": "Optional opaque display hint, not authentication. Existing cookie decoding acquires it only after an authenticated native get denial; absent or ambiguous custody is ignored. The locale owner validates the envelope, scope and lifetime. This route never issues it.", "content": map[string]any{"text/plain": map[string]any{"schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 3800 - len(AddressLocaleCookieName) - 1}}}},
+			)
+		}
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	description := "Cookie-authenticated human self read. Exact HTTPS tenant and current native session/policy; no target-user override, Authorization, body, idempotency key, CSRF mutation, refresh or session issuance. Values remain subject to native disclosure policy; original session validity governs final delivery."

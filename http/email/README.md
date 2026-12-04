@@ -125,7 +125,8 @@ Set `AddressQueryConfig.LocalizeGetDenial` to a synchronous, concurrency-safe
 callback to render public text only when the actual `AddressGet` returns a typed
 `identity.ForbiddenError`, after the existing session and safe-rate admission.
 It receives the original tenant, user, v2 cookie bearer, unchanged cause and
-one advisory `Accept-Language` field of at most 4096 bytes. Missing, repeated or
+canonical effective HTTPS origin, plus one advisory `Accept-Language` field of
+at most 4096 bytes. Missing, repeated or
 oversized hints become empty. The callback owns saved preference lookup, locale
 matching and canonical rendering; it must honor the bounded context and never
 retain or log the credential-bearing request. Request formatting is redacted
@@ -143,7 +144,29 @@ buffered final delivery; expired authority withholds the message and language.
 The callback is incompatible with `AdministrativeTargets` and is never used for
 list, pre-authentication, admission, transport rejection or successful reads.
 Selected self-get OpenAPI alone advertises the header and optional 403 message;
-no route, locale selector, language cookie or credential issuance is added.
+no route or credential issuance is added.
+
+Also set `AddressQueryConfig.GetDenialLocaleHints` to accept one optional
+`locale` query value on that self GET only. It must contain 1..64 printable
+non-space ASCII bytes; duplicates, empty, non-ASCII and out-of-bounds values
+retain the existing invalid-input response. Language-tag syntax and matching
+remain the callback's policy, so an unsupported or syntactically invalid tag
+can fall back there. The callback receives the original value as
+`ExplicitLocale` without normalization.
+
+On an actual authenticated, admitted native denial, the transport also acquires
+the optional `AddressLocaleCookieName` (`__Host-identity_locale`) through the
+existing `RequestDecoder.CookieBearer` and passes it as opaque `LocaleCookie`.
+Absence or ambiguity supplies empty custody; the original primary-cookie
+framing and authentication behavior is unchanged. The callback owns cookie
+authenticity, scope, lifetime and rendering. The transport does not decrypt,
+issue, refresh or authenticate with this hint. The selected denial additionally
+varies on `Cookie`, including when the callback falls back to machine-only text;
+its OpenAPI describes the optional query, cookie and variation.
+
+Selecting hints requires the existing localizer and disallows administrative
+targets for GET. A co-selected list can share the configuration but keeps its
+ordinary grammar and behavior; no locale hints apply to it.
 
 ## Quick start and adoption
 
