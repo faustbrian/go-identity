@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally serve the current user's linked accounts over HTTPS using the
+  existing native account policy and ordinary session rate budget.
+
 - Optionally honor explicit language choice and a trusted browser language
   hint on the existing authenticated email-address lookup denial.
 

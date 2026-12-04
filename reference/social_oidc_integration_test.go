@@ -445,6 +445,11 @@ func (p *referenceSocialOIDCPolicy) Decide(ctx context.Context, c authorization.
 	r := c.Request
 	if r.Tenant == otpTenant && c.PolicyRevision == 9 {
 		switch r.Action {
+		case "identity.account.list":
+			if r.Subject.Kind == authorization.SubjectUser && (r.Resource.Type == "identity.account" && r.Resource.ID != "" ||
+				r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
 		case "identity.account.refresh-token":
 			if r.Subject.Kind == authorization.SubjectUser && (r.Resource.Type == "identity.account" && r.Resource.ID != "" ||
 				r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID) ||

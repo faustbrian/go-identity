@@ -105,6 +105,8 @@ type StoreConfiguration struct {
 	// explicitly selected routes and metadata over those actual native owners.
 	SocialOAuth     *SocialOAuthConfiguration
 	HTTPSocialOAuth *HTTPSocialOAuthConfiguration
+	// HTTPAccountList independently selects the current browser user's linked accounts.
+	HTTPAccountList *HTTPAccountListConfiguration
 	// OAuthProxyPreview selects native binding and completion on the preview
 	// database; the nested HTTP selection is independent.
 	OAuthProxyPreview *OAuthProxyPreviewConfiguration

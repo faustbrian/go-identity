@@ -256,10 +256,10 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if impersonationFeature != nil {
 		contributions = append(contributions, *impersonationFeature)
 	}
-	if status, err := server.userStatusFeature(c.HTTP.Network); err != nil {
+	if core, err := server.coreAccountHTTPFeature(c.HTTP.Network); err != nil {
 		return nil, err
-	} else if status != nil {
-		contributions = append(contributions, *status)
+	} else if core != nil {
+		contributions = append(contributions, *core)
 	}
 	if audit, err := server.auditHTTPFeature(c.HTTP.Network); err != nil {
 		return nil, err

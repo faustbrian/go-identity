@@ -1551,6 +1551,20 @@ tenant HTTPS origin. See [HTTP inputs and outcomes](../http/sso/README.md#enterp
 and the [PostgreSQL/TLS journey](enterprise_oidc_logout_integration_test.go).
 Ordinary `POST /v1/session/signout` retains its local-only contract.
 
+## Optional linked account listing
+
+Set `StoreConfiguration.HTTPAccountList` with the native account query policy
+and redaction callback to add `GET /v1/account/list`. This selection uses the
+ordinary cookie `HTTPSession` profile and its shared read quota. The current
+user's authorized rows contain `accountID`, `provider` and `version`; no
+provider credentials, issuer or provider subject are returned. The endpoint
+takes no query, request body or idempotency key and does not change the session.
+An account with no visible links receives `{"accounts":[]}`. If this selection
+is absent, the route and its OpenAPI operation are absent.
+
+The [PostgreSQL/HTTPS example](account_list_integration_test.go) reads an
+account linked through the standard browser flow and checks signed-out denial.
+
 ## Optional native social account unlink
 
 Select `SocialOAuth.Unlink` with a configured password verification target

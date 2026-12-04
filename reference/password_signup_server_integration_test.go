@@ -399,6 +399,7 @@ type signupGraphExtensions struct {
 	socialOIDCNativeSignin      bool
 	socialOIDCNativeMode        string
 	socialOIDCUnlink            string
+	linkedAccountList           bool
 	socialOIDCHTTPSignin        bool
 	socialOIDCHTTPRemember      bool
 	socialOIDCHTTPDenial        bool
@@ -1086,6 +1087,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.socialOIDCUnlink != "" {
 		configureReferenceNativeUnlink(&c)
+	}
+	if extensions.linkedAccountList {
+		configureReferenceLinkedAccountList(&c)
 	}
 	if extensions.organizationTransfer {
 		configureReferenceOrganizationTransfer(t, &c, origin)
@@ -2196,6 +2200,12 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if seen["identity.account.list"] != extensions.linkedAccountList {
+		t.Fatal("linked account list OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.linkedAccountList {
+		wantOperations++
+	}
 	for _, operation := range []string{"read", "opt-in", "clear", "withdraw"} {
 		if seen["identity.session.last-method-durable-"+operation] != extensions.sessionDurableLastLoginHTTP {
 			t.Fatalf("durable last-login OpenAPI differs from explicit HTTP selection: %s", operation)
@@ -3534,6 +3544,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.socialOIDCUnlink == "success" {
 					proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, false, false, true)
 				}
+			}
+			if extensions.linkedAccountList {
+				current, _ := fresh()
+				proveReferenceLinkedAccountList(t, ctx, client, network.URL, current, accounts, user)
 			}
 		}
 	}

@@ -96,6 +96,7 @@ type featureState struct {
 	sessionTransfer              *sessionTransferState
 	providerDiscovery            *providerDiscoveryState
 	socialOAuth                  *socialOAuthState
+	httpAccountList              *accountListHTTPState
 	oauthProxyPreview            *oauthProxyPreviewState
 	oneTap                       *oneTapState
 	enterpriseOIDC               *enterpriseOIDCState
@@ -206,6 +207,9 @@ type featureState struct {
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
+	if err := validateAccountListHTTPSelection(c); err != nil {
+		return err
+	}
 	if err := validateGlobalAuthorityAdvanceSelection(c); err != nil {
 		return err
 	}
@@ -1102,6 +1106,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			httpSession.close()
 		}
 	}()
+	httpAccountList, err := composeAccountListHTTP(c, d, sessionOwner, httpSession)
+	if err != nil {
+		return err
+	}
 	httpMFAList, err := composeMFAListHTTP(c, mfaListingOwner, sessionOwner, httpSession, s.httpRate)
 	if err != nil {
 		return err
@@ -1258,6 +1266,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
 	s.features.socialOAuth = socialOAuthOwner
+	s.features.httpAccountList = httpAccountList
 	s.features.oauthProxyPreview = oauthProxyPreview
 	s.features.oneTap = oneTapOwner
 	s.features.enterpriseOIDC = enterpriseOIDCOwner
