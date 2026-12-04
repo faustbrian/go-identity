@@ -18,6 +18,12 @@ const (
 )
 
 func scimOperationWire(operation string, policy scim.BulkPolicy, effectiveDiscovery fields) *identityhttp.WireOperation {
+	definition, wire := scimOperationWireParts(operation, policy, effectiveDiscovery)
+	wire.Definition = wireJSON(definition)
+	return wire
+}
+
+func scimOperationWireParts(operation string, policy scim.BulkPolicy, effectiveDiscovery fields) (fields, *identityhttp.WireOperation) {
 	responses := fields{}
 	for status, description := range map[int]string{
 		400: "Invalid request.", 401: "A SCIM bearer credential is required.",
@@ -62,7 +68,22 @@ func scimOperationWire(operation string, policy scim.BulkPolicy, effectiveDiscov
 		responses["200"] = wireResponse("Authorized effective ServiceProviderConfig.", effectiveDiscovery)
 		responses["415"] = wireResponse("A discovery request cannot carry content encoding.", fields{"$ref": "#/components/schemas/SCIMError"})
 	}
-	wire.Definition = wireJSON(op)
+	return op, wire
+}
+
+func managedGroupBulkWire(policy scim.BulkPolicy) *identityhttp.WireOperation {
+	definition, wire := scimOperationWireParts(bulkOperation, policy, nil)
+	definition["summary"] = "Execute native managed Group-only Bulk"
+	definition["description"] = "Exact canonical HTTPS tenant POST with one issued managed bearer and an optional original Idempotency-Key. Group-only POST, PUT, PATCH and DELETE use the native bounded graph and durable replay; User and mixed Bulk are not supported. Current native bearer and connection authority precede one shared atomic protocol admission, including on replay. Raw and decoded input fit the advertised native payload limit. Complete bounded BulkResponse bytes are forwarded unchanged; uncertain work never produces a partial response. No cookie authority, alternate credential, query, conditional headers, trailers or transport retry is selected."
+	request := bulkRequestSchema(policy)
+	operations := request["properties"].(fields)["Operations"].(fields)
+	child := operations["items"].(fields)
+	properties := child["properties"].(fields)
+	properties["method"] = fields{"type": "string", "enum": []string{"POST", "PUT", "PATCH", "DELETE"}}
+	properties["path"] = fields{"type": "string", "pattern": `^/Groups(?:/[^/?#]+)?$`,
+		"description": "Native canonical Group collection/create or Group resource target, including bounded request-local bulkId references. Native validation binds method, target, version and writable data."}
+	definition["requestBody"] = fields{"required": true, "content": fields{scimMedia: fields{"schema": request}}}
+	wire.Definition = wireJSON(definition)
 	return wire
 }
 

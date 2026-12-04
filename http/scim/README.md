@@ -30,9 +30,33 @@ does not enable the advertised collections, ServiceProviderConfig or Bulk.
 GET `/scim/v2/ServiceProviderConfig` for managed bearers. Supply capabilities
 derived from the actual mounted operations and the same effective native
 limits and quota as those routes. The exact OpenAPI response also validates
-the native output before it is disclosed. This profile advertises neither
-Bulk nor password changes and cannot be selected with `NewBulkFeature`,
-which owns the same operation under its separate Bulk profile.
+the native output before it is disclosed. By default Bulk is not advertised.
+For a mounted managed Group-only Bulk route, construct capabilities with
+`scim.NewServiceProviderCapabilitiesWithGroupBulk(nativePolicy, operations...)`
+including `scim.Bulk`. Discovery reports that immutable policy's operation and
+payload limits, plus Bulk's PATCH and ETag support; it does not imply User or
+mixed Bulk or filtering/sorting. The payload limit must fit both configured
+raw and decoded ingress limits. Password changes remain unsupported. Do not
+combine this constructor with `NewBulkFeature`, which owns the same discovery
+operation under its separate Bulk profile.
+
+## Managed bearer Group-only Bulk
+
+Select `NewManagedGroupBulkFeature` with `ManagedGroupBulkConfig` to mount only
+`POST /scim/v2/Bulk`. Supply the native `ExecuteManagedGroupBulkProtocol`
+owner, its immutable `Request` and `Response` policies, actual HTTPS tenant
+hosts and the same atomic `Rate` owner used by other SCIM protocol routes.
+The native maximum payload must fit both the network raw and decoded limits.
+Select managed ServiceProviderConfig separately with those same policies.
+
+Send one issued managed SCIM bearer and an `application/scim+json` BulkRequest.
+An original `Idempotency-Key` is optional; the transport does not allocate
+commands, cache results or retry execution. The native owner authorizes the
+actual tenant, bearer and connection before one shared quota admission and
+owns bounded Group POST/PUT/PATCH/DELETE graph execution and original-result
+replay. A successful response preserves the complete native BulkResponse.
+There is no cookie authority or preprovisioned fallback. User and mixed Bulk,
+resource routes and discovery are not enabled by this constructor.
 
 ## Managed bearer mixed search
 

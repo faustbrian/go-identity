@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select managed Group-only Bulk over the existing bounded protocol transport
+  with actual tenant authority, shared atomic admission and native-owned replay.
+  Managed discovery now projects configured immutable Group Bulk limits and
+  rejects mismatched capability output or ingress capacity.
+
 - Keep managed connection Get and List readable after native mapping disposal.
   Show an empty array and an explicit marker only for disposed mappings; retain
   existing provisioning and management write response shapes.

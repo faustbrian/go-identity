@@ -21,7 +21,7 @@ type ManagedServiceProviderConfigExecutor interface {
 	ExecuteManagedAdmittedServiceProviderConfig(context.Context, identity.TenantID, scim.Request, int, scim.ServiceProviderCapabilities, scim.ProtocolAdmission) (scim.Response, error)
 }
 
-// ManagedServiceProviderConfig selects the no-Bulk capability document.
+// ManagedServiceProviderConfig selects the effective managed capability document.
 // Capabilities must describe actual mounted routes; Limits and MaximumMembers
 // must match their native configuration. Use the same Network and Rate as the
 // managed routes. MaximumDuration is 1ms..30s; earlier deadlines win. Borrowed
@@ -59,6 +59,10 @@ func NewManagedServiceProviderConfigFeature(c ManagedServiceProviderConfig) (ide
 	if missingManagedOwner(c.Executor) || c.Capabilities == (scim.ServiceProviderCapabilities{}) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
+	if policy := c.Capabilities.GroupBulkPolicy(); policy != (scim.BulkPolicy{}) &&
+		(!managedBulkFitsNetwork(policy, c.Network) || policy.MaxPayloadBytes > c.Limits.BodyBytes) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
 	h, err := newManagedDiscoveryHTTP(c.Network, c.Rate, c.Limits, c.MaximumDuration, c.MaximumMembers)
 	if err != nil {
 		return identityhttp.Feature{}, err
@@ -88,13 +92,13 @@ func NewManagedServiceProviderConfigFeature(c ManagedServiceProviderConfig) (ide
 		return identityhttp.Feature{}, err
 	}
 	op.Wire = managedDiscoveryWireDefinition(h.route, []fields{}, document, "Authorized effective managed capabilities.",
-		"Exact canonical HTTPS capability GET. No body, query, content headers, cookies, conditionals, trailers or Idempotency-Key. Both native resource policies precede one shared atomic protocol admission. The selected runtime flags and page limit are required. No Bulk or password change is advertised.")
+		"Exact canonical HTTPS capability GET. No body, query, content headers, cookies, conditionals, trailers or Idempotency-Key. Both native resource policies precede one shared atomic protocol admission. The selected runtime flags, page limit and optional immutable Group-only Bulk limits are required. User or mixed Bulk and password change are not advertised.")
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
 func managedServiceProviderConfigSchema(profile scim.ServiceProviderCapabilities, pageMax int) fields {
 	return effectiveServiceProviderConfigSchema(serviceProviderConfigProfile{
-		pageMax: pageMax, patch: profile.SupportsPatch(), filterAndSort: profile.SupportsFilterAndSort(), etag: profile.SupportsETag(),
+		bulk: profile.GroupBulkPolicy(), pageMax: pageMax, patch: profile.SupportsPatch(), filterAndSort: profile.SupportsFilterAndSort(), etag: profile.SupportsETag(),
 	})
 }
 

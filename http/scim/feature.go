@@ -15,6 +15,7 @@ import (
 	"time"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	jsonschema "github.com/faustbrian/go-json-schema/v2"
 	scim "github.com/faustbrian/go-scim"
@@ -87,7 +88,7 @@ func (BulkOnlyFeatureConfig) MarshalJSON() ([]byte, error) { return nil, identit
 type bulkHTTP struct {
 	network           *identityhttp.NetworkResolver
 	decoder           *identityhttp.RequestDecoder
-	executor          BulkExecutor
+	executeBulk       func(context.Context, identity.TenantID, scim.BulkRequest, scim.ProtocolAdmission) ([]byte, error)
 	rate              *protocolRate
 	request           scim.BulkPolicy
 	response          scim.BulkResponsePolicy
@@ -130,11 +131,7 @@ func newBulkFeature(c BulkFeatureConfig, only BulkOnlyExecutor) (feature identit
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	request, response := c.Executor.BulkPolicies()
-	if request.MaxOperations < 1 || request.MaxOperations > 1000 ||
-		request.MaxPayloadBytes < 16384 || request.MaxPayloadBytes > 2<<20 ||
-		request.MaxOperationBytes < 1024 || request.MaxOperationBytes > 1<<20 || request.MaxOperationBytes > request.MaxPayloadBytes ||
-		response.MaxBytes < 16384 || response.MaxBytes > 4<<20 ||
-		response.ErrorDetailBytes < 0 || response.ErrorDetailBytes > scim.DefaultLimits().ErrorDetailBytes {
+	if !validBulkPolicies(request, response) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	network, decoder, err := identityhttp.NewSCIMRequestBoundary(c.Network)
@@ -145,9 +142,12 @@ func newBulkFeature(c BulkFeatureConfig, only BulkOnlyExecutor) (feature identit
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	h := bulkHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
+	h := bulkHTTP{network: network, decoder: decoder, rate: rate,
 		request: request, response: response, maximumDelay: c.MaximumDuration,
 		readDiscovery: c.Executor.ReadBulkServiceProviderConfig}
+	h.executeBulk = func(ctx context.Context, _ identity.TenantID, request scim.BulkRequest, admit scim.ProtocolAdmission) ([]byte, error) {
+		return c.Executor.ExecuteBulkProtocol(ctx, request, admit)
+	}
 	var discoverySchema fields
 	if only != nil {
 		pageMax := only.BulkDiscoveryPageMax()
@@ -249,7 +249,7 @@ func (h *bulkHTTP) execute(r *http.Request, operation string) (result []byte, de
 		if hasKey {
 			request.IdempotencyKey = &key
 		}
-		result, err = h.executor.ExecuteBulkProtocol(r.Context(), request, admit)
+		result, err = h.executeBulk(r.Context(), facts.TenantID(), request, admit)
 	} else {
 		if r.ContentLength != 0 || r.Body != nil && r.Body != http.NoBody {
 			return nil, scim.NewError(400, "invalidValue")

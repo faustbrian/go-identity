@@ -121,6 +121,89 @@ func TestManagedServiceProviderConfigTLSUsesSelectedProfileAndOneSharedAdmission
 	}
 }
 
+func TestManagedServiceProviderConfigProjectsConfiguredGroupBulkLimitsAndRejectsMismatches(t *testing.T) {
+	policy := scim.BulkPolicy{MaxOperations: 27, MaxPayloadBytes: 32768, MaxOperationBytes: 4096}
+	capabilities, err := scim.NewServiceProviderCapabilitiesWithGroupBulk(policy, scim.Bulk, scim.GroupGet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.NewReplacer(
+		`"patch":{"supported":false}`, `"patch":{"supported":true}`,
+		`"bulk":{"supported":false,"maxOperations":0,"maxPayloadSize":0}`, `"bulk":{"supported":true,"maxOperations":27,"maxPayloadSize":32768}`,
+		`"filter":{"supported":true`, `"filter":{"supported":false`,
+		`"sort":{"supported":true}`, `"sort":{"supported":false}`,
+	).Replace(managedServiceProviderConfigBody)
+	for _, mode := range []string{"exact", "wrong-operations", "wrong-payload", "missing-bulk"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newManagedServiceProviderConfigFixture(t)
+			f.config.Capabilities = capabilities
+			f.config.Network.Limits.MaximumBodyBytes = uint64(policy.MaxPayloadBytes)
+			f.config.Network.Limits.MaximumDecodedBytes = uint64(policy.MaxPayloadBytes)
+			responseBody, want := body, http.StatusOK
+			switch mode {
+			case "wrong-operations":
+				responseBody, want = strings.Replace(body, `"maxOperations":27`, `"maxOperations":28`, 1), 503
+			case "wrong-payload":
+				responseBody, want = strings.Replace(body, `"maxPayloadSize":32768`, `"maxPayloadSize":32769`, 1), 503
+			case "missing-bulk":
+				responseBody, want = managedServiceProviderConfigBody, 503
+			}
+			f.executor.response.Body = []byte(responseBody)
+			handler, document := f.router(t)
+			response := serveProtocol(handler, protocolRequest(http.MethodGet, providerConfigPath, ""))
+			if want != http.StatusOK {
+				assertProtocolError(t, response, want)
+			} else if response.Code != want || response.Body.String() != body || f.executor.capabilities.GroupBulkPolicy() != policy {
+				t.Fatal("managed discovery lost its selected Group-only Bulk capabilities")
+			}
+			if f.executor.calls != 1 || f.base.backend.calls != 1 {
+				t.Fatal("managed Bulk discovery bypassed native authority or shared admission")
+			}
+			var wire struct {
+				Paths map[string]map[string]managedDiscoveryWireOperation `json:"paths"`
+			}
+			if err := json.Unmarshal(document.JSON(), &wire); err != nil {
+				t.Fatal(err)
+			}
+			definition := wire.Paths[providerConfigPath]["get"].Responses["200"].Content["application/scim+json"].Schema
+			validateManagedDiscoverySchema(t, definition, []byte(body), true)
+			if mode != "exact" {
+				validateManagedDiscoverySchema(t, definition, []byte(responseBody), false)
+			}
+		})
+	}
+}
+
+func TestManagedServiceProviderConfigRejectsGroupBulkLimitsAboveBodyCapacity(t *testing.T) {
+	policy := scim.BulkPolicy{MaxOperations: 27, MaxPayloadBytes: 32768, MaxOperationBytes: 4096}
+	capabilities, err := scim.NewServiceProviderCapabilitiesWithGroupBulk(policy, scim.Bulk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []string{"raw", "decoded", "native"} {
+		t.Run(limit, func(t *testing.T) {
+			f := newManagedServiceProviderConfigFixture(t)
+			f.config.Capabilities = capabilities
+			f.config.Network.Limits.MaximumBodyBytes = uint64(policy.MaxPayloadBytes)
+			f.config.Network.Limits.MaximumDecodedBytes = uint64(policy.MaxPayloadBytes)
+			switch limit {
+			case "raw":
+				f.config.Network.Limits.MaximumBodyBytes--
+			case "decoded":
+				f.config.Network.Limits.MaximumDecodedBytes--
+			case "native":
+				f.config.Limits.BodyBytes = policy.MaxPayloadBytes - 1
+			}
+			if _, err := scimhttp.NewManagedServiceProviderConfigFeature(f.config); err == nil {
+				t.Fatal("managed discovery advertised a payload larger than actual body capacity")
+			}
+			if f.executor.calls != 0 || f.base.backend.calls != 0 {
+				t.Fatal("invalid discovery construction performed native or quota IO")
+			}
+		})
+	}
+}
+
 func TestManagedServiceProviderConfigWireAndParserRequireExactBearerOnlyGET(t *testing.T) {
 	f := newManagedServiceProviderConfigFixture(t)
 	handler, document := f.router(t)
