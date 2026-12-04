@@ -26,13 +26,16 @@ type HumanAuthorizationConfig struct {
 	SessionCookie session.CookiePolicy
 }
 
-type humanAuthorizationProfile uint8
+// PublicAuthorizationOptions extends explicit consent for the public-aware
+// issuer. These selections compose independently; both default to disabled.
+type PublicAuthorizationOptions struct {
+	Silent              bool
+	FreshAuthentication bool
+}
 
-const (
-	confidentialHumanConsent humanAuthorizationProfile = iota
-	publicHumanConsent
-	publicHumanSilent
-)
+type humanAuthorizationProfile struct {
+	public, silent, fresh bool
+}
 
 func (HumanAuthorizationConfig) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("oauthserverhttp.HumanAuthorizationConfig(redacted)"))
@@ -53,14 +56,14 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newHumanAuthorizationFeature(ctx, c, selected, feature, confidentialHumanConsent)
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{})
 }
 
 // NewFeatureWithPublicHumanAuthorization adds the same original browser
 // session and consent routes to the explicitly selected mixed Basic/none
 // code/refresh profile. The public client ID supplies no browser authority.
 func NewFeatureWithPublicHumanAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
-	return newPublicHumanAuthorizationFeature(ctx, c, selected, publicHumanConsent)
+	return NewFeatureWithPublicAuthorization(ctx, c, selected, PublicAuthorizationOptions{})
 }
 
 // NewFeatureWithPublicSilentAuthorization additionally selects prompt=none
@@ -68,15 +71,21 @@ func NewFeatureWithPublicHumanAuthorization(ctx context.Context, c FeatureConfig
 // approval reuse before enabling it. This route never creates a session,
 // renews consent or substitutes an interaction for the native silent outcome.
 func NewFeatureWithPublicSilentAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
-	return newPublicHumanAuthorizationFeature(ctx, c, selected, publicHumanSilent)
+	return NewFeatureWithPublicAuthorization(ctx, c, selected, PublicAuthorizationOptions{Silent: true})
 }
 
-func newPublicHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, profile humanAuthorizationProfile) (identityhttp.Feature, error) {
+// NewFeatureWithPublicAuthorization composes shared public and Basic browser
+// routes with the selected OpenID prompt options. Fresh authentication relies
+// on a real new password session from the application and the original
+// protected native continuation, not a session created by OAuth.
+func NewFeatureWithPublicAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, options PublicAuthorizationOptions) (identityhttp.Feature, error) {
 	feature, err := NewFeatureWithPublicCode(ctx, c)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newHumanAuthorizationFeature(ctx, c, selected, feature, profile)
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{
+		public: true, silent: options.Silent, fresh: options.FreshAuthentication,
+	})
 }
 
 func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, feature identityhttp.Feature, profile humanAuthorizationProfile) (identityhttp.Feature, error) {
@@ -90,7 +99,7 @@ func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected
 	}
 	native := metadata.Metadata
 	authMethods := []string{"client_secret_basic"}
-	if profile != confidentialHumanConsent {
+	if profile.public {
 		authMethods = append(authMethods, "none")
 	}
 	if native.AuthorizationEndpoint != native.Issuer+"/oauth2/authorize" || !slices.Contains(native.ScopesSupported, "openid") || !slices.Equal(native.TokenEndpointAuthMethodsSupported, authMethods) {
@@ -224,8 +233,10 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 					return in, oauth.ErrInvalidRequest
 				}
 				request, err := oauth.ParseAuthorizationQueryWithOIDC(fields.Encode())
-				silent := profile == publicHumanSilent && request.Prompt == "none" && slices.Contains(request.Scopes, "openid")
-				if err != nil || request.Prompt != "consent" && !silent {
+				openid := slices.Contains(request.Scopes, "openid")
+				silent := profile.silent && request.Prompt == "none" && openid
+				fresh := profile.fresh && request.Prompt == "login" && openid
+				if err != nil || request.Prompt != "consent" && !silent && !fresh {
 					return in, oauth.ErrInvalidRequest
 				}
 				in.authorize = oauth.AuthorizeRequest{TenantID: facts.TenantID(), Session: bearer, Request: request, Network: facts.ClientIP().String()}
@@ -258,7 +269,7 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			} else {
 				out, err = c.Service.Continue(r.Context(), in.resume)
 			}
-			writeHumanAuthorization(w, r, c.Now(), action == "authorize", out, err)
+			writeHumanAuthorization(w, r, c.Now(), action == "authorize", profile, out, err)
 		},
 		Reject: func(w http.ResponseWriter, r *http.Request, err error) { rejectHumanAuthorization(w, r, method, err) },
 	})
@@ -323,12 +334,20 @@ func rejectHumanAuthorization(w http.ResponseWriter, _ *http.Request, method str
 	}{failure.Code})
 }
 
-func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Time, initial bool, out oauth.AuthorizeResult, err error) {
+func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Time, initial bool, profile humanAuthorizationProfile, out oauth.AuthorizeResult, err error) {
 	method := http.MethodPost
 	if initial {
 		method = http.MethodGet
 	}
 	if err != nil {
+		if profile.fresh && !initial && r.Context().Err() == nil && errors.Is(err, oauth.ErrLoginRequired) {
+			// A still-current but older session cannot complete the original
+			// native interaction. No code, deadline or continuation is reissued.
+			transport.WriteJSON(w, http.StatusForbidden, struct {
+				Error string `json:"error"`
+			}{"login_required"})
+			return
+		}
 		rejectHumanAuthorization(w, r, method, err)
 		return
 	}
@@ -342,7 +361,8 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		}{"login_required"})
 		return
 	}
-	if out.Request.Prompt != "consent" {
+	freshLogin := profile.fresh && out.Request.Prompt == "login" && slices.Contains(out.Request.Scopes, "openid")
+	if out.Request.Prompt != "consent" && !freshLogin || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired {
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 		return
 	}

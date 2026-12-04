@@ -28,7 +28,7 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 	})
 	success := any(interaction)
 	clientSelection := "Explicit confidential human code/S256 browser profile."
-	if profile != confidentialHumanConsent {
+	if profile.public {
 		clientSelection = "Explicit managed public human code/S256 browser profile."
 	}
 	definition := map[string]any{
@@ -41,10 +41,20 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		method = "GET"
 		success = map[string]any{"oneOf": []any{login, interaction}}
 		prompt := map[string]any{"const": "consent"}
-		promptDescription := "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."
-		if profile == publicHumanSilent {
-			prompt = map[string]any{"type": "string", "enum": []string{"consent", "none"}}
-			promptDescription = "Consent returns an interaction. For prompt=none openid is mandatory; the native owner can return only an empty redirect with a fresh code or login_required/consent_required. No interaction is issued and approval is not renewed."
+		promptDescription := "Consent uses the native interaction. Missing or inactive current sessions return login_required unless the selected native no-interaction rule applies."
+		prompts := []string{"consent"}
+		if profile.silent {
+			prompts = append(prompts, "none")
+			promptDescription += " For prompt=none openid is mandatory; the native owner can return only an empty redirect with a fresh code or login_required/consent_required. No interaction is issued and approval is not renewed."
+		}
+		if profile.fresh {
+			prompts = append(prompts, "login")
+			promptDescription += " For prompt=login openid is mandatory and a current browser session receives the original native fresh-authentication continuation, not a code."
+		}
+		if len(prompts) == 1 {
+			promptDescription = "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."
+		} else {
+			prompt = map[string]any{"type": "string", "enum": prompts}
 		}
 		definition["description"] = definition["description"].(string) + " Standard top-level HTTPS navigation binds the trusted issuer destination and tenant; sender Origin may be absent, but if supplied must equal the issuer. " + promptDescription + " GET has no body, Content-Type or synchronizer header; Referer is not authority."
 		definition["security"] = []any{map[string]any{}, map[string]any{"OAuthHumanSessionCookie": []string{}}}
@@ -58,6 +68,9 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		}
 	} else {
 		definition["description"] = definition["description"].(string) + " The original current host cookie, exact issuer Origin and X-CSRF-Token are mandatory. The synchronizer follows the original active session state, not an independent age. The closed JSON decision resumes only the original opaque continuation; omitted scopes preserve its original ceiling. A native code/denial Location becomes an empty 303 response, never a reconstructed redirect."
+		if profile.fresh {
+			definition["description"] = definition["description"].(string) + " If fresh authentication is required, submit the genuinely new password session and its synchronizer. An earlier session returns login_required without replacing the original interaction."
+		}
 		csrf := secret()
 		csrf["writeOnly"] = true
 		definition["parameters"] = []any{parameter("Origin", "header", true, map[string]any{"const": issuer}), parameter("X-CSRF-Token", "header", true, csrf)}
@@ -68,7 +81,11 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 			"scopes": map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": text(128)},
 		})}}}
 	}
-	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "unsupported_grant_type", "temporarily_unavailable", "origin_or_csrf_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}}})
+	errorCodes := []string{"invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "unsupported_grant_type", "temporarily_unavailable", "origin_or_csrf_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}
+	if profile.fresh && action == "continue" {
+		errorCodes = append(errorCodes, "login_required")
+	}
+	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": errorCodes}})
 	responses := map[string]any{"200": map[string]any{"description": "Closed no-store interaction; no subject/session/command identifiers.", "content": map[string]any{"application/json": map[string]any{"schema": success}}}}
 	for _, status := range []string{"400", "401", "403", "404", "405", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Bounded no-store denial without input credentials, native identifiers or diagnostics.", "content": map[string]any{"application/json": map[string]any{"schema": errorSchema}}}
@@ -78,7 +95,7 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	if action == "continue" {
 		responses["303"] = map[string]any{"description": "Empty no-store native authorized RP redirect, including original issuer/state and exactly a code or denial.", "headers": map[string]any{"Location": map[string]any{"required": true, "schema": text(16384)}}}
-	} else if action == "authorize" && profile == publicHumanSilent {
+	} else if action == "authorize" && profile.silent {
 		responses["303"] = map[string]any{"description": "Empty no-store native silent RP redirect with original issuer/state and a fresh code or closed no-interaction error.", "headers": map[string]any{"Location": map[string]any{"required": true, "schema": text(16384)}}}
 	}
 	definition["responses"] = responses

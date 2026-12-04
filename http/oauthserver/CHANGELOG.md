@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into fresh password authentication for public OpenID browser requests
+  while retaining explicit consent and independently selected silent sign-in.
+
 - Opt into native silent OpenID browser authorization with an exact code or
   no-interaction redirect while keeping the original consent routes.
 
