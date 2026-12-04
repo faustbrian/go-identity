@@ -3105,6 +3105,17 @@ HTTP initiation and selected email OTP Send/signin/recovery over that same graph
 Optional `PasswordReset` composes the native public request/completion/recovery
 service with graph-owned risk and encrypted delivery; `HTTPPasswordReset`
 selects its two routes using the existing signed-device and primary rate owners.
+To require CAPTCHA for email reset initiation, call
+`ComposeStoresWithPasswordResetCaptcha` with the selected provider callback,
+replay custody and encrypted evidence configuration. Apply the selected
+migration catalog before enabling traffic. The native port is then available
+through `features.PasswordResetWithCaptcha()`. If `HTTPPasswordReset` is
+also selected, the existing HTTPS reset-request route requires `captchaToken`
+in its JSON body; completion and inspection are unchanged. If signup also
+requires CAPTCHA, use the same schema, replay scope and retained keys for both
+so that a provider token has one durable replay authority. Each operation
+still selects its own verifier callback. Prefer the existing installed
+CAPTCHA schema when replacing or extending a configured signup deployment.
 To negotiate the reset email language, set
 `PasswordReset.Native.Request.Delivery.RequestLocales` to `true`. Provide the
 ordered canonical locales in `Delivery.Locales` and an email template for every

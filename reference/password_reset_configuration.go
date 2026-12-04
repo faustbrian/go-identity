@@ -29,6 +29,10 @@ type PasswordResetConfiguration struct {
 }
 
 func composePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator) (*passwordpg.ResetService, error) {
+	return composeSelectedPasswordReset(c, d, evaluation, risk.Policy{}, nil)
+}
+
+func composeSelectedPasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, policy risk.Policy, captcha *PasswordResetCaptchaConfiguration) (*passwordpg.ResetService, error) {
 	if c.PasswordReset == nil {
 		return nil, nil
 	}
@@ -79,6 +83,17 @@ func composePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluat
 	request.Delivery.Owner, request.Delivery.Renderer = owner, renderer
 	n.Request = &request
 	n.Risk.Evaluation = evaluation
+	if captcha != nil {
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := captcha.compose(policy, signup)
+		if err != nil {
+			return nil, err
+		}
+		return passwordpg.NewResetServiceWithRequestCaptcha(d.PostgreSQL, n, keys, selected)
+	}
 	return passwordpg.NewResetService(d.PostgreSQL, n, keys)
 }
 

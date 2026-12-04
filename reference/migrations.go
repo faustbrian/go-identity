@@ -102,7 +102,7 @@ type featureMigrationConfig struct {
 	signinSchema                                            string
 	resetSchema                                             string
 	passwordSigninSchema                                    string
-	signupCaptchaSchema                                     string
+	captchaSchema                                           string
 	requiredSSO                                             bool
 	magicSessionSchema                                      string
 	magicMFAChallenge                                       bool
@@ -125,7 +125,7 @@ type featureMigrationConfig struct {
 // profiles may share a base schema; accepting other overlaps exports DDL that
 // can be planned but cannot be installed.
 func (c featureMigrationConfig) validateNamespaces(riskSchema string) error {
-	if s := c.signupCaptchaSchema; s != "" {
+	if s := c.captchaSchema; s != "" {
 		switch s {
 		case riskSchema, c.otpSchema, c.sessionSchema, c.authenticatedSchema, c.signinSchema, "identity", "identity_password", "identity_mfa", "audit", "public":
 			return identity.InvalidInputError{Field: "reference_schema_ownership"}

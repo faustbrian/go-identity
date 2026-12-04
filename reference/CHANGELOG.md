@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to native CAPTCHA-gated email reset initiation and, independently,
+  its HTTPS route. Reuse the selected CAPTCHA evidence history and keep the
+  original permit, reset delivery and replay in the native transaction.
+  Classic reset completion and inspection are unchanged.
+
 - Compose the opt-in PostgreSQL managed confidential OIDC issuer with the
   primary password session, protected consent, native signing and bearer-only
   UserInfo. Install only the selected OAuth history; HTTPS selection is

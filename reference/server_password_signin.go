@@ -138,6 +138,7 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 		return nil, nil
 	}
 	var feature identityhttp.Feature
+	resetCaptcha := config.ResetRequest != nil && s.state.features.resetCaptcha
 	switch {
 	case localization.signin != nil:
 		feature, err = passwordhttp.NewFeatureWithSigninLocalization(config, *localization.signin)
@@ -149,6 +150,11 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: passwordSignupLocalizationField}
 		}
+	case resetCaptcha:
+		feature, err = passwordhttp.NewFeatureWithResetRequestCaptcha(config)
+		if err != nil {
+			return nil, err
+		}
 	default:
 		feature, err = passwordhttp.NewFeature(config)
 		if err != nil {
@@ -159,6 +165,11 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err != nil {
 		return nil, err
 	}
+	if resetCaptcha && (localization.signin != nil || localization.signup != nil) {
+		if err := selectLocalizedGraphResetCaptcha(ops, config.ResetRequest); err != nil {
+			return nil, err
+		}
+	}
 	for i := range ops {
 		id := ops[i].Record.OperationID
 		if id == "identity.password.verify" || id == "identity.password.change" {
@@ -167,4 +178,27 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/password", Operations: ops})
 	return &feature, err
+}
+
+// The localized constructor already selects the other password routes. Swap
+// only its reset request descriptor, keeping sibling handlers and schemas.
+func selectLocalizedGraphResetCaptcha(operations []identityhttp.OperationDescriptor, request *passwordhttp.ResetRequestConfig) error {
+	feature, err := passwordhttp.NewFeatureWithResetRequestCaptcha(passwordhttp.FeatureConfig{ResetRequest: request})
+	if err != nil {
+		return err
+	}
+	selected, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		return err
+	}
+	if len(selected) != 1 || selected[0].Record.OperationID != "identity.password.reset-request" {
+		return invalidPasswordResetCaptcha()
+	}
+	for i, operation := range operations {
+		if operation.Record.OperationID == selected[0].Record.OperationID {
+			operations[i] = selected[0]
+			return nil
+		}
+	}
+	return invalidPasswordResetCaptcha()
 }

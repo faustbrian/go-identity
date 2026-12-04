@@ -455,7 +455,7 @@ type tenantRecovery struct {
 // It does not enable traffic: RecoverVelocity must establish real covered
 // journal history and native-confirmed activation. Invalid input is redacted.
 func ComposeStores(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
-	return composeStores(c, d, nil, nil, 0)
+	return composeStores(c, d, nil, nil, 0, nil)
 }
 
 // ComposeStoresWithOAuthProxyPreviewProviderAuthority selects live provider
@@ -467,7 +467,7 @@ func ComposeStoresWithOAuthProxyPreviewProviderAuthority(c StoreConfiguration, d
 	if c.OAuthProxyPreview == nil || a == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_proxy_preview"}
 	}
-	return composeStores(c, d, a, nil, 0)
+	return composeStores(c, d, a, nil, 0, nil)
 }
 
 // ComposeStoresWithOAuthProxyPreviewRetirement selects live preview authority
@@ -478,7 +478,7 @@ func ComposeStoresWithOAuthProxyPreviewRetirement(c StoreConfiguration, d Refere
 	if c.OAuthProxyPreview == nil || a == nil || retirement == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_proxy_preview_retirement"}
 	}
-	return composeStores(c, d, a, retirement, 0)
+	return composeStores(c, d, a, retirement, 0, nil)
 }
 
 // ComposeStoresWithOAuthProxyPreviewMaintenance selects the fenced preview
@@ -488,11 +488,11 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 	if c.OAuthProxyPreview == nil || a == nil || !phase.valid() {
 		return StoreSet{}, invalidOAuthProxyMaintenance()
 	}
-	return composeStores(c, d, a, nil, phase)
+	return composeStores(c, d, a, nil, phase, nil)
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,
-	proxyRetirement *oauthpg.ProxyRetirementAuthority, maintenance OAuthProxyMaintenanceSchema) (StoreSet, error) {
+	proxyRetirement *oauthpg.ProxyRetirementAuthority, maintenance OAuthProxyMaintenanceSchema, resetCaptcha *PasswordResetCaptchaConfiguration) (StoreSet, error) {
 	if err := validateRequiredSSOSelection(c); err != nil {
 		return StoreSet{}, err
 	}
@@ -535,6 +535,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if err != nil {
 		return StoreSet{}, err
 	}
+	if resetCaptcha != nil {
+		c, err = selectPasswordResetCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
 	migrationPolicy, err := copyMigrationApplyPolicy(c.Migrations)
 	if err != nil {
 		return StoreSet{}, err
@@ -544,7 +550,7 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 		return StoreSet{}, err
 	}
 	if c.DurableAdmission != nil {
-		return composeDurableAdmission(c, d, migrationPolicy, httpRate, proxyAuthority, proxyRetirement, maintenance)
+		return composeDurableAdmission(c, d, migrationPolicy, httpRate, proxyAuthority, proxyRetirement, maintenance, resetCaptcha)
 	}
 	v := c.Velocity
 	if len(v.Tenants) < 1 || len(v.Tenants) > 128 || v.Batch < 1 || v.Batch > 1000 || v.MaxRecords < 1 || v.MaxRecords > 100000 || v.RecoveryTimeout <= 0 || v.RecoveryTimeout >= v.LeaseDuration {
@@ -587,7 +593,7 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	// traversal bounds; no caller TLS objects, secret slices or tenant slices.
 	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout}
 	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
-	if err := state.composeFeatureStores(c, d); err != nil {
+	if err := state.composeSelectedFeatureStores(c, d, resetCaptcha); err != nil {
 		cancel()
 		return StoreSet{}, err
 	}

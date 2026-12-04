@@ -42,7 +42,7 @@ func (DurableAdmissionConfiguration) MarshalText() ([]byte, error) {
 
 func composeDurableAdmission(c StoreConfiguration, d ReferenceDependencies, migrationPolicy *MigrationApplyPolicy,
 	httpRate *httpRateState, proxyAuthority *oauthpg.ProviderAuthority, proxyRetirement *oauthpg.ProxyRetirementAuthority,
-	maintenance OAuthProxyMaintenanceSchema) (StoreSet, error) {
+	maintenance OAuthProxyMaintenanceSchema, resetCaptcha *PasswordResetCaptchaConfiguration) (StoreSet, error) {
 	if !emptyVelocity(c.Velocity) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_counter_ownership"}
 	}
@@ -67,7 +67,7 @@ func composeDurableAdmission(c StoreConfiguration, d ReferenceDependencies, migr
 		c.Velocity.Native.Policy = n.Policy
 		c.Velocity.Native.Keys = append([]risk.CounterDigestKey(nil), n.Keys...)
 	}
-	if err := state.composeFeatureStores(c, d); err != nil {
+	if err := state.composeSelectedFeatureStores(c, d, resetCaptcha); err != nil {
 		cancel()
 		return StoreSet{}, err
 	}

@@ -103,6 +103,9 @@ func (s *Server) passwordResetHTTPConfig(network identityhttp.NetworkConfig, f F
 	native := owner.(composedPasswordReset)
 	c := h.config
 	request := passwordhttp.ResetRequestConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(p.deployment.Origin), CallbackURL: c.CallbackURL, Device: *p.device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Now: time.Now, MaximumDuration: h.maximumDuration, DeliveryLocales: h.deliveryLocales}
+	if s.state.features.resetCaptcha {
+		request.Service = composedPasswordResetCaptcha{native}
+	}
 	complete := passwordhttp.ResetCompleteConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.deployment.Origin), Device: *p.device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Now: time.Now, MaximumDuration: h.maximumDuration}
 	selected := passwordhttp.FeatureConfig{ResetRequest: &request, ResetComplete: &complete}
 	if c.Inspect {

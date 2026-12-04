@@ -30,6 +30,30 @@ func (f FeatureSet) PasswordReset() (password.ResetService, error) {
 
 type composedPasswordReset struct{ state *storeState }
 
+type composedPasswordResetCaptcha struct{ composedPasswordReset }
+
+// PasswordResetWithCaptcha returns the selected native request owner. It does
+// not enable HTTP. Ordinary reset configurations do not expose this port.
+func (f FeatureSet) PasswordResetWithCaptcha() (password.CaptchaResetRequester, error) {
+	owner, err := f.PasswordReset()
+	if err != nil {
+		return nil, err
+	}
+	if !f.state.features.resetCaptcha {
+		return nil, identity.UnavailableError{}
+	}
+	return composedPasswordResetCaptcha{owner.(composedPasswordReset)}, nil
+}
+
+func (f composedPasswordResetCaptcha) ResetRequestWithCaptcha(ctx context.Context, r password.CaptchaResetRequest) (password.ResetRequestResult, error) {
+	w, done, err := f.enter(ctx, r.Request.TenantID)
+	if err != nil {
+		return password.ResetRequestResult{}, err
+	}
+	defer done()
+	return f.state.features.reset.ResetRequestWithCaptcha(w, r)
+}
+
 // PasswordResetInspection returns the selected read-only reset owner without
 // IO. It preserves the same initialized tenant/graph lifetime as PasswordReset;
 // callers gain neither a proof reservation nor permission for later completion.

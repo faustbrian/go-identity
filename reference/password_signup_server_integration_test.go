@@ -303,6 +303,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 
 type signupGraphExtensions struct {
 	magicLinkLocale *referenceMagicLinkLocaleJourney
+	resetCaptcha    *referenceResetCaptchaJourney
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	enforcementAdminAdmission      bool
@@ -686,6 +687,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	selectedReset := c.PasswordReset
 	selectedResetHTTP := c.HTTPPasswordReset
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
+	if extensions.resetCaptcha != nil {
+		selectedAuthorization = referenceResetCaptchaPolicy{checks: &extensions.resetCaptcha.checks}
+	}
 	if extensions.sessionSelfDeviceList {
 		selectedAuthorization = referenceSelfSessionListPolicy{}
 	}
@@ -970,12 +974,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion {
+	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Request.RequestKeys.Policy = c.OTP.RequestKeys.Policy
-		if f.factorRemovalResetHTTP {
+		if extensions.resetCaptcha != nil && c.PasswordReset.Native.CollectReset == nil {
+			// The request-only journey still composes the real completion owner.
+			c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, 0)
+		}
+		if f.factorRemovalResetHTTP || extensions.resetCaptcha != nil {
 			c.HTTPPasswordReset = selectedResetHTTP
 		}
 	}
@@ -2003,7 +2011,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var stores reference.StoreSet
 	var err error
-	if proxyPreview != nil && proxyPreview.maintenance {
+	if extensions.resetCaptcha != nil {
+		captcha := extensions.resetCaptcha.configure(t)
+		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
+	} else if proxyPreview != nil && proxyPreview.maintenance {
 		stores, err = reference.ComposeStoresWithOAuthProxyPreviewMaintenance(c, deps, proxyPreview.authority, reference.OAuthProxyMaintenanceExpand)
 	} else if proxyPreview != nil && proxyPreview.retirement != nil {
 		stores, err = reference.ComposeStoresWithOAuthProxyPreviewRetirement(c, deps, proxyPreview.authority, proxyPreview.retirement)
@@ -2943,6 +2954,11 @@ END $$`); err != nil {
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if extensions.resetCaptcha != nil {
+		assertReferenceResetCaptchaWire(t, server)
+		extensions.resetCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		return
 	}
 	if extensions.enterpriseSAML {
 		if readiness := server.Readiness(ctx); !readiness.Ready {

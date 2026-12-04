@@ -374,11 +374,12 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if err != nil {
 			return nil, err
 		}
-		if c.signupCaptchaSchema != "" {
-			catalog, err = passwordSignupCaptchaMigrationCatalog(ctx, catalog, c.signupCaptchaSchema)
-			if err != nil {
-				return nil, err
-			}
+	}
+	// Signup and reset share the existing history; either may select it alone.
+	if c.captchaSchema != "" {
+		catalog, err = passwordSignupCaptchaMigrationCatalog(ctx, catalog, c.captchaSchema)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if c.otpSigninFactors {

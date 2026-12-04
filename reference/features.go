@@ -203,6 +203,7 @@ type featureState struct {
 	httpPreAuth                  *preAuthHTTPState
 	httpEmailSignin              *emailSigninHTTPState
 	httpPasswordReset            *passwordResetHTTPState
+	resetCaptcha                 bool
 	httpPasswordSignin           *passwordSigninHTTPState
 	httpPasswordSignup           *passwordSignupHTTPState
 	httpRegistrationVerification *registrationVerificationHTTPState
@@ -211,6 +212,10 @@ type featureState struct {
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
+	return s.composeSelectedFeatureStores(c, d, nil)
+}
+
+func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, resetCaptcha *PasswordResetCaptchaConfiguration) error {
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -453,7 +458,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	migrationConfig := featureMigrationConfig{otpSchema: o.Store.Schema, sessionSchema: o.Store.PreAuth.Schema, global: o.Store.GlobalAuthorityID, tenants: slices.Clone(o.BootstrapTenantIDs)}
 	if c.PasswordSignup != nil && c.PasswordSignup.Captcha != nil {
-		migrationConfig.signupCaptchaSchema = c.PasswordSignup.Captcha.Schema
+		migrationConfig.captchaSchema = c.PasswordSignup.Captcha.Schema
+	}
+	if resetCaptcha != nil {
+		migrationConfig.captchaSchema = resetCaptcha.Schema
 	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
@@ -538,7 +546,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			return err
 		}
 	}
-	resetOwner, err := composePasswordReset(c, d, evaluator)
+	resetOwner, err := composeSelectedPasswordReset(c, d, evaluator, s.policy, resetCaptcha)
 	if err != nil {
 		return err
 	}
@@ -1281,6 +1289,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.phoneRemoval = phoneRemovalOwner
 	s.features.phoneChange = phoneChangeOwner
 	s.features.phonePasswordReset = phonePasswordResetOwner
+	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.httpPhonePasswordReset = httpPhonePasswordReset
 	phoneResetRetained = true
 	s.features.httpPhoneRemoval = httpPhoneRemoval
