@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose native stored OAuth2 provider refresh and its forward PostgreSQL
+  histories. Separately opt in to an HTTPS route returning metadata only.
+
 - Optionally serve the current user's linked accounts over HTTPS using the
   existing native account policy and ordinary session rate budget.
 

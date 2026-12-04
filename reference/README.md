@@ -1579,6 +1579,25 @@ retry and authorized recovery. It also demonstrates that a failed audit
 does not consume the proof or delete the vault, and that the old session
 and provider login no longer work after a committed unlink.
 
+## Optional stored OAuth2 provider refresh
+
+Select `SocialOAuth.Refresh` with the IDs of configured ordinary OAuth2
+providers allowed to refresh stored grants. Apply the Reference migration plan
+for both `identity/postgres` and `identity/oauth/postgres` before enabling the
+service. This extends the existing social kernel history and installs an
+independent OAuth refresh history. Set `SocialOAuth.RetainRefreshHistory` if
+you later disable refresh on that installed schema. The migration remains
+visible without enabling the service or any route.
+
+Use `FeatureSet.SocialProviderRefresh()` for direct Go access. For a graph with
+one configured and selected provider, `HTTPSocialOAuth.Refresh` independently
+adds `POST /v1/account/refresh-token`, authenticated by the original cookie,
+exact Origin and native CSRF owner. Send `accountID` and the expected
+**token** version, not the linked account's aggregate version. No provider
+credential is returned. The [PostgreSQL/HTTPS journey](social_oauth_refresh_https_integration_test.go)
+shows committed rotation, grant retirement, and retry after an uncertain
+upstream result.
+
 ## Optional workload OAuth backend
 
 `OAuthWorkload` selects a configured confidential Basic client-credentials

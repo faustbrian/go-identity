@@ -26,7 +26,7 @@ import (
 // retaining the original deployment for in-flight requests. Providers and all
 // borrowed callbacks remain bounded, concurrency-safe and caller-owned.
 // HTTP is independently opt-in. Signin adds only its actual native existing-
-// account owners; implicit signup and token refresh are not selected here.
+// account owners; implicit signup is not selected here.
 type SocialOAuthConfiguration struct {
 	Schema, ConfigurationID, Origin, PolicyID string
 	Providers                                 []oauth.Provider
@@ -44,14 +44,22 @@ type SocialOAuthConfiguration struct {
 	EnvelopeKeys                              map[string][]byte
 	Signin                                    *SocialOAuthSigninConfiguration
 	Unlink                                    *SocialOAuthUnlinkConfiguration
+	Refresh                                   *SocialOAuthRefreshConfiguration
+	// RetainRefreshHistory preserves installed migration histories when the
+	// refresh service is disabled. It adds no Go or HTTP refresh surface.
+	RetainRefreshHistory bool
 }
 
-// HTTPSocialOAuthConfiguration independently selects initiation and callback.
+// SocialOAuthRefreshConfiguration opts in to native stored refresh for named
+// ordinary OAuth2 providers already configured on the same link owner.
+type SocialOAuthRefreshConfiguration struct{ ProviderIDs []string }
+
+// HTTPSocialOAuthConfiguration independently selects initiation, callback and refresh.
 // The current query-only HTTP profile binds one configured provider to its
 // exact callback URL. SigninStart requires the selected native Signin profile,
 // original-flow/device HTTP issuance and Callback. Callback completes explicitly
 // selected native workflows; nil Signin retains linking-only behavior.
-type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback bool }
+type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback, Refresh bool }
 
 type socialOAuthState struct {
 	owner          *oauthpg.LinkService
@@ -64,6 +72,9 @@ type socialOAuthState struct {
 	policy         string
 	signin         *socialSigninState
 	unlink         *oauthpg.UnlinkService
+	refresh        *oauthpg.ProviderRefreshService
+	refreshHistory bool
+	refreshNow     func() time.Time
 }
 
 func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedSession *sessionState, evaluation risk.Evaluator) (*socialOAuthState, error) {
@@ -85,10 +96,13 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
-		if !h.LinkStart && !h.SigninStart && !h.Callback || len(n.Providers) != 1 || c.HTTPRate == nil {
+		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
 		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
+			return nil, invalid
+		}
+		if h.Refresh && (n.Refresh == nil || len(n.Refresh.ProviderIDs) != 1) {
 			return nil, invalid
 		}
 	}
@@ -114,6 +128,14 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		return nil, err
 	}
 	s := &socialOAuthState{owner: owner, schema: n.Schema, origin: n.Origin, callbacks: slices.Clone(n.CallbackAllowlist), version: authorization.Revision(n.Coordinator.AdmissionPolicy.PolicyVersion), duration: n.MaximumDuration, policy: n.PolicyID, signin: signin}
+	s.refreshHistory = n.RetainRefreshHistory || n.Refresh != nil
+	if n.Refresh != nil {
+		s.refresh, err = oauthpg.NewProviderRefreshService(owner, n.Refresh.ProviderIDs)
+		if err != nil {
+			return nil, err
+		}
+		s.refreshNow = c.Session.Native.Execution.Clock.Now
+	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
 		s.http = &h

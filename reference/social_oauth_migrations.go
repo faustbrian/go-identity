@@ -36,15 +36,18 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 	linkErasure := kernel.AccountLinkPreparationErasureMigrationSource{Base: startErasure, Version: 2403}
 	var accountHistory migrations.Source = kernel.AccountLinkPreparationErasureValidationMigrationSource{Base: linkErasure, Version: 2404}
 	enterpriseSchema := f.enterpriseSessionSchema()
-	if enterpriseSchema != "" || f.socialOAuth != nil && f.socialOAuth.unlink != nil {
+	refreshHistory := f.socialOAuth != nil && f.socialOAuth.refreshHistory
+	if enterpriseSchema != "" || refreshHistory || f.socialOAuth != nil && f.socialOAuth.unlink != nil {
 		expand := kernel.AccountUnlinkPreparationMigrationSource{Base: accountHistory, Version: 2405}
 		accountHistory = kernel.AccountUnlinkPreparationValidationMigrationSource{Base: expand, Version: 2406}
 	}
-	if enterpriseSchema != "" {
+	if enterpriseSchema != "" || refreshHistory {
 		// This is the existing account/preparation history, not a second copy of
-		// the account tables. The enterprise erasure suffix retains social rules.
-		refresh := kernel.OAuthProviderRefreshErasureMigrationSource{Base: accountHistory, Version: 2407}
-		start := kernel.SSOOIDCPreparationErasureMigrationSource{Base: refresh, Version: 2408}
+		// the account tables. Every later enterprise suffix retains this rule.
+		accountHistory = kernel.OAuthProviderRefreshErasureMigrationSource{Base: accountHistory, Version: 2407}
+	}
+	if enterpriseSchema != "" {
+		start := kernel.SSOOIDCPreparationErasureMigrationSource{Base: accountHistory, Version: 2408}
 		accountHistory = kernel.SSOOIDCCallbackPreparationErasureMigrationSource{Base: start, Version: 2409}
 	}
 	if f.enterpriseOAuth2 != nil || f.enterpriseSAML != nil {
@@ -127,6 +130,13 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
+	if refreshHistory {
+		refresh, err := socialOAuthRefreshMigrationHistory(ctx, schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, refresh)
+	}
 	if f.socialOAuth.unlink != nil {
 		var predecessors []migrations.Migration
 		for _, history := range catalog {
@@ -153,6 +163,28 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		return appendOAuthSigninSessionMigration(ctx, catalog, enterpriseSchema)
 	}
 	return catalog, nil
+}
+
+func socialOAuthRefreshMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	const expiryVersion, validateExpiryVersion, receiptVersion = 3, 4, 5
+	expiry, err := (oauthpg.TokenVaultOptionalExpiryMigrationSource{Schema: schema, Version: expiryVersion}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	receipts, err := (oauthpg.ProviderRefreshReceiptMigrationSource{Schema: schema, Version: receiptVersion}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	// This suffix can be selected before or after the independently owned
+	// preview histories without changing the order of either ledger.
+	return migrationHistory{
+		namespace: "identity_social_oauth_refresh", history: append(expiry, receipts...),
+		owners: map[migrations.Version]ModuleID{expiryVersion: "identity/oauth/postgres", validateExpiryVersion: "identity/oauth/postgres", receiptVersion: "identity/oauth/postgres"},
+		guards: []migrationGuard{
+			{version: expiryVersion, schema: schema, constraints: []string{"token_sets.token_sets_optional_expiry_pair"}},
+			{version: receiptVersion, schema: schema, tables: []string{"provider_refresh_receipts"}},
+		},
+	}, nil
 }
 
 func appendOAuthSigninSessionMigration(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {

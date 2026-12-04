@@ -406,6 +406,7 @@ type signupGraphExtensions struct {
 	socialOIDCHTTPForeignOrigin bool
 	socialOIDCPostAuth          bool
 	socialProviderRefresh       string
+	socialProviderRefreshHTTPS  bool
 	oneTapPopup                 bool
 	oneTapRedirect              bool
 	organizationKey             bool
@@ -830,6 +831,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var refreshFixture *referenceProviderRefreshFixture
 	if extensions.socialProviderRefresh != "" {
 		refreshFixture = configureReferenceProviderRefresh(t, &c, origin, extensions.socialProviderRefresh)
+		c.SocialOAuth.Refresh = &reference.SocialOAuthRefreshConfiguration{ProviderIDs: []string{refreshFixture.provider.ID()}}
+		if extensions.socialProviderRefreshHTTPS {
+			c.HTTPSocialOAuth = &reference.HTTPSocialOAuthConfiguration{Refresh: true}
+		}
 	}
 	if extensions.socialOIDC {
 		socialPolicy.actor = authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)
@@ -2200,6 +2205,12 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if seen["identity.account.refresh-token"] != extensions.socialProviderRefreshHTTPS {
+		t.Fatal("stored provider refresh OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.socialProviderRefreshHTTPS {
+		wantOperations++
+	}
 	if seen["identity.account.list"] != extensions.linkedAccountList {
 		t.Fatal("linked account list OpenAPI differs from explicit HTTP selection")
 	}
@@ -3390,7 +3401,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if refreshFixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceProviderRefresh(t, ctx, c, deps, refreshFixture, user, cookies, csrf, fresh)
+			if extensions.socialProviderRefreshHTTPS {
+				endpoint := &referenceProviderRefreshEndpoint{client: client, base: network.URL, origin: origin}
+				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, endpoint)
+				return
+			}
+			proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, nil)
 		}
 	}
 	if extensions.socialOIDC {

@@ -21,11 +21,9 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
-	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
-	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -137,7 +135,7 @@ func (f *referenceProviderRefreshFixture) releaseFirstExchange() {
 	f.unblock.Do(func() { close(f.release) })
 }
 
-func runReferenceProviderRefreshRace(t *testing.T, ctx context.Context, f *referenceProviderRefreshFixture, refresh *oauthpg.ProviderRefreshService, request oauthpg.ProviderRefreshRequest) (oauthpg.ProviderRefreshResult, error) {
+func runReferenceProviderRefreshRace(t *testing.T, ctx context.Context, f *referenceProviderRefreshFixture, refresh reference.SocialOAuthRefreshService, request oauthpg.ProviderRefreshRequest) (oauthpg.ProviderRefreshResult, error) {
 	t.Helper()
 	type attempt struct {
 		result oauthpg.ProviderRefreshResult
@@ -173,45 +171,9 @@ func runReferenceProviderRefreshRace(t *testing.T, ctx context.Context, f *refer
 	}
 }
 
-func installReferenceProviderRefreshHistory(t *testing.T, ctx context.Context, d reference.ReferenceDependencies, schema string) {
-	t.Helper()
-	unlink := kernel.AccountUnlinkPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 2405}
-	validation := kernel.AccountUnlinkPreparationValidationMigrationSource{Base: unlink, Version: 2406}
-	sources := []struct {
-		src migrations.Source
-		min migrations.Version
-	}{
-		{kernel.OAuthProviderRefreshErasureMigrationSource{Base: validation, Version: 2407}, 2405},
-		{oauthpg.TokenVaultOptionalExpiryMigrationSource{Schema: schema, Version: 3}, 3},
-		{oauthpg.ProviderRefreshReceiptMigrationSource{Schema: schema, Version: 5}, 5},
-	}
-	for _, selected := range sources {
-		history, err := selected.src.Load(ctx)
-		if err != nil {
-			t.Fatal("load exact refresh consumer history", err)
-		}
-		for _, step := range history {
-			if step.Version() >= selected.min {
-				tx, err := d.PostgreSQL.Raw().Begin(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
-					_ = tx.Rollback(ctx)
-					t.Fatalf("install refresh history %d: %v", step.Version(), err)
-				}
-				if err := tx.Commit(ctx); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-	}
-}
-
-func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, f *referenceProviderRefreshFixture, user identity.UserID, cookies []*http.Cookie, wireCSRF string, fresh func(...string) ([]*http.Cookie, string)) {
+func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, features reference.FeatureSet, f *referenceProviderRefreshFixture, user identity.UserID, cookies []*http.Cookie, wireCSRF string, fresh func(...string) ([]*http.Cookie, string), endpoint *referenceProviderRefreshEndpoint) {
 	t.Helper()
 	n := *c.SocialOAuth
-	installReferenceProviderRefreshHistory(t, ctx, d, n.Schema)
 	validation := c.Session.Native.Validation
 	validation.Clock = c.Session.Native.Execution.Clock
 	link, err := oauthpg.NewLinkService(d.PostgreSQL, oauthpg.LinkServiceConfig{
@@ -228,10 +190,6 @@ func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c referenc
 	})
 	if err != nil {
 		t.Fatal("construct native link", err)
-	}
-	refresh, err := oauthpg.NewProviderRefreshService(link, []string{f.provider.ID()})
-	if err != nil {
-		t.Fatal("compose explicit refresh", err)
 	}
 	if len(cookies) != 1 {
 		t.Fatal("missing real password-authenticated cookie")
@@ -274,6 +232,14 @@ func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c referenc
 	account, ok := linked.Outcome.Identity()
 	if err != nil || !ok || account.UserID != user || account.AccountID == "" {
 		t.Fatalf("real OAuth exchange/link failed: %T %v", err, err)
+	}
+	if endpoint != nil {
+		endpoint.prove(t, ctx, f, account.AccountID, fresh)
+		return
+	}
+	refresh, err := features.SocialProviderRefresh()
+	if err != nil {
+		t.Fatal("compose explicit refresh", err)
 	}
 	caller.Request.Action = "identity.account.refresh-token"
 	caller.Request.Resource = authorization.Resource{Type: "identity.account", ID: authorization.ResourceID(account.AccountID)}
