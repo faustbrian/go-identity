@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the provider revocation choice for the explicitly selected native
+  unlink owner. The kernel receipt remains pending until provider processing;
+  local unlink never performs provider I/O.
+
 - Let the enlisted account unlink owner retain and read the original keyed
   request inputs through the existing immutable request-key store. The read
   neither reserves a command nor supplies mutation authority.

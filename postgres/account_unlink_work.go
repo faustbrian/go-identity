@@ -29,6 +29,30 @@ type AccountUnlinkContributor interface {
 	FinalizeAccountUnlink(context.Context, AccountUnlinkWork) error
 }
 
+// AccountUnlinkRevocationContributor is an opt-in extension of the exact native
+// unlink owner. Support is immutable and must be reported without I/O. For a
+// true RevokeProvider intent, Persist must stage the original provider-specific
+// deferred work with the local erasure, and Finalize must verify its custody.
+// The provider call is never made inside unlink Work. The kernel receipt records
+// only Pending, never an externally acknowledged result.
+type AccountUnlinkRevocationContributor interface {
+	AccountUnlinkPreparationContributor
+	SupportsAccountUnlinkRevocation() bool
+}
+
+func allowsDeferredAccountUnlinkRevocation(wanted bool, owner AccountUnlinkContributor) (ok bool) {
+	if !wanted {
+		return true
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	selected, ok := owner.(AccountUnlinkRevocationContributor)
+	return ok && selected.SupportsAccountUnlinkRevocation()
+}
+
 type accountUnlinkPhase uint8
 
 const (

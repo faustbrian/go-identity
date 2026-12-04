@@ -117,7 +117,7 @@ func (c *Coordinator) prepareAccountUnlink(b identity.CommandBinding, command id
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}
 	spec, _, ok := command.AccountUnlinkCounterCommand()
-	if !ok || spec.Binding != b || !accountUnlinkBinding(b) || spec.RevokeProvider || !accountUnlinkProofPlan(spec, plan) {
+	if !ok || spec.Binding != b || !accountUnlinkBinding(b) || !accountUnlinkProofPlan(spec, plan) {
 		return fail()
 	}
 	q, err := prepareClaim(command, c.keys.retained[c.keys.current])
@@ -138,7 +138,9 @@ func (c *Coordinator) prepareAccountUnlink(b identity.CommandBinding, command id
 		return fail()
 	}
 	owner := admitted.accountUnlink.contributor.(AccountUnlinkContributor)
-	if validateCommandCounters(counterAdmissionParticipant(admitted), command, *owned.CommandCounters) != nil || validateAccountUnlink(owner, command, admitted.snapshot()) != nil {
+	if !allowsDeferredAccountUnlinkRevocation(spec.RevokeProvider, owner) ||
+		validateCommandCounters(counterAdmissionParticipant(admitted), command, *owned.CommandCounters) != nil ||
+		validateAccountUnlink(owner, command, admitted.snapshot()) != nil {
 		return fail()
 	}
 	return q, owned, admitted, nil

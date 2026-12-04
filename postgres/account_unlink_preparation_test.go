@@ -10,6 +10,13 @@ import (
 
 type preparedUnlinkOwnerProbe struct{ unlinkOwnerProbe }
 
+type revokingUnlinkOwnerProbe struct {
+	preparedUnlinkOwnerProbe
+	selected bool
+}
+
+func (p *revokingUnlinkOwnerProbe) SupportsAccountUnlinkRevocation() bool { return p.selected }
+
 func (*preparedUnlinkOwnerProbe) ValidateAccountUnlinkPreparation(identity.Command, CommandPlan) error {
 	return nil
 }
@@ -102,6 +109,28 @@ func TestAccountUnlinkPreparationDeclarationRoundTripAndTruncation(t *testing.T)
 		if _, err := decodeKernelPlan(binding, admitted.fingerprint, wire); err == nil {
 			t.Fatal("original declaration rebound to foreign operation or account")
 		}
+	}
+}
+
+func TestAccountUnlinkPreparationPreservesExplicitProviderRevocation(t *testing.T) {
+	c, local, declaration, _ := unlinkPreparationFixture(t)
+	owner := &revokingUnlinkOwnerProbe{}
+	c.registry.state.entries[5].contributor = owner
+	remote := recordUnlinkPreparation(t, func(s *identity.AccountUnlinkPreparationCommand) { s.RevokeProvider = true }, 1)
+	if _, _, _, err := c.prepareAccountUnlinkPreparation(remote, declaration); err == nil {
+		t.Fatal("an unselected owner admitted deferred revocation")
+	}
+	owner.selected = true
+	localClaim, _, _, err := c.prepareAccountUnlinkPreparation(local, declaration)
+	if err != nil {
+		t.Fatal("selecting revocation disabled the local-only choice", err)
+	}
+	remoteClaim, plan, got, err := c.prepareAccountUnlinkPreparation(remote, declaration)
+	if err != nil || plan == nil || got != owner {
+		t.Fatal("explicit revocation could not enter retained unlink preparation", err)
+	}
+	if bytes.Equal(localClaim.canonical, remoteClaim.canonical) {
+		t.Fatal("the two choices shared one immutable command intent")
 	}
 }
 

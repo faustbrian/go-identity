@@ -35,7 +35,7 @@ func (r *Repository) ApplyAccountUnlink(ctx context.Context, w Work, command ide
 	}
 	p := reservation.plan
 	spec, _, ok := command.AccountUnlinkCounterCommand()
-	if !ok || spec.Binding != w.state.binding || len(p.contributors) != 6 || p.contributors[0].contributor != r || p.capability == nil || spec.RevokeProvider {
+	if !ok || spec.Binding != w.state.binding || len(p.contributors) != 6 || p.contributors[0].contributor != r || p.capability == nil {
 		return fail(invalidWork())
 	}
 	q, err := prepareClaim(command, c.keys.retained[c.keys.current])
@@ -44,6 +44,9 @@ func (r *Repository) ApplyAccountUnlink(ctx context.Context, w Work, command ide
 		return fail(identity.ConflictError{})
 	}
 	owner := p.accountUnlink.contributor.(AccountUnlinkContributor)
+	if !allowsDeferredAccountUnlinkRevocation(spec.RevokeProvider, owner) {
+		return fail(invalidWork())
+	}
 	if err := validateAccountUnlink(owner, command, p.snapshot()); err != nil {
 		return fail(err)
 	}
@@ -85,11 +88,15 @@ func (r *Repository) ApplyAccountUnlink(ctx context.Context, w Work, command ide
 	}
 	progress := w.state.accountUnlink
 	progress.user = next.Access.User
+	providerOutcome := identity.ProviderRevocationNotRequested
+	if spec.RevokeProvider {
+		providerOutcome = identity.ProviderRevocationPending
+	}
 	progress.receipt = identity.AccountUnlinkReceipt{AccountID: next.Removed.ID,
 		ExpectedAccountVersion: spec.Change.ExpectedAccountVersion, ExpectedSocialLinkVersion: spec.Change.ExpectedSocialLinkVersion,
 		ExpectedCredentialVersion: spec.Change.ExpectedCredentialVersion, TombstoneVersion: next.TombstoneVersion,
 		SocialLinkVersion: next.SocialLinkVersion, CredentialVersion: next.CredentialVersion,
-		InvalidatesCredential: next.InvalidatesCredential, ProviderOutcome: identity.ProviderRevocationNotRequested}
+		InvalidatesCredential: next.InvalidatesCredential, ProviderOutcome: providerOutcome}
 	progress.stage = accountUnlinkApplied
 	original := command
 	w.state.counterCommand = &original

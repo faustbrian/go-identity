@@ -39,7 +39,7 @@ func (c *Coordinator) prepareAccountUnlinkPreparation(original identity.Command,
 	if !ok || c == nil || c.registry == nil || c.registry.state == nil || c.keys.current == 0 {
 		return fail()
 	}
-	if !accountUnlinkBinding(spec.Binding) || spec.RevokeProvider || declaration.Capability != nil || declaration.AccountLinkState != nil || declaration.Lifecycle == nil {
+	if !accountUnlinkBinding(spec.Binding) || declaration.Capability != nil || declaration.AccountLinkState != nil || declaration.Lifecycle == nil {
 		return fail()
 	}
 	if declaration.Lifecycle.BeforeVersion != spec.Change.ExpectedAccountVersion || declaration.Lifecycle.AfterVersion != spec.Change.ExpectedAccountVersion+1 {
@@ -63,7 +63,7 @@ func (c *Coordinator) prepareAccountUnlinkPreparation(original identity.Command,
 		return fail()
 	}
 	owner, ok = admitted.accountUnlink.contributor.(AccountUnlinkPreparationContributor)
-	if !ok || owner.ValidateAccountUnlinkPreparation(original, admitted.snapshot()) != nil {
+	if !ok || !allowsDeferredAccountUnlinkRevocation(spec.RevokeProvider, owner) || owner.ValidateAccountUnlinkPreparation(original, admitted.snapshot()) != nil {
 		return fail()
 	}
 	if validateCommandCounters(counterAdmissionParticipant(admitted), original, *admitted.counters) != nil {
