@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the exact Audit retention policy update through the existing shared
+  actor, tenant and IP budgets and audited denial path.
+
 - Use authentication v3 signed proof sources for selected owner transfer and
   organization lifecycle operations. Session bearer custody, route selection,
   original proof age, keyed recovery and failure mapping remain unchanged.
