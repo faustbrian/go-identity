@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require the original stored-session CSRF policy when explicitly selecting
+  the keyed Audit retention policy update. This does not enable the route.
+
 - Admit privacy-export cancellation with original-session CSRF and existing
   shared IP and subject budgets; reject late request trailers.
 
