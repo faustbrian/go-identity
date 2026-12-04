@@ -89,6 +89,10 @@ func composeAuditRetentionPolicyAdministration(c StoreConfiguration, d Reference
 // proposal or recovers its original committed result. It never grants HTTP
 // access, initializes missing policy or authorizes retention pruning.
 func (f FeatureSet) AuditRetentionPolicyUpdate(ctx context.Context, req AuditRetentionPolicyUpdateRequest) (AuditRetentionPolicyUpdateResult, error) {
+	return f.auditRetentionPolicyUpdate(ctx, req, nil)
+}
+
+func (f FeatureSet) auditRetentionPolicyUpdate(ctx context.Context, req AuditRetentionPolicyUpdateRequest, admit func(context.Context, identity.UserID) error) (AuditRetentionPolicyUpdateResult, error) {
 	var zero AuditRetentionPolicyUpdateResult
 	if f.state == nil {
 		return zero, identity.UnavailableError{}
@@ -99,7 +103,7 @@ func (f FeatureSet) AuditRetentionPolicyUpdate(ctx context.Context, req AuditRet
 	}
 	defer done()
 	owner := f.state.features.auditRetentionPolicyAdmin
-	if owner == nil {
+	if owner == nil || admit != nil && f.state.features.auditPolicyHTTP == nil {
 		return zero, identity.UnavailableError{}
 	}
 	token, err := session.ParseToken(req.Bearer.Token())
@@ -110,11 +114,17 @@ func (f FeatureSet) AuditRetentionPolicyUpdate(ctx context.Context, req AuditRet
 	if err != nil {
 		return zero, identity.ForbiddenError{}
 	}
-	accepted, err := owner.Update(work, sessionpg.AuditRetentionPolicyUpdateRequest{
+	native := sessionpg.AuditRetentionPolicyUpdateRequest{
 		Source: session.GetRequest{TenantID: req.TenantID, Credential: credential}, CSRF: req.CSRF, Key: req.IdempotencyKey,
 		Proposal: auditpg.RetentionPolicyUpdate{ExpectedVersion: req.ExpectedPolicyVersion, Standard: req.StandardDuration,
 			Protected: req.ProtectedDuration, Reason: req.Reason, EffectiveBoundary: req.EffectiveBoundary},
-	})
+	}
+	var accepted identity.CommandResult
+	if admit == nil {
+		accepted, err = owner.Update(work, native)
+	} else {
+		accepted, err = owner.UpdateWithAdmission(work, native, admit)
+	}
 	if err != nil {
 		return zero, err
 	}

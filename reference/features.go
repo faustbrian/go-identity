@@ -113,6 +113,7 @@ type featureState struct {
 	impersonation                *impersonationState
 	userStatusAdministration     *userStatusAdministrationState
 	auditRetentionPolicyAdmin    *sessionpg.AuditRetentionPolicyAdministrator
+	auditPolicyHTTP              *auditRetentionPolicyHTTPState
 	privacyArchiveHold           *privacyArchiveHoldOwners
 	archiveHoldHistory           bool
 	archiveErasureHistory        bool
@@ -205,6 +206,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	if err := validateAuditRetentionPolicyAdministrationSelection(c); err != nil {
+		return err
+	}
+	if err := validateAuditRetentionPolicyHTTPSelection(c); err != nil {
 		return err
 	}
 	if err := validatePrivacyArchiveHoldAdministrationSelection(c); err != nil {
@@ -782,6 +786,18 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			adminSessionRevokeAll.close()
 		}
 	}()
+	if adminSessionRevokeAll != nil {
+		adminCandidates = append(adminCandidates, adminSessionRevokeAll.admin)
+	}
+	httpAuditRetentionPolicyUpdate, err := composeAuditRetentionPolicyHTTP(c, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpAuditRetentionPolicyUpdate.close()
+		}
+	}()
 	managedUsers, err := s.composeManagedSCIMUsers(c, d, sessionOwner, organizationOwner, managedSCIMCreate, scimBulk)
 	if err != nil {
 		return err
@@ -1176,6 +1192,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.impersonation = impersonationOwner
 	s.features.userStatusAdministration = userStatusOwner
 	s.features.auditRetentionPolicyAdmin = auditRetentionPolicyAdmin
+	s.features.auditPolicyHTTP = httpAuditRetentionPolicyUpdate
 	s.features.privacyArchiveHold = privacyArchiveHold
 	s.features.archiveErasureHistory = c.RetainPrivacyArchiveErasureHistory || privacyArchiveHold != nil && privacyArchiveHold.erasure != nil
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory

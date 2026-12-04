@@ -420,6 +420,7 @@ type signupGraphExtensions struct {
 	privacyArchiveErasure       bool
 	privacyArchiveInitialExpiry bool
 	auditRetentionPolicyAdmin   bool
+	auditRetentionPolicyHTTP    bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1822,6 +1823,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			RequestKeys: keys, Reasons: []string{"retention_alignment", "reviewed"},
 		}
 	}
+	if extensions.auditRetentionPolicyHTTP {
+		configureReferenceAuditRetentionPolicyHTTP(t, &c, origin)
+	}
 	var stores reference.StoreSet
 	var err error
 	if proxyPreview != nil && proxyPreview.maintenance {
@@ -2180,6 +2184,12 @@ END $$`); err != nil {
 		t.Fatal("administrator session revoke-all OpenAPI selection differs from configured HTTP")
 	}
 	if c.HTTPAdminSessionRevokeAll != nil {
+		wantOperations++
+	}
+	if seen["identity.audit-retention.policy.update"] != extensions.auditRetentionPolicyHTTP {
+		t.Fatal("Audit retention policy OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.auditRetentionPolicyHTTP {
 		wantOperations++
 	}
 	for _, op := range []string{"identity.impersonation.start", "identity.impersonation.stop"} {
@@ -3798,6 +3808,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditRetentionPolicyHTTP {
+		proveReferenceAuditRetentionPolicyHTTPS(t, ctx, f, features, workers, c, auditRetentionPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditRetentionPolicyAdmin {

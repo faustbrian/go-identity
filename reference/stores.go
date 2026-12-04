@@ -52,6 +52,9 @@ type StoreConfiguration struct {
 	// AuditRetentionPolicyAdministration opts in to the direct Go online
 	// policy updater. It does not initialize policy, mount HTTP or prune.
 	AuditRetentionPolicyAdministration *AuditRetentionPolicyAdministrationConfiguration
+	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
+	// operator's canonical HTTPS route with shared administrative admission.
+	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
 	// PrivacyArchiveHoldAdministration selects the direct native privacy
 	// administrator over a private local archive. It mounts no HTTP routes.
 	PrivacyArchiveHoldAdministration *PrivacyArchiveHoldAdministrationConfiguration
@@ -728,6 +731,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
+		state.features.auditPolicyHTTP.close()
 		state.features.adminSessionList.close()
 		state.features.adminSessionRevokeAll.close()
 		state.features.adminSessionRevoke.close()

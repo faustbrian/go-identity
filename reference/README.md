@@ -15,7 +15,22 @@ CSRF, proposed durations, expected accepted version, reason, effective time,
 and idempotency key. The result identifies the accepted revision and its
 protected audit; future revisions remain inactive until the primary-clock
 boundary. Retry the original request unchanged to recover the same receipt.
-This selection adds no HTTP route, pruning, or automatic initialization.
+This selection alone adds no HTTP route, pruning, or automatic initialization.
+
+For browser clients, also select `HTTPAuditRetentionPolicyUpdate` and the
+shared `HTTPRate` configuration. Configure exact trusted HTTPS origins and
+the shared administrative limiter with its redacted denial auditor. Reuse an
+already selected administrative limiter rather than configuring a separate
+one. The server exposes `POST /v1/audit-retention/policy/update` only when
+selected. Send the original `__Host-` session cookie, `Origin`, the original
+`X-CSRF-Token`, and exactly one `Idempotency-Key`. The JSON proposal contains
+`expectedPolicyVersion`, `standardDuration`, `protectedDuration`,
+`reason`, and `effectiveBoundary`. Write versions and durations as exact JSON
+integers (durations are nanoseconds); use an RFC 3339 UTC effective time with
+at most six fractional digits. A successful response contains only `policyVersion`
+and `auditID`. Retry with the original key, custody and exact proposal. Each
+authenticated attempt uses the shared administrative budgets, including a
+retry; exhausting a budget does not create another policy revision.
 
 ## Seal an already leased privacy export
 

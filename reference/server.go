@@ -261,6 +261,11 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	} else if status != nil {
 		contributions = append(contributions, *status)
 	}
+	if update, err := server.auditRetentionPolicyUpdateFeature(c.HTTP.Network); err != nil {
+		return nil, err
+	} else if update != nil {
+		contributions = append(contributions, *update)
+	}
 	passkeyFeature, err := server.passkeyFeature(c.HTTP.Network, f)
 	if err != nil {
 		return nil, err
