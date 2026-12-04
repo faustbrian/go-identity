@@ -342,6 +342,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCConsentDelete bool
+	oauthConfidentialOIDCConsentUpdate bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -750,10 +751,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete
+	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
 	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
-		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected, consentDelete: extensions.oauthConfidentialOIDCConsentDelete}
+		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
+			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate}
 		selectedAuthorization = oidcManager
 	}
 	if extensions.oauthSessionAccess {
@@ -1091,7 +1093,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
-		if extensions.oauthConfidentialOIDCEmail {
+		if extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCConsentUpdate {
 			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
 			if err != nil {
 				t.Fatal(err)
@@ -2076,6 +2078,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCEmail(c, deps)
 	} else if extensions.oauthConfidentialOIDCProfile {
 		stores, err = composeReferenceConfidentialOIDCProfile(c, deps)
+	} else if extensions.oauthConfidentialOIDCConsentUpdate {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentUpdate(c, deps)
 	} else if extensions.oauthConfidentialOIDCConsentDelete {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c, deps)
 	} else if extensions.oauthConfidentialOIDCConsentReads {
@@ -2359,7 +2363,7 @@ END $$`); err != nil {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
-		} else if extensions.oauthConfidentialOIDCEmail {
+		} else if extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCConsentUpdate {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthConfidentialOIDCEmail
 		} else if extensions.oauthConfidentialOIDCProfile {
 			composeNativeIssuer = composeReferenceConfidentialOIDCProfile
@@ -2904,6 +2908,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.consent-get", consentReadsSelected},
 		{"identity.oauth-server.consent-list", consentReadsSelected},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
+		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout},
@@ -4204,6 +4209,24 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCConsentUpdate {
+				var grants []referenceConsentDeleteGrant
+				for i, label := range []string{"narrowed-consent", "retained-consent"} {
+					proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+						Label: label, Redirect: referenceOIDCRedirect, InitializeSigning: i == 0, EmailUserInfo: true,
+						KeepLiveGrant: func(grant referenceConsentDeleteGrant) { grants = append(grants, grant) },
+					})
+				}
+				if len(grants) != 2 {
+					t.Fatal("consent narrowing requires two genuine live grants")
+				}
+				proveReferenceOIDCConsentUpdate(t, ctx, client, origin, cookies, csrf, grants[0], grants[1], grants[0].ClientVersion, c.OAuthConfidentialOIDC.Protocol.Resource, func() {
+					proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+						Label: "narrower-reapproval", Redirect: referenceOIDCRedirect, ExistingClient: &grants[0],
+					})
+				})
+				return
+			}
 			if extensions.oauthConfidentialOIDCConsentDelete {
 				var grants []referenceConsentDeleteGrant
 				for i, label := range []string{"withdrawn-consent", "retained-consent"} {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose explicit own-consent scope narrowing on the managed Basic email
+  issuer, with current native generation and original-key retry semantics.
+
 - Expose opt-in own-consent withdrawal for the managed confidential issuer.
   The original password session and synchronizer authorize native withdrawal;
   authenticated replay preserves the original completion without a client key.

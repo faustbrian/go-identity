@@ -26,6 +26,7 @@ func TestReferencePostgresManagedConfidentialOIDCConsentDeleteHTTPS(t *testing.T
 
 type referenceConsentDeleteGrant struct {
 	ClientID, ClientSecret, AccessToken, RefreshToken string
+	ClientVersion                                     uint64
 	ValidUntil                                        time.Time
 }
 

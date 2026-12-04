@@ -80,7 +80,9 @@ type oauthConfidentialOIDCState struct {
 	pairwise      *oauthConfidentialOIDCPairwiseState
 	claims        confidentialOIDCClaims
 	consentReads  *session.SessionService
-	consentDelete *identityhttp.KeyedSecretRateLimiter
+	consentRate   *identityhttp.KeyedSecretRateLimiter
+	consentDelete bool
+	consentUpdate bool
 }
 
 type confidentialOIDCClaims uint8
@@ -174,6 +176,21 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c StoreConfiguration, d
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcConsentReads: true, oidcConsentDelete: true})
 }
 
+// ComposeStoresWithOAuthConfidentialOIDCConsentUpdate selects own-consent
+// reads and keyed scope narrowing on the default-subject openid/email managed
+// Basic HTTPS issuer. Apply the existing issuer and shared atomic rate history.
+// Consent withdrawal, claim/audience edits, and other issuer profiles are not
+// selected. The native consent owner validates the exact client and resource.
+func ComposeStoresWithOAuthConfidentialOIDCConsentUpdate(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_update"}
+	}
+	rate := *c.HTTPRate
+	rate.AtomicAdmission = true
+	c.HTTPRate = &rate
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcEmail: true, oidcConsentReads: true, oidcConsentUpdate: true})
+}
+
 func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
 	if p == nil {
@@ -249,6 +266,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true, RPInitiatedLogout: logout != nil,
+		ConsentNarrowing: profiles.oidcConsentUpdate,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if pairwise != nil {
@@ -306,14 +324,15 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		}
 		transport := *c.HTTPOAuthConfidentialOIDC
 		state.transport, state.rateBudget = &transport, c.HTTPRate.MaximumDuration
-		if profiles.oidcConsentDelete {
-			state.consentDelete, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
+		if profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
+			state.consentRate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
 				Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
 				Now: protocol.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
 			})
 			if err != nil {
-				return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_delete_rate"}
+				return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_mutation_rate"}
 			}
+			state.consentDelete, state.consentUpdate = profiles.oidcConsentDelete, profiles.oidcConsentUpdate
 		}
 	}
 	return state, nil

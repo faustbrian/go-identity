@@ -501,6 +501,7 @@ type referenceWorkflowProfiles struct {
 	oidcProfile        *oauthserverpg.ProfileUserInfoConfig
 	oidcConsentReads   bool
 	oidcConsentDelete  bool
+	oidcConsentUpdate  bool
 	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 

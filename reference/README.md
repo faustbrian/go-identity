@@ -1738,6 +1738,17 @@ grants immediately without enumerating their IDs or revoking unrelated
 approvals or the browser session. See the
 [consent withdrawal HTTPS journey](oauth_confidential_oidc_consent_delete_integration_test.go).
 
+Use `ComposeStoresWithOAuthConfidentialOIDCConsentUpdate` to select reads
+and scope narrowing on the exact `openid email` issuer, with the same issuer
+and shared atomic rate history. On `/v1/oauth-server/consent-update` supply
+the original fresh password cookie, exact `Origin`, `X-CSRF-Token` and one
+`Idempotency-Key`. The native caller's consent ID/version, client ID/version
+and resource must match the installed approval; `scopes` must be a strict
+subset. Same-key replay returns the original completion, and changing the
+intent under that key does not update the approval. Clients must obtain a new
+grant for the narrower scope; old grants are not reissued automatically. See
+the [scope narrowing HTTPS journey](oauth_confidential_oidc_consent_update_integration_test.go).
+
 To additionally advertise and mount RP-initiated logout, use
 `ComposeStoresWithOAuthConfidentialOIDCLogout` with both the HTTPS issuer and
 standard email/password sign-in enabled. Configure distinct Lax session and

@@ -58,17 +58,29 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			_ = safe.Close()
 			return nil, err
 		}
-		if n.consentDelete != nil {
+		if n.consentDelete {
 			withdrawal, err := oauthhttp.NewConsentDeleteOperation(oauthhttp.ConsentDeleteConfig{
 				Native: n.core, Sessions: n.consentReads, SessionCookie: n.cookie,
 				Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
-				Rate: n.consentDelete, Now: time.Now, MaximumDuration: n.maximum,
+				Rate: n.consentRate, Now: time.Now, MaximumDuration: n.maximum,
 			})
 			if err != nil {
 				_ = safe.Close()
 				return nil, err
 			}
 			ops = append(ops, withdrawal)
+		}
+		if n.consentUpdate {
+			narrowing, err := oauthhttp.NewConsentUpdateOperation(oauthhttp.ConsentUpdateConfig{
+				Native: n.core, Sessions: n.consentReads, SessionCookie: n.cookie,
+				Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
+				Rate: n.consentRate, Now: time.Now, MaximumDuration: n.maximum,
+			})
+			if err != nil {
+				_ = safe.Close()
+				return nil, err
+			}
+			ops = append(ops, narrowing)
 		}
 		browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: append(browser.Operations(), ops...)})
 		if err != nil {

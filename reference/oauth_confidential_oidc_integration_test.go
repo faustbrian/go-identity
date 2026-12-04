@@ -38,6 +38,7 @@ type referenceConfidentialOIDCPolicy struct {
 	profile             bool
 	consentReads        bool
 	consentDelete       bool
+	consentUpdate       bool
 	consentReadDisabled atomic.Bool
 }
 
@@ -55,6 +56,11 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 			}
 		case "identity.oauth-server.consent-delete":
 			if p.consentDelete && ownUser {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		case "identity.oauth-server.consent-update", "identity.oauth-server.consent-update.recover":
+			requestAdmission := r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
+			if p.consentUpdate && (ownUser || requestAdmission) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		case "identity.profile.get", "identity.profile.update":
@@ -171,6 +177,7 @@ type referenceConfidentialOIDCTrial struct {
 	EmailUserInfo       bool
 	SetDisplayName      func(string)
 	KeepLiveGrant       func(referenceConsentDeleteGrant)
+	ExistingClient      *referenceConsentDeleteGrant
 }
 
 func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, trial referenceConfidentialOIDCTrial, afterTokens ...func(clientID, idToken string)) string {
@@ -244,10 +251,6 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if sessionWire == "" {
 		t.Fatal("password signin did not supply the ordinary session cookie")
 	}
-	requestKey, err := identity.NewIdempotencyKey([]byte("reference-managed-oidc-client-create" + trial.Label))
-	if err != nil {
-		t.Fatal(err)
-	}
 	scopes := []string{"openid"}
 	if trial.EmailUserInfo {
 		scopes = append(scopes, "email")
@@ -255,21 +258,31 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if trial.SetDisplayName != nil {
 		scopes = append(scopes, "profile")
 	}
-	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
-		Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
-		Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
-		RequestKey: requestKey, Redirects: []string{trial.Redirect}, Scopes: scopes,
-		PostLogoutRedirects: c.OAuthConfidentialOIDC.Protocol.ManagedClients.PostLogoutRedirects,
-		SubjectRegistration: trial.SubjectRegistration,
-	})
-	if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted {
-		t.Fatal("genuine managed Basic OIDC registration did not commit", err)
+	var clientID, secret string
+	var clientVersion uint64
+	if trial.ExistingClient == nil {
+		requestKey, err := identity.NewIdempotencyKey([]byte("reference-managed-oidc-client-create" + trial.Label))
+		if err != nil {
+			t.Fatal(err)
+		}
+		created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
+			Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
+			Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
+			RequestKey: requestKey, Redirects: []string{trial.Redirect}, Scopes: scopes,
+			PostLogoutRedirects: c.OAuthConfidentialOIDC.Protocol.ManagedClients.PostLogoutRedirects,
+			SubjectRegistration: trial.SubjectRegistration,
+		})
+		if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("genuine managed Basic OIDC registration did not commit", err)
+		}
+		secret, err = created.Secret.Reveal()
+		if err != nil {
+			t.Fatal("managed client secret was not revealed once")
+		}
+		clientID, clientVersion = created.Client.ID, created.Client.Version
+	} else {
+		clientID, secret, clientVersion = trial.ExistingClient.ClientID, trial.ExistingClient.ClientSecret, trial.ExistingClient.ClientVersion
 	}
-	secret, err := created.Secret.Reveal()
-	if err != nil {
-		t.Fatal("managed client secret was not revealed once")
-	}
-	clientID := created.Client.ID
 	rpCtx := rp.ClientContext(ctx, &browser)
 	provider, err := rp.NewProvider(rpCtx, origin)
 	if err != nil || provider.Endpoint().AuthURL != origin+"/oauth2/authorize" || provider.Endpoint().TokenURL != origin+"/oauth2/token" {
@@ -380,7 +393,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		if issued.ExpiresIn <= 0 || issued.ExpiresIn > int64(c.OAuthConfidentialOIDC.Protocol.AccessTTL/time.Second) {
 			t.Fatal("original grant did not return a bounded live access lifetime")
 		}
-		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientSecret: secret, AccessToken: issued.Access,
+		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientVersion: clientVersion, ClientSecret: secret, AccessToken: issued.Access,
 			RefreshToken: issued.Refresh, ValidUntil: issueStarted.Add(time.Duration(issued.ExpiresIn) * time.Second)})
 		return idToken.Subject
 	}
