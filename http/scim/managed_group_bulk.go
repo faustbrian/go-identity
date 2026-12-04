@@ -243,6 +243,46 @@ func NewManagedBulkWithUserReplaceFeature(c ManagedBulkConfig) (identityhttp.Fea
 	})
 }
 
+// ManagedBulkUserMutations independently advertises acyclic User PUT and PATCH
+// on the selected Bulk operation. POST and DELETE retain ManagedBulkConfig's
+// independent flags. This trusted wire selection grants no native capability;
+// assembly must bind the opaque executor to the identical native selections.
+// The zero value selects neither mutation.
+type ManagedBulkUserMutations struct {
+	Replace bool
+	Patch   bool
+}
+
+// NewManagedBulkWithUserMutationsFeature selects only POST /scim/v2/Bulk through
+// the existing opaque ExecuteManagedBulkProtocol port and bounded transport.
+// PATCH advertises complete PatchOp data, a canonical User resource and its
+// required strong original child version. Replace independently advertises PUT;
+// UserCreate and UserDelete remain independent. Trusted assembly must bind the
+// executor to the matching immutable native User mutation selection and limits.
+// Native parsing, authority, original Work, successor recovery and acyclic-only
+// enforcement stay native-owned. No standalone route, discovery, authorization,
+// command, result cache or retry is added. With PATCH off, the existing
+// constructor and emitted OpenAPI are reused unchanged.
+func NewManagedBulkWithUserMutationsFeature(c ManagedBulkConfig, users ManagedBulkUserMutations) (identityhttp.Feature, error) {
+	if !users.Patch {
+		if users.Replace {
+			return NewManagedBulkWithUserReplaceFeature(c)
+		}
+		return NewManagedBulkFeature(c)
+	}
+	if missingManagedOwner(c.Executor) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	userCreate, userDelete := c.UserCreate, c.UserDelete
+	return newManagedBulkFeature(managedBulkConfig{
+		Network: c.Network, Rate: c.Rate, Request: c.Request, Response: c.Response, MaximumDuration: c.MaximumDuration,
+		execute: c.Executor.ExecuteManagedBulkProtocol,
+		wire: func(policy scim.BulkPolicy) *identityhttp.WireOperation {
+			return managedBulkWithUserMutationsWire(policy, userCreate, userDelete, users)
+		},
+	})
+}
+
 type managedBulkConfig struct {
 	Network         identityhttp.NetworkConfig
 	Rate            ProtocolRateConfig

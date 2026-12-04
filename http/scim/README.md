@@ -135,6 +135,32 @@ one native call and one shared admission. It adds no operation parser, second
 authorization, command owner, cache or retry. Resource routes and discovery
 remain independently selected.
 
+## Managed bearer Bulk with independently selected User PATCH and PUT
+
+Select `NewManagedBulkWithUserMutationsFeature(config,
+ManagedBulkUserMutations{Patch: true})` for acyclic User PATCH on the same
+`POST /scim/v2/Bulk` route. Set `Replace: true` only when User PUT is also wanted.
+`ManagedBulkConfig.UserCreate` and `UserDelete` stay independent, and all Group
+methods remain available. PATCH-off selections reuse the existing constructors
+and emitted OpenAPI unchanged. No standalone User route or discovery is added.
+
+A PATCH child supplies `method: "PATCH"`, one canonical `/Users/{id}` target,
+its required strong original `version`, and `data` containing the PatchOp
+`schemas` URN and nonempty ordered `Operations`. Each add/replace operation has
+a value; a pathless assignment supplies an object. Remove has a path and no
+value. These are method-specific wire shapes, not a second attribute mapper:
+native policy owns writable fields, extensions, operation limits, source effects
+and acyclic-only enforcement. Child versions are not outer conditional headers.
+
+Bind the opaque `ExecuteManagedBulkProtocol` port to the published native
+`ExecuteManagedBulkWithUserMutationsProtocol` with identical Patch/Replace,
+POST/DELETE and request/response selections. The native owner retains the exact
+original child Work, committed successor and unextended authority for recovery.
+The shared HTTP handler forwards the actual tenant, issued bearer, complete
+original body and optional outer `Idempotency-Key` unchanged in one call and one
+admission; it adds no authentication, command, cache or retry mechanism. This
+wire selector alone does not compose or verify native or Reference execution.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind

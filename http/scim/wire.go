@@ -122,20 +122,7 @@ func managedBulkWithUserReplaceWire(policy scim.BulkPolicy, userCreate, userDele
 	definition["description"] = "Exact canonical HTTPS tenant POST with one issued managed bearer and an optional original Idempotency-Key. This selects ExecuteManagedBulkProtocol with acyclic User PUT at /Users/{id}, complete writable User data and a required strong original child version. Group POST, PUT, PATCH and DELETE are always enabled. The trusted immutable native and wire selections must agree: UserCreate=" + strconv.FormatBool(userCreate) + ", UserDelete=" + strconv.FormatBool(userDelete) + ". UserCreate independently selects acyclic User POST only at /Users with its own data and unique request-local bulkId, without a version. UserDelete independently selects acyclic User DELETE. User PATCH and cycles are unsupported. Native parsing, resource limits, bounded graph execution and durable replay remain native-owned. Current native bearer and connection authority precede one shared atomic protocol admission, including on replay. Raw and decoded input fit the configured native payload limit. Complete bounded BulkResponse bytes are forwarded unchanged; uncertain work never produces a partial response. No cookie authority, alternate credential, query, conditional headers, trailers or transport retry is selected."
 	request := bulkRequestSchema(policy)
 	operations := request["properties"].(fields)["Operations"].(fields)
-	replacement := wireObject([]string{"method", "path", "version", "data"}, fields{
-		"method": fields{"const": "PUT"},
-		// go-scim schema.go safeID caps the segment at 128 bytes after /Users/.
-		"path": fields{"type": "string", "pattern": `^/Users/[^/\\?#\x00-\x20\x7f]+$`, "maxLength": 135,
-			"not": fields{"enum": []string{"/Users/.", "/Users/.."}}},
-		// Match go-scim schema.go validVersion's strong original Version grammar.
-		"version": fields{"type": "string", "minLength": 3, "maxLength": 256, "pattern": `^"[\x21\x23-\x5b\x5d-\x7e]+"$`},
-		"bulkId":  fields{"type": "string"},
-		"data": fields{"type": "object", "required": []string{"schemas", "userName"}, "properties": fields{
-			"schemas":  fields{"type": "array", "minItems": 1, "items": fields{"type": "string"}},
-			"userName": fields{"type": "string", "minLength": 1},
-		}, "additionalProperties": true,
-			"description": "Complete writable User and declared extensions; the native schema owns mutability, resource limits and omission of optional writable attributes."},
-	})
+	replacement := managedBulkUserReplaceChildSchema()
 	variants := append(managedBulkChildVariants(userCreate, userDelete), replacement)
 	operations["items"] = fields{"oneOf": variants,
 		"description": "Native validation binds each selected method, canonical target, original version and complete writable data, and enforces graph and resource limits. Selected User operations are acyclic only."}

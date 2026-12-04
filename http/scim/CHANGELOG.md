@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add one managed Bulk wire selector with independent acyclic User PATCH and
+  PUT options, retaining independent POST/DELETE flags and the existing opaque
+  executor and route. Advertise actual conditional PatchOp child data without
+  adding standalone routes or authority; old constructor OpenAPI stays unchanged.
+  Native and Reference composition remain separate.
+
 - Add an explicit managed Bulk User Replace wire selector with required
   complete writable data and a strong original child version. Preserve the
   existing constructors, config layout and OpenAPI documents, independent
