@@ -32,15 +32,16 @@ func auditSearchWire(cookie string) *identityhttp.WireOperation {
 		"fields": map[string]any{"type": "array", "minItems": 1, "maxItems": 3, "items": field},
 	})
 	success := object([]string{"records", "nextCursor", "queryDigest"}, map[string]any{
-		"records":     map[string]any{"type": "array", "maxItems": 500, "items": record},
-		"nextCursor":  map[string]any{"type": "string", "maxLength": 1024, "pattern": cursorPattern},
-		"queryDigest": map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$", "not": map[string]any{"const": strings.Repeat("0", 64)}},
+		"records":         map[string]any{"type": "array", "maxItems": 500, "items": record},
+		"nextCursor":      map[string]any{"type": "string", "maxLength": 1024, "pattern": cursorPattern},
+		"queryDigest":     map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$", "not": map[string]any{"const": strings.Repeat("0", 64)}},
+		"investigationId": id,
 	})
 	failure := object([]string{"error"}, map[string]any{"error": map[string]any{
 		"type": "string", "enum": []string{"invalid_request", "denied", "conflict", "misdirected_request", "rate_limited", "unavailable", "not_found", "method_not_allowed"},
 	}})
 	responses := map[string]any{"200": map[string]any{
-		"description": "Bounded permission-filtered projections in native recording order, no duplicate record IDs. Fields follow the request order and redacted values are empty. The keyed intent digest is lowercase hex. No cookies are changed.",
+		"description": "Bounded permission-filtered projections in native recording order, no duplicate record IDs. Fields follow the request order and redacted values are empty. The keyed intent digest is lowercase hex. An optional investigationId identifies native retention of that exact query digest and conveys no authority. No cookies are changed.",
 		"content":     content(success),
 	}}
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {

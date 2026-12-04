@@ -2,6 +2,7 @@ package sessionhttp
 
 import (
 	"encoding/json"
+	"strings"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
@@ -35,9 +36,16 @@ func auditListWire(cookie string) *identityhttp.WireOperation {
 		"fields":     map[string]any{"type": "array", "minItems": 2, "maxItems": 2, "prefixItems": []any{actor, subject}, "items": false},
 	})
 	cursor := map[string]any{"type": "string", "maxLength": 1024, "pattern": cursorPattern, "description": "Opaque native URL-safe recorded-time cursor; empty at completion and never authentication or authorization."}
-	success := object([]string{"records", "nextCursor"}, map[string]any{
-		"records": map[string]any{"type": "array", "maxItems": 500, "items": record}, "nextCursor": cursor,
-	})
+	records := map[string]any{"type": "array", "maxItems": 500, "items": record}
+	success := map[string]any{"oneOf": []any{
+		object([]string{"records", "nextCursor"}, map[string]any{
+			"records": records, "nextCursor": cursor,
+		}),
+		object([]string{"records", "nextCursor", "investigationId", "queryDigest"}, map[string]any{
+			"records": records, "nextCursor": cursor, "investigationId": identifier,
+			"queryDigest": map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$", "not": map[string]any{"const": strings.Repeat("0", 64)}},
+		}),
+	}, "description": "Native retention returns investigationId and its exact immutable queryDigest together. Ordinary lists omit both. Neither identifier nor digest conveys authority."}
 	failure := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "conflict", "misdirected_request", "rate_limited", "unavailable", "not_found", "method_not_allowed"}}})
 	content := func(schema any) map[string]any {
 		return map[string]any{"application/json": map[string]any{"schema": schema}}

@@ -2,6 +2,7 @@ package sessionhttp
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,6 +51,10 @@ func (AuditListInput) MarshalText() ([]byte, error) { return nil, session.ErrSec
 type AuditListResult struct {
 	Records    []AuditGetRecord `json:"records"`
 	NextCursor string           `json:"nextCursor"`
+	// InvestigationID and QueryDigest are present together only for retained queries.
+	// The identifier conveys no authority; both zero values preserve ordinary lists.
+	InvestigationID identity.InvestigationID `json:"investigationId,omitempty"`
+	QueryDigest     [32]byte                 `json:"-"`
 }
 
 // AuditListNative owns current fresh original-session authentication, exact
@@ -154,7 +159,16 @@ func (h auditListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAuditGetError(w, 503, "unavailable")
 		return
 	}
-	body, err := json.Marshal(result)
+	digest := ""
+	if result.InvestigationID != "" {
+		digest = hex.EncodeToString(result.QueryDigest[:])
+	}
+	body, err := json.Marshal(struct {
+		Records         []AuditGetRecord         `json:"records"`
+		NextCursor      string                   `json:"nextCursor"`
+		InvestigationID identity.InvestigationID `json:"investigationId,omitempty"`
+		QueryDigest     string                   `json:"queryDigest,omitempty"`
+	}{result.Records, result.NextCursor, result.InvestigationID, digest})
 	if err != nil || len(body)+1 > auditListResponseBytes || !admission.disclosable() {
 		writeAuditGetError(w, 503, "unavailable")
 		return
@@ -237,6 +251,13 @@ func auditListCursor(cursor string) bool {
 
 func validAuditListResult(result AuditListResult, input AuditListInput) bool {
 	if result.Records == nil || len(result.Records) > int(input.Limit) || !auditListCursor(result.NextCursor) {
+		return false
+	}
+	if result.InvestigationID != "" {
+		if !result.InvestigationID.Valid() || result.QueryDigest == ([32]byte{}) {
+			return false
+		}
+	} else if result.QueryDigest != ([32]byte{}) {
 		return false
 	}
 	seen := make(map[identity.AuditID]struct{}, len(result.Records))

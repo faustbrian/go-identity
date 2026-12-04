@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve optional retained-query investigation handles in audit search and
+  list responses. Lists return the handle and lowercase query digest together
+  or omit both; malformed native handles fail before disclosure.
+
 - Add opt-in HTTPS audit search with exact indexed filters, an ordered
   redacted projection, and a keyed normalized-query digest.
 

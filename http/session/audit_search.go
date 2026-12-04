@@ -72,6 +72,9 @@ type AuditSearchResult struct {
 	NextCursor string
 	// QueryDigest identifies normalized query intent, not the current page.
 	QueryDigest [32]byte
+	// InvestigationID optionally identifies the retained query with QueryDigest.
+	// It conveys no authority; empty preserves the non-retaining profile.
+	InvestigationID identity.InvestigationID
 }
 
 // AuditSearchNative owns fresh original-session authentication, exact
@@ -179,10 +182,11 @@ func (h auditSearchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := json.Marshal(struct {
-		Records    []AuditGetRecord `json:"records"`
-		NextCursor string           `json:"nextCursor"`
-		Digest     string           `json:"queryDigest"`
-	}{result.Records, result.NextCursor, hex.EncodeToString(result.QueryDigest[:])})
+		Records         []AuditGetRecord         `json:"records"`
+		NextCursor      string                   `json:"nextCursor"`
+		Digest          string                   `json:"queryDigest"`
+		InvestigationID identity.InvestigationID `json:"investigationId,omitempty"`
+	}{result.Records, result.NextCursor, hex.EncodeToString(result.QueryDigest[:]), result.InvestigationID})
 	if err != nil || len(body)+1 > auditSearchResponseBytes || !admission.disclosable() {
 		writeAuditGetError(w, 503, "unavailable")
 		return
@@ -225,6 +229,9 @@ func cloneAuditSearchInput(in AuditSearchInput) AuditSearchInput {
 
 func validAuditSearchResult(result AuditSearchResult, input AuditSearchInput) bool {
 	if result.Records == nil || len(result.Records) > int(input.Limit) || !auditListCursor(result.NextCursor) || result.QueryDigest == ([32]byte{}) {
+		return false
+	}
+	if result.InvestigationID != "" && !result.InvestigationID.Valid() {
 		return false
 	}
 	seen := make(map[identity.AuditID]struct{}, len(result.Records))
