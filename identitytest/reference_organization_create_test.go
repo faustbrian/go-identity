@@ -27,11 +27,15 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 	}
 	var fixture struct {
 		Origin, Certificate, OwnerBearer, OutsiderBearer, Owner, Tenant, Member string
+		RemoveMember                                                            bool
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, &fixture) != nil || fixture.OwnerBearer == "" || fixture.OutsiderBearer == "" || fixture.OwnerBearer == fixture.OutsiderBearer || fixture.Owner == "" || fixture.Tenant == "" {
 		t.Fatal("invalid isolated organization fixture input")
+	}
+	if fixture.RemoveMember && fixture.Member == "" {
+		t.Fatal("member removal requires the actual member-admission fixture")
 	}
 	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
 	trust := x509.NewCertPool()
@@ -197,5 +201,51 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		read.Organization.Name != updateRequest.Name || read.Organization.Version != updated.AfterVersion+1 || read.Membership.UserID != fixture.Member ||
 		read.Membership.Role != "member" || read.Membership.Version != 1 {
 		t.Fatal("new member could not read the committed organization and its original membership")
+	}
+	if !fixture.RemoveMember {
+		return
+	}
+	removeRequest := identitytest.OrganizationMemberRemoveRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
+		OrganizationID: first.OrganizationID, UserID: fixture.Member,
+		OrganizationVersion: read.Organization.Version, MemberVersion: read.Membership.Version}
+	remove := func() outcome {
+		t.Helper()
+		response, err := identitytest.IdentitytestOrganizationMemberRemove(t, ctx, removeRequest)
+		if err != nil || response == nil {
+			t.Fatal("native organization member removal did not return a response")
+		}
+		var result outcome
+		if readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 ||
+			!result.Committed || result.CommitOutcome != "committed" || result.OrganizationID != first.OrganizationID || result.MemberID != fixture.Member ||
+			result.BeforeVersion != removeRequest.OrganizationVersion || result.AfterVersion != removeRequest.OrganizationVersion+1 ||
+			result.Recovery == nil || result.Recovery.CommandID != result.CommandID || result.Recovery.ActorID != fixture.Owner ||
+			result.Recovery.UserID != fixture.Member || result.Recovery.TenantID != fixture.Tenant {
+			t.Fatal("native organization member removal did not return the original committed membership outcome")
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || result.CommandID == added.CommandID {
+			t.Fatal("member removal did not return a distinct native command")
+		}
+		return result
+	}
+	removed, repeatedRemoval := remove(), remove()
+	if removed.CommandID != repeatedRemoval.CommandID || removed.BeforeVersion != repeatedRemoval.BeforeVersion || removed.AfterVersion != repeatedRemoval.AfterVersion || *removed.Recovery != *repeatedRemoval.Recovery {
+		t.Fatal("natural member removal retry did not recover its original receipt")
+	}
+	denied, err := http.NewRequestWithContext(ctx, http.MethodGet, get.URL.String(), nil)
+	if err != nil {
+		t.Fatal("cannot construct the removed member's ordinary organization read")
+	}
+	denied.Header.Set("Authorization", "Bearer "+fixture.OutsiderBearer)
+	response, err = client.Do(denied)
+	if err != nil {
+		t.Fatal("removed member's ordinary organization read failed")
+	}
+	var refused struct {
+		Error        string          `json:"error"`
+		Organization json.RawMessage `json:"organization"`
+		Membership   json.RawMessage `json:"membership"`
+	}
+	if readReferenceConsumerJSON(response, &refused) != nil || response.StatusCode != http.StatusForbidden || refused.Error != "forbidden" || len(refused.Organization) != 0 || len(refused.Membership) != 0 {
+		t.Fatal("the removed member's original session retained organization read access")
 	}
 }

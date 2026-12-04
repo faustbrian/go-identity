@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive public organization member removal with both original exact versions
+  and native keyless replay; return the original response unread.
+
 - Read a private fixture's current email sign-in code or explicit absence
   with one mailbox scan. The public email OTP driver uses this check before
   sending and still waits for the actual delivery afterward.

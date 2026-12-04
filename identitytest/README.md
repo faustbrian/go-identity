@@ -339,6 +339,33 @@ version for a supported readmission. The helper does not discover a user,
 send an invitation, infer versions, or retry. Keep an intentional retry's
 key and input unchanged. Do not log the response request.
 
+## Remove a member from a fixture organization
+
+Select member removal on the disposable Reference graph. Read the actual
+organization and target membership through the public API first, then retain
+their two positive, incrementable versions and the original owner session:
+
+```go
+response, err := identitytest.IdentitytestOrganizationMemberRemove(t, ctx, identitytest.OrganizationMemberRemoveRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: ownerBearer,
+    OrganizationID: organizationID, UserID: fixtureMemberID,
+    OrganizationVersion: currentOrganizationVersion, MemberVersion: currentMemberVersion,
+})
+if err != nil {
+    t.Fatal("member removal did not return a response")
+}
+defer response.Body.Close()
+// Assert the native commit, then check the removed member's ordinary read is denied.
+```
+
+Removal is naturally repeatable, not keyed. There is deliberately no
+`RequestKey` or `Idempotency-Key`; an intentional retry preserves all four
+original fields. The server verifies current authority and can recover the
+original durable receipt, never infer success from an absent membership.
+The helper sends only once, returns the original response unread, and does
+not discover or advance versions. It retains the bearer-only helpers' verified
+TLS, bounded IO, cleanup and redaction. Do not log the response request.
+
 ## Issue a personal API key as a test user
 
 Select personal API-key creation on the disposable Reference HTTPS runtime
