@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add opt-in OIDC discovery, JWKS and bearer-only UserInfo for the default
+  confidential Basic provider. Require the exact advertised sibling routes
+  and existing shared admission owners without rewriting native metadata.
+
+- Add opt-in human authorization and protected continuation alongside the
+  confidential token feature. Bind ordinary GET navigation to the trusted
+  HTTPS issuer/tenant and require explicit native consent; retain exact issuer
+  Origin, original cookie and stored synchronizer for POST. Return only closed
+  interactions or native guarded RP redirects, without command identifiers or
+  nonfresh material. Reuse shared protocol IP/tenant admission for browser
+  authorization and bearer-only UserInfo without inferring client identity.
+
 - Add explicit confidential human authorization-code/S256 and refresh token
   constructors in the device-free base and facade. Preserve the canonical
   Basic/HTTPS/rate pipeline and native grant ownership, with selected closed

@@ -148,3 +148,80 @@ func TestProtocolRateTenantScopeAndFailClosed(t *testing.T) {
 		t.Fatal("unknown protocol policy admitted", err)
 	}
 }
+
+func TestProtocolRateBrowserAuthorizationSharesProtocolIPBudget(t *testing.T) {
+	l, _ := rateFixture(t)
+	facts := rateFacts(t, "198.51.100.40", "")
+	for i := range 241 {
+		var retry time.Duration
+		var err error
+		switch i % 3 {
+		case 0:
+			retry, err = l.AdmitBrowserAuthorization(t.Context(), facts)
+		case 1:
+			retry, err = l.AdmitUserInfo(t.Context(), facts)
+		default:
+			retry, err = l.AdmitIP(t.Context(), facts, "introspect")
+		}
+		if i < 240 && err != nil || i == 240 && (!errors.Is(err, identityhttp.ErrRateLimited) || retry < time.Second) {
+			t.Fatal("browser, UserInfo and protocol routes did not share the IP budget", i, err)
+		}
+	}
+	if _, err := l.AdmitBrowserAuthorization(t.Context(), rateFacts(t, "198.51.100.41", "")); err != nil {
+		t.Fatal("one browser IP exhausted another", err)
+	}
+	if _, err := l.AdmitIP(t.Context(), facts, "token"); err != nil {
+		t.Fatal("browser authorization consumed the token budget", err)
+	}
+}
+
+func TestProtocolRateBrowserAuthorizationUsesTrustedTenantWithoutClientDebit(t *testing.T) {
+	l, _ := rateFixture(t)
+	for i := range 601 {
+		// Spread requests across full addresses so only the shared tenant
+		// budget can reject this ordinary browser protocol admission.
+		facts := rateFacts(t, fmt.Sprintf("198.51.100.%d", i%200+1), "tenant-a")
+		admit := l.AdmitBrowserAuthorization
+		if i%2 == 1 {
+			admit = l.AdmitUserInfo
+		}
+		retry, err := admit(t.Context(), facts)
+		if i < 600 && err != nil || i == 600 && (!errors.Is(err, identityhttp.ErrRateLimited) || retry < time.Second) {
+			t.Fatal("browser protocol tenant budget", i, err)
+		}
+	}
+	facts := rateFacts(t, "198.51.100.210", "tenant-a")
+	if _, err := l.AdmitClient(t.Context(), facts, "revoke", "tenant-quota-reader"); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("browser admission did not share the protocol tenant budget", err)
+	}
+	if _, err := l.AdmitBrowserAuthorization(t.Context(), rateFacts(t, "198.51.100.210", "tenant-b")); err != nil {
+		t.Fatal("one issuer tenant exhausted another", err)
+	}
+	// An authorization request's client_id is not client authentication.
+	// Browser admission must not exhaust the authenticated-client bucket.
+	for range 120 {
+		if _, err := l.AdmitClient(t.Context(), rateFacts(t, "198.51.100.211", ""), "introspect", "authenticated-client"); err != nil {
+			t.Fatal("browser admission consumed authenticated-client quota", err)
+		}
+	}
+}
+
+func TestProtocolRateBrowserAuthorizationFailsClosed(t *testing.T) {
+	l, backend := rateFixture(t)
+	facts := rateFacts(t, "198.51.100.42", "tenant-a")
+	for _, mode := range []error{ratelimit.ErrUnavailable, ratelimit.UnknownOutcome(nil)} {
+		backend.err = mode
+		if _, err := l.AdmitBrowserAuthorization(t.Context(), facts); !errors.Is(err, identityhttp.ErrRateUnavailable) {
+			t.Fatal("browser admission did not fail closed on unavailable authority", err)
+		}
+	}
+	backend.err = nil
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := l.AdmitBrowserAuthorization(ctx, facts); !errors.Is(err, context.Canceled) {
+		t.Fatal("browser admission lost cancellation", err)
+	}
+	if _, err := l.AdmitBrowserAuthorization(t.Context(), identityhttp.NetworkFacts{}); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("browser admission accepted untrusted facts", err)
+	}
+}

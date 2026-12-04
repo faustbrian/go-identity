@@ -80,6 +80,34 @@ func (l *Rate) AdmitIP(ctx context.Context, facts identityhttp.NetworkFacts, act
 	return l.admit(ctx, p, "ip", facts.ClientIP().String())
 }
 
+// AdmitBrowserAuthorization admits GET authorize and POST continue through the
+// existing rate.protocol IP240/minute and optional issuer-tenant600/minute
+// buckets. facts must come from the trusted HTTPS issuer network resolver.
+// The browser's client_id is not client authentication, so no authenticated-
+// client bucket is consumed. Admission is ordered, not a refund transaction:
+// the IP debit remains if the tenant bucket later denies or becomes unavailable.
+func (l *Rate) AdmitBrowserAuthorization(ctx context.Context, facts identityhttp.NetworkFacts) (time.Duration, error) {
+	return l.admitProtocolNetwork(ctx, facts)
+}
+
+// AdmitUserInfo consumes the same issuer protocol IP and optional tenant
+// budgets for bearer-only UserInfo. An opaque bearer supplies no authenticated
+// client identifier and never selects a token or authenticated-client bucket.
+func (l *Rate) AdmitUserInfo(ctx context.Context, facts identityhttp.NetworkFacts) (time.Duration, error) {
+	return l.admitProtocolNetwork(ctx, facts)
+}
+
+func (l *Rate) admitProtocolNetwork(ctx context.Context, facts identityhttp.NetworkFacts) (time.Duration, error) {
+	if !facts.Valid() || facts.Scheme() != "https" || !l.ValidIssuer(facts.Origin()) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	retry, err := l.admit(ctx, l.protocolIP, "ip", facts.ClientIP().String())
+	if err != nil || facts.Realm() != identityhttp.RealmTenant {
+		return retry, err
+	}
+	return l.admit(ctx, l.tenant, "tenant", string(facts.TenantID()))
+}
+
 // ValidIssuer prevents device handlers from borrowing another issuer's budgets.
 func (l *Rate) ValidIssuer(issuer string) bool {
 	return l != nil && l.service != nil && l.issuer == issuer

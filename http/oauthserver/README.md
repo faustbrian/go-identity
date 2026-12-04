@@ -70,6 +70,73 @@ UserInfo are separate selections, not supplied by this constructor. Focused
 HTTP tests use a native storage seam; they do not prove durable issuance,
 rotation, ID-token signing or Reference M30/M31 completion.
 
+## Human authorization and protected continuation
+
+Select `NewFeatureWithHumanAuthorization(ctx, config,
+HumanAuthorizationConfig{SessionCookie: cookie})` instead of registering a
+separate confidential token feature. It returns one `oauth-server` contribution
+containing the same explicitly selected code/refresh, introspection and
+revocation operations, plus `GET /oauth2/authorize` and `POST /oauth2/continue`.
+It does not register discovery, UserInfo, a consent UI or a provider callback.
+The issuer must have a trusted tenant-host mapping; tenant and client IP come
+only from that network owner. The native service must include real current
+session, forced-consent/OIDC and durable authorization/continuation owners;
+its native discovery must include the composed `openid` scope and only
+`client_secret_basic` authentication, not a mixed public-client profile.
+
+The first browser selection requires explicit `prompt=consent` with the native
+authorization-code/S256 query. There is no default, cached-consent or silent
+variant. Ordinary HTTPS top-level GET navigation may omit sender `Origin`;
+the handler binds the trusted issuer destination and tenant. If `Origin` is
+supplied, it must equal that issuer. Referer supplies no authority. The ordinary
+host cookie is optional only for this initial request: absent or inactive
+sessions produce the native `login_required` interaction, not a local session.
+GET bodies, Content-Type and synchronizer headers are not accepted.
+
+Native consent or fresh-authentication interactions return only `outcome`,
+the original reveal-once `continuation`, and `expires_at`. Complete the
+interaction with the current ordinary cookie, exact issuer `Origin`, original
+`X-CSRF-Token` and a closed JSON decision on `/oauth2/continue`:
+
+```json
+{"client_id":"registered-client","continuation":"<original opaque continuation>","approve":true}
+```
+
+`approve:false` denies; optional `scopes` is a non-expanding array, while
+omission preserves the original selected scopes. There is no body-selected
+tenant, subject, redirect, alternate bearer or proprietary retry key. The
+native owner authenticates the original continuation, current session and
+stored synchronizer under its protected effect fences; HTTP does not invent an
+independent token age. Successful approval or denial emits an empty 303 with
+exactly the native guarded RP `Location`, including original issuer and state.
+Unknown, historical, expired or failed outcomes disclose no continuation/code,
+redirect or internal command identity. Responses are bounded and no-store.
+
+Authorize, continue and bearer-only UserInfo share the existing protocol
+IP240/minute and optional issuer-tenant600/minute budgets. A browser client ID
+or opaque UserInfo bearer is not authenticated-client identity; neither
+charges the authenticated-client or token buckets. Shared-store uncertainty
+fails closed, with no local fallback or automatic retry.
+
+Transport tests use explicit native session and storage seams. They do not
+establish durable consent, one-use code consumption, real ID-token signing,
+Reference integration or complete M30/M31 acceptance.
+
+## OIDC discovery, keys and UserInfo
+
+Select `NewOIDCReadFeature` with the native OIDC child and the same protocol
+features mounted alongside it. This adds `/.well-known/openid-configuration`,
+`/.well-known/jwks.json` and `/oauth2/userinfo` for the confidential Basic
+authorization-code and refresh profile with `openid` and public subject IDs.
+Construction rejects an advertised protocol endpoint without its canonical
+mounted operation. It neither rewrites discovery nor publishes keys.
+
+Discovery and JWKS use shared safe-read admission. An admitted JWKS read uses
+the native signing service's existing publication lifecycle. UserInfo shares
+the issuer protocol limit and accepts one opaque Authorization bearer, with
+no caller-supplied client selector or cookie fallback. The native store owns
+bearer-to-client resolution and current grant authority.
+
 ## Workload access exchange
 
 Select `NewFeatureWithWorkloadExchange` with `Token` enabled and a native

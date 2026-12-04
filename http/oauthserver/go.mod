@@ -6,9 +6,9 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
-	github.com/faustbrian/go-identity/http v0.0.0-20261202111903-16ab736f2248
+	github.com/faustbrian/go-identity/http v0.0.0-20261204175118-ecd684a9bd08
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261204142903-08400bd06136
+	github.com/faustbrian/go-oauth-server v0.0.0-20261204172934-225456931669
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.1.0
@@ -26,6 +26,7 @@ require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261204173851-800afb292d23 // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.2 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.59.0 // indirect

@@ -1,0 +1,150 @@
+package oauthserverhttp
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
+	oidc "github.com/faustbrian/go-oauth-server/oidc"
+)
+
+// OIDCReadFeatureConfig selects the minimal confidential Basic code/refresh,
+// default-subject openid provider's three read routes. Service is the actual
+// composed native OIDC child. ProtocolFeatures must contain the same selected
+// sibling contributions (including their dependencies) mounted with this feature:
+// every advertised authorization/token/revocation/introspection/logout endpoint
+// must have its exact canonical route. Metadata is never rewritten to conceal
+// absent siblings. Existing feature constructors remain unchanged.
+//
+// SafeRate is the borrowed shared rate.safe owner for discovery/JWKS; Rate selects
+// the existing issuer protocol owner for UserInfo. Network is copied. All borrowed
+// owners must outlive concurrent handlers. MaximumDuration is 1ms..30s and never
+// extends an earlier request deadline. Construction performs no IO/publication,
+// starts no goroutines and owns no resources. An admitted JWKS request invokes
+// the existing native key-publication lifecycle before returning its exact keys;
+// this intentional native side effect is not an HTTP key-policy implementation.
+type OIDCReadFeatureConfig struct {
+	Service          *oidc.Service
+	ProtocolFeatures []identityhttp.Feature
+	Network          identityhttp.NetworkConfig
+	SafeRate         *identityhttp.SafeRateLimiter
+	Rate             RateConfig
+	MaximumDuration  time.Duration
+}
+
+func (OIDCReadFeatureConfig) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("oauthserverhttp.OIDCReadFeatureConfig(redacted)"))
+}
+
+// NewOIDCReadFeature explicitly selects canonical discovery, JWKS and bearer-only
+// UserInfo. Missing/incompatible native configuration, admission or mounted
+// metadata dependencies return no partial feature. Only the Authorization bearer
+// reaches native UserInfoByBearer; no client selector or session fallback exists.
+func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	invalid := identityhttp.ErrInvalidInput
+	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
+		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
+		return identityhttp.Feature{}, invalid
+	}
+	metadata, err := c.Service.Discovery(ctx)
+	if err != nil {
+		return identityhttp.Feature{}, invalid
+	}
+	issuer := metadata.Issuer
+	endpoint, err := url.Parse(issuer)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || issuer != "https://"+endpoint.Host ||
+		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
+		!slices.Equal(c.Service.Scopes().Scopes(), []string{"openid"}) || !slices.Equal(metadata.SubjectTypesSupported, []string{"public"}) ||
+		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic"}) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, []string{"client_secret_basic"}) ||
+		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
+		return identityhttp.Feature{}, invalid
+	}
+	host := endpoint.Hostname()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	allowed := slices.Contains(c.Network.PublicHosts, host)
+	for _, tenant := range c.Network.TenantHosts {
+		allowed = allowed || tenant.Host == host
+	}
+	if !allowed {
+		return identityhttp.Feature{}, invalid
+	}
+	requires, err := oidcReadDependencies(c.ProtocolFeatures, metadata)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	network, err := identityhttp.NewNetworkResolver(c.Network)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	decoder, err := identityhttp.NewRequestDecoder(c.Network.Limits)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	rate, err := transport.NewRate(transport.RateConfig{Shared: c.Rate.Shared, Namespace: c.Rate.Namespace, Now: c.Rate.Now, MaximumDuration: c.Rate.MaximumDuration}, issuer)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	operations := make([]identityhttp.OperationDescriptor, 0, 3)
+	for _, action := range []string{"discovery-oidc", "jwks", "userinfo"} {
+		handler, err := newOIDCReadHandler(c, action, issuer, network, decoder, rate)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server." + action, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = oidcReadWire(action, metadata)
+		operations = append(operations, op)
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server/oidc", Requires: requires, Operations: operations})
+}
+
+func oidcReadDependencies(features []identityhttp.Feature, metadata oidc.Discovery) ([]identityhttp.ModuleID, error) {
+	if _, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: features}); err != nil {
+		return nil, err
+	}
+	type endpoint struct{ action, method, path, uri string }
+	endpoints := []endpoint{
+		{"authorize", "GET", "/oauth2/authorize", metadata.AuthorizationEndpoint},
+		{"token", "POST", "/oauth2/token", metadata.TokenEndpoint},
+		{"revoke", "POST", "/oauth2/revoke", metadata.RevocationEndpoint},
+	}
+	if metadata.IntrospectionEndpoint != "" {
+		endpoints = append(endpoints, endpoint{"introspect", "POST", "/oauth2/introspect", metadata.IntrospectionEndpoint})
+	}
+	if metadata.EndSessionEndpoint != "" {
+		endpoints = append(endpoints, endpoint{"end-session", "GET", "/oauth2/end-session", metadata.EndSessionEndpoint})
+	}
+	var requires []identityhttp.ModuleID
+	for _, endpoint := range endpoints {
+		if endpoint.uri != metadata.Issuer+endpoint.path {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		var owner identityhttp.ModuleID
+		for _, feature := range features {
+			if feature.ID() == "oauth-server/oidc" {
+				return nil, identityhttp.ErrInvalidInput
+			}
+			for _, op := range feature.Operations() {
+				if op.Record.OperationID == "identity.oauth-server."+endpoint.action && op.Route.Method == endpoint.method && op.Route.Path == endpoint.path {
+					owner = feature.ID()
+				}
+			}
+		}
+		if owner == "" {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		if !slices.Contains(requires, owner) {
+			requires = append(requires, owner)
+		}
+	}
+	return requires, nil
+}
