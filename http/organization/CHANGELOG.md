@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge exact Audit Export attempts and keyed retries to the existing shared
+  administrator actor, tenant and IP budgets. Keep denial attribution distinct.
+
 - Share audited administrative quota with the exact audit-record search.
 
 - Share audited administrative quota with the exact audit-record listing.

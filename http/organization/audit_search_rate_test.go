@@ -128,6 +128,43 @@ func TestAuditSearchRateUsesFreshCanonicalDebits(t *testing.T) {
 	}
 }
 
+func TestAuditExportChargesExistingSearchBudgetAndKeepsItsOwnAudit(t *testing.T) {
+	f := newFixture(t)
+	var denied []organizationhttp.AdminRateEvent
+	limiter, err := organizationhttp.NewAdminRateLimiter(organizationhttp.AdminRateConfig{
+		Shared: &budgetBackend{used: make(map[string]uint64)}, Namespace: "audit-export-test", Key: [32]byte{1},
+		Now: func() time.Time { return f.now }, MaximumDuration: time.Second,
+		Denied: func(_ context.Context, event organizationhttp.AdminRateEvent) error {
+			denied = append(denied, event)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limiter.Close()
+	resolver, err := identityhttp.NewNetworkResolver(f.c.Network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := resolver.Resolve(request(f, "/v1/audit/export", "", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 29 {
+		if wait, err := limiter.AdmitAuditSearch(t.Context(), facts, "user-a"); err != nil || wait != 0 {
+			t.Fatalf("search attempt %d did not use shared quota: %v", i, err)
+		}
+	}
+	if wait, err := limiter.AdmitAuditExport(t.Context(), facts, "user-a"); err != nil || wait != 0 {
+		t.Fatal("export did not use final actor token", err)
+	}
+	if wait, err := limiter.AdmitAuditExport(t.Context(), facts, "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) || wait != 2*time.Second ||
+		len(denied) != 1 || denied[0].Operation != "identity.audit.export" || denied[0].Reason != "limited" {
+		t.Fatal("export retry bypassed shared quota or lost exact denial attribution", err)
+	}
+}
+
 func TestAuditSearchRateRejectsInvalidScopesBeforeEffects(t *testing.T) {
 	f := newFixture(t)
 	config := f.c.Network

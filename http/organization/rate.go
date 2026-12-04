@@ -83,6 +83,7 @@ type adminRateState struct {
 // AdmitAuditGet selects only audit get.
 // AdmitAuditList selects only audit list.
 // AdmitAuditSearch selects only audit search.
+// AdmitAuditExport selects only audit export.
 // AdmitAuditRetentionPolicyUpdate selects only audit retention policy update.
 // All use the same budgets and mandatory denial auditor.
 func NewAdminRateLimiter(c AdminRateConfig) (out *AdminRateLimiter, err error) {
@@ -247,6 +248,23 @@ func (l *AdminRateLimiter) AdmitAuditSearch(ctx context.Context, facts identityh
 		return 0, identityhttp.ErrInvalidInput
 	}
 	out, err := l.admitOperation(ctx, facts, "identity.audit.search", user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitAuditExport charges the existing shared actor, tenant and full-IP
+// budgets for an authenticated HTTPS tenant export or exact retry. It grants
+// no investigation access. A denial is audited as identity.audit.export.
+func (l *AdminRateLimiter) AdmitAuditExport(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (time.Duration, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, "identity.audit.export", user)
 	if err != nil {
 		return out.RetryAfter, err
 	}
