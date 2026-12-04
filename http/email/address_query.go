@@ -10,8 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
@@ -64,6 +67,55 @@ type AddressQueryConfig struct {
 	// AdministrativeTargets explicitly permits a targetSubjectID selector, never
 	// an authorization claim. The service must support required native auditing.
 	AdministrativeTargets bool
+	// LocalizeGetDenial optionally renders the actual native self AddressGet
+	// ForbiddenError after authentication and rate admission. It is incompatible
+	// with AdministrativeTargets and unused by list, input and admission failures.
+	// The borrowed callback must honor ctx, support concurrent calls, retain no
+	// request/credential and return already rendered public text, never raw errors.
+	// Failure or malformed output retains the original machine-only denial.
+	LocalizeGetDenial func(context.Context, AddressGetDenialLocalizationRequest) (AddressGetDenialLocalization, error)
+}
+
+// AddressGetDenialLocalizationRequest borrows the original authenticated cookie
+// bearer for this synchronous call only. It grants no new authority or lifetime.
+// Cause is the unchanged native ForbiddenError. AcceptLanguage is an advisory
+// single field of at most 4096 bytes; absent/ambiguous/oversized hints become
+// empty. Implementations own locale matching, saved preference and rendering.
+// Never retain, log or serialize this request or its fields.
+type AddressGetDenialLocalizationRequest struct {
+	TenantID       identity.TenantID
+	UserID         identity.UserID
+	Bearer         auth.BearerCredential
+	AcceptLanguage string
+	Cause          error
+}
+
+// Format redacts original credential and request metadata.
+func (AddressGetDenialLocalizationRequest) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "emailhttp.AddressGetDenialLocalizationRequest(redacted)")
+}
+
+// LogValue emits no borrowed credential, identity or cause.
+func (AddressGetDenialLocalizationRequest) LogValue() slog.Value {
+	return slog.StringValue("emailhttp.AddressGetDenialLocalizationRequest(redacted)")
+}
+
+// MarshalJSON rejects export of request-scoped credential custody.
+func (AddressGetDenialLocalizationRequest) MarshalJSON() ([]byte, error) {
+	return nil, email.ErrSensitiveSerialization
+}
+
+// MarshalText rejects export of request-scoped credential custody.
+func (AddressGetDenialLocalizationRequest) MarshalText() ([]byte, error) {
+	return nil, email.ErrSensitiveSerialization
+}
+
+// AddressGetDenialLocalization is an optional already rendered public message.
+// Locale is the actual rendered ASCII language tag, at most 64 bytes. Message
+// must be nonempty UTF-8 of at most 8192 bytes. Neither changes status or code.
+type AddressGetDenialLocalization struct {
+	Locale  string
+	Message string
 }
 
 // AddressView is explicitly disclosed personal metadata, not an authentication
@@ -84,6 +136,14 @@ type AddressView struct {
 // maximally JSON-escaped values and IDs must fit without silently truncating
 // valid primary data. This bound includes the complete serialized response.
 const maximumAddressResponse = 1 << 20
+
+// These match the native i18n preference, hint and rendered-message bounds;
+// transport validates only shape, never matches or renders a locale itself.
+const (
+	maximumAddressLocale   = 64
+	maximumAddressLanguage = 4096
+	maximumAddressMessage  = 8192
+)
 
 type addressParameters struct {
 	target identity.UserID
@@ -153,6 +213,8 @@ type addressState struct {
 	original   session.GetResult
 	user       identity.UserID
 	parameters addressParameters
+	bearer     auth.BearerCredential
+	language   string
 }
 
 func (addressState) Format(s fmt.State, _ rune) {
@@ -184,6 +246,9 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.AdministrativeTargets && !administrativeQueriesConfigured(c.Service) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if c.AdministrativeTargets && c.LocalizeGetDenial != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.Cookie.DeletionAttributes()
@@ -270,6 +335,9 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.credential, e = session.NewCredential(session.CredentialCookie, token)
+			if get && c.LocalizeGetDenial != nil {
+				s.bearer, s.language = bearer, addressAcceptLanguage(r.Header)
+			}
 			return s, e
 		},
 		Authenticate: func(r *http.Request, s addressState) (addressState, error) {
@@ -298,7 +366,7 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s addressState) {
-			if s.original.ValidateAt(c.Now()) != nil {
+			if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
@@ -312,6 +380,19 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 			if get {
 				out, e := c.Service.AddressGet(r.Context(), email.AddressGetRequest{TenantID: s.facts.TenantID(), TargetSubjectID: target, AddressID: s.parameters.id, Caller: caller})
 				if e != nil {
+					if _, denied := errors.AsType[identity.ForbiddenError](e); denied && c.LocalizeGetDenial != nil {
+						body, locale, localizationErr := localizeAddressGetDenial(c, r, s, e)
+						if localizationErr != nil {
+							reject(w, r, localizationErr)
+							return
+						}
+						w.Header().Add("Vary", "Accept-Language")
+						if len(body) != 0 {
+							defer clear(body)
+							writeAddressResponseJSON(w, r, http.StatusForbidden, body, locale, func() bool { return s.original.ValidateAt(c.Now()) == nil })
+							return
+						}
+					}
 					reject(w, r, e)
 					return
 				}
@@ -377,6 +458,66 @@ func newAddressQueryHandler(c AddressQueryConfig, m []identityhttp.MiddlewareDes
 		return nil, err
 	}
 	return &confirmationPipeline{pipeline: &addressPipeline{pipeline: pipeline}}, nil
+}
+
+func localizeAddressGetDenial(c AddressQueryConfig, r *http.Request, s addressState, cause error) ([]byte, string, error) {
+	if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
+		return nil, "", identityhttp.ErrUnavailable
+	}
+	localized, err := c.LocalizeGetDenial(r.Context(), AddressGetDenialLocalizationRequest{TenantID: s.facts.TenantID(), UserID: s.user, Bearer: s.bearer, AcceptLanguage: s.language, Cause: cause})
+	if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
+		return nil, "", identityhttp.ErrUnavailable
+	}
+	if err != nil || !validAddressLocalization(localized) {
+		return nil, "", nil
+	}
+	body, err := json.Marshal(struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}{"denied", localized.Message})
+	if r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
+		clear(body)
+		return nil, "", identityhttp.ErrUnavailable
+	}
+	if err != nil {
+		clear(body)
+		return nil, "", nil
+	}
+	return body, localized.Locale, nil
+}
+
+func addressAcceptLanguage(headers http.Header) string {
+	var language string
+	count := 0
+	for name, values := range headers {
+		if !strings.EqualFold(name, "Accept-Language") {
+			continue
+		}
+		count += len(values)
+		if len(values) != 1 || count != 1 || len(values[0]) > maximumAddressLanguage {
+			return ""
+		}
+		language = values[0]
+	}
+	return language
+}
+
+func validAddressLocalization(value AddressGetDenialLocalization) bool {
+	if len(value.Message) == 0 || len(value.Message) > maximumAddressMessage || !utf8.ValidString(value.Message) || strings.TrimSpace(value.Message) == "" || len(value.Locale) == 0 || len(value.Locale) > maximumAddressLocale {
+		return false
+	}
+	for index, part := range strings.Split(value.Locale, "-") {
+		if len(part) == 0 || len(part) > 8 {
+			return false
+		}
+		for _, c := range part {
+			letter := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+			if !letter && (index == 0 || c < '0' || c > '9') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func addressView(p identity.IdentifierProjection, tenant identity.TenantID, user identity.UserID, now time.Time) (AddressView, error) {

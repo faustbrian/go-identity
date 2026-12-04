@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Opt into a localized public message for the authenticated native self email
+  get denial with `AddressQueryConfig.LocalizeGetDenial`. Preserve the original
+  403/error code, safe-rate and session checks, no-store and machine-only
+  fallback; withhold language/message after expiry or cancellation through final
+  buffered delivery. Administrative targets are incompatible; other paths and
+  unselected OpenAPI stay unchanged.
+
 - Adopt authentication v3 signed reauthentication sources and proof values for
   selected email requests and removal. Stable v2 browser/session credentials,
   route selection, wire metadata and native authority/freshness ownership stay

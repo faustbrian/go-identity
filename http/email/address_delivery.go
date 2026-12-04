@@ -12,10 +12,12 @@ import (
 
 type addressDeliveryKey struct{}
 type addressDelivery struct {
-	body    []byte
-	fresh   func() bool
-	status  int
-	written bool
+	body     []byte
+	fresh    func() bool
+	status   int
+	expected int
+	language string
+	written  bool
 }
 
 func (s *addressDelivery) valid(r *http.Request) (valid bool) {
@@ -28,17 +30,23 @@ func (s *addressDelivery) valid(r *http.Request) (valid bool) {
 }
 
 func writeAddressJSON(w http.ResponseWriter, r *http.Request, body []byte, fresh func() bool) {
+	writeAddressResponseJSON(w, r, http.StatusOK, body, "", fresh)
+}
+
+func writeAddressResponseJSON(w http.ResponseWriter, r *http.Request, status int, body []byte, language string, fresh func() bool) {
 	s, ok := r.Context().Value(addressDeliveryKey{}).(*addressDelivery)
 	if !ok || s == nil || s.fresh != nil {
 		w.WriteHeader(503)
 		return
 	}
 	s.body = bytes.Clone(body)
+	s.expected = status
+	s.language = language
 	// The operation owns a shorter deadline than the outer HTTP request.
 	// Preserve its original context through synchronous middleware unwind too.
 	owned := r.Context()
 	s.fresh = func() bool { return owned.Err() == nil && fresh() }
-	w.WriteHeader(200)
+	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
 
@@ -50,7 +58,7 @@ func (s *addressDelivery) write(r *http.Request, body []byte, next func([]byte) 
 		return len(body), nil
 	}
 	s.written = true
-	if s.status == 200 && s.valid(r) && bytes.Equal(body, s.body) {
+	if s.status == s.expected && s.valid(r) && bytes.Equal(body, s.body) {
 		return next(body)
 	}
 	_, e := next([]byte(`{"error":"unavailable"}`))
@@ -73,14 +81,47 @@ func (p *addressPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s := &addressDelivery{}
 	// Synchronous middleware may buffer output and flush while unwinding after
 	// the domain handler returns. Keep the disclosure guard until that finishes.
-	defer func() { clear(s.body); s.body, s.fresh = nil, nil }()
+	defer func() { clear(s.body); s.body, s.fresh, s.language = nil, nil, "" }()
 	r = r.WithContext(context.WithValue(r.Context(), addressDeliveryKey{}, s))
+	var localizedHeader httpsnoop.WriteHeaderFunc
+	deliver := func(next func([]byte) (int, error)) func([]byte) (int, error) {
+		return func(body []byte) (int, error) {
+			if localizedHeader != nil {
+				// The saved language is itself personal response metadata. Commit
+				// its headers only with the body already accepted by s.write.
+				if !bytes.Equal(body, s.body) {
+					s.status = http.StatusServiceUnavailable
+					w.Header().Del("Content-Language")
+				} else {
+					w.Header().Set("Content-Language", s.language)
+				}
+				localizedHeader(s.status)
+				localizedHeader = nil
+			}
+			return next(body)
+		}
+	}
 	writer := httpsnoop.Wrap(w, httpsnoop.Hooks{
+		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+			return func() {
+				if s.expected == http.StatusForbidden && !s.written {
+					return
+				}
+				next()
+			}
+		},
 		WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 			return func(status int) {
 				if s.fresh != nil {
 					w.Header().Del("Content-Length")
-					if status == 200 && !s.valid(r) {
+					if s.expected == http.StatusForbidden {
+						if status >= 200 && s.status == 0 {
+							s.status = status
+							localizedHeader = next
+						}
+						return
+					}
+					if status == s.expected && !s.valid(r) {
 						status = 503
 					}
 				}
@@ -91,7 +132,7 @@ func (p *addressPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
-			return func(body []byte) (int, error) { return s.write(r, body, next) }
+			return func(body []byte) (int, error) { return s.write(r, body, deliver(next)) }
 		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(reader io.Reader) (int64, error) {
@@ -103,10 +144,14 @@ func (p *addressPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if e != nil {
 					return 0, e
 				}
-				n, e := s.write(r, body, w.Write)
+				n, e := s.write(r, body, deliver(w.Write))
 				return int64(n), e
 			}
 		},
 	})
 	p.pipeline.ServeHTTP(writer, r)
+	if localizedHeader != nil {
+		w.Header().Del("Content-Language")
+		localizedHeader(http.StatusServiceUnavailable)
+	}
 }

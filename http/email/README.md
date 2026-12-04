@@ -119,6 +119,32 @@ withholds personal data after expiry/cancellation or a changed failure status.
 Public direct constructors are `NewAddressGetHandler`/`NewAddressListHandler`;
 feature middleware attaches to their actual typed operation phases.
 
+### Optional localized self-get denial
+
+Set `AddressQueryConfig.LocalizeGetDenial` to a synchronous, concurrency-safe
+callback to render public text only when the actual `AddressGet` returns a typed
+`identity.ForbiddenError`, after the existing session and safe-rate admission.
+It receives the original tenant, user, v2 cookie bearer, unchanged cause and
+one advisory `Accept-Language` field of at most 4096 bytes. Missing, repeated or
+oversized hints become empty. The callback owns saved preference lookup, locale
+matching and canonical rendering; it must honor the bounded context and never
+retain or log the credential-bearing request. Request formatting is redacted
+and serialization rejects.
+
+Return `AddressGetDenialLocalization{Locale: "fi", Message: "..."}` with the actual
+rendered ASCII language tag (at most 64 bytes) and nonempty UTF-8 message (at most
+8192 bytes). The transport JSON-encodes that message once as optional `message`
+beside the unchanged `error: "denied"`, keeps HTTP 403 and no-store, and emits
+`Content-Language` and `Vary: Accept-Language`. Callback errors or malformed
+results retain the exact machine-only denial. Original session validity and
+cancellation are checked before/after callback and serialization and through
+buffered final delivery; expired authority withholds the message and language.
+
+The callback is incompatible with `AdministrativeTargets` and is never used for
+list, pre-authentication, admission, transport rejection or successful reads.
+Selected self-get OpenAPI alone advertises the header and optional 403 message;
+no route, locale selector, language cookie or credential issuance is added.
+
 ## Quick start and adoption
 
 Configure `ConfirmationConfig` with the native `password/postgres.SignupService`

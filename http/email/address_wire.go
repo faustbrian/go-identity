@@ -34,6 +34,17 @@ func addressQueryWire(c AddressQueryConfig, get bool) *identityhttp.WireOperatio
 	for _, status := range []string{"400", "403", "404", "405", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
+	if get && c.LocalizeGetDenial != nil && !c.AdministrativeTargets {
+		responses["403"] = response(object([]string{"error"}, map[string]any{
+			"error":   map[string]any{"type": "string", "enum": []string{"denied"}},
+			"message": map[string]any{"type": "string", "minLength": 1, "maxLength": maximumAddressMessage},
+		}))
+		responses["403"].(map[string]any)["headers"] = map[string]any{
+			"Content-Language": map[string]any{"description": "Actual rendered language, only when the optional public message is emitted.", "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": maximumAddressLocale}},
+			"Vary":             map[string]any{"description": "Includes Accept-Language after authenticated native get denial localization.", "schema": map[string]any{"type": "string"}},
+		}
+		parameters = append(parameters, map[string]any{"name": "Accept-Language", "in": "header", "required": false, "description": "One advisory field of at most 4096 bytes; missing, repeated or oversized hints become empty. The selected owner resolves saved preferences and renders the message only after an authenticated native self get denial.", "schema": map[string]any{"type": "string", "maxLength": maximumAddressLanguage}})
+	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	description := "Cookie-authenticated human self read. Exact HTTPS tenant and current native session/policy; no target-user override, Authorization, body, idempotency key, CSRF mutation, refresh or session issuance. Values remain subject to native disclosure policy; original session validity governs final delivery."
 	if c.AdministrativeTargets {
