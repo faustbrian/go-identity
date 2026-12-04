@@ -87,6 +87,30 @@ func managedGroupBulkWire(policy scim.BulkPolicy) *identityhttp.WireOperation {
 	return wire
 }
 
+func managedGroupAndUserDeleteBulkWire(policy scim.BulkPolicy) *identityhttp.WireOperation {
+	definition, wire := scimOperationWireParts(bulkOperation, policy, nil)
+	definition["summary"] = "Execute native managed Group and acyclic User DELETE Bulk"
+	definition["description"] = "Exact canonical HTTPS tenant POST with one issued managed bearer and an optional original Idempotency-Key. This selects ExecuteManagedGroupAndUserDeleteBulkProtocol for Group POST, PUT, PATCH and DELETE plus acyclic User DELETE. User POST, PUT and PATCH are not supported; no generic mixed-resource or cyclic User profile is selected. Native parsing, resource limits, bounded graph execution and durable replay remain native-owned. Current native bearer and connection authority precede one shared atomic protocol admission, including on replay. Raw and decoded input fit the configured native payload limit. Complete bounded BulkResponse bytes are forwarded unchanged; uncertain work never produces a partial response. No cookie authority, alternate credential, query, conditional headers, trailers or transport retry is selected."
+	request := bulkRequestSchema(policy)
+	operations := request["properties"].(fields)["Operations"].(fields)
+	group := managedBulkChildSchema([]string{"POST", "PUT", "PATCH", "DELETE"}, `^/Groups(?:/[^/?#]+)?$`)
+	userDelete := managedBulkChildSchema([]string{"DELETE"}, `^/Users/[^/?#]+$`)
+	delete(userDelete["properties"].(fields), "data")
+	operations["items"] = fields{"oneOf": []fields{group, userDelete},
+		"description": "Native validation binds each method, canonical target, version and writable data, and enforces graph and resource limits. User operations are limited to acyclic DELETE."}
+	definition["requestBody"] = fields{"required": true, "content": fields{scimMedia: fields{"schema": request}}}
+	wire.Definition = wireJSON(definition)
+	return wire
+}
+
+func managedBulkChildSchema(methods []string, pathPattern string) fields {
+	return wireObject([]string{"method", "path"}, fields{
+		"method": fields{"type": "string", "enum": methods},
+		"path":   fields{"type": "string", "pattern": pathPattern},
+		"bulkId": fields{"type": "string"}, "version": fields{"type": "string"}, "data": fields{"type": "object"},
+	})
+}
+
 func bulkRequestSchema(policy scim.BulkPolicy) fields {
 	child := wireObject([]string{"method", "path"}, fields{
 		"method": fields{"type": "string"}, "path": fields{"type": "string"}, "bulkId": fields{"type": "string"},

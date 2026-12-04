@@ -24,6 +24,18 @@ type ManagedGroupBulkExecutor interface {
 	ExecuteManagedGroupBulkProtocol(context.Context, identity.TenantID, scim.BulkRequest, scim.ProtocolAdmission) ([]byte, error)
 }
 
+// ManagedGroupAndUserDeleteBulkExecutor owns the explicit native Group and
+// acyclic User DELETE profile, including parsing, current issued-bearer and
+// connection authority, resource limits, graph execution and durable replay.
+// It invokes admission once synchronously after native authorization and before
+// execution or replay disclosure. Inputs and callback are borrowed for the call;
+// successful bytes must be detached. Implementations must honor ctx, support
+// concurrent calls, retain no inputs or callback and start no detached work.
+// Errors disclose no partial result and do not themselves prove rollback.
+type ManagedGroupAndUserDeleteBulkExecutor interface {
+	ExecuteManagedGroupAndUserDeleteBulkProtocol(context.Context, identity.TenantID, scim.BulkRequest, scim.ProtocolAdmission) ([]byte, error)
+}
+
 // ManagedGroupBulkConfig selects native managed Group-only Bulk. Request and
 // Response must match the immutable native execution policies. Request payload
 // capacity must fit both Network raw and decoded limits, so co-selected discovery
@@ -35,6 +47,23 @@ type ManagedGroupBulkExecutor interface {
 type ManagedGroupBulkConfig struct {
 	Network         identityhttp.NetworkConfig
 	Executor        ManagedGroupBulkExecutor
+	Rate            ProtocolRateConfig
+	Request         scim.BulkPolicy
+	Response        scim.BulkResponsePolicy
+	MaximumDuration time.Duration
+}
+
+// ManagedGroupAndUserDeleteBulkConfig selects native managed Group operations
+// and acyclic User DELETE, not other User Bulk methods. Request and Response
+// must match the immutable native policies; payload capacity must fit both
+// Network raw and decoded limits. Network must match the outer HTTPS router.
+// Rate borrows the same atomic backend, namespace and digest key as the other
+// SCIM protocol routes. Dependencies must be concurrency-safe and outlive
+// requests; no backend or server lifetime transfers. MaximumDuration is
+// 1ms..30s; earlier request or native deadlines win. Construction performs no IO.
+type ManagedGroupAndUserDeleteBulkConfig struct {
+	Network         identityhttp.NetworkConfig
+	Executor        ManagedGroupAndUserDeleteBulkExecutor
 	Rate            ProtocolRateConfig
 	Request         scim.BulkPolicy
 	Response        scim.BulkResponsePolicy
@@ -56,6 +85,21 @@ func (ManagedGroupBulkConfig) MarshalText() ([]byte, error) {
 	return nil, identityhttp.ErrInvalidInput
 }
 
+// Format redacts native dependencies and protocol rate-key custody.
+func (ManagedGroupAndUserDeleteBulkConfig) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("scimhttp.ManagedGroupAndUserDeleteBulkConfig(redacted)"))
+}
+
+// MarshalJSON refuses implicit runtime configuration export.
+func (ManagedGroupAndUserDeleteBulkConfig) MarshalJSON() ([]byte, error) {
+	return nil, identityhttp.ErrInvalidInput
+}
+
+// MarshalText refuses implicit runtime configuration export.
+func (ManagedGroupAndUserDeleteBulkConfig) MarshalText() ([]byte, error) {
+	return nil, identityhttp.ErrInvalidInput
+}
+
 // NewManagedGroupBulkFeature selects only POST /scim/v2/Bulk through the existing
 // bounded Bulk transport. The actual HTTPS tenant and explicit issued bearer go
 // to the native managed owner; there is no cookie, alternate or preprovisioned
@@ -65,7 +109,47 @@ func (ManagedGroupBulkConfig) MarshalText() ([]byte, error) {
 // using the same immutable GroupBulkPolicy. User or mixed Bulk is not selected.
 // The outer server retains body closure and raw IO/write deadline ownership.
 func NewManagedGroupBulkFeature(c ManagedGroupBulkConfig) (identityhttp.Feature, error) {
-	if missingManagedOwner(c.Executor) || len(c.Network.TenantHosts) == 0 ||
+	if missingManagedOwner(c.Executor) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newManagedBulkFeature(managedBulkConfig{
+		Network: c.Network, Rate: c.Rate, Request: c.Request, Response: c.Response, MaximumDuration: c.MaximumDuration,
+		execute: c.Executor.ExecuteManagedGroupBulkProtocol, wire: managedGroupBulkWire,
+	})
+}
+
+// NewManagedGroupAndUserDeleteBulkFeature selects only POST /scim/v2/Bulk for
+// native Group POST/PUT/PATCH/DELETE and acyclic User DELETE. It calls exactly
+// ExecuteManagedGroupAndUserDeleteBulkProtocol; native parsing determines the
+// supported graph and rejects other User variants. The actual HTTPS tenant and
+// issued bearer are forwarded without cookie or preprovisioned authority.
+// Optional original Idempotency-Key custody and replay remain native-owned;
+// transport allocates no command, cache or retry. This is an alternative to
+// NewManagedGroupBulkFeature on the same operation, not an additional route.
+// Resource routes and discovery remain separately selected. The outer server
+// retains body closure and raw IO/write deadline ownership.
+func NewManagedGroupAndUserDeleteBulkFeature(c ManagedGroupAndUserDeleteBulkConfig) (identityhttp.Feature, error) {
+	if missingManagedOwner(c.Executor) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newManagedBulkFeature(managedBulkConfig{
+		Network: c.Network, Rate: c.Rate, Request: c.Request, Response: c.Response, MaximumDuration: c.MaximumDuration,
+		execute: c.Executor.ExecuteManagedGroupAndUserDeleteBulkProtocol, wire: managedGroupAndUserDeleteBulkWire,
+	})
+}
+
+type managedBulkConfig struct {
+	Network         identityhttp.NetworkConfig
+	Rate            ProtocolRateConfig
+	Request         scim.BulkPolicy
+	Response        scim.BulkResponsePolicy
+	MaximumDuration time.Duration
+	execute         func(context.Context, identity.TenantID, scim.BulkRequest, scim.ProtocolAdmission) ([]byte, error)
+	wire            func(scim.BulkPolicy) *identityhttp.WireOperation
+}
+
+func newManagedBulkFeature(c managedBulkConfig) (identityhttp.Feature, error) {
+	if len(c.Network.TenantHosts) == 0 ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		!validBulkPolicies(c.Request, c.Response) || !managedBulkFitsNetwork(c.Request, c.Network) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -78,7 +162,7 @@ func NewManagedGroupBulkFeature(c ManagedGroupBulkConfig) (identityhttp.Feature,
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	h := bulkHTTP{network: network, decoder: decoder, executeBulk: c.Executor.ExecuteManagedGroupBulkProtocol,
+	h := bulkHTTP{network: network, decoder: decoder, executeBulk: c.execute,
 		rate: rate, request: c.Request, response: c.Response, maximumDelay: c.MaximumDuration}
 	handler := h.handler(bulkOperation)
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
@@ -94,7 +178,7 @@ func NewManagedGroupBulkFeature(c ManagedGroupBulkConfig) (identityhttp.Feature,
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = managedGroupBulkWire(c.Request)
+	op.Wire = c.wire(c.Request)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 

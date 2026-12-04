@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit managed Group and acyclic User DELETE Bulk selector over
+  the shared bounded transport and quota. Preserve the Group-only selector;
+  leave other User Bulk methods, cyclic User operations and discovery unselected.
+
 - Select managed Group-only Bulk over the existing bounded protocol transport
   with actual tenant authority, shared atomic admission and native-owned replay.
   Managed discovery now projects configured immutable Group Bulk limits and

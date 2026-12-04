@@ -58,6 +58,32 @@ replay. A successful response preserves the complete native BulkResponse.
 There is no cookie authority or preprovisioned fallback. User and mixed Bulk,
 resource routes and discovery are not enabled by this constructor.
 
+## Managed bearer Group and acyclic User DELETE Bulk
+
+Select `NewManagedGroupAndUserDeleteBulkFeature` with
+`ManagedGroupAndUserDeleteBulkConfig` instead of `NewManagedGroupBulkFeature`
+for the same canonical `POST /scim/v2/Bulk`. Bind exactly the native
+`ExecuteManagedGroupAndUserDeleteBulkProtocol` owner. This profile supports
+Group POST, PUT, PATCH and DELETE plus acyclic User DELETE. User POST, PUT,
+PATCH and cyclic User operations are not selected; this is not a generic
+mixed-resource Bulk executor. The existing Group-only constructor is unchanged.
+
+Supply the matching immutable native request and response policies, actual
+HTTPS tenant hosts, and the same atomic protocol quota as other SCIM routes.
+The native payload limit must fit both raw and decoded ingress limits. Send
+one issued managed bearer and a bounded `application/scim+json` BulkRequest;
+an original `Idempotency-Key` is optional. The shared HTTP envelope forwards
+the actual tenant, original body and credential without parsing native
+operations, allocating commands, caching results or retrying execution.
+
+Native current authority and profile validation precede one quota admission,
+including on replay. Native execution owns per-operation resource limits,
+graph semantics, source withdrawal and durable original-result recovery.
+Only complete bounded native BulkResponse bytes are disclosed; a failure
+does not prove rollback. Cookie authority, alternate credentials, query,
+conditional headers and trailers remain unsupported. Resource routes and
+discovery are not enabled by this constructor.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind
