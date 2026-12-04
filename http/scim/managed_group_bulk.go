@@ -37,9 +37,10 @@ type ManagedGroupAndUserDeleteBulkExecutor interface {
 }
 
 // ManagedBulkExecutor owns native managed Group Bulk with explicitly selected
-// acyclic User POST and DELETE. Its immutable native selection must agree with
-// ManagedBulkConfig. Native parsing, resource limits, current issued-bearer and
-// connection authority, graph execution and durable replay remain native-owned.
+// acyclic User operations. Its immutable native selection must agree with
+// ManagedBulkConfig and the selected constructor. Native parsing, resource
+// limits, current issued-bearer and connection authority, graph execution and
+// durable replay remain native-owned.
 // Admission is called once synchronously after native authorization and before
 // execution or replay disclosure. Inputs and callback are borrowed for the call;
 // successful bytes must be detached. Implementations must honor ctx, support
@@ -84,9 +85,11 @@ type ManagedGroupAndUserDeleteBulkConfig struct {
 }
 
 // ManagedBulkConfig selects Group Bulk with independently opted-in acyclic
-// User POST and DELETE. Groups are always enabled; User PUT, PATCH and cycles
-// are unsupported. Trusted assembly must bind Executor to the identical
-// immutable Request, Response, UserCreate and UserDelete native policies:
+// User POST and DELETE. Groups are always enabled. NewManagedBulkFeature does
+// not select User PUT; NewManagedBulkWithUserReplaceFeature adds acyclic User
+// PUT without changing these flags. User PATCH and cycles are unsupported.
+// Trusted assembly must bind Executor to the identical immutable Request,
+// Response, UserCreate and UserDelete native policies:
 // the flags describe the wire profile, not an HTTP parser or authority check.
 // Payload capacity must fit both Network raw and decoded limits; Network must
 // match the outer HTTPS router. Rate borrows the same atomic backend, namespace
@@ -209,6 +212,33 @@ func NewManagedBulkFeature(c ManagedBulkConfig) (identityhttp.Feature, error) {
 		execute: c.Executor.ExecuteManagedBulkProtocol,
 		wire: func(policy scim.BulkPolicy) *identityhttp.WireOperation {
 			return managedBulkWire(policy, userCreate, userDelete)
+		},
+	})
+}
+
+// NewManagedBulkWithUserReplaceFeature selects POST /scim/v2/Bulk through the
+// same ExecuteManagedBulkProtocol port and shared bounded transport as
+// NewManagedBulkFeature. It additionally advertises acyclic User PUT at
+// /Users/{id}, with complete writable data and a required strong original child
+// version. UserCreate and UserDelete retain their independent selections;
+// User PATCH and cycles remain unsupported. Trusted assembly must supply an
+// immutable native executor that supports exactly this replacement profile and
+// the configured flags and request/response policies. This constructor does
+// not enable native methods or validate operations itself. The actual tenant,
+// issued bearer, original body and optional outer Idempotency-Key are forwarded
+// unchanged, with no second authorization, command, cache or retry. This is an
+// alternative selector on the same route; resource routes and discovery remain
+// separate. Outer body closure and raw IO/write deadlines remain server-owned.
+func NewManagedBulkWithUserReplaceFeature(c ManagedBulkConfig) (identityhttp.Feature, error) {
+	if missingManagedOwner(c.Executor) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	userCreate, userDelete := c.UserCreate, c.UserDelete
+	return newManagedBulkFeature(managedBulkConfig{
+		Network: c.Network, Rate: c.Rate, Request: c.Request, Response: c.Response, MaximumDuration: c.MaximumDuration,
+		execute: c.Executor.ExecuteManagedBulkProtocol,
+		wire: func(policy scim.BulkPolicy) *identityhttp.WireOperation {
+			return managedBulkWithUserReplaceWire(policy, userCreate, userDelete)
 		},
 	})
 }

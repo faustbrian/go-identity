@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add an explicit managed Bulk User Replace wire selector with required
+  complete writable data and a strong original child version. Preserve the
+  existing constructors, config layout and OpenAPI documents, independent
+  User POST/DELETE flags and shared transport; native/Reference PUT selection
+  remains separate, and User PATCH/cycles remain unsupported.
+
 - Add one managed Bulk selector with opt-in acyclic User POST and independently
   selected User DELETE, retaining Groups and both existing Bulk wire profiles.
   Match the immutable native policy explicitly; keep User PUT, PATCH and cycles

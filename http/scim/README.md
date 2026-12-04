@@ -111,6 +111,30 @@ quota admission and durable replay remain with the existing owners. Only a
 complete bounded native BulkResponse is disclosed. No new parser, result cache,
 transport retry, resource route or discovery operation is selected.
 
+## Managed bearer Bulk with opt-in User Replace
+
+Select `NewManagedBulkWithUserReplaceFeature(ManagedBulkConfig)` instead of
+`NewManagedBulkFeature` for the same `POST /scim/v2/Bulk` operation. It adds
+acyclic User PUT while retaining all Group methods and the independent
+`UserCreate` and `UserDelete` flags. Existing constructor profiles and their
+OpenAPI documents do not change. User PATCH and User cycles remain unavailable.
+
+A User replace child requires `method: "PUT"`, canonical `path: "/Users/{id}"`,
+the strong original `version` and complete writable User `data`, including
+`schemas` and `userName`. Omitted optional writable fields follow the native
+complete-replacement contract; `active: false` is not an omitted value.
+
+Bind the existing `ExecuteManagedBulkProtocol` port to an immutable native
+owner that explicitly supports this replacement profile with exactly the same
+request/response policies and POST/DELETE flags. This HTTP selector does not
+enable a native method, change Reference composition or prove native PUT
+execution and recovery. Consume that owner only after its writable/recoverable
+profile is published. The shared bounded transport preserves the actual
+tenant, issued bearer, original body and optional outer `Idempotency-Key` in
+one native call and one shared admission. It adds no operation parser, second
+authorization, command owner, cache or retry. Resource routes and discovery
+remain independently selected.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind
