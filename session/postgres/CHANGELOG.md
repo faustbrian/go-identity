@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind native privacy archive holds to the authorized administrator's
+  original password/TOTP cookie, CSRF, and required protected effects.
+  Order the storage fence without holding a primary transaction across I/O.
+
 - Stage retained primary sessions at their original tracked privacy cut.
   Export only the opaque ID and issued, expiry and last-activity times; deny
   invalid or oversized partitions instead of returning partial data.
