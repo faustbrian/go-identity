@@ -60,7 +60,7 @@ func TestEmailVerificationPreferredLocalePreparation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			preparer, err := p.prepareEmailVerificationSend(ctx, original)
+			preparer, err := p.prepareLocalizedEmailSend(ctx, original)
 			if tc.unavailable {
 				want := ErrUnavailable
 				if tc.canceled {

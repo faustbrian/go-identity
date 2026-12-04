@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in saved-language selection for the OTP sent to a replacement email
+  address. Preserve original language on retry and keep the prior-address
+  notice under its existing policy.
+
 - Add optional saved-language selection for native pending-email OTP sends.
   Resolve the original session owner's preference after counted admission and
   before generation starts, selecting only a configured email-template locale.

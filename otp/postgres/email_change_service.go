@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -83,6 +84,24 @@ var _ otp.EmailChangeService = (*EmailChangeService)(nil)
 // rendering or migrations. Source selects its immutable notice participant once.
 // The same original native owner must retain change custody and notice policy.
 func NewEmailChangeService(pool *database.Pool, c EmailChangeConfig, crypto *envelope.Service) (*EmailChangeService, error) {
+	return newEmailChangeService(pool, c, crypto, nil)
+}
+
+// NewEmailChangeServiceWithPreferredLocale selects a saved language for the
+// new-address OTP only. After original session and risk admission, preferred
+// may choose a locale from Send.LocaleChain. Blank and unsupported values use
+// the default; errors stop new preparation. Restored sends keep their original
+// code and language without consulting preferred. All declared email template
+// locales must exist. The callback must honor cancellation and support
+// concurrent calls. The old-address notice continues to use its original policy.
+func NewEmailChangeServiceWithPreferredLocale(pool *database.Pool, c EmailChangeConfig, crypto *envelope.Service, preferred func(context.Context, identity.TenantID, identity.UserID, auth.BearerCredential) (string, error)) (*EmailChangeService, error) {
+	if preferred == nil {
+		return nil, ErrInvalidConfiguration
+	}
+	return newEmailChangeService(pool, c, crypto, preferred)
+}
+
+func newEmailChangeService(pool *database.Pool, c EmailChangeConfig, crypto *envelope.Service, preferred func(context.Context, identity.TenantID, identity.UserID, auth.BearerCredential) (string, error)) (*EmailChangeService, error) {
 	p, _, err := c.Send.Policy.Bindings()
 	if err != nil || p.Purpose != otp.PurposeEmailChange || c.Source == nil || c.Send.Session == nil || c.Send.Session.Profile.CredentialKind != identity.CredentialPassword || c.Send.Store.PreAuthCookieKeys != nil {
 		return nil, ErrInvalidConfiguration
@@ -103,9 +122,13 @@ func NewEmailChangeService(pool *database.Pool, c EmailChangeConfig, crypto *env
 	if err != nil {
 		return nil, err
 	}
+	domain.preferredLocale = preferred
 	sender, err := newSendService(pool, c.Send, crypto, nil, domain)
 	if err != nil {
 		return nil, err
+	}
+	if preferred != nil && !completeEmailLocaleTemplates(sender.owner.store.send.locales, c.Send) {
+		return nil, ErrInvalidConfiguration
 	}
 	source, err := NewCheckService(sender, CheckConfig{Coordinator: c.Send.Coordinator, CurrentAttemptKeyVersion: c.CurrentAttemptKeyVersion})
 	if err != nil {

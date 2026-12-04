@@ -1,5 +1,16 @@
 # OTP PostgreSQL
 
+## Saved language for primary-email replacement
+
+`NewEmailChangeServiceWithPreferredLocale` lets the original authenticated
+session owner's saved language select the new-address OTP template. Supply
+an email template for each language in `Send.LocaleChain`. A missing or
+unsupported preference uses the configured default; lookup failure prevents
+new generation. A same-key retry restores the original queued code and
+language without another lookup. The old-address notice, change authority,
+immutable request and transaction behavior are unchanged. The original
+constructor does not consult the preference store.
+
 ## Authenticated MFA action issuance
 
 `NewMFAActiveIssuerForPurposes` explicitly selects one or both closed actions:

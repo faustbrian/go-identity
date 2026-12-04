@@ -281,7 +281,7 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 	}
 	var preparer *otp.SendPreparer
 	if !isSuppressedSend(base) {
-		preparer, err = p.store.prepareEmailVerificationSend(ctx, base)
+		preparer, err = p.store.prepareLocalizedEmailSend(ctx, base)
 		if err != nil {
 			return nil, err
 		}

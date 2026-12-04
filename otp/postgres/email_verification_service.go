@@ -94,21 +94,8 @@ func NewEmailVerificationService(pool *database.Pool, c EmailVerificationConfig,
 	if err != nil {
 		return nil, err
 	}
-	if c.PreferredLocale != nil {
-		// The native sender has already bounded and validated both collections.
-		// A declared preferred locale must not silently use another language.
-		for _, locale := range sender.owner.store.send.locales {
-			found := false
-			for _, template := range c.Send.Templates {
-				if template.ID == c.Send.TemplateID && template.Version == uint64(c.Send.TemplateVersion) && template.Channel == delivery.ChannelEmail && template.Locale == locale {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return nil, ErrInvalidConfiguration
-			}
-		}
+	if c.PreferredLocale != nil && !completeEmailLocaleTemplates(sender.owner.store.send.locales, c.Send) {
+		return nil, ErrInvalidConfiguration
 	}
 	source, err := NewCheckService(sender, CheckConfig{Coordinator: c.Send.Coordinator, CurrentAttemptKeyVersion: c.CurrentAttemptKeyVersion})
 	if err != nil {
@@ -135,6 +122,19 @@ func NewEmailVerificationService(pool *database.Pool, c EmailVerificationConfig,
 		return nil, ErrInvalidConfiguration
 	}
 	return s, nil
+}
+
+// The native sender bounds and validates both collections before this check.
+// A declared preferred locale must not silently use another language.
+func completeEmailLocaleTemplates(locales []string, c SendConfig) bool {
+	for _, locale := range locales {
+		if !slices.ContainsFunc(c.Templates, func(template delivery.Template) bool {
+			return template.ID == c.TemplateID && template.Version == uint64(c.TemplateVersion) && template.Channel == delivery.ChannelEmail && template.Locale == locale
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 func newEmailVerificationProfile(pool *database.Pool, c kernel.EmailAttachmentDomainConfig, timeout time.Duration) (*emailVerificationProfile, error) {

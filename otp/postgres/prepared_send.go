@@ -258,11 +258,15 @@ func (p *Contributor) sendConfigurationForLocales(ctx context.Context, r sendReq
 // this original command and accepted risk. The returned preparer is invocation
 // local: lookup/validation must finish before the kernel starts generation, so
 // an unavailable preference cannot strand a started generation without output.
-func (p *Contributor) prepareEmailVerificationSend(ctx context.Context, original identity.Command) (preparer *otp.SendPreparer, err error) {
+func (p *Contributor) prepareLocalizedEmailSend(ctx context.Context, original identity.Command) (preparer *otp.SendPreparer, err error) {
 	if ctx == nil || p == nil || p.send == nil {
 		return nil, ErrInvalidCommand
 	}
-	if p.emailVerification == nil || p.emailVerification.preferredLocale == nil {
+	domain := p.emailVerification
+	if p.emailChange != nil {
+		domain = p.emailChangeDomain
+	}
+	if domain == nil || domain.preferredLocale == nil {
 		return p.send.preparer, nil
 	}
 	defer func() {
@@ -282,7 +286,7 @@ func (p *Contributor) prepareEmailVerificationSend(ctx context.Context, original
 	if !ok {
 		return nil, ErrInvalidCommand
 	}
-	preferred, err := p.emailVerification.preferredLocale(ctx, spec.Binding.TenantID, spec.Binding.UserID, bearer)
+	preferred, err := domain.preferredLocale(ctx, spec.Binding.TenantID, spec.Binding.UserID, bearer)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
