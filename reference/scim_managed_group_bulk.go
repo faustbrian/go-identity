@@ -13,6 +13,7 @@ import (
 const managedSCIMGroupBulkField = "reference_http_managed_scim_group_bulk"
 const managedSCIMGroupAndUserDeleteBulkField = "reference_http_managed_scim_group_and_user_delete_bulk"
 const managedSCIMBulkField = "reference_http_managed_scim_bulk"
+const managedSCIMBulkWithUserReplaceField = "reference_http_managed_scim_bulk_with_user_replace"
 
 // HTTPManagedSCIMGroupBulkConfiguration opts into Group-only SCIM Bulk. It
 // borrows the configured managed provisioning owner and protocol rate budget,
@@ -32,7 +33,7 @@ type HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration struct {
 
 // HTTPManagedSCIMBulkConfiguration selects the managed Bulk route with the
 // same policy for native execution and its published wire contract. User POST
-// creates no membership; only selecting User DELETE adds successor history.
+// creates no membership. The selected route determines availability of PUT.
 type HTTPManagedSCIMBulkConfiguration struct {
 	Policy scimpg.ManagedBulkPolicy
 }
@@ -40,6 +41,10 @@ type HTTPManagedSCIMBulkConfiguration struct {
 type managedSCIMBulkSelection struct {
 	policy scimpg.ManagedBulkPolicy
 	field  string
+}
+
+func (s managedSCIMBulkSelection) userReplace() bool {
+	return s.field == managedSCIMBulkWithUserReplaceField
 }
 
 func selectedManagedSCIMBulk(c StoreConfiguration) (*managedSCIMBulkSelection, error) {
@@ -58,6 +63,10 @@ func selectedManagedSCIMBulk(c StoreConfiguration) (*managedSCIMBulkSelection, e
 	}
 	if selected := c.HTTPManagedSCIMBulk; selected != nil {
 		option = &managedSCIMBulkSelection{policy: selected.Policy, field: managedSCIMBulkField}
+		routes++
+	}
+	if selected := c.HTTPManagedSCIMBulkWithUserReplace; selected != nil {
+		option = &managedSCIMBulkSelection{policy: selected.Policy, field: managedSCIMBulkWithUserReplaceField}
 		routes++
 	}
 	if routes > 1 {
@@ -93,9 +102,10 @@ func (s referenceManagedGroupAndUserDeleteBulkExecutor) ExecuteManagedGroupAndUs
 }
 
 type referenceManagedBulkExecutor struct {
-	state  *storeState
-	native *scimpg.ManagedConnectionService
-	policy scimpg.ManagedBulkPolicy
+	state       *storeState
+	native      *scimpg.ManagedConnectionService
+	policy      scimpg.ManagedBulkPolicy
+	userReplace bool
 }
 
 func (s referenceManagedBulkExecutor) ExecuteManagedBulkProtocol(ctx context.Context, tenant identity.TenantID, request scim.BulkRequest, admit scim.ProtocolAdmission) ([]byte, error) {
@@ -104,6 +114,9 @@ func (s referenceManagedBulkExecutor) ExecuteManagedBulkProtocol(ctx context.Con
 		return nil, scim.NewError(503, "")
 	}
 	defer done()
+	if s.userReplace {
+		return s.native.ExecuteManagedBulkWithUserReplaceProtocol(bounded, tenant, request, s.policy, admit)
+	}
 	return s.native.ExecuteManagedBulkProtocol(bounded, tenant, request, s.policy, admit)
 }
 
@@ -118,12 +131,17 @@ func (s *Server) managedSCIMBulkFeature(selected *managedSCIMUsersState, network
 	var feature identityhttp.Feature
 	var err error
 	switch field {
-	case managedSCIMBulkField:
-		feature, err = scimhttp.NewManagedBulkFeature(scimhttp.ManagedBulkConfig{
-			Network: network, Executor: referenceManagedBulkExecutor{state: s.state, native: selected.native, policy: mode.policy},
+	case managedSCIMBulkField, managedSCIMBulkWithUserReplaceField:
+		config := scimhttp.ManagedBulkConfig{
+			Network: network, Executor: referenceManagedBulkExecutor{state: s.state, native: selected.native, policy: mode.policy, userReplace: mode.userReplace()},
 			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
 			UserCreate: mode.policy.UserCreate, UserDelete: mode.policy.UserDelete,
-		})
+		}
+		if mode.userReplace() {
+			feature, err = scimhttp.NewManagedBulkWithUserReplaceFeature(config)
+		} else {
+			feature, err = scimhttp.NewManagedBulkFeature(config)
+		}
 	case managedSCIMGroupAndUserDeleteBulkField:
 		feature, err = scimhttp.NewManagedGroupAndUserDeleteBulkFeature(scimhttp.ManagedGroupAndUserDeleteBulkConfig{
 			Network: network, Executor: referenceManagedGroupAndUserDeleteBulkExecutor(owner),

@@ -1932,6 +1932,16 @@ the Bulk profile installs successor history only for DELETE. This selector
 is also mutually exclusive with the other Bulk selectors. Existing admitted
 Group and managed DELETE requests keep their original retry identities.
 
+Select `HTTPManagedSCIMBulkWithUserReplace` instead to add acyclic User
+PUT to the managed Bulk route. Replace uses a complete writable User and
+the child's current strong version. An explicit `active:false` withdraws
+only that connection's directory membership source and retains the User
+projection. Reference installs the Organization successor expansion after
+the existing DELETE history, even when User DELETE itself is not selected.
+User POST and DELETE still require their own policy flags. This does not
+mount standalone User PUT. Keep the same selected profile and limits while
+retrying original Bulk requests.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

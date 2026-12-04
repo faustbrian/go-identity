@@ -35,6 +35,13 @@ func TestReferencePostgresSCIMManagedGroupAndUserDeleteBulkHTTPS(t *testing.T) {
 	})
 }
 
+func TestReferencePostgresSCIMManagedBulkUserReplaceHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, scimManagedGroupsRead: true,
+		scimManagedBulkUserReplace: true, scimManagedServiceProviderConfig: true,
+	})
+}
+
 func referenceManagedGroupBulkPolicy(c *reference.StoreConfiguration) scimpg.ManagedGroupBulkPolicy {
 	return scimpg.ManagedGroupBulkPolicy{
 		MaximumMembers: c.HTTPManagedSCIMGroupsRead.MaximumMembers,
@@ -49,6 +56,12 @@ func configureReferenceSCIMManagedGroupBulk(c *reference.StoreConfiguration, wit
 		c.HTTPManagedSCIMGroupAndUserDeleteBulk = &reference.HTTPManagedSCIMGroupAndUserDeleteBulkConfiguration{Policy: policy}
 	} else {
 		c.HTTPManagedSCIMGroupBulk = &reference.HTTPManagedSCIMGroupBulkConfiguration{Policy: policy}
+	}
+}
+
+func configureReferenceSCIMManagedBulkUserReplace(c *reference.StoreConfiguration) {
+	c.HTTPManagedSCIMBulkWithUserReplace = &reference.HTTPManagedSCIMBulkConfiguration{
+		Policy: scimpg.ManagedBulkPolicy{Group: referenceManagedGroupBulkPolicy(c)},
 	}
 }
 
@@ -95,6 +108,8 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 	}
 	var policy scim.BulkPolicy
 	switch {
+	case c.HTTPManagedSCIMBulkWithUserReplace != nil:
+		policy = c.HTTPManagedSCIMBulkWithUserReplace.Policy.Group.Request
 	case c.HTTPManagedSCIMBulk != nil:
 		policy = c.HTTPManagedSCIMBulk.Policy.Group.Request
 	case c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil:
@@ -149,14 +164,17 @@ func proveReferenceSCIMManagedGroupBulkTLS(t *testing.T, ctx context.Context, c 
 		t.Fatal("duplicate or changed Bulk request created an additional Group")
 	}
 	if c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil {
-		proveReferenceSCIMManagedBulkUserDelete(t, ctx, source, native, connection, call)
+		proveReferenceSCIMManagedBulkUserWithdrawal(t, ctx, source, native, connection, call, http.MethodDelete)
+	}
+	if c.HTTPManagedSCIMBulkWithUserReplace != nil {
+		proveReferenceSCIMManagedBulkUserWithdrawal(t, ctx, source, native, connection, call, http.MethodPut)
 	}
 	if userCreateSelected {
 		proveReferenceSCIMManagedBulkUserCreate(t, ctx, source, connection, call)
 	}
 }
 
-func proveReferenceSCIMManagedBulkUserDelete(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource, native *scimpg.ManagedConnectionService, connection scimpg.ConnectionCreateResult, call func(string, string, string, []byte, int) ([]byte, http.Header)) {
+func proveReferenceSCIMManagedBulkUserWithdrawal(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource, native *scimpg.ManagedConnectionService, connection scimpg.ConnectionCreateResult, call func(string, string, string, []byte, int) ([]byte, http.Header), method string) {
 	t.Helper()
 	created, err := native.ExecuteManagedProvisioning(ctx, otpTenant, scim.Request{
 		Operation: scim.UserCreate, Credential: connection.Bearer, IdempotencyKey: "reference-managed-bulk-delete-user",
@@ -192,38 +210,55 @@ SELECT m.tenant_id,m.organization_id,m.user_id,1,$4,$5,$6,1,true FROM member m J
 		string(otpTenant), string(scope.OrganizationID), user, string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID); err != nil {
 		t.Fatal("seed the only directory source under the Reference-installed history", err)
 	}
+	child := map[string]any{"method": method, "path": "/Users/" + resource.ID, "version": created.ETag}
+	wantStatus := "204"
+	if method == http.MethodPut {
+		child["data"] = json.RawMessage(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"reference-managed-bulk-delete-user","active":false}`)
+		wantStatus = "200"
+	}
 	request, err := json.Marshal(map[string]any{
 		"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:BulkRequest"},
 		"Operations": []map[string]any{
-			{"method": "DELETE", "path": "/Users/" + resource.ID, "version": created.ETag},
-			{"method": "POST", "path": "/Groups", "bulkId": "after-delete", "data": json.RawMessage(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"After User withdrawal"}`)},
+			child,
+			{"method": "POST", "path": "/Groups", "bulkId": "after-withdrawal", "data": json.RawMessage(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"After User withdrawal"}`)},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const key = "reference-mixed-delete-original"
+	const key = "reference-mixed-withdrawal-original"
 	first, _ := call(http.MethodPost, "/scim/v2/Bulk", key, request, http.StatusOK)
 	var result struct {
-		Operations []struct{ Method, Status, Location string }
+		Operations []struct{ Method, Status, Location, Version string }
 	}
-	if json.Unmarshal(first, &result) != nil || len(result.Operations) != 2 || result.Operations[0].Method != "DELETE" || result.Operations[0].Status != "204" ||
+	if json.Unmarshal(first, &result) != nil || len(result.Operations) != 2 || result.Operations[0].Method != method || result.Operations[0].Status != wantStatus ||
 		result.Operations[1].Method != "POST" || result.Operations[1].Status != "201" {
-		t.Fatal("HTTPS did not report original User deletion and the succeeding Group")
+		t.Fatal("HTTPS did not report the original User withdrawal and the succeeding Group")
+	}
+	if method == http.MethodPut && (result.Operations[0].Version == "" || result.Operations[0].Version == string(created.ETag)) {
+		t.Fatal("the replacement did not advance the exact User version")
 	}
 	replay, _ := call(http.MethodPost, "/scim/v2/Bulk", key, request, http.StatusOK)
 	if !bytes.Equal(first, replay) {
 		t.Fatal("retry changed the original mixed Bulk response")
 	}
 	var removed, withdrawn, tombstoned, identityActive bool
+	var projectionWire []byte
 	if err := source.pool.Raw().QueryRow(ctx, `SELECT m.state='removed' AND m.version=2,NOT g.active AND g.version=2,
- u.deleted_at IS NOT NULL AND u.generation=2,i.status='active'
+ u.deleted_at IS NOT NULL,i.status='active',u.resource
 FROM organization.memberships m JOIN organization.directory_membership_grants g USING(tenant_id,organization_id,user_id)
 JOIN scim.users u USING(tenant_id,organization_id,provider_id,connection_id,resource_id,user_id)
 JOIN identity.users i USING(tenant_id,user_id)
-WHERE u.tenant_id=$1 AND u.organization_id=$2 AND u.provider_id=$3 AND u.connection_id=$4 AND u.resource_id=$5`,
-		string(otpTenant), string(scope.OrganizationID), string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID).Scan(&removed, &withdrawn, &tombstoned, &identityActive); err != nil || !removed || !withdrawn || !tombstoned || !identityActive {
+WHERE u.tenant_id=$1 AND u.organization_id=$2 AND u.provider_id=$3 AND u.connection_id=$4 AND u.resource_id=$5 AND u.generation=2`,
+		string(otpTenant), string(scope.OrganizationID), string(scope.ProviderID), string(scope.ProviderConnectionID), resource.ID).Scan(&removed, &withdrawn, &tombstoned, &identityActive, &projectionWire); err != nil || !removed || !withdrawn || tombstoned != (method == http.MethodDelete) || !identityActive {
 		t.Fatal("HTTPS did not withdraw only the selected directory source and retain the global identity", err)
+	}
+	if method == http.MethodPut {
+		var projection scim.Resource
+		if json.Unmarshal(projectionWire, &projection) != nil || projection.ID != resource.ID ||
+			string(projection.Version) != result.Operations[0].Version || projection.Attributes["active"] != false {
+			t.Fatal("the retained User projection did not match the inactive replacement")
+		}
 	}
 	location, err := url.Parse(result.Operations[1].Location)
 	if err != nil || !strings.HasPrefix(location.Path, "/scim/v2/Groups/") {

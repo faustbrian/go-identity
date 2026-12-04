@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select acyclic managed User PUT through Reference Bulk with independent
+  User POST and DELETE flags. Explicit deactivation withdraws its source
+  and preserves original retry custody for later admitted children.
+
 - Withdraw the exact directory membership source on explicit inactive managed
   User PUT. Standalone PUT selects the same Organization history as PATCH and
   DELETE, without enabling either route or changing Bulk selection.

@@ -347,6 +347,7 @@ type signupGraphExtensions struct {
 	scimManagedGroupBulk        bool
 	scimManagedBulkUserDelete   bool
 	scimManagedBulkUserCreate   bool
+	scimManagedBulkUserReplace  bool
 	scimManagedGroupsSearch     bool
 	scimManagedRootSearch       bool
 	scimManagedDiscovery        bool
@@ -1872,6 +1873,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedBulkUserCreate {
 		configureReferenceSCIMManagedBulkUserCreate(&c)
 	}
+	if extensions.scimManagedBulkUserReplace {
+		configureReferenceSCIMManagedBulkUserReplace(&c)
+	}
 	if extensions.scimManagedGroupsCreate {
 		configureReferenceSCIMManagedGroupsCreate(&c)
 	}
@@ -2800,7 +2804,8 @@ END $$`); err != nil {
 	}
 	for _, operation := range []string{"identity.scim.bulk", "identity.scim.service-provider-config"} {
 		selected := c.SCIMBulk != nil || operation == "identity.scim.service-provider-config" && c.HTTPManagedSCIMServiceProviderConfig ||
-			operation == "identity.scim.bulk" && (c.HTTPManagedSCIMGroupBulk != nil || c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil || c.HTTPManagedSCIMBulk != nil)
+			operation == "identity.scim.bulk" && (c.HTTPManagedSCIMGroupBulk != nil || c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil ||
+				c.HTTPManagedSCIMBulk != nil || c.HTTPManagedSCIMBulkWithUserReplace != nil)
 		if selected {
 			wantOperations++
 		}
@@ -3380,7 +3385,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedTokenRevoke {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
-			} else if extensions.scimManagedGroupBulk || extensions.scimManagedBulkUserDelete || extensions.scimManagedBulkUserCreate {
+			} else if extensions.scimManagedGroupBulk || extensions.scimManagedBulkUserDelete || extensions.scimManagedBulkUserCreate || extensions.scimManagedBulkUserReplace {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupBulkTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedGroupsDelete {
