@@ -109,6 +109,17 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 	jobArgs := func(export, tenant, user, previous, generation string) []any {
 		return []any{export, tenant, user, previous, "ready", generation}
 	}
+	prepareHoldRelease := func(t *testing.T, tx pgx.Tx, name string) {
+		t.Helper()
+		if name != "archive-hold-release-hot" {
+			return
+		}
+		// Only prepare the one native predecessor. The enclosing probe is rolled back.
+		tag, err := tx.Exec(ctx, applyPrivacyArchiveHoldSQL, "tenant-hot", "user-4", true, "1")
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("prepare the placed archive hold for the release query", err)
+		}
+	}
 	for _, query := range []struct {
 		name, sql, relation string
 		args                []any
@@ -145,6 +156,17 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 		{"publication-job-wrong-tenant", updatePrivacyPublicationJobSQL, "privacy_export_jobs", jobArgs(hotExport, "tenant-absent", "user-4", "running", "1"), 0, true},
 		{"worker-failure-job-hot", updatePrivacyPublicationJobSQL, "privacy_export_jobs", []any{hotExport, "tenant-hot", "user-4", "running", "failed", "1"}, 1, true},
 		{"worker-failure-job-wrong-generation", updatePrivacyPublicationJobSQL, "privacy_export_jobs", []any{hotExport, "tenant-hot", "user-4", "running", "failed", "2"}, 0, true},
+		{"archive-hold-place-hot", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-4", true, "1"}, 1, true},
+		{"archive-hold-place-sparse", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-2", "user-16002", true, "1"}, 1, true},
+		{"archive-hold-place-missing", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-absent", true, "1"}, 0, true},
+		{"archive-hold-place-stale", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-4", true, "2"}, 0, true},
+		{"archive-hold-release-hot", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-4", false, "2"}, 1, true},
+		{"archive-hold-subject-lock-hot", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-hot", "user-4", "user-5"}, 2, false},
+		{"archive-hold-subject-lock-sparse", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-2", "user-16002", "user-16003"}, 1, false},
+		{"archive-hold-subject-lock-same", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-hot", "user-4", "user-4"}, 1, false},
+		{"archive-hold-current-export-dense", previousPrivacyArchiveHoldExportSQL, "privacy_export_jobs", []any{"tenant-hot", "user-1", "512"}, 1, false},
+		{"archive-hold-current-export-sparse", previousPrivacyArchiveHoldExportSQL, "privacy_export_jobs", []any{"tenant-2", "user-16002", "1"}, 1, false},
+		{"archive-hold-current-export-absent", previousPrivacyArchiveHoldExportSQL, "privacy_export_jobs", []any{"tenant-hot", "user-1", "514"}, 0, false},
 	} {
 		t.Run(query.name, func(t *testing.T) {
 			t.Logf("synthetic native bindings=%#v", query.args)
@@ -178,6 +200,7 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 						if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='250ms'`); err != nil {
 							t.Fatal("bound publication probe", err)
 						}
+						prepareHoldRelease(t, tx, query.name)
 						started := time.Now()
 						tag, err := tx.Exec(ctx, query.sql, query.args...)
 						elapsed := time.Since(started)
@@ -222,6 +245,7 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 					if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='250ms'`); err != nil {
 						t.Fatal("bound publication executed plan", err)
 					}
+					prepareHoldRelease(t, tx, query.name)
 					rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+query.sql, query.args...)
 					if err != nil {
 						t.Fatal("execute native publication plan", err)
@@ -232,18 +256,41 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 					if query.relation == "privacy_export_jobs" {
 						pointIndex = pointIndex || strings.Contains(plan, "Index Scan using privacy_export_jobs_export_id_key")
 					}
+					if query.sql == previousPrivacyArchiveHoldExportSQL {
+						// The subject can have many exports, but each epoch has one exact job.
+						const epochIndex = "privacy_export_jobs_tenant_id_user_id_privacy_epoch_key"
+						var scopeOnIndex bool
+						for line := range strings.SplitSeq(plan, "\n") {
+							if strings.Contains(line, "Index Cond:") && strings.Contains(line, "tenant_id") && strings.Contains(line, "user_id") && strings.Contains(line, "privacy_epoch") {
+								scopeOnIndex = true
+							}
+						}
+						pointIndex = (strings.Contains(plan, "Index Scan using "+epochIndex) || strings.Contains(plan, "Index Only Scan using "+epochIndex)) && scopeOnIndex
+					}
 					if query.relation == "privacy_export_objects" {
 						pointIndex = pointIndex || strings.Contains(plan, "Index Scan using privacy_export_objects_object_id_key")
+					}
+					if query.sql == lockPrivacyArchiveHoldSubjectsSQL {
+						// Two point lookups may use an exact bitmap and a bounded
+						// sort to preserve the same lock order across plans.
+						var scopeOnIndex bool
+						for line := range strings.SplitSeq(plan, "\n") {
+							if strings.Contains(line, "Index Cond:") && strings.Contains(line, "tenant_id") && strings.Contains(line, "user_id") {
+								scopeOnIndex = true
+							}
+						}
+						pointIndex = (pointIndex || strings.Contains(plan, "Bitmap Index Scan on users_pkey")) &&
+							scopeOnIndex && !strings.Contains(plan, "lossy=")
 					}
 					if err != nil || !pointIndex || !strings.Contains(plan, "Index Cond:") || strings.Contains(plan, "Seq Scan") {
 						t.Fatal("publication query lost its unique point-access path", plan, err)
 					}
-					if query.sql == lockScheduledExportErasureSQL || query.sql == lockPrivacyPublicationObjectSQL {
+					if query.sql == lockScheduledExportErasureSQL || query.sql == lockPrivacyPublicationObjectSQL || query.sql == lockPrivacyArchiveHoldSubjectsSQL {
 						// PostgreSQL 18 prints actual row counts with two decimal places.
 						actualRows := fmt.Sprintf("rows=%d loops=1", query.want)
 						actualRowsDecimal := fmt.Sprintf("rows=%d.00 loops=1", query.want)
 						if len(lines) == 0 || !strings.Contains(lines[0], actualRows) && !strings.Contains(lines[0], actualRowsDecimal) {
-							t.Fatal("object read/lock plan returned unexpected actual rows", query.want, plan)
+							t.Fatal("read/lock plan returned unexpected actual rows", query.want, plan)
 						}
 					}
 					if sample != 0 {

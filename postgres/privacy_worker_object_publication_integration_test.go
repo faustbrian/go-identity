@@ -136,6 +136,9 @@ WHERE tenant_id=$1 AND user_id=$2 AND export_id=$3`, string(key.TenantID), strin
 			}
 		}
 		provePrivacyDownloadReadySelection(t, ctx, pool, store, lease, seal, original.PublishedAt)
+		t.Run("releasing an archive hold cannot revive earlier downloads", func(t *testing.T) {
+			provePrivacyArchiveSubjectHoldTransition(t, ctx, pool, store, lease)
+		})
 	})
 	t.Run("advanced primary privacy epoch denies and schedules the exact object", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET privacy_epoch=privacy_epoch+1

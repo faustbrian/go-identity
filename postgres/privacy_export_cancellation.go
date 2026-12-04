@@ -32,6 +32,12 @@ func applyPrivacyExportCancellation(ctx context.Context, tx pgx.Tx, keys []ident
 	if expectedVersion != max(1, job.record.Generation) {
 		return zero, identity.ConflictError{}
 	}
+	return cancelLockedPrivacyExport(ctx, tx, job, owner)
+}
+
+func cancelLockedPrivacyExport(ctx context.Context, tx pgx.Tx, job privacyWorkerJob, owner privacyPublicationIdentity) (identity.PrivacyExportCancelResult, error) {
+	var zero identity.PrivacyExportCancelResult
+	key := job.record.Job
 	target := job.status
 	switch job.status {
 	case identity.PrivacyExportQueued, identity.PrivacyExportRunning, identity.PrivacyExportReady:

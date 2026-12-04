@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add closed native Work profiles for privacy archive hold placement and
+  release. Placement denies earlier downloads and retains current export
+  custody in the same transaction as the protected audit and receipt.
+  Release never restores the earlier export or grants storage permission.
+
 - Let the audit retention-policy update use the same registered contributor
   for its native mutation and its mandatory protected audit. The existing
   domain and lifecycle participants remain required.

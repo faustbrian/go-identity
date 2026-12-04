@@ -122,6 +122,8 @@ type workState struct {
 	privacyDownloadArtifact          readyPrivacyDownloadArtifact
 	privacyDownloadCommitChecked     bool
 	privacyExportCancellationApplied bool
+	privacyArchiveHoldSubjectsLocked bool
+	privacyArchiveHoldApplied        bool
 	issuedSessionPositionSubject     identity.UserID
 }
 

@@ -35,6 +35,9 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if privacyArchiveHoldClaimed(binding.OperationID, binding.SchemaID) && (proofBase || !validPrivacyArchiveHoldPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if p.Feature != nil && sessionAccountSetRegistration(p.Feature.Operation) != (FeatureRegistration{}) && (proofBase || !validSessionAccountSetPlan(binding, p)) {
 		return nil, invalidPlan()
 	}
@@ -331,7 +334,8 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	fail := func() (claimRequest, CommandPlan, *admittedKernelPlan, error) {
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}
-	if binding != spec.Binding || p.Feature == nil || p.Feature.Operation != spec.Operation {
+	if binding != spec.Binding || p.Feature == nil || p.Feature.Operation != spec.Operation ||
+		privacyArchiveHoldClaimed(binding.OperationID, binding.SchemaID) && !validPrivacyArchiveHoldPlan(binding, p) {
 		return fail()
 	}
 	if breakGlassIssueSelected(p.Feature) {

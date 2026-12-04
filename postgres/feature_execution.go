@@ -65,6 +65,12 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if privacyArchiveHoldSelected(plan.Feature) {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || plan.Lifecycle == nil || !validPrivacyArchiveHoldCommand(command, *plan.Feature, *plan.Lifecycle) {
+			return invalidPlan()
+		}
+	}
 	if plan.Feature != nil && plan.Feature.Operation == oauthSessionTokenOperation() {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
@@ -1074,6 +1080,9 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		// This profile can only reach a terminal result through the typed
 		// failure callback. A successful native receipt is never admissible.
 		return result, w.fail(ctx, invalidPlan())
+	}
+	if privacyArchiveHoldSelected(p.feature) && !w.state.privacyArchiveHoldApplied {
+		return result, w.fail(ctx, invalidWork())
 	}
 	var before, after uint64
 	if privacyDownloadAuditOnlySelected(p.feature) {
