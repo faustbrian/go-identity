@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an independently selected, current-cookie HTTPS read of linked account
+  IDs, providers and versions. The native policy determines which accounts
+  are visible. No provider credentials or session mutations are exposed.
+
 - Adopt authentication v3 proof and assurance values while retaining v2 bearer
   credentials. OAuth callbacks, selected routes, wire responses, original proof
   age, replay and credential-delivery policy remain unchanged.

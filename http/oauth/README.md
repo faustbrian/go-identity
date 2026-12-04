@@ -143,6 +143,19 @@ or an oversized serialized message retains the machine-only response without
 session preference or signin handler participates. Nil localization preserves
 the original exact machine-only response and wire contract.
 
+## Linked account list
+
+Select `NewAccountListFeature` separately from OAuth signin, linking and
+provider discovery. It contributes `GET /v1/account/list` and its OpenAPI
+operation. Pass the original cookie policy, primary session reader, native
+identity `AccountService`, and shared `rate.safe` limiter. No provider client
+is needed to list existing links.
+
+The authorized response is `{"accounts":[{"accountID":"account-1","provider":"oidc","version":1}]}`.
+Accounts hidden by native policy are omitted. An empty list is `{"accounts":[]}`.
+This read never returns provider subjects, issuers or credentials, issues a
+cookie, or refreshes a session.
+
 ## Supported profile
 
 - One explicitly configured HTTPS OIDC code/query/S256 provider per selected
