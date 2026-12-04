@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage account denial, target epoch advances and the exact pending
+  anonymization cascade in one PostgreSQL statement. The public writer
+  remains disabled pending the complete proof and authority transaction.
 - Add opt-in pending anonymization cascade storage and a deterministic digest
   for the exact configured consumer snapshot. No writer or cleanup is enabled.
 - Bind administrative password proof issuance to the exact anonymization

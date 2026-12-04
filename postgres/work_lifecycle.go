@@ -77,7 +77,7 @@ type lifecycleCascadeBinding struct {
 
 func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan) error {
 	if plan == nil {
-		if binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
+		if binding.OperationID == identity.GlobalAuthorityAdvanceOperation || binding.OperationID == identity.UserAnonymizeOperation {
 			return invalidLifecycle()
 		}
 		return nil
@@ -185,6 +185,15 @@ func (w Work) bindLifecycleCascade(ctx context.Context, id identity.CascadeID, g
 
 func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
 	lifecycle := w.state.lifecycle
+	if w.state.binding.OperationID == identity.UserAnonymizeOperation {
+		p, bound := w.state.userAnonymize, lifecycle.cascade
+		if p == nil || bound == nil || bound.plan != lifecycle.plan || p.CascadeID != bound.id || p.Generation != 1 ||
+			bound.generation != 1 || p.Status != identity.RevocationPending || lifecycle.plan.EventType != userAnonymizeRequestedEvent ||
+			p.PreviousUserVersion != lifecycle.plan.BeforeVersion || p.UserVersion != lifecycle.plan.AfterVersion {
+			return "", 0, invalidLifecycle()
+		}
+		return bound.id, bound.generation, nil
+	}
 	if w.state.binding.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		p, bound := w.state.globalAuthorityAdvance, lifecycle.cascade
 		if p == nil || bound == nil || bound.plan != lifecycle.plan || p.CascadeID != bound.id || p.Generation != 1 || bound.generation != 1 ||
@@ -338,6 +347,8 @@ func kernelLifecycleEvent(operation string) string {
 		return "identity.suspended.v1"
 	case "identity.user.restore":
 		return "identity.restored.v1"
+	case identity.UserAnonymizeOperation:
+		return userAnonymizeRequestedEvent
 	case "identity.user.delete":
 		return "identity.deletion_requested.v1"
 	case "identity.account.link":

@@ -347,6 +347,12 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 		// kernel command. A caller-supplied plan is not a platform grant.
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}
+	if binding.OperationID == identity.UserAnonymizeOperation || isUserAnonymize(command) {
+		// Only the selected administrative owner may reserve after authenticating
+		// the original password/session custody. The lifecycle declaration alone
+		// cannot create a destructive command's journal state.
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
 	// These native browser paths must pass gated preparation before obtaining
 	// Work. A caller-supplied plan cannot substitute for original admission.
 	if plan.SignupCaptchaRequired || resetRequestCaptchaSelected(plan) || plan.CaptchaEvidence != nil && plan.Feature != nil && captchaSignupOperation(plan.Feature.Operation) {
