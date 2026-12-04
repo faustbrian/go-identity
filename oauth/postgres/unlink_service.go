@@ -114,7 +114,12 @@ func (s *UnlinkService) coordinator(phase *rpUnlinkPhase) (*kernel.AccountUnlink
 		return nil, nil, err
 	}
 	c := link.config()
-	coordinator, err := kernel.NewCoordinator(link.pool, registry, c.Coordinator)
+	var coordinator *kernel.Coordinator
+	if phase.keyed != nil {
+		coordinator, err = kernel.NewCoordinatorWithRequestKeys(link.pool, registry, c.Coordinator, link.requestKey)
+	} else {
+		coordinator, err = kernel.NewCoordinator(link.pool, registry, c.Coordinator)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -131,6 +136,10 @@ func (s *UnlinkService) coordinator(phase *rpUnlinkPhase) (*kernel.AccountUnlink
 // generation must still be known-empty. The source password proof is consumed
 // only in that same commit. It neither remotely revokes nor returns tokens.
 func (s *UnlinkService) Unlink(ctx context.Context, r UnlinkRequest) (out identity.AccountUnlinkResult, err error) {
+	return s.unlink(ctx, r, nil)
+}
+
+func (s *UnlinkService) unlink(ctx context.Context, r UnlinkRequest, retainedKeys []uint32) (out identity.AccountUnlinkResult, err error) {
 	if s == nil || s.link == nil || ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_unlink_request"}
 	}
@@ -152,6 +161,9 @@ func (s *UnlinkService) Unlink(ctx context.Context, r UnlinkRequest) (out identi
 	versions, found, err := link.counters.OriginalAccountUnlinkCounterKeys(ctx, link.pool, b, at, c.Session.Repository.MaximumDuration)
 	if err != nil {
 		return out, err
+	}
+	if !found && len(retainedKeys) != 0 {
+		versions, found = retainedKeys, true
 	}
 	input := identity.AccountUnlinkPreparationCommand{Binding: b, Change: r.Change, SessionID: r.Primary.SessionID,
 		SessionVersion: r.Primary.SessionVersion, Primary: r.Primary, FactorAuthorityVersion: r.FactorAuthorityVersion}

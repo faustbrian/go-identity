@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add keyed browser account unlink to the existing native local mutation.
+  Retain original admission and versions; a freshly authenticated same user
+  can recover an existing outcome but cannot execute another session's work.
+
 - Read owned provider identity and its exact stored token version through the
   current browser session and native account policy. The read does not load
   provider ciphertext or require refresh history.

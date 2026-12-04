@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to local social-account unlink over HTTPS with the current cookie,
+  session synchronizer, exact request key, and stored password proof locator.
+  The selected profile does not call the remote provider.
+
 - Opt in to an HTTPS read of an owned provider account's mapped subject
   and current stored token version. The route returns no credentials and
   does not call the provider.

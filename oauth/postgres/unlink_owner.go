@@ -22,6 +22,7 @@ type rpUnlinkPhase struct {
 	admissionErr error
 	declaration  kernel.CommandPlan
 	admittedAt   time.Time
+	keyed        *keyedUnlinkPhase
 }
 
 var _ kernel.AccountUnlinkPreparationContributor = (*rpUnlinkPhase)(nil)

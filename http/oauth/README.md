@@ -156,6 +156,22 @@ Accounts hidden by native policy are omitted. An empty list is `{"accounts":[]}`
 This read never returns provider subjects, issuers or credentials, issues a
 cookie, or refreshes a session.
 
+## Local linked-account unlink
+
+Select `NewAccountUnlinkFeature` with the ordinary HTTPS cookie session, its
+native synchronizer keys, the matching password-proof reader, and the keyed
+secret limiter. It contributes `POST /v1/account/unlink` under the `identity`
+feature owner. Send `Origin`, `X-CSRF-Token` and one `Idempotency-Key` with
+`accountID`, `expectedVersion`, `proofID` from password verification for
+`identity.account.unlink`, and `revokeProvider: false`. This profile rejects
+requests for remote revocation.
+
+A successful response reports `localOutcome: "unlinked"`,
+`providerOutcome: "not_requested"` and the committed version. It issues no
+cookie or provider credentials. Unlink invalidates the initiating session;
+sign in again as the same user and repeat the original body and key to read
+the retained result without executing a new unlink.
+
 ## Owned provider account info
 
 Select `FeatureConfig.ProviderInfo` with the native provider-info reader,
