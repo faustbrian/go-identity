@@ -247,6 +247,13 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		return nil, err
 	}
 	contributions = append(contributions, confidentialOIDC...)
+	privateSessionAccess, err := server.oauthSessionAccessFeature(c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
+	if privateSessionAccess != nil {
+		contributions = append(contributions, *privateSessionAccess)
+	}
 	if n := server.state.features.oauthConfidentialOIDC; n != nil && n.logout != nil {
 		c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), identityhttp.CORSRoutePolicy{
 			Method:      http.MethodPost,

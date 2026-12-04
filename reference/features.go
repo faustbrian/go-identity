@@ -112,6 +112,7 @@ type featureState struct {
 	oauthUserAPIKey              *oauthUserAPIKeyExchangeState
 	oauthDevice                  *oauthDeviceState
 	oauthConfidentialOIDC        *oauthConfidentialOIDCState
+	oauthSessionAccess           *oauthSessionAccessState
 	apiKey                       *apiKeyState
 	httpAPIKey                   *apiKeyHTTPState
 	organization                 *organizationState
@@ -1283,6 +1284,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	oauthSessionAccess, err := s.composeOAuthSessionAccess(c, d, sessionOwner, profiles.oauthSessionAccess)
+	if err != nil {
+		return err
+	}
 	s.features = &featureState{migrations: migrationConfig, otp: otpOwner, signin: signinOwner, reset: resetOwner, passwordSignin: passwordSigninOwner, passwordPreauth: passwordPreauthOwner, preauth: preauthOwner, delivery: deliveryOwner, sender: d.DeliverySender, timeout: o.Timeout, provider: o.ProviderVersion, deliverySlots: make(chan struct{}, int(capacity)), authorize: o.RequestKeys.Policy.Authorization, httpPreAuth: httpPreAuth, httpEmailSignin: httpEmailSignin, httpPasswordReset: httpPasswordReset, httpPasswordSignin: httpPasswordSignin}
 	s.features.passwordSignup = passwordSignupOwner
 	s.features.username = usernameOwner
@@ -1315,6 +1320,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice
 	s.features.oauthConfidentialOIDC = oauthConfidentialOIDC
+	s.features.oauthSessionAccess = oauthSessionAccess
 	s.features.oauthUserAPIKey = oauthUserAPIKey
 	s.features.oauthUserAPIKeyHistorySchema = oauthUserAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
@@ -1565,6 +1571,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.oauthConfidentialOIDC != nil {
 		if err := (StoreSet{state: s}).requireOAuthConfidentialOIDCMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.oauthSessionAccess != nil {
+		if err := (StoreSet{state: s}).requireOAuthSessionAccessMigrations(w); err != nil {
 			return err
 		}
 	}

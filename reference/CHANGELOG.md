@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in private browser-session proof and JWT issuance with native
+  consent, signing and current resource verification. Keep the two HTTPS
+  routes separate from standard OAuth grants and discovery.
+
 - Compose the opt-in managed confidential pairwise OIDC issuer with native
   subject-key custody and bearer-only UserInfo. The optional pairwise history
   does not rewrite the installed default issuer or browser logout history.

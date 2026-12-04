@@ -388,6 +388,7 @@ type signupGraphExtensions struct {
 	oauthDeviceBaseInstalled    bool
 	oauthConfidentialOIDC       bool
 	oauthConfidentialOIDCLogout bool
+	oauthSessionAccess          bool
 	enterpriseOIDC              bool
 	enterpriseOIDCRoles         bool
 	enterpriseOIDCJIT           bool
@@ -744,6 +745,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		oidcManager = &referenceConfidentialOIDCPolicy{}
 		selectedAuthorization = oidcManager
 	}
+	if extensions.oauthSessionAccess {
+		selectedAuthorization = referenceSessionAccessPolicy{}
+	}
 	var socialPolicy *referenceSocialOIDCPolicy
 	if extensions.socialOIDC || extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
 		socialPolicy = &referenceSocialOIDCPolicy{}
@@ -1066,6 +1070,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcLogout reference.OAuthConfidentialOIDCLogoutConfiguration
 	var oidcPairwise oidc.SubjectPolicyConfig
+	var privateSessionAccess reference.OAuthSessionAccessConfiguration
+	if extensions.oauthSessionAccess {
+		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
+	}
 	if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
 		if extensions.oauthConfidentialOIDCLogout {
@@ -2033,6 +2041,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
+	} else if extensions.oauthSessionAccess {
+		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
 	} else if extensions.resetCaptcha != nil {
 		captcha := extensions.resetCaptcha.configure(t)
 		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
@@ -2127,7 +2137,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.SocialOAuth != nil || c.OneTap != nil {
 		modules = append(modules, "identity/oauth/postgres")
 	}
-	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil {
+	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || extensions.oauthSessionAccess {
 		modules = append(modules, "oauth-server/postgres")
 	}
 	if c.Organization != nil || extensions.enforcementActivation {
@@ -2312,6 +2322,14 @@ END $$`); err != nil {
 			}
 		}
 		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs, composeNativeIssuer)
+	}
+	if extensions.oauthSessionAccess {
+		nativeOnly := privateSessionAccess
+		nativeOnly.EnableHTTP = false
+		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs,
+			func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthSessionAccess(c, d, nativeOnly)
+			})
 	}
 	seen := map[string]bool{}
 	for _, op := range server.OpenAPI().Operations() {
@@ -2843,6 +2861,8 @@ END $$`); err != nil {
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout},
 		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout},
+		{"identity.oauth-server.session-token-prepare", extensions.oauthSessionAccess},
+		{"identity.oauth-server.session-token", extensions.oauthSessionAccess},
 	} {
 		if selected.enabled {
 			wantOperations++
@@ -4149,6 +4169,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+		}
+	}
+	if extensions.oauthSessionAccess {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if !readSession(cookies) {
+				t.Fatal("private access requires a genuine current password session")
+			}
+			proveReferenceOAuthSessionAccessHTTPS(t, ctx, features, client, origin, cookies, csrf, user)
 		}
 	}
 	if extensions.adminSessionListHTTP {

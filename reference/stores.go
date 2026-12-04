@@ -493,9 +493,10 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
-	resetCaptcha *PasswordResetCaptchaConfiguration
-	oidcLogout   *OAuthConfidentialOIDCLogoutConfiguration
-	oidcPairwise *oidc.SubjectPolicyConfig
+	resetCaptcha       *PasswordResetCaptchaConfiguration
+	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
+	oidcPairwise       *oidc.SubjectPolicyConfig
+	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,
@@ -804,6 +805,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil {
 		investigation = state.features.auditInvestigation
+		state.features.oauthSessionAccess.close()
 		state.features.sessionTransfer.close()
 		state.features.providerDiscovery.close()
 		state.features.httpAPIKey.close()

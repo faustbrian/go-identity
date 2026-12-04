@@ -1721,6 +1721,31 @@ subject in the ID token and bearer-only UserInfo. HTTP still requires
 `HTTPOAuthConfidentialOIDC`; pairwise selection does not enable logout.
 See the [pairwise HTTPS journey](oauth_confidential_oidc_pairwise_integration_test.go).
 
+## Optional private browser-session access
+
+Select `ComposeStoresWithOAuthSessionAccess` with one configured public
+client, issuer and resource, the primary password-session graph, and the
+native signing and capability keys. The profile uses the same durable
+admission and consent owners. Apply the Reference migration plan, initialize
+the features, and install, publish and activate the signing key through
+`FeatureSet.OAuthSessionAccess`. The trusted host drives the native
+authorization and explicit consent interaction through that handle.
+
+With `EnableHTTP`, the original browser session can post `{}` to
+`/v1/oauth-server/session-token-prepare` with its exact issuer Origin,
+`X-CSRF-Token` and an `Idempotency-Key`. Submit the returned `proof`,
+`proof_command_id` and `grant_id` to `/v1/oauth-server/session-token` before
+expiry using the same session and a separate idempotency key. A committed
+retry returns completion only. An unknown outcome never returns a credential.
+
+At the protected resource, call `OAuthSessionAccess.Verify` for the scope
+your handler requires, then apply your own resource authorization. The
+default verifier reads current primary authority; an explicitly selected
+cache retains the native evidence deadline. The session JWT is not an ID
+token or a standard OAuth grant. This profile does not mount `/oauth2/token`,
+publish discovery, or require device authorization.
+See the [PostgreSQL and HTTPS journey](oauth_session_access_journey_integration_test.go).
+
 ## Optional OAuth device authorization
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native
