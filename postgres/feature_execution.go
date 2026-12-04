@@ -701,8 +701,13 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 		if a.EventType == scimBulkAdmitAudit || a.EventType == scimBulkApplyChildAudit {
-			if p.Feature.Contributor != scimUserCreationDescriptor() || a.RetentionClass != "protected" || len(p.Audits) != 1 {
+			if !scimBulkChildContributorMatches(*p.Feature) || a.RetentionClass != "protected" || len(p.Audits) != 1 {
 				return nil, invalidPlan()
+			}
+			if a.EventType == scimBulkApplyChildAudit && p.Feature.Operation == scimManagedBulkDeleteOperation() && p.SCIMBulkDenial == 0 {
+				if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
+					return nil, invalidPlan()
+				}
 			}
 			if a.EventType == scimBulkAdmitAudit && (p.Lifecycle.EventType != "identity.scim.bulk_admitted.v1" || p.Lifecycle.BeforeVersion != 0 || p.Lifecycle.AfterVersion != 1) {
 				return nil, invalidPlan()

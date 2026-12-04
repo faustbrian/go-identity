@@ -39,8 +39,26 @@ func scimBulkGroupMutation(op identity.FeatureOperation) bool {
 	return featureFailureSubject(op) == "scim_group" && op.OperationID != "identity.scim.group-create"
 }
 
+// Organization PostgreSQL binds withdrawal to the managed SCIM Delete tuple.
+// A Bulk child must preserve that registration instead of using the ordinary
+// SCIM descriptor, which does not own directory-source withdrawal.
+func scimManagedBulkDeleteOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{
+		Owner: "scim", OperationID: "identity.scim.user-delete", SchemaID: "identity.scim.user-delete.managed-v1",
+		SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser,
+		VersionPolicy: identity.FeatureVersionSequential,
+	}
+}
+
+func scimBulkChildContributorMatches(feature FeatureRegistration) bool {
+	if feature.Operation == scimManagedBulkDeleteOperation() {
+		return feature.Contributor == (ContributorDescriptor{Owner: "scim/postgres", ContractID: "identity.scim.managed", Version: 1})
+	}
+	return feature.Contributor == scimUserCreationDescriptor()
+}
+
 func scimBulkUserMutation(op identity.FeatureOperation) bool {
-	return scimUserUpdateSelected(op) || op == scimUserUpdateOperation("identity.scim.user-delete")
+	return scimUserUpdateSelected(op) || op == scimUserUpdateOperation("identity.scim.user-delete") || op == scimManagedBulkDeleteOperation()
 }
 
 func validSCIMBulkDenialPlan(b identity.CommandBinding, p CommandPlan) bool {
@@ -49,7 +67,7 @@ func validSCIMBulkDenialPlan(b identity.CommandBinding, p CommandPlan) bool {
 		return false
 	}
 	return scimBulkDenialCode(p.SCIMBulkDenial) && p.Feature != nil && featureFailureCodeAllowed(p.Feature.Operation, p.SCIMBulkDenial) &&
-		p.Feature.Contributor == scimUserCreationDescriptor() && p.SubjectType == featureFailureSubject(p.Feature.Operation) &&
+		scimBulkChildContributorMatches(*p.Feature) && p.SubjectType == featureFailureSubject(p.Feature.Operation) &&
 		b.ActorKind == authorization.SubjectServiceAccount && err == nil && parent != b.CommandID &&
 		p.Lifecycle == nil && len(p.Audits) == 1 && p.Audits[0].EventType == scimBulkApplyChildAudit && p.Audits[0].RetentionClass == "protected" &&
 		p.Capability == nil && p.CapabilityIssuance == nil && p.Delivery == nil && p.OTP == nil && p.RiskEvidence == nil &&
@@ -95,7 +113,7 @@ func (w Work) MarkSCIMBulkChildStarted(ctx context.Context, owner SCIMBulkChildU
 
 func scimBulkUnavailablePlan(plan *admittedKernelPlan) bool {
 	if plan == nil || plan.feature == nil || plan.lifecycle == nil || plan.scimBulkDenial != 0 ||
-		plan.feature.Contributor != scimUserCreationDescriptor() || len(plan.audits) != 1 ||
+		!scimBulkChildContributorMatches(*plan.feature) || len(plan.audits) != 1 ||
 		plan.audits[0].EventType != scimBulkApplyChildAudit || plan.audits[0].RetentionClass != "protected" {
 		return false
 	}

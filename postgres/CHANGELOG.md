@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the exact managed SCIM User DELETE registration when a Bulk child
+  records its original command audit, User lifecycle and retry result. This
+  does not enable managed User Bulk or add a new transaction owner.
+
 - Preserve the provider revocation choice for the explicitly selected native
   unlink owner. The kernel receipt remains pending until provider processing;
   local unlink never performs provider I/O.

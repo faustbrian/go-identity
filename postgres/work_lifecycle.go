@@ -288,7 +288,7 @@ func lifecycleAuditSubjectMatches(w Work, event *StagedLifecycle, record audit.R
 	}
 	feature := w.state.feature
 	binding := w.state.binding
-	if feature == nil || feature.Contributor != scimUserCreationDescriptor() ||
+	if feature == nil || !scimBulkChildContributorMatches(*feature) ||
 		event.CommandID != binding.CommandID || event.SubjectType != w.state.subjectType || event.SubjectID != binding.RecordID {
 		return false
 	}

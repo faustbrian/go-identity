@@ -90,7 +90,7 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 	if op == SCIMBulkInvalidChildOperation() {
 		return "scim_bulk_child"
 	}
-	if op == scimUserCreationOperation() || scimUserUpdateSelected(op) || op == scimUserUpdateOperation("identity.scim.user-delete") {
+	if op == scimUserCreationOperation() || scimBulkUserMutation(op) {
 		return "scim_user"
 	}
 	switch op.OperationID {
@@ -112,6 +112,16 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 	}
 	if op.OperationID == scimBulkInvalidChildID {
 		return op == SCIMBulkInvalidChildOperation() && scimBulkInvalidChildDenialCode(code)
+	}
+	if op == scimManagedBulkDeleteOperation() {
+		switch code {
+		case FeatureFailureConflict, FeatureFailurePrecondition, FeatureFailureSCIMBulkDependency,
+			FeatureFailureUserMissing, FeatureFailureUserVersionRequired, FeatureFailureUserVersionMismatch,
+			FeatureFailureSCIMBulkInvalidValue, FeatureFailureSCIMBulkUntypedBadRequest:
+			return true
+		default:
+			return false
+		}
 	}
 	if code == FeatureFailureBulkChildInvalid {
 		return false
@@ -149,7 +159,17 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 }
 
 func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) bool {
-	return code == 0 || class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && r.Binding.ActorKind == authorization.SubjectServiceAccount && r.Feature != nil && r.Feature.Operation == *q.feature
+	if code == 0 {
+		return true
+	}
+	if class != "conflict" || r.Outcome != identity.CommitOutcomeNotCommitted || q.feature == nil || !featureFailureCodeAllowed(*q.feature, code) || r.Binding.ActorKind != authorization.SubjectServiceAccount || r.Feature == nil || r.Feature.Operation != *q.feature {
+		return false
+	}
+	if *q.feature == scimManagedBulkDeleteOperation() {
+		_, _, err := featureAuditRecordScope(r.Binding, *q.feature, "scim_user", scimBulkApplyChildAudit)
+		return err == nil
+	}
+	return true
 }
 
 // DenyFeature captures a finite denial only during this exact registered SCIM
@@ -192,7 +212,7 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	if s.rows != nil || !invocationMatches {
 		return reject(invalidWork())
 	}
-	resourceMatches := s.feature != nil && s.feature.Contributor == scimUserCreationDescriptor() && featureFailureCodeAllowed(s.feature.Operation, code) && s.subjectType == featureFailureSubject(s.feature.Operation)
+	resourceMatches := s.feature != nil && scimBulkChildContributorMatches(*s.feature) && featureFailureCodeAllowed(s.feature.Operation, code) && s.subjectType == featureFailureSubject(s.feature.Operation)
 	if !resourceMatches || s.binding.ActorKind != authorization.SubjectServiceAccount {
 		return reject(invalidWork())
 	}
@@ -202,6 +222,9 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	spec, ok := command.Feature()
 	r := s.execution.reservation
 	if !ok || spec.Binding != s.binding || spec.Operation != s.feature.Operation || r.plan == nil || r.plan.binding != s.binding || r.plan.feature == nil || *r.plan.feature != *s.feature || r.plan.fingerprint == ([32]byte{}) || r.journal.generation != s.generation {
+		return reject(invalidWork())
+	}
+	if s.feature.Operation == scimManagedBulkDeleteOperation() && r.plan.scimBulkDenial == 0 && !scimBulkUnavailablePlan(r.plan) {
 		return reject(invalidWork())
 	}
 	if (scimBulkDenialCode(code) || r.plan.scimBulkDenial != 0) && r.plan.scimBulkDenial != code {

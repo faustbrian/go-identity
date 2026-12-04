@@ -127,7 +127,7 @@ func scimDeletionBulkOriginal(observed commandObservation, tenant identity.Tenan
 		return identity.CommandBinding{}, nil, CommandPlan{}, false
 	}
 	plan, preparationOnly, err := observedCommandPlan(original, operation, observed)
-	if err != nil || preparationOnly || plan.Feature == nil || plan.Feature.Operation != *operation || plan.Feature.Contributor != scimUserCreationDescriptor() ||
+	if err != nil || preparationOnly || plan.Feature == nil || plan.Feature.Operation != *operation || !scimBulkChildContributorMatches(*plan.Feature) ||
 		plan.SubjectType != subject || plan.SCIMBulkDenial != 0 || plan.Lifecycle == nil || len(plan.Audits) != 1 ||
 		!plan.Audits[0].Required || plan.Audits[0].EventType != scimBulkApplyChildAudit || plan.Audits[0].RetentionClass != "protected" {
 		return identity.CommandBinding{}, nil, CommandPlan{}, false
