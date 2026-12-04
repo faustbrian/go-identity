@@ -121,6 +121,11 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 		}
 		ops = append(ops, op)
 	}
+	holds, err := s.privacyArchiveHoldOperations(network)
+	if err != nil {
+		return nil, err
+	}
+	ops = append(ops, holds...)
 	if len(ops) == 0 {
 		return nil, nil
 	}

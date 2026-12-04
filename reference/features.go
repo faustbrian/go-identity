@@ -123,6 +123,7 @@ type featureState struct {
 	auditExportHTTP              *auditExportHTTPState
 	auditInvestigation           *auditInvestigation
 	privacyArchiveHold           *privacyArchiveHoldOwners
+	archiveHoldHTTP              *privacyArchiveHoldHTTPState
 	archiveHoldHistory           bool
 	archiveErasureHistory        bool
 	adminSessionList             *adminSessionListState
@@ -236,6 +237,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	}
 	if err := validatePrivacyArchiveHoldAdministrationSelection(c); err != nil {
 		return err
+	}
+	if c.HTTPPrivacyArchiveHold != nil && (c.PrivacyArchiveHoldAdministration == nil || c.HTTPRate == nil) {
+		return identity.InvalidInputError{Field: "reference_http_privacy_archive_hold"}
 	}
 	if err := validateAdminSessionListSelection(c); err != nil {
 		return err
@@ -890,6 +894,18 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 			httpAuditExport.close()
 		}
 	}()
+	if httpAuditExport != nil {
+		adminCandidates = append(adminCandidates, httpAuditExport.admin)
+	}
+	archiveHoldHTTP, err := composePrivacyArchiveHoldHTTP(c, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			archiveHoldHTTP.close()
+		}
+	}()
 	managedUsers, err := s.composeManagedSCIMUsers(c, d, sessionOwner, organizationOwner, managedSCIMCreate, scimBulk)
 	if err != nil {
 		return err
@@ -1298,6 +1314,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.auditSearchHTTP = httpAuditSearch
 	s.features.auditExportHTTP = httpAuditExport
 	s.features.privacyArchiveHold = privacyArchiveHold
+	s.features.archiveHoldHTTP = archiveHoldHTTP
 	s.features.archiveErasureHistory = c.RetainPrivacyArchiveErasureHistory || privacyArchiveHold != nil && privacyArchiveHold.erasure != nil
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory
 	s.features.globalAuthorityAdvance = globalAuthorityAdvance

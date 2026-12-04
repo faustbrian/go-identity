@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to HTTPS place/release of legal holds on private archives with the
+  existing password/TOTP administrator, shared quota and native keyed receipt.
+  Neither route enables physical erasure.
+
 - Compose exact-session active organization for ordinary password-bearer
   sessions. Opt in separately to HTTPS set and get. Selected sessions keep
   native reads and signout, and installed selection history can be retained

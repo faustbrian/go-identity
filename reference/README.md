@@ -220,6 +220,16 @@ committed primary receipt and its exact still-current version before reopening
 the storage fence. Release never makes an earlier export downloadable. This
 feature does not register HTTP routes or perform physical erasure.
 
+Set `StoreConfiguration.HTTPPrivacyArchiveHold` to opt in to `Place`,
+`Release`, or both. The corresponding HTTPS routes are
+`POST /v1/privacy-export/hold-place` and `POST /v1/privacy-export/hold-release`.
+Send `userID`, `expectedVersion`, and `reason` as JSON with the original
+administrator session cookie, its `X-CSRF-Token`, a configured `Origin`, and
+the original `Idempotency-Key`. The response contains only `commandID`,
+`holdVersion`, and `auditID`. Configure the shared PostgreSQL HTTP rate owner
+and an audited administrator quota, or borrow the existing administrator
+limiter. A receipt describes the original command, not the current hold state.
+
 ## Erase an archive denied by a released hold
 
 On Linux or Darwin, explicitly set `EnableErasure` on the same

@@ -82,6 +82,9 @@ type StoreConfiguration struct {
 	// PrivacyArchiveHoldAdministration selects the direct native privacy
 	// administrator over a private local archive. It mounts no HTTP routes.
 	PrivacyArchiveHoldAdministration *PrivacyArchiveHoldAdministrationConfiguration
+	// HTTPPrivacyArchiveHold separately selects place and release routes over
+	// the native archive hold owner and shared administrative quota.
+	HTTPPrivacyArchiveHold *HTTPPrivacyArchiveHoldConfiguration
 	// RetainPrivacyArchiveHoldHistory preserves installed archive migrations
 	// when the direct administrator is disabled.
 	RetainPrivacyArchiveHoldHistory bool
@@ -759,6 +762,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
+		state.features.archiveHoldHTTP.close()
 		state.features.auditExportHTTP.close()
 		state.features.auditSearchHTTP.close()
 		state.features.auditListHTTP.close()

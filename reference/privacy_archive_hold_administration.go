@@ -140,16 +140,16 @@ func (f FeatureSet) PrivacyArchiveHoldAdministration() (*PrivacyArchiveHoldAdmin
 
 // Place durably fences this subject's archive before primary hold placement.
 func (s *PrivacyArchiveHoldAdministrationService) Place(ctx context.Context, req AdminPrivacyArchiveHoldRequest) (identity.CommandResult, error) {
-	return s.change(ctx, req, true)
+	return s.change(ctx, req, true, nil)
 }
 
 // Release checks the exact committed primary release before advancing the
 // storage fence. Earlier published downloads stay denied.
 func (s *PrivacyArchiveHoldAdministrationService) Release(ctx context.Context, req AdminPrivacyArchiveHoldRequest) (identity.CommandResult, error) {
-	return s.change(ctx, req, false)
+	return s.change(ctx, req, false, nil)
 }
 
-func (s *PrivacyArchiveHoldAdministrationService) change(ctx context.Context, req AdminPrivacyArchiveHoldRequest, held bool) (identity.CommandResult, error) {
+func (s *PrivacyArchiveHoldAdministrationService) change(ctx context.Context, req AdminPrivacyArchiveHoldRequest, held bool, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
 	if s == nil || s.state == nil {
 		return identity.CommandResult{}, identity.UnavailableError{}
 	}
@@ -170,8 +170,12 @@ func (s *PrivacyArchiveHoldAdministrationService) change(ctx context.Context, re
 	if err != nil {
 		return identity.CommandResult{}, identity.ForbiddenError{}
 	}
-	return owner.admin.Change(work, sessionpg.PrivacyArchiveHoldRequest{
+	native := sessionpg.PrivacyArchiveHoldRequest{
 		Source: session.GetRequest{TenantID: req.TenantID, Credential: credential}, CSRF: req.CSRF, Key: req.Key,
 		Subject: req.UserID, ExpectedVersion: req.ExpectedVersion, Reason: req.Reason,
-	}, held)
+	}
+	if admit != nil {
+		return owner.admin.ChangeWithAdmission(work, native, held, admit)
+	}
+	return owner.admin.Change(work, native, held)
 }

@@ -3,6 +3,7 @@
 package reference_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,10 +13,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +27,8 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -36,6 +41,79 @@ func TestReferencePostgresAuthenticatedKeyedPrivacyArchiveHoldPlaceRelease(t *te
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, privacyArchiveHolds: true,
 	}, true)
+}
+
+func TestReferencePostgresAuthenticatedKeyedPrivacyArchiveHoldHTTPS(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("local archive holds require the supported filesystem fence")
+	}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, privacyArchiveHolds: true, privacyArchiveHoldHTTP: true,
+	}, true)
+}
+
+func configureReferencePrivacyArchiveHoldHTTP(c *reference.StoreConfiguration, origin string) {
+	c.HTTPPrivacyArchiveHold = &reference.HTTPPrivacyArchiveHoldConfiguration{
+		Place: true, Release: true, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
+		AdminNamespace: "reference-privacy-archive-hold-admin", AdminKey: [32]byte{0x41},
+		Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error { return ctx.Err() },
+	}
+}
+
+type archiveHoldHTTPReceipt struct {
+	CommandID   identity.CommandID `json:"commandID"`
+	HoldVersion uint64             `json:"holdVersion"`
+	AuditID     string             `json:"auditID"`
+}
+
+func requestReferencePrivacyArchiveHold(t *testing.T, ctx context.Context, transport *http.Client, targetURL, origin, csrf, key string, cookies []*http.Cookie, request reference.AdminPrivacyArchiveHoldRequest) (int, archiveHoldHTTPReceipt) {
+	t.Helper()
+	input := struct {
+		UserID          identity.UserID `json:"userID"`
+		ExpectedVersion uint64          `json:"expectedVersion"`
+		Reason          string          `json:"reason"`
+	}{request.UserID, request.ExpectedVersion, request.Reason}
+	wire, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(wire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Header.Set("Content-Type", "application/json")
+	call.Host = strings.TrimPrefix(origin, "https://")
+	call.Header.Set("Origin", origin)
+	call.Header.Set("X-CSRF-Token", csrf)
+	call.Header.Set("Idempotency-Key", key)
+	for _, cookie := range cookies {
+		call.AddCookie(cookie)
+	}
+	response, err := transport.Do(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
+	closeErr := response.Body.Close()
+	var receipt archiveHoldHTTPReceipt
+	if readErr != nil || closeErr != nil || len(body) > 4096 || len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+		t.Fatal("hold HTTPS response exceeded the metadata-only contract")
+	}
+	if response.StatusCode == http.StatusOK {
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&receipt) != nil || receipt.CommandID == "" || receipt.HoldVersion != request.ExpectedVersion+1 || receipt.AuditID == "" || response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("missing exact credential-free HTTPS hold receipt")
+		}
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		seconds, err := strconv.Atoi(response.Header.Get("Retry-After"))
+		var denial map[string]json.RawMessage
+		if err != nil || seconds < 1 || seconds > 60 || json.Unmarshal(body, &denial) != nil || len(denial) != 1 || string(denial["error"]) != `"rate_limited"` {
+			t.Fatal("hold quota denial did not return only its safe error and bounded retry delay")
+		}
+	}
+	return response.StatusCode, receipt
 }
 
 type referencePrivacyArchiveHoldAdministrationPolicy struct {
@@ -85,7 +163,7 @@ func configureReferencePrivacyArchiveHoldAdministration(t *testing.T, c *referen
 	}
 }
 
-func proveReferencePrivacyArchiveHoldAdministration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, policy *referencePrivacyArchiveHoldAdministrationPolicy, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferencePrivacyArchiveHoldAdministration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, serverConfig reference.ReferenceConfig, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, policy *referencePrivacyArchiveHoldAdministrationPolicy, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
 	owner, err := features.PrivacyArchiveHoldAdministration()
 	if err != nil || owner == nil || config.PrivacyArchiveHoldAdministration == nil {
@@ -213,9 +291,12 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 	if initial.held || initial.version == 0 || initial.epoch == 0 {
 		t.Fatal("genuine target did not begin with an unheld primary fence")
 	}
+	const placeKey = "reference-archive-hold-place"
+	const placePath = "/v1/privacy-export/hold-place"
+	const releasePath = "/v1/privacy-export/hold-release"
 	place := reference.AdminPrivacyArchiveHoldRequest{
 		TenantID: otpTenant, UserID: target.user, Bearer: auth.NewBearerCredential(actorCookies[0].Value),
-		CSRF: actorSynchronizer, Key: key("reference-archive-hold-place"), ExpectedVersion: initial.version, Reason: "security",
+		CSRF: actorSynchronizer, Key: key(placeKey), ExpectedVersion: initial.version, Reason: "security",
 	}
 	baseline := effects()
 	wrongCSRF := place
@@ -240,11 +321,32 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 	if _, err := root.Stat(stateName); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("authentication or authorization denial installed a subject hold fence", err)
 	}
+	selectedHTTP := config.HTTPPrivacyArchiveHold != nil
+	var httpPlaced archiveHoldHTTPReceipt
+	if selectedHTTP {
+		status, _ := requestReferencePrivacyArchiveHold(t, ctx, &transport, base+placePath, origin, otherCSRF, "reference-hold-http-denied", otherCookies, place)
+		if status != http.StatusForbidden || readTarget() != initial || effects() != baseline {
+			t.Fatal("HTTPS ordinary policy denial changed archive hold state", status)
+		}
+		status, httpPlaced = requestReferencePrivacyArchiveHold(t, ctx, &transport, base+placePath, origin, actorCSRF, placeKey, actorCookies, place)
+		if status != http.StatusOK {
+			t.Fatal("authorized HTTPS hold placement failed", status)
+		}
+	} else {
+		for _, path := range []string{placePath, releasePath} {
+			if status, _ := requestReferencePrivacyArchiveHold(t, ctx, &transport, base+path, origin, actorCSRF, placeKey, actorCookies, place); status != http.StatusNotFound {
+				t.Fatal("the native-only profile mounted an archive hold route", status)
+			}
+		}
+	}
 	placed, err := owner.Place(ctx, place)
 	if err != nil {
 		t.Fatal("authenticated hold placement failed", err)
 	}
 	assertReceipt(placed, kernel.PrivacyArchiveHoldPlaceRegistration(), initial.version)
+	if selectedHTTP && httpPlaced != (archiveHoldHTTPReceipt{placed.Binding.CommandID, placed.Feature.AfterVersion, placed.AuditEventID}) {
+		t.Fatal("HTTPS placement did not report the original native receipt")
+	}
 	held := initial
 	held.held, held.version, held.epoch = true, initial.version+1, initial.epoch+1
 	if readTarget() != held || effects() != [4]int{baseline[0] + 1, baseline[1] + 1, baseline[2] + 1, baseline[3] + 1} {
@@ -307,6 +409,15 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 		if err := reopenedFeatures.Initialize(ctx); err != nil {
 			t.Fatal("initialize reopened archive hold graph", err)
 		}
+		if selectedHTTP {
+			reopenedServer, err := reference.NewServer(serverConfig, deps, reopenedFeatures)
+			if err != nil {
+				t.Fatal("compose reopened HTTPS archive hold graph", err)
+			}
+			listener := httptest.NewTLSServer(reopenedServer.Handler())
+			t.Cleanup(listener.Close)
+			transport, base = *listener.Client(), listener.URL
+		}
 		reopened, err := reopenedFeatures.PrivacyArchiveHoldAdministration()
 		if err != nil || reopened == nil {
 			t.Fatal("reopened direct archive hold owner unavailable", err)
@@ -323,8 +434,15 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 	if retried, err := owner.Place(ctx, place); err != nil || !reflect.DeepEqual(retried, placed) || effects() != afterPlace {
 		t.Fatal("reopened owner did not recover exact held receipt", err)
 	}
+	if selectedHTTP {
+		status, receipt := requestReferencePrivacyArchiveHold(t, ctx, &transport, base+placePath, origin, actorCSRF, placeKey, actorCookies, place)
+		if status != http.StatusOK || receipt != httpPlaced || effects() != afterPlace {
+			t.Fatal("reopened HTTPS placement did not recover the original receipt", status)
+		}
+	}
+	const releaseKey = "reference-archive-hold-release"
 	release := place
-	release.Key, release.ExpectedVersion, release.Reason = key("reference-archive-hold-release"), held.version, "reviewed"
+	release.Key, release.ExpectedVersion, release.Reason = key(releaseKey), held.version, "reviewed"
 	wrongCSRF = release
 	wrongCSRF.Key, wrongCSRF.CSRF = key("reference-archive-hold-release-csrf"), otherSynchronizer
 	unauthorized = release
@@ -343,11 +461,22 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 	}
 	assertFence(held.version, true)
 	beforeRelease := effects()
+	var httpReleased archiveHoldHTTPReceipt
+	if selectedHTTP {
+		var status int
+		status, httpReleased = requestReferencePrivacyArchiveHold(t, ctx, &transport, base+releasePath, origin, actorCSRF, releaseKey, actorCookies, release)
+		if status != http.StatusOK {
+			t.Fatal("authorized HTTPS hold release failed", status)
+		}
+	}
 	released, err := owner.Release(ctx, release)
 	if err != nil {
 		t.Fatal("authenticated hold release failed", err)
 	}
 	assertReceipt(released, kernel.PrivacyArchiveHoldReleaseRegistration(), held.version)
+	if selectedHTTP && httpReleased != (archiveHoldHTTPReceipt{released.Binding.CommandID, released.Feature.AfterVersion, released.AuditEventID}) {
+		t.Fatal("HTTPS release did not report the original native receipt")
+	}
 	final := held
 	final.held, final.version = false, held.version+1
 	if readTarget() != final || final.epoch != initial.epoch+1 || effects() != [4]int{beforeRelease[0] + 1, beforeRelease[1] + 1, beforeRelease[2] + 1, beforeRelease[3] + 1} {
@@ -365,6 +494,30 @@ FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target
 	assertProtectedEffects(released, "identity.privacy_export.release_hold", "privacy.archive_hold_released.v1")
 	if retried, err := owner.Release(ctx, release); err != nil || !reflect.DeepEqual(retried, released) || readTarget() != final || effects() != afterRelease {
 		t.Fatal("reopened release retry repeated transition, audit or lifecycle", err)
+	}
+	if selectedHTTP {
+		status, receipt := requestReferencePrivacyArchiveHold(t, ctx, &transport, base+releasePath, origin, actorCSRF, releaseKey, actorCookies, release)
+		if status != http.StatusOK || receipt != httpReleased || effects() != afterRelease {
+			t.Fatal("reopened HTTPS release did not recover the original receipt", status)
+		}
+		// The shared administrator policy allows 30 requests per actor per
+		// minute. Exact retries are admitted individually, even after restart.
+		for i := 0; i <= 30; i++ {
+			status, receipt = requestReferencePrivacyArchiveHold(t, ctx, &transport, base+releasePath, origin, actorCSRF, releaseKey, actorCookies, release)
+			if status == http.StatusTooManyRequests {
+				break
+			}
+			if status != http.StatusOK || receipt != httpReleased {
+				t.Fatal("rate-limited retries lost the original release receipt", status)
+			}
+		}
+		if status != http.StatusTooManyRequests {
+			t.Fatal("release retries did not debit the actual shared administrator budget")
+		}
+		place.ExpectedVersion = final.version
+		if status, _ := requestReferencePrivacyArchiveHold(t, ctx, &transport, base+placePath, origin, actorCSRF, "reference-hold-after-quota", actorCookies, place); status != http.StatusTooManyRequests || readTarget() != final || effects() != afterRelease {
+			t.Fatal("hold placement did not share the quota or wrote a command despite denial", status)
+		}
 	}
 	assertFence(final.version, false)
 }

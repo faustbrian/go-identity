@@ -437,6 +437,7 @@ type signupGraphExtensions struct {
 	organizationTeamBindings    bool
 	userStatusAdministration    bool
 	privacyArchiveHolds         bool
+	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
 	privacyArchiveInitialExpiry bool
 	auditRetentionPolicyAdmin   bool
@@ -1307,6 +1308,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.privacyArchiveHolds {
 		configureReferencePrivacyArchiveHoldAdministration(t, &c)
+		if extensions.privacyArchiveHoldHTTP {
+			configureReferencePrivacyArchiveHoldHTTP(&c, origin)
+		}
 		if extensions.privacyArchiveErasure {
 			c.PrivacyArchiveHoldAdministration.EnableErasure = true
 			c.OTP.Coordinator.TrackLifecyclePositions = true
@@ -2155,8 +2159,8 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS {
-		// The selected fixture includes the full signup and unlink histories.
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds {
+		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.
 		for i := 0; i < 10 && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown && ctx.Err() == nil; i++ {
@@ -2364,6 +2368,14 @@ END $$`); err != nil {
 	}
 	if extensions.auditRetentionPolicyHTTP {
 		wantOperations++
+	}
+	for _, operation := range []string{"identity.privacy-export.hold-place", "identity.privacy-export.hold-release"} {
+		if seen[operation] != extensions.privacyArchiveHoldHTTP {
+			t.Fatal("archive hold OpenAPI differs from explicit HTTPS selection", operation)
+		}
+		if extensions.privacyArchiveHoldHTTP {
+			wantOperations++
+		}
 	}
 	if seen["identity.audit.get"] != extensions.auditGetHTTP {
 		t.Fatal("AuditGet OpenAPI differs from explicit HTTP selection")
@@ -4065,7 +4077,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceLocalArchiveErasure(t, ctx, f, features, workers, c, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 			return
 		}
-		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, config, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditRetentionPolicyHTTP && !extensions.auditGet {
