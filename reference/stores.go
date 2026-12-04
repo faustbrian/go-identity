@@ -198,6 +198,9 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMGroupsDelete independently selects conditional Group DELETE.
 	// Nil leaves Group deletion disabled without affecting other operations.
 	HTTPManagedSCIMGroupsDelete *HTTPManagedSCIMGroupsDeleteConfiguration
+	// HTTPManagedSCIMGroupBulk selects Group-only Bulk for the shared managed
+	// bearer owner. It cannot coexist with the preprovisioned SCIMBulk route.
+	HTTPManagedSCIMGroupBulk *HTTPManagedSCIMGroupBulkConfiguration
 	// OAuthWorkload selects the configured machine-only native OAuth graph.
 	// Nil preserves existing profiles; HTTP selection remains independent.
 	OAuthWorkload *OAuthWorkloadConfiguration

@@ -1894,6 +1894,21 @@ and OpenAPI describe the mounted routes and the effective native page limit.
 This profile does not support Bulk or password changes. Do not combine it
 with `SCIMBulk`, which already owns this endpoint for its Bulk profile.
 
+For `POST /scim/v2/Bulk` with an issued managed bearer, set
+`HTTPManagedSCIMGroupBulk` alongside the existing managed provisioning profile.
+It reuses the owner's native connection and shared protocol quota. Match
+`Policy.MaximumMembers` to any selected Group routes. The request payload limit
+must fit both HTTP ingress limits; the response limit must also match the
+native policy. The ordinary `scim/postgres` and `identity/postgres` migration
+owners install the existing Bulk and request-key histories. Do not select
+the preprovisioned `SCIMBulk` at the same time.
+
+This profile accepts Group children only. Co-select managed
+`HTTPManagedSCIMServiceProviderConfig` to advertise the exact chosen Bulk limits.
+Repeat the original body and optional `Idempotency-Key` after uncertainty; the
+native owner reconciles the original processed results from the same connection.
+Disabling the route does not erase retained Bulk history or prior results.
+
 Set `StoreConfiguration.HTTPManagedSCIMRootSearch` to select
 `POST /scim/v2/.search` independently. Use the managed User/Group native and
 rate owner when sharing the feature, and set the same Group member ceiling

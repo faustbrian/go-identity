@@ -179,6 +179,8 @@ github.com/faustbrian/go-identity/http/phone v0.0.0-20261130103105-ef7be5273c3c 
 github.com/faustbrian/go-identity/http/phone v0.0.0-20261130103105-ef7be5273c3c/go.mod h1:QC/8hCuBpSs3wGgbUK5/e0Ndc9wmTliUYn7n1X0O0us=
 github.com/faustbrian/go-identity/http/scim v0.0.0-20261130062950-635c1766619c h1:qygnOcCdQ0/CqC6xWSnqaYGtp0XYb6obu1uPk8HtK3k=
 github.com/faustbrian/go-identity/http/scim v0.0.0-20261130062950-635c1766619c/go.mod h1:DPO7GPAMI2zMGKysshswGLdOahW6pKnFk533C9qPVqE=
+github.com/faustbrian/go-identity/http/scim v0.0.0-20261204152527-59e2e1211a58 h1:mxVHHLpv9G0DJHXlXK0H0m6+MzOkMwh2lTPrRGap5/Q=
+github.com/faustbrian/go-identity/http/scim v0.0.0-20261204152527-59e2e1211a58/go.mod h1:xqi6/WfrW3Zrprgs+z1hwKVWHhrEfPdCelstNKBzlbg=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204044613-abcd44b94e49 h1:Z6PvB14AGkFMW5b0zDGWGupn4eBbk3cSSopOG9c0Nhs=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204044613-abcd44b94e49/go.mod h1:dAqRybkvGd+9seO66/fuyql9NmgTpS2Vj0KdEAu7Pko=
 github.com/faustbrian/go-identity/http/session v0.0.0-20261204052006-dd10f73e1a50 h1:x6UuzqJRV9yJBEvaYDMZJ4yil9e3iVmji0p2GR+WGPU=
@@ -323,6 +325,8 @@ github.com/faustbrian/go-rate-limit/v2 v2.1.0 h1:M8xo8gbk9aX3Cl9WC+CY1DBiBAelpRl
 github.com/faustbrian/go-rate-limit/v2 v2.1.0/go.mod h1:RqjJW3CAgGnotSWzmYuWdBcU1xeupY5F/IhjDXgthyg=
 github.com/faustbrian/go-scim v0.0.0-20261130061111-5761e01ed273 h1:O7mAl4GWgh9M83BaempFeeNa9L/rJCnqNYqEDRUnd+o=
 github.com/faustbrian/go-scim v0.0.0-20261130061111-5761e01ed273/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
+github.com/faustbrian/go-scim v0.0.0-20261204152350-ee01eb098846 h1:J1Q40g7D9QcPXLbIAstVblGYy/a4lqRAFSQEwg2RJB0=
+github.com/faustbrian/go-scim v0.0.0-20261204152350-ee01eb098846/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
 github.com/faustbrian/go-scim/organization v0.0.0-20261130021429-970ad07e586b h1:Nq3y2WLVScjGBoHdCTRrUNmpbn7MtaOyxTfZBBIwf+Y=
 github.com/faustbrian/go-scim/organization v0.0.0-20261130021429-970ad07e586b/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261130082849-fc61a5abfced h1:6w57i5md1xZ5deGFffDhIYnmYdvLtZc0ZDeDjHQ5gjo=

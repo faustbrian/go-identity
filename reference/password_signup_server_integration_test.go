@@ -343,6 +343,7 @@ type signupGraphExtensions struct {
 	scimManagedUsersReplace     bool
 	scimManagedUsersSearch      bool
 	scimManagedGroupsRead       bool
+	scimManagedGroupBulk        bool
 	scimManagedGroupsSearch     bool
 	scimManagedRootSearch       bool
 	scimManagedDiscovery        bool
@@ -1862,6 +1863,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedGroupsRead {
 		configureReferenceSCIMManagedGroupsRead(&c)
 	}
+	if extensions.scimManagedGroupBulk {
+		configureReferenceSCIMManagedGroupBulk(&c)
+	}
 	if extensions.scimManagedGroupsCreate {
 		configureReferenceSCIMManagedGroupsCreate(&c)
 	}
@@ -2789,7 +2793,8 @@ END $$`); err != nil {
 		t.Fatal("internal directory apply advertised as HTTP")
 	}
 	for _, operation := range []string{"identity.scim.bulk", "identity.scim.service-provider-config"} {
-		selected := c.SCIMBulk != nil || operation == "identity.scim.service-provider-config" && c.HTTPManagedSCIMServiceProviderConfig
+		selected := c.SCIMBulk != nil || operation == "identity.scim.service-provider-config" && c.HTTPManagedSCIMServiceProviderConfig ||
+			operation == "identity.scim.bulk" && c.HTTPManagedSCIMGroupBulk != nil
 		if selected {
 			wantOperations++
 		}
@@ -3369,6 +3374,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedTokenRevoke {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimManagedGroupBulk {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedGroupBulkTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedGroupsDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupsDeleteTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)

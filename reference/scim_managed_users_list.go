@@ -199,6 +199,7 @@ type managedSCIMUsersState struct {
 	patchGroup      bool
 	deleteGroup     bool
 	maxGroupMembers int
+	groupBulk       *scimpg.ManagedGroupBulkPolicy
 }
 
 const (
@@ -207,6 +208,9 @@ const (
 )
 
 func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListConfiguration, string, error) {
+	if c.HTTPManagedSCIMGroupBulk != nil && c.SCIMBulk != nil {
+		return nil, managedSCIMGroupBulkField, identity.InvalidInputError{Field: managedSCIMGroupBulkField}
+	}
 	if c.HTTPManagedSCIMServiceProviderConfig && c.SCIMBulk != nil {
 		return nil, managedSCIMProviderConfigField, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
 	}
@@ -283,6 +287,12 @@ func managedSCIMUsersOptions(c StoreConfiguration) (*HTTPManagedSCIMUsersListCon
 			return nil, option.field, invalid
 		}
 		groupCeiling, groupSelected = groups.MaximumMembers, true
+	}
+	if bulk := c.HTTPManagedSCIMGroupBulk; bulk != nil {
+		maximum := bulk.Policy.MaximumMembers
+		if owner == nil || maximum < 0 || maximum > scim.DefaultGroupMembers || groupSelected && maximum != groupCeiling {
+			return nil, managedSCIMGroupBulkField, identity.InvalidInputError{Field: managedSCIMGroupBulkField}
+		}
 	}
 	if c.HTTPManagedSCIMServiceProviderConfig && owner == nil {
 		return nil, managedSCIMProviderConfigField, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
@@ -376,6 +386,10 @@ func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDe
 	}
 	if root := c.HTTPManagedSCIMRootSearch; root != nil {
 		selected.searchRoot, selected.maxGroupMembers = true, root.MaximumMembers
+	}
+	if bulk := c.HTTPManagedSCIMGroupBulk; bulk != nil {
+		policy := bulk.Policy
+		selected.groupBulk, selected.maxGroupMembers = &policy, policy.MaximumMembers
 	}
 	if bulk != nil {
 		selected.rate = bulk.rate
@@ -603,6 +617,19 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		}
 		operations = append(operations, feature.Operations()...)
 	}
+	if policy := selected.groupBulk; policy != nil {
+		if policy.Request.MaxPayloadBytes > selected.limits.BodyBytes || policy.Response.ErrorDetailBytes > selected.limits.ErrorDetailBytes {
+			return nil, identity.InvalidInputError{Field: managedSCIMGroupBulkField}
+		}
+		feature, err := scimhttp.NewManagedGroupBulkFeature(scimhttp.ManagedGroupBulkConfig{
+			Network: network, Executor: referenceManagedGroupBulkExecutor{state: s.state, native: selected.native, policy: *policy},
+			Rate: selected.rate, Request: policy.Request, Response: policy.Response, MaximumDuration: selected.maximum,
+		})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: managedSCIMGroupBulkField}
+		}
+		operations = append(operations, feature.Operations()...)
+	}
 	if selected.providerConfig {
 		// Derive disclosure from the exact selected descriptors, not a second
 		// list of feature flags that could drift from the mounted routes.
@@ -610,7 +637,13 @@ func (s *Server) managedSCIMUsersOperations(network identityhttp.NetworkConfig) 
 		for _, op := range operations {
 			selectedOperations = append(selectedOperations, scim.Operation(op.Record.OperationID))
 		}
-		profile, err := scim.NewServiceProviderCapabilities(selectedOperations...)
+		var profile scim.ServiceProviderCapabilities
+		var err error
+		if selected.groupBulk != nil {
+			profile, err = scim.NewServiceProviderCapabilitiesWithGroupBulk(selected.groupBulk.Request, selectedOperations...)
+		} else {
+			profile, err = scim.NewServiceProviderCapabilities(selectedOperations...)
+		}
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: managedSCIMProviderConfigField}
 		}
