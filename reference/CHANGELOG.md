@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to owned provider metadata over HTTPS. The read returns the exact
+  stored token version separately from the account version.
+
 - Compose native stored OAuth2 provider refresh and its forward PostgreSQL
   histories. Separately opt in to an HTTPS route returning metadata only.
 

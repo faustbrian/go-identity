@@ -450,6 +450,10 @@ func (p *referenceSocialOIDCPolicy) Decide(ctx context.Context, c authorization.
 				r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
+		case "identity.account.provider-info":
+			if r.Subject.Kind == authorization.SubjectUser && r.Resource.Type == "identity.account" && r.Resource.ID != "" {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
 		case "identity.account.refresh-token":
 			if r.Subject.Kind == authorization.SubjectUser && (r.Resource.Type == "identity.account" && r.Resource.ID != "" ||
 				r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID) ||

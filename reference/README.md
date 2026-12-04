@@ -1598,6 +1598,15 @@ credential is returned. The [PostgreSQL/HTTPS journey](social_oauth_refresh_http
 shows committed rotation, grant retirement, and retry after an uncertain
 upstream result.
 
+Select `HTTPSocialOAuth.ProviderInfo` independently to discover the current
+stored token version. Read `GET /v1/account/provider-info?accountID=…` with
+the original session cookie. The native policy must allow
+`identity.account.provider-info` on that owned account. The response includes
+the stored provider ID, mapped provider subject, and `tokenVersion`; it does
+not contact the provider or expose tokens. Use the returned token version, not
+the aggregate account version from account listing, when requesting refresh.
+See the [link/info/refresh journey](social_oauth_provider_info_integration_test.go).
+
 ## Optional workload OAuth backend
 
 `OAuthWorkload` selects a configured confidential Basic client-credentials

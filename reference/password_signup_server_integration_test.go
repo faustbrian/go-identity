@@ -407,6 +407,7 @@ type signupGraphExtensions struct {
 	socialOIDCPostAuth          bool
 	socialProviderRefresh       string
 	socialProviderRefreshHTTPS  bool
+	socialProviderInfoHTTPS     bool
 	oneTapPopup                 bool
 	oneTapRedirect              bool
 	organizationKey             bool
@@ -831,9 +832,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var refreshFixture *referenceProviderRefreshFixture
 	if extensions.socialProviderRefresh != "" {
 		refreshFixture = configureReferenceProviderRefresh(t, &c, origin, extensions.socialProviderRefresh)
-		c.SocialOAuth.Refresh = &reference.SocialOAuthRefreshConfiguration{ProviderIDs: []string{refreshFixture.provider.ID()}}
-		if extensions.socialProviderRefreshHTTPS {
-			c.HTTPSocialOAuth = &reference.HTTPSocialOAuthConfiguration{Refresh: true}
+		if !extensions.socialProviderInfoHTTPS || extensions.socialProviderRefreshHTTPS {
+			c.SocialOAuth.Refresh = &reference.SocialOAuthRefreshConfiguration{ProviderIDs: []string{refreshFixture.provider.ID()}}
+		}
+		if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
+			c.HTTPSocialOAuth = &reference.HTTPSocialOAuthConfiguration{
+				Refresh: extensions.socialProviderRefreshHTTPS, ProviderInfo: extensions.socialProviderInfoHTTPS,
+			}
 		}
 	}
 	if extensions.socialOIDC {
@@ -2205,6 +2210,12 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if seen["identity.account.provider-info"] != extensions.socialProviderInfoHTTPS {
+		t.Fatal("provider info OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.socialProviderInfoHTTPS {
+		wantOperations++
+	}
 	if seen["identity.account.refresh-token"] != extensions.socialProviderRefreshHTTPS {
 		t.Fatal("stored provider refresh OpenAPI differs from explicit HTTP selection")
 	}
@@ -3401,8 +3412,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if refreshFixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			if extensions.socialProviderRefreshHTTPS {
-				endpoint := &referenceProviderRefreshEndpoint{client: client, base: network.URL, origin: origin}
+			if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
+				endpoint := &referenceProviderRefreshEndpoint{client: client, base: network.URL, origin: origin,
+					providerInfo: extensions.socialProviderInfoHTTPS, infoOnly: !extensions.socialProviderRefreshHTTPS}
 				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, endpoint)
 				return
 			}

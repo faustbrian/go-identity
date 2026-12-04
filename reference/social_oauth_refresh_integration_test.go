@@ -234,6 +234,14 @@ func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c referenc
 		t.Fatalf("real OAuth exchange/link failed: %T %v", err, err)
 	}
 	if endpoint != nil {
+		if endpoint.infoOnly {
+			current, _ := fresh()
+			endpoint.proveProviderInfo(t, ctx, account.AccountID, current, 1)
+			if f.sends.Load() != 0 {
+				t.Fatal("metadata-only graph exchanged provider credentials")
+			}
+			return
+		}
 		endpoint.prove(t, ctx, f, account.AccountID, fresh)
 		return
 	}

@@ -54,12 +54,12 @@ type SocialOAuthConfiguration struct {
 // ordinary OAuth2 providers already configured on the same link owner.
 type SocialOAuthRefreshConfiguration struct{ ProviderIDs []string }
 
-// HTTPSocialOAuthConfiguration independently selects initiation, callback and refresh.
+// HTTPSocialOAuthConfiguration independently selects initiation, callback, refresh and provider info.
 // The current query-only HTTP profile binds one configured provider to its
 // exact callback URL. SigninStart requires the selected native Signin profile,
 // original-flow/device HTTP issuance and Callback. Callback completes explicitly
 // selected native workflows; nil Signin retains linking-only behavior.
-type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback, Refresh bool }
+type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback, Refresh, ProviderInfo bool }
 
 type socialOAuthState struct {
 	owner          *oauthpg.LinkService
@@ -74,7 +74,7 @@ type socialOAuthState struct {
 	unlink         *oauthpg.UnlinkService
 	refresh        *oauthpg.ProviderRefreshService
 	refreshHistory bool
-	refreshNow     func() time.Time
+	sessionNow     func() time.Time
 }
 
 func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedSession *sessionState, evaluation risk.Evaluator) (*socialOAuthState, error) {
@@ -96,7 +96,7 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
-		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh || len(n.Providers) != 1 || c.HTTPRate == nil {
+		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
 		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
@@ -134,11 +134,11 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		if err != nil {
 			return nil, err
 		}
-		s.refreshNow = c.Session.Native.Execution.Clock.Now
 	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
 		s.http = &h
+		s.sessionNow = c.Session.Native.Execution.Clock.Now
 		s.profile = n.Providers[0].Profile()
 		s.profile.Scopes = slices.Clone(s.profile.Scopes)
 		s.profile.Algorithms = slices.Clone(s.profile.Algorithms)

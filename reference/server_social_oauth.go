@@ -38,13 +38,20 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		selection.SigninStart = &oauthhttp.SigninStartConfig{Network: network, Provider: n.profile, Start: n.signin.start, Rate: s.state.httpRate.limiter, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Lifetime: f.httpPreAuth.lifetime, ActorID: n.signin.actor, PolicyRevision: n.version, Now: time.Now, MaximumDuration: n.duration}
 	}
 	if n.http.Refresh {
-		if n.refresh == nil || n.refreshNow == nil {
+		if n.refresh == nil || n.sessionNow == nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_social_refresh"}
 		}
 		selection.Refresh = &oauthhttp.ProviderRefreshConfig{
 			Network: network, ProviderID: n.profile.ID, Service: providerRefreshHTTP{owner: n.refresh},
 			Sessions: f.session.reader, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie,
-			Origin: identityhttp.Origin(n.origin), PolicyRevision: n.version, Now: n.refreshNow, MaximumDuration: n.duration,
+			Origin: identityhttp.Origin(n.origin), PolicyRevision: n.version, Now: n.sessionNow, MaximumDuration: n.duration,
+		}
+	}
+	if n.http.ProviderInfo {
+		selection.ProviderInfo = &oauthhttp.ProviderInfoConfig{
+			Network: network, ProviderID: n.profile.ID, Service: providerInfoHTTP{owner: n.owner},
+			Sessions: f.session.reader, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie,
+			PolicyRevision: n.version, Now: n.sessionNow, MaximumDuration: n.duration,
 		}
 	}
 	feature, err := oauthhttp.NewFeature(selection)

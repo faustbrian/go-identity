@@ -26,6 +26,8 @@ func TestReferencePostgresProviderRefreshHTTPS(t *testing.T) {
 type referenceProviderRefreshEndpoint struct {
 	client       *http.Client
 	base, origin string
+	providerInfo bool
+	infoOnly     bool
 }
 
 type providerRefreshHTTPSReceipt struct {
@@ -90,6 +92,10 @@ func (e referenceProviderRefreshEndpoint) prove(t *testing.T, ctx context.Contex
 		t.Fatalf("signed-out request had an observable refresh effect: status=%d provider calls=%d", status, fixture.sends.Load())
 	}
 	cookies, csrf := fresh()
+	initialVersion := uint64(1)
+	if e.providerInfo {
+		initialVersion = e.proveProviderInfo(t, ctx, account, cookies, initialVersion)
+	}
 	if fixture.mode == "ambiguous" {
 		status, body := call(1, cookies, csrf)
 		var original identity.CommandID
@@ -111,9 +117,9 @@ func (e referenceProviderRefreshEndpoint) prove(t *testing.T, ctx context.Contex
 	if fixture.mode == "rejection" {
 		outcome = "revoked"
 	}
-	original := read(1, cookies, csrf, outcome)
+	original := read(initialVersion, cookies, csrf, outcome)
 	cookies, csrf = fresh()
-	if retry := read(1, cookies, csrf, outcome); retry != original || fixture.sends.Load() != 1 {
+	if retry := read(initialVersion, cookies, csrf, outcome); retry != original || fixture.sends.Load() != 1 {
 		t.Fatalf("original receipt was lost or provider was called again: sends=%d", fixture.sends.Load())
 	}
 	if outcome == "revoked" {
@@ -122,8 +128,18 @@ func (e referenceProviderRefreshEndpoint) prove(t *testing.T, ctx context.Contex
 		}
 		return
 	}
-	next := read(2, cookies, csrf, outcome)
+	nextVersion := original.AfterVersion
+	if e.providerInfo {
+		nextVersion = e.proveProviderInfo(t, ctx, account, cookies, nextVersion)
+	}
+	next := read(nextVersion, cookies, csrf, outcome)
 	if next.CommandID == original.CommandID || fixture.sends.Load() != 2 {
 		t.Fatal("next version did not use the rotated provider grant")
+	}
+	if e.providerInfo {
+		e.proveProviderInfo(t, ctx, account, cookies, next.AfterVersion)
+		if fixture.sends.Load() != 2 {
+			t.Fatal("metadata read called the provider instead of the native snapshot")
+		}
 	}
 }
