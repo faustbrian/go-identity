@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a typed audit investigation identifier that preserves opaque identity
+  and conveys no authorization.
+
 - Add opaque, case-preserving Audit record identifiers for tenant-scoped
   investigation inputs. Structural validity does not grant record access.
 
