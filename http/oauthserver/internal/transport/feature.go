@@ -64,7 +64,7 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 // NewFeatureWithModernUserAPIKeyExchange selects the actual modern USER owner,
 // not the ambiguous token-exchange grant advertised by several native profiles.
 func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
-	if !c.Token || !c.Service.ModernUserAPIKeyExchangeEnabled() {
+	if !c.Token || !c.Service.ModernUserAPIKeyExchangeRecoveryEnabled() {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	return newWorkloadFeature(ctx, c, ModernUserAPIKeyExchangeGrantProfile)
@@ -85,7 +85,7 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
 		return nil, invalid
 	}
-	if profile == ModernUserAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.ModernUserAPIKeyExchangeEnabled()) {
+	if profile == ModernUserAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.ModernUserAPIKeyExchangeRecoveryEnabled()) {
 		return nil, invalid
 	}
 	metadata, err := c.Service.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})

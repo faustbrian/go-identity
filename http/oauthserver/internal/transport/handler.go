@@ -20,6 +20,7 @@ type protocolInput struct {
 	client     string
 	credential oauth.ClientAuthentication
 	token      oauth.TokenRequest
+	key        identity.IdempotencyKey
 	devicePoll DevicePoll
 	inspect    oauth.IntrospectRequest
 	revoke     oauth.RevokeRequest
@@ -120,7 +121,12 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil || r.URL.Fragment != "" || len(r.Trailer) != 0 {
 				return nil, oauth.ErrInvalidRequest
 			}
-			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
+			keyPolicy := identityhttp.HeaderForbidden
+			if action == "token" && profile == ModernUserAPIKeyExchangeGrantProfile {
+				keyPolicy = identityhttp.HeaderRequired
+			}
+			key, _, err := decoder.IdempotencyKey(r, keyPolicy)
+			if err != nil {
 				return nil, oauth.ErrInvalidRequest
 			}
 			facts, err := network.Resolve(r)
@@ -172,7 +178,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 			if len(headers) != 1 {
 				return nil, oauth.ErrInvalidClient
 			}
-			in := &protocolInput{facts: facts}
+			in := &protocolInput{facts: facts, key: key}
 			raw := fields.Encode()
 			switch action {
 			case "token":
@@ -236,23 +242,29 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					in.devicePoll(w, r)
 					return
 				}
-				issue := c.Service.Token
+				var out oauth.TokenResult
+				var err error
 				var issuedType string
 				if in.token.GrantType == oauth.TokenExchangeGrant {
 					issuedType = oauth.AccessTokenType
 					switch profile {
 					case WorkloadExchangeGrantProfile:
-						issue = c.Service.ExchangeWorkloadAccess
+						out, err = c.Service.ExchangeWorkloadAccess(r.Context(), in.token)
 					case ModernUserAPIKeyExchangeGrantProfile:
-						issue = c.Service.ExchangeModernUserAPIKeyAccess
+						out, err = c.Service.ExchangeModernUserAPIKeyAccessKeyed(r.Context(), in.token, in.key)
 					default:
 						Reject(w, r, oauth.ErrUnsupportedGrant)
 						return
 					}
+				} else {
+					out, err = c.Service.Token(r.Context(), in.token)
 				}
-				out, err := issue(r.Context(), in.token)
 				if err != nil {
 					Reject(w, r, err)
+					return
+				}
+				if profile == ModernUserAPIKeyExchangeGrantProfile && out.Outcome == identity.CommitOutcomeCommitted && out.Replayed {
+					Reject(w, r, oauth.ErrInvalidGrant)
 					return
 				}
 				now := c.Now()

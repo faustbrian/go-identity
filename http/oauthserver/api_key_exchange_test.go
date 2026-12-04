@@ -27,17 +27,43 @@ type modernAPIKeyTransportStore struct{ *wireStore }
 
 func (modernAPIKeyTransportStore) ModernUserAPIKeyExchangeEnabled() bool { return true }
 
-func (s modernAPIKeyTransportStore) Token(ctx context.Context, c oauth.TokenCommand) (oauth.TokenResult, error) {
+func (s modernAPIKeyTransportStore) ModernUserAPIKeyExchangeRecoveryEnabled() bool {
+	return s.mode != "recovery-disabled"
+}
+
+func (modernAPIKeyTransportStore) Token(context.Context, oauth.TokenCommand) (oauth.TokenResult, error) {
+	return oauth.TokenResult{}, oauth.ErrInvalidRequest
+}
+
+func (s modernAPIKeyTransportStore) ExchangeModernUserAPIKeyAccessKeyed(ctx context.Context, c oauth.TokenCommand, key identity.IdempotencyKey) (oauth.TokenResult, error) {
 	s.calls++
+	expected, _ := identity.NewIdempotencyKey([]byte("original-modern-user-exchange"))
+	gotDigest, err := key.Digest([32]byte{1})
+	wantDigest, _ := expected.Digest([32]byte{1})
+	if err != nil || gotDigest != wantDigest {
+		return oauth.TokenResult{}, oauth.ErrInvalidRequest
+	}
 	if _, ok := ctx.Deadline(); !ok || c.Request.Network != "198.51.100.7" || !c.Client.APIKeyExchange || c.Client.Workload != nil || c.Client.HumanCodeExchange {
 		return oauth.TokenResult{}, oauth.ErrInvalidRequest
 	}
 	if s.mode == "unknown" {
 		return oauth.TokenResult{Outcome: identity.CommitOutcomeUnknown}, nil
 	}
+	if s.mode == "replayed" {
+		return oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, Replayed: true}, nil
+	}
+	if s.mode == "changed-intent" {
+		return oauth.TokenResult{}, oauth.ErrInvalidRequest
+	}
 	token, err := oauth.NewToken()
 	return oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, AccessToken: token, Resource: c.Client.Resource,
 		Scopes: c.Request.Scopes, ExpiresAt: s.clock.Now().Add(30 * time.Second), IssuedTokenType: oauth.AccessTokenType}, err
+}
+
+func modernAPIKeyRequest(form, basic string) *http.Request {
+	r := wireRequest("token", form, basic)
+	r.Header.Set("Idempotency-Key", "original-modern-user-exchange")
+	return r
 }
 
 type unusedAPIKeySessionReader struct{}
@@ -116,7 +142,7 @@ func TestModernUserAPIKeyHTTPExchangeAndNarrowedDescendant(t *testing.T) {
 		}
 		deviceWireInstance(t, baseTokenOperation(t, base).Wire, []string{"requestBody", "content", "application/x-www-form-urlencoded", "schema"}, body, validate.DirectionRequest, true)
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, wireRequest("token", form.Encode(), basic))
+		h.ServeHTTP(w, modernAPIKeyRequest(form.Encode(), basic))
 		var out map[string]json.RawMessage
 		if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != http.StatusOK || len(out) != 5 ||
 			string(out["issued_token_type"]) != `"`+oauth.AccessTokenType+`"` || string(out["scope"]) != `"`+form.Get("scope")+`"` || w.Header().Get("Cache-Control") != "no-store" {
@@ -135,26 +161,79 @@ func TestModernUserAPIKeyHTTPExchangeAndNarrowedDescendant(t *testing.T) {
 		t.Fatal("ordinary exchange did not use the native token owner")
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, wireRequest("token", "grant_type=client_credentials&scope=identity%3Aread", basic))
+	h.ServeHTTP(w, modernAPIKeyRequest("grant_type=client_credentials&scope=identity%3Aread", basic))
 	if w.Code != http.StatusBadRequest || store.calls != 2 {
 		t.Fatal("modern USER constructor selected a different issuance grant", w.Code)
 	}
-	store.mode = "unknown"
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, wireRequest("token", form.Encode(), basic))
-	if w.Code != http.StatusServiceUnavailable || bytes.Contains(w.Body.Bytes(), []byte("access_token")) {
-		t.Fatal("unconfirmed native exchange disclosed custody", w.Code)
+	for _, outcome := range []struct {
+		mode, code string
+		status     int
+	}{
+		{"unknown", "temporarily_unavailable", http.StatusServiceUnavailable},
+		{"replayed", "invalid_grant", http.StatusBadRequest},
+		{"changed-intent", "invalid_request", http.StatusBadRequest},
+	} {
+		store.mode = outcome.mode
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, modernAPIKeyRequest(form.Encode(), basic))
+		var denial map[string]string
+		if json.Unmarshal(w.Body.Bytes(), &denial) != nil || w.Code != outcome.status || len(denial) != 1 || denial["error"] != outcome.code || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("native recovery outcome did not retain its credential-free protocol response", outcome.mode, w.Code)
+		}
+		assertDocumentedResponse(t, document, "token", w)
 	}
-	assertDocumentedResponse(t, document, "token", w)
+}
+
+func TestModernUserAPIKeyHTTPRequiresOriginalBoundedKeyOnlyForToken(t *testing.T) {
+	c, store, basic := modernAPIKeyHTTPFixture(t, false)
+	f, err := NewFeatureWithModernUserAPIKeyExchange(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"grant_type": {string(oauth.TokenExchangeGrant)}, "subject_token": {"idk_" + strings.Repeat("A", 43)},
+		"subject_token_type": {oauth.APIKeyTokenType}, "resource": {"https://resource.example"}, "scope": {"identity:read"}}
+	for _, test := range []struct {
+		name   string
+		change func(*http.Request)
+	}{
+		{"missing", func(r *http.Request) { r.Header.Del("Idempotency-Key") }},
+		{"duplicate", func(r *http.Request) { r.Header.Add("Idempotency-Key", "original-modern-user-exchange") }},
+		{"over-limit", func(r *http.Request) { r.Header.Set("Idempotency-Key", strings.Repeat("a", 257)) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := modernAPIKeyRequest(form.Encode(), basic)
+			test.change(r)
+			w := httptest.NewRecorder()
+			baseTokenOperation(t, f).Handler.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest || store.calls != 0 || w.Body.String() != "{\"error\":\"invalid_request\"}" {
+				t.Fatal("invalid request key reached native issuance", w.Code)
+			}
+		})
+	}
+	for _, op := range f.Operations() {
+		if op.Record.OperationID == "identity.oauth-server.token" {
+			continue
+		}
+		action := strings.TrimPrefix(op.Record.OperationID, "identity.oauth-server.")
+		w := httptest.NewRecorder()
+		r := wireRequest(action, "token="+strings.Repeat("A", 43), basic)
+		r.Header.Set("Idempotency-Key", "original-modern-user-exchange")
+		op.Handler.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest || store.calls != 0 {
+			t.Fatal("non-issuance route accepted keyed issuance custody", action, w.Code)
+		}
+	}
 }
 
 func TestModernUserAPIKeyHTTPRequiresExactStartupSelection(t *testing.T) {
 	withoutPolicy, _, _ := featureFixture(t)
 	legacy, _, _ := modernAPIKeyHTTPFixture(t, true)
 	modern, _, _ := modernAPIKeyHTTPFixture(t, false)
+	withoutRecovery, recoveryStore, _ := modernAPIKeyHTTPFixture(t, false)
+	recoveryStore.mode = "recovery-disabled"
 	disabled := modern
 	disabled.Token = false
-	for _, config := range []FeatureConfig{withoutPolicy, legacy, disabled} {
+	for _, config := range []FeatureConfig{withoutPolicy, legacy, withoutRecovery, disabled} {
 		if _, err := oauthserverbase.NewFeatureWithModernUserAPIKeyExchange(t.Context(), baseConfig(config)); err == nil {
 			t.Fatal("modern USER transport accepted an unselected native or token profile")
 		}

@@ -65,8 +65,11 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 
 // NewFeatureWithModernUserAPIKeyExchange selects only modern USER-key exchange
 // and its opaque descendants on the Basic token route. Token and the actual
-// native modern USER source must be enabled. Workload, human, legacy,
-// organization, device and private exchange remain unselected.
+// native modern USER source and keyed recovery must be enabled. Exactly one
+// original Idempotency-Key is required; uncertain retries retain that key and
+// identical intent. Committed replays return invalid_grant without a token.
+// Workload, human, legacy, organization, device and private exchange remain
+// unselected.
 func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
 }

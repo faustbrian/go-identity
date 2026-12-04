@@ -101,14 +101,25 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 			exchangeDescription = " The selected exchange accepts a modern USER key under its private source type or an opaque access descendant, from an explicitly configured API-key Basic client and exactly one resource or audience. The native owner enforces current source authority and non-expanding lineage, scopes and expiry. Client credentials are not selected."
 		}
 	}
-	description := profileDescription + " Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. No cookies, Idempotency-Key, body/query client credentials, " + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + exchangeDescription
-	wire, _ := json.Marshal(map[string]any{
+	forbiddenInputs := "No cookies, Idempotency-Key, body/query client credentials, "
+	keyDescription := ""
+	if selectedModernUserExchange {
+		forbiddenInputs = "No cookies, body/query client credentials, "
+		keyDescription = " Exactly one original bounded Idempotency-Key is required. Retry an uncertain 503 with the same key and identical intent, never a new key. A committed replay returns 400 invalid_grant without any token; changed intent returns 400 invalid_request."
+	}
+	description := profileDescription + " Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. " + forbiddenInputs + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + keyDescription + exchangeDescription
+	definition := map[string]any{
 		"operationId": "identity.oauth-server." + action,
 		"description": description,
 		"security":    []any{map[string]any{"OAuthWorkloadBasic": []string{}}},
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": request}}},
 		"responses":   responses,
-	})
+	}
+	if selectedModernUserExchange {
+		definition["parameters"] = []any{map[string]any{"name": "Idempotency-Key", "in": "header", "required": true,
+			"schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"}}}
+	}
+	wire, _ := json.Marshal(definition)
 	out := &identityhttp.WireOperation{Definition: wire}
 	if first {
 		out.SecuritySchemes = []identityhttp.WireComponent{{Name: "OAuthWorkloadBasic", Definition: []byte(`{"type":"http","scheme":"basic","description":"RFC6749 section2.3.1: form-encode client identifier and secret separately before Basic encoding. Exactly one Authorization header; no alternative credential channels."}`)}}

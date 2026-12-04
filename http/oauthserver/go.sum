@@ -36,6 +36,8 @@ github.com/faustbrian/go-oauth-server v0.0.0-20261202110638-46411fc333b1 h1:MODx
 github.com/faustbrian/go-oauth-server v0.0.0-20261202110638-46411fc333b1/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
 github.com/faustbrian/go-oauth-server v0.0.0-20261204134858-a9de04dfd922 h1:pIVoGKp2/yKiHiV1ySWUSKU/TpgPZpCXZ0bg8kjGOnY=
 github.com/faustbrian/go-oauth-server v0.0.0-20261204134858-a9de04dfd922/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
+github.com/faustbrian/go-oauth-server v0.0.0-20261204142903-08400bd06136 h1:liEOS990MV2opPGi7MWmEe4aSm821dC204Muh4AgC8A=
+github.com/faustbrian/go-oauth-server v0.0.0-20261204142903-08400bd06136/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557 h1:Z/o6/bGoCDLqLReSJDH9zzjnn/+TRSfqB2X0a4vjsao=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557/go.mod h1:LnZF60y+g1e0FBhKL9mKphKBx5G1RKlGsLot5E1CjbE=
 github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820 h1:/5nveXXAZ0rYYsxG8uJbQDxkC9rse6kIEOeq2yGr2C8=

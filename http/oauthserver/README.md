@@ -53,12 +53,13 @@ API-key, private exchange or device flows.
 
 Select `base.NewFeatureWithModernUserAPIKeyExchange` (or the matching facade
 constructor) with `Token` enabled and a native service explicitly configured
-for modern `APIKeyExchange`. This selection does not require workload clients
-or `client_credentials` metadata. It exposes only the restricted exchange on
+for modern `APIKeyExchange` with keyed native recovery enabled. This selection
+does not require workload clients or `client_credentials` metadata. It exposes only the restricted exchange on
 the Basic token route, plus independently selected introspection/revocation.
 The default and workload constructors do not select USER-key exchange.
 
-The form uses the native parser: `grant_type` is the RFC 8693 token-exchange
+Supply exactly one original bounded `Idempotency-Key` header. The form uses
+the native parser: `grant_type` is the RFC 8693 token-exchange
 identifier, `subject_token_type` is the private
 `urn:golib:params:oauth:token-type:api-key` for a modern key or the standard
 access-token type for its opaque descendant. Supply exactly one registered
@@ -69,8 +70,12 @@ current source authority, root/parent lineage, scope and expiry.
 
 Legacy SHA-256 configuration cannot select this constructor. Organization,
 human, workload, JWT and device exchange are not selected, including on a
-mixed native issuer. Unknown or nonfresh outcomes return no credential; the
-transport neither retries issuance nor creates another recovery owner.
+mixed native issuer. An uncertain outcome returns 503 without a credential;
+retry with the same key and identical intent, never a new key. An exact
+committed replay returns 400 `invalid_grant` without any token. Reusing the
+key with changed intent returns 400 `invalid_request`. The native owner
+retains the original command; the transport neither retries automatically
+nor creates another recovery owner.
 
 ## First-party session access
 
@@ -117,8 +122,10 @@ bootstrap a Reference server or a native device store.
 
 Only one RFC 6749 `client_secret_basic` header is accepted. Form-encode the
 client ID and secret separately before constructing Basic authentication;
-there are no body/query credentials, ambient-cookie fallback or idempotency-key
-channel. Forms are closed and duplicate-free, at most 16 KiB raw/decoded,
+there are no body/query credentials or ambient-cookie fallback. Only the
+selected modern USER token route requires an `Idempotency-Key`; other
+ordinary token, introspection and revocation routes reject it.
+Forms are closed and duplicate-free, at most 16 KiB raw/decoded,
 within the configured field/header/URI limits. Trusted HTTPS issuer, host,
 proxy and full-IP attribution come from the existing resolver.
 
