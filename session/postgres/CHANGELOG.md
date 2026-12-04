@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reuse configured original-cookie custody to check the stored synchronizer
+  and hold current native session authority through the protected Audit Export
+  commit. No session is revoked or renewed by the check.
+
 - Allow the selected Audit policy operator to admit the original verified
   actor before any request-key write, without extending session freshness.
 

@@ -11,10 +11,10 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261203154003-9e4cd4456141
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-clock v1.2.0
-	github.com/faustbrian/go-identity v0.0.0-20261203192224-25c0bda8e3f0
+	github.com/faustbrian/go-identity v0.0.0-20261204065715-af2fc185bde8
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204040626-1d793736d21b
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261204032132-49eb15b91ad1
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204082436-fcba7c1a10cd
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261204081823-bf8968715f86
 	github.com/faustbrian/go-identity/risk v0.0.0-20261203022236-9a6b04d1dff9
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907
 	github.com/faustbrian/go-identity/session v0.0.0-20261203084922-e5b42d1041d2
