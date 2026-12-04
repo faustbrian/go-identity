@@ -301,6 +301,8 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	magicLinkLocale *referenceMagicLinkLocaleJourney
+
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	enforcementAdminAdmission      bool
 	enforcementActivation          bool
@@ -1357,6 +1359,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	magic := len(protected) > 1 && protected[1]
 	if magic {
 		configureReferenceMagicLink(t, &c, origin)
+		if extensions.magicLinkLocale != nil {
+			configureReferenceMagicLinkDeliveryLocale(t, &c)
+		}
 		if len(protected) > 4 && protected[4] {
 			domain := c.PasswordSignup.Native.RegistrationDomain
 			c.MagicLink.Request.Signup = &magicpg.SignupConfig{SchemaID: "signup-fields", SchemaVersion: 1, Domain: kernel.MagicLinkRegistrationDomainConfig{ComparisonProfile: domain.ComparisonProfile, EmailPossessionPolicyVersion: 9, CurrentIdentifierKeyVersion: domain.CurrentIdentifierKeyVersion, RetainedIdentifierKeys: domain.RetainedIdentifierKeys}}
@@ -1387,6 +1392,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if localized := extensions.magicLinkLocale; localized != nil {
+		deps.DeliverySender = referenceMagicLinkLocaleSender{
+			endpoint:  c.MagicLink.Request.Delivery.Endpoint,
+			localized: referenceSignupDeliverySender{messages: localized.messages},
+			other:     nativeBrowserCodeSender{codes: messages},
+		}
+	}
 	var noticeRecipients chan string
 	var changeDeliveries chan emailChangeDelivery
 	if extensions.emailManagementChange {
@@ -4184,7 +4196,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin)
 	}
 	if magic {
-		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5])
+		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale)
 	}
 }
 

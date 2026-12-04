@@ -33,3 +33,20 @@ func TestReferencePostgresMagicLinkCommitRecoveryHTTPS(t *testing.T) {
 		})
 	}
 }
+
+func TestReferencePostgresMagicLinkDeliveryLocaleHTTPS(t *testing.T) {
+	for _, profile := range []struct {
+		name, requested, subject, bodyPrefix string
+	}{
+		{"weighted-finnish", "en;q=0.4, fi-FI;q=0.9", "Kirjautumislinkki", "Kirjaudu: "},
+		{"unsupported-defaults-to-english", "de", "Sign-in link", "Sign in: "},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			localized := &referenceMagicLinkLocaleJourney{
+				requested: profile.requested, subject: profile.subject, bodyPrefix: profile.bodyPrefix,
+				messages: make(chan referenceSignupDeliveryMessage, 4),
+			}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, magicLinkLocale: localized}, false, true)
+		})
+	}
+}

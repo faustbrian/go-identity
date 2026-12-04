@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally select magic-link email templates from request language with a
+  configured default and unchanged sign-in and acknowledgement behavior.
+
 - Opt in to deferred refresh-token revocation for configured OAuth2 providers
   through the existing social unlink event and scheduled tenant cleanup.
 

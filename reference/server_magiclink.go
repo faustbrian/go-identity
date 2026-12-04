@@ -3,6 +3,7 @@ package reference
 import (
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -54,6 +55,7 @@ type magicLinkHTTPState struct {
 	rate            *identityhttp.ChallengeVerificationRateLimiter
 	mfaContinuation bool
 	proofLimits     capability.Limits
+	deliveryLocale  *magichttp.RequestDeliveryLocaleConfig
 }
 
 func composeMagicLinkHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRateState) (*magicLinkHTTPState, error) {
@@ -72,6 +74,12 @@ func composeMagicLinkHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *ht
 		return nil, invalid
 	}
 	state := &magicLinkHTTPState{config: h, preauth: p, policy: n.PolicyID, version: n.Coordinator.AdmissionPolicy.PolicyVersion, timeout: n.MaximumDuration}
+	if delivery := n.Delivery; h.Request && delivery.RequestLocales {
+		if len(delivery.Locales) == 0 || len(delivery.Locales) > 8 {
+			return nil, invalid
+		}
+		state.deliveryLocale = &magichttp.RequestDeliveryLocaleConfig{SupportedLocales: slices.Clone(delivery.Locales), DefaultLocale: delivery.Locales[0]}
+	}
 	if h.Consume {
 		if c.MagicLink.Consume == nil {
 			return nil, invalid
@@ -100,7 +108,7 @@ func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureS
 		if err != nil {
 			return nil, err
 		}
-		selection.Request = &magichttp.RequestConfig{Network: network, Service: owner, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Device: *base.device, Now: time.Now, MaximumDuration: h.timeout}
+		selection.Request = &magichttp.RequestConfig{Network: network, Service: owner, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Device: *base.device, Now: time.Now, MaximumDuration: h.timeout, DeliveryLocale: h.deliveryLocale}
 	}
 	if h.config.Consume {
 		owner, err := f.MagicLinkConsume()

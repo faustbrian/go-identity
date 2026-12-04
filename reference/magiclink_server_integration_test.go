@@ -93,10 +93,50 @@ func configureReferenceMagicLink(t *testing.T, c *reference.StoreConfiguration, 
 	c.HTTPMagicLink = &reference.HTTPMagicLinkConfiguration{Request: true, Consume: true, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9, VerificationNamespace: "reference-magic", VerificationKey: [32]byte{187}}
 }
 
-func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup ...bool) {
+type referenceMagicLinkLocaleJourney struct {
+	requested, subject, bodyPrefix string
+	messages                       chan referenceSignupDeliveryMessage
+}
+
+type referenceMagicLinkLocaleSender struct {
+	endpoint  string
+	localized referenceSignupDeliverySender
+	other     nativeBrowserCodeSender
+}
+
+func (s referenceMagicLinkLocaleSender) Send(ctx context.Context, a delivery.Attempt) (delivery.DeliveryResult, error) {
+	if strings.Contains(a.Body, s.endpoint+"#") {
+		return s.localized.Send(ctx, a)
+	}
+	return s.other.Send(ctx, a)
+}
+
+func configureReferenceMagicLinkDeliveryLocale(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	c.MagicLink.Request.Delivery.RequestLocales = true
+	c.MagicLink.Request.Delivery.Locales = []string{"en", "fi"}
+	for i := range c.Delivery.Templates {
+		if c.Delivery.Templates[i].ID != "magic-link" {
+			continue
+		}
+		english := &c.Delivery.Templates[i]
+		english.Subject, english.Body = "Sign-in link", "Sign in: {{.link}}"
+		finnish := *english
+		finnish.Locale, finnish.Subject, finnish.Body = "fi", "Kirjautumislinkki", "Kirjaudu: {{.link}}"
+		c.Delivery.Templates = append(c.Delivery.Templates, finnish)
+		return
+	}
+	t.Fatal("missing original magic-link template fixture")
+}
+
+func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney) {
 	t.Helper()
 	if config.MagicLink.TOTP != nil {
 		seedReferenceTOTPEnrollment(t, ctx, f, deps)
+	}
+	var language string
+	if localized != nil {
+		language = localized.requested
 	}
 	invoke := func(path string, body any, cookies []*http.Cookie, key string) (*http.Response, []byte) {
 		t.Helper()
@@ -112,6 +152,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		r.Header.Set("Origin", origin)
 		if key != "" {
 			r.Header.Set("Idempotency-Key", key)
+		}
+		if language != "" && path == "/v1/magic-link/request" {
+			r.Header.Set("Accept-Language", language)
 		}
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -136,7 +179,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	id, _ := identity.NewCommandID()
 	callback := origin + "/magic/complete"
 	address, intent := "registered@example.invalid", "signin-only"
-	prospective := config.MagicLink.Request.Signup != nil && (len(existingSignup) == 0 || !existingSignup[0])
+	prospective := config.MagicLink.Request.Signup != nil && !existingSignup
 	if config.MagicLink.Request.Signup != nil {
 		intent = "signup-if-allowed"
 		if prospective {
@@ -159,26 +202,55 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if r.StatusCode != 200 || json.Unmarshal(payload, &ack) != nil || !ack.Accepted || ack.CommitOutcome != "committed" || len(r.Cookies()) != 0 || bytes.Contains(payload, []byte(address)) {
 		t.Fatal("reference magic-link request", r.StatusCode, ack.Error, ack.CommitOutcome)
 	}
-	if config.MagicLink.Request.Signup != nil {
+	if config.MagicLink.Request.Signup != nil || localized != nil {
 		r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-original")
 		var retry magichttp.RequestResponse
 		if r.StatusCode != 200 || json.Unmarshal(payload, &retry) != nil || !retry.Accepted || retry.CommandID != ack.CommandID || retry.CommitOutcome != "committed" || len(r.Cookies()) != 0 || bytes.Contains(payload, []byte(address)) {
-			t.Fatal("public signup request retry lost original neutral outcome", r.StatusCode)
+			t.Fatal("public magic-link request retry lost original neutral outcome", r.StatusCode)
 		}
 		var grants int
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM capability_identity_one_use WHERE origin_command_id=$1`, string(ack.CommandID)).Scan(&grants); err != nil || grants != 1 || accountCount() != accounts {
-			t.Fatal("signup request retry regenerated issuance or created an account", err)
+			t.Fatal("magic-link request retry regenerated issuance or created an account", err)
+		}
+	}
+	if localized != nil {
+		language = "fi"
+		if localized.subject == "Kirjautumislinkki" {
+			language = "en"
+		}
+		r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-original")
+		var conflict magichttp.RequestResponse
+		if r.StatusCode != http.StatusConflict || json.Unmarshal(payload, &conflict) != nil || conflict.Accepted || conflict.Error != "conflict" || r.Header.Get("Content-Language") != "" {
+			t.Fatal("changed delivery language did not retain original intent", r.StatusCode)
+		}
+		language = localized.requested
+	}
+	receiveLink := func() string {
+		t.Helper()
+		if localized != nil {
+			select {
+			case sent := <-localized.messages:
+				link, exactPrefix := strings.CutPrefix(sent.body, localized.bodyPrefix)
+				if sent.subject != localized.subject || sent.recipient != address || sent.contentType != "text/plain" || !exactPrefix || !strings.HasPrefix(link, config.MagicLink.Request.Delivery.Endpoint+"#token=") {
+					t.Fatal("delivery did not use the exact expected localized template and recipient")
+				}
+				return link
+			case <-ctx.Done():
+				t.Fatal("localized magic-link delivery absent")
+			}
+		}
+		select {
+		case link := <-messages:
+			return link
+		case <-ctx.Done():
+			t.Fatal("magic-link delivery absent")
+			return ""
 		}
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("reference encrypted magic-link delivery", err)
 	}
-	var link string
-	select {
-	case link = <-messages:
-	case <-ctx.Done():
-		t.Fatal("magic-link delivery absent")
-	}
+	link := receiveLink()
 	u, err := url.Parse(link)
 	if err != nil || u.RawQuery != "" || !strings.HasPrefix(u.Fragment, "token=") || u.Scheme != "https" {
 		t.Fatal("magic-link landing custody")
@@ -218,11 +290,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("reference replacement delivery", err)
 	}
-	select {
-	case link = <-messages:
-	case <-ctx.Done():
-		t.Fatal("replacement delivery absent")
-	}
+	link = receiveLink()
 	u, err = url.Parse(link)
 	if err != nil || u.RawQuery != "" || !strings.HasPrefix(u.Fragment, "token=") || u.Scheme != "https" {
 		t.Fatal("replacement custody")

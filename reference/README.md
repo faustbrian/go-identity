@@ -3852,6 +3852,15 @@ actual one-hour lane can prove genuine fresh warmup.
 
 ### Selected magic-link signup
 
+For request-selected magic-link email language, set
+`MagicLink.Request.Delivery.RequestLocales = true` and list up to eight
+canonical locales in `MagicLink.Request.Delivery.Locales`, default first.
+Supply the configured email template ID and version for each locale. When
+`HTTPMagicLink.Request` is selected, bounded `Accept-Language` influences only
+the delivered email. Unsupported hints use the default. Keep the same effective
+language order when retrying a request with the original idempotency key.
+This option neither reads a saved preference nor localizes the response.
+
 Configure `MagicLink.Request.Signup` with the same identifier comparison and
 retirement key history used by other creation methods, plus its matching
 versioned email-possession policy. Request/delivery retains prospective signed
