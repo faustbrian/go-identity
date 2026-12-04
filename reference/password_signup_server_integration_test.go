@@ -424,6 +424,7 @@ type signupGraphExtensions struct {
 	auditRetentionPolicyHTTP    bool
 	auditGet                    bool
 	auditGetHTTP                bool
+	auditList                   bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1830,8 +1831,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceAuditRetentionPolicyHTTP(t, &c, origin)
 	}
 	var auditGetPolicy *referenceAuditGetPolicy
-	if extensions.auditGet {
+	if extensions.auditGet || extensions.auditList {
 		auditGetPolicy = configureReferenceAuditGet(t, ctx, f, &c, &deps)
+	}
+	var auditListPolicy *referenceAuditListPolicy
+	if extensions.auditList {
+		auditListPolicy = &referenceAuditListPolicy{}
+		c.AuditInvestigation.Authorization = auditListPolicy
 	}
 	if extensions.auditGetHTTP {
 		c.HTTPAuditGet = &reference.HTTPAuditGetConfiguration{}
@@ -2023,7 +2029,7 @@ END $$`); err != nil {
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
 	resumeSelectedGraph := extensions.factorReplacement || extensions.passkeyTOTP || extensions.socialOIDCNativeStart != "" || extensions.socialOIDCNativeSignin || extensions.socialOIDCHTTPSignin || oneTapSelected || extensions.enterpriseOIDC || extensions.enterpriseOAuth2 || extensions.enterpriseSAML || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch
-	if resumeSelectedGraph && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown {
+	if (resumeSelectedGraph || extensions.auditList) && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown {
 		// This larger selected graph can outlive the bounded operator call on a
 		// busy local database. Resume its durable exact prefix, never re-plan or
 		// widen the native authentication/read budgets to get the fixture ready.
@@ -3841,6 +3847,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.auditGet {
 		proveReferenceAuditGet(t, ctx, f, features, workers, c, auditGetPolicy, server, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditList {
+		proveReferenceAuditList(t, ctx, f, features, workers, auditGetPolicy, auditListPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval || extensions.impersonationTyped {

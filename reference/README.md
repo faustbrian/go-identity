@@ -1,6 +1,6 @@
 # Identity reference composition
 
-## Read one audit record as an investigator
+## Read audit records as an investigator
 
 Select `StoreConfiguration.AuditInvestigation`. Provision separate read-only
 and append-only Audit PostgreSQL credentials, then supply their pools as
@@ -22,8 +22,20 @@ call `ReconcileAuditInvestigation` to append the original retained events
 without reopening any read. The readiness signal clears after reconciliation.
 If local retention itself was unconfirmed, an empty spool is not proof of
 recovery; investigate the alert rather than treating that event as delivered.
-This selection alone does not enable HTTP audit reads, search, list, export,
-or purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
+For `AuditList`, apply the Audit PostgreSQL snapshot migration and grant
+the audit reader `postgres.CommittedQueryPrivilegeSQL` in addition to
+its ordinary read privileges. Use an inclusive UTC recording-time range
+of at most 31 days. The reader pool must use the primary and permit lease
+transactions. Authorize `identity.audit.list` on the tenant's
+`audit_investigation` resource and grant event classes and fields separately.
+Continue with the same tenant, original session, time range and limit (1–500). Records are
+ordered by recording time and record ID; an empty page can still have a
+continuation. A continuation expires after five minutes and cannot broaden
+the original permission scope. Records that commit after page one appear
+only in a new traversal; records removed by authorized retention stay removed.
+
+This selection alone does not enable HTTP audit reads, search, export, or
+purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
 the shared `HTTPRate` configuration. When another selected administrative
 feature owns that quota, leave the audit lookup's quota options empty.
 Send `GET /v1/audit/get?recordID=<encoded-id>` on the mapped HTTPS tenant

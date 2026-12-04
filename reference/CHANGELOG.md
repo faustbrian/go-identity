@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- List permission-filtered audit records with a stable chronological snapshot,
+  an opaque session-bound cursor, and a protected audit record per page.
+
 - Optionally serve the protected audit point read over HTTPS with the original
   session cookie and shared administrative admission before lookup.
 

@@ -218,7 +218,7 @@ func (f AuditInvestigator) auditGet(ctx context.Context, req AuditGetRequest, ad
 	if err != nil {
 		return out, identity.UnavailableError{}
 	}
-	access := auditPointAccess{owner: g, original: original, id: accessID, recordID: req.RecordID}
+	access := auditPointAccess{auditReadAccess: auditReadAccess{owner: g, original: original, id: accessID, action: auditGetAction}, recordID: req.RecordID}
 	if allowed, err := access.allow(work, "audit_record", string(req.RecordID), ""); err != nil || !allowed {
 		return out, access.deny(work, err)
 	}
@@ -273,21 +273,8 @@ func (f AuditInvestigator) auditGet(ctx context.Context, req AuditGetRequest, ad
 	if err != nil || currentGrants != grants {
 		return out, prohibitedAuditRead(err)
 	}
-	current, err := g.session.Get(work, source)
-	if err != nil {
+	if err := access.recheckSession(work, source, observed); err != nil {
 		return out, err
-	}
-	if err := work.Err(); err != nil {
-		return out, err
-	}
-	now := g.clock()
-	next, bindErr := current.Session.Bindings()
-	if bindErr != nil || !freshAuditInvestigator(observed, now) || !freshAuditInvestigator(current, now) || original.Authority.CompareCurrent(next.Authority) != nil {
-		return out, identity.ForbiddenError{}
-	}
-	original.Authority, next.Authority = session.AuthoritySnapshot{}, session.AuthoritySnapshot{}
-	if original != next {
-		return out, identity.ForbiddenError{}
 	}
 	return AuditGetResult{Record: projection}, nil
 }
@@ -323,20 +310,29 @@ func projectAuditRecord(record audit.Record, grants [2]bool) AuditProjection {
 }
 
 type auditPointAccess struct {
-	owner    *auditInvestigation
-	original session.SessionSpec
-	id       identity.CommandID
+	auditReadAccess
 	recordID identity.AuditID
 }
 
-func (a auditPointAccess) allow(ctx context.Context, kind, id, event string) (bool, error) {
+type auditReadAccess struct {
+	owner    *auditInvestigation
+	original session.SessionSpec
+	id       identity.CommandID
+	action   string
+}
+
+func (a auditReadAccess) allow(ctx context.Context, kind, id, event string) (bool, error) {
+	return a.allowAt(ctx, kind, id, event, a.owner.clock().UTC())
+}
+
+func (a auditReadAccess) allowAt(ctx context.Context, kind, id, event string, at time.Time) (bool, error) {
 	resource := authorization.Resource{Type: authorization.ResourceType(kind), ID: authorization.ResourceID(id)}
 	if event != "" {
 		resource.Attributes = authorization.Attributes{"identity.audit.event-type": authorization.StringValue(event)}
 	}
 	c := authorization.DecisionContext{PolicyRevision: a.owner.config.PolicyVersion, CorrelationID: string(a.id), Request: authorization.Request{
 		Tenant: authorization.TenantID(a.original.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(a.original.UserID)},
-		Action: auditGetAction, Resource: resource, Environment: authorization.Environment{Time: a.owner.clock().UTC()},
+		Action: authorization.Action(a.action), Resource: resource, Environment: authorization.Environment{Time: at},
 	}}
 	decision, err := a.owner.config.Authorization.Decide(ctx, c)
 	if ctx.Err() != nil {
@@ -346,6 +342,27 @@ func (a auditPointAccess) allow(ctx context.Context, kind, id, event string) (bo
 		return false, identity.UnavailableError{}
 	}
 	return decision.Outcome == authorization.Allow, nil
+}
+
+func (a auditReadAccess) recheckSession(ctx context.Context, source session.GetRequest, observed session.GetResult) error {
+	current, err := a.owner.session.Get(ctx, source)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	now := a.owner.clock()
+	next, err := current.Session.Bindings()
+	original := a.original
+	if err != nil || !freshAuditInvestigator(observed, now) || !freshAuditInvestigator(current, now) || original.Authority.CompareCurrent(next.Authority) != nil {
+		return identity.ForbiddenError{}
+	}
+	original.Authority, next.Authority = session.AuthoritySnapshot{}, session.AuthoritySnapshot{}
+	if original != next {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 func (a auditPointAccess) grants(ctx context.Context, event string) (grants [2]bool, err error) {
@@ -372,7 +389,15 @@ func (a auditPointAccess) deny(ctx context.Context, reason error) error {
 	return prohibitedAuditRead(reason)
 }
 
-func (a auditPointAccess) append(ctx context.Context, outcome audit.Outcome, grants [2]bool, count, size int) (outErr error) {
+func (a auditPointAccess) append(ctx context.Context, outcome audit.Outcome, grants [2]bool, count, size int) error {
+	// Key the digest so a lower-privileged Audit reader cannot guess a
+	// filtered record identifier or recover it from an access event.
+	digest := hmac.New(sha256.New, a.owner.config.DigestKey[:])
+	_, _ = fmt.Fprintf(digest, "%s\x00%d:%s%d:%s:%t:%t", auditGetAction, len(a.original.TenantID), a.original.TenantID, len(a.recordID), a.recordID, grants[0], grants[1])
+	return a.appendEvidence(ctx, outcome, hex.EncodeToString(digest.Sum(nil)), count, size)
+}
+
+func (a auditReadAccess) appendEvidence(ctx context.Context, outcome audit.Outcome, digest string, count, size int) (outErr error) {
 	classification := audit.AppendRejected
 	durableCopyPossible := false
 	defer func() {
@@ -389,16 +414,12 @@ func (a auditPointAccess) append(ctx context.Context, outcome audit.Outcome, gra
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	// Use a keyed digest so a lower-privileged Audit reader cannot guess a
-	// filtered record identifier or recover it from an access event.
-	digest := hmac.New(sha256.New, a.owner.config.DigestKey[:])
-	_, _ = fmt.Fprintf(digest, "%s\x00%d:%s%d:%s:%t:%t", auditGetAction, len(a.original.TenantID), a.original.TenantID, len(a.recordID), a.recordID, grants[0], grants[1])
 	record, err := builder.Build(audit.RecordInput{
-		OccurredAt: now, Action: auditGetAction, Outcome: outcome, ReasonCode: a.owner.config.Reason,
+		OccurredAt: now, Action: a.action, Outcome: outcome, ReasonCode: a.owner.config.Reason,
 		Actor:   audit.ActorInput{Kind: audit.ActorHuman, ID: string(a.original.UserID)},
 		Subject: audit.SubjectInput{Type: "audit_investigation", ID: id},
 		Context: audit.ContextInput{TenantID: string(a.original.TenantID)}, Changes: audit.ChangeSetInput{NoChange: true},
-		Attributes: map[string]string{"retention.class": "protected", "query_projection_digest": hex.EncodeToString(digest.Sum(nil)), "result_count": strconv.Itoa(count), "result_bytes": strconv.Itoa(size)},
+		Attributes: map[string]string{"retention.class": "protected", "query_projection_digest": digest, "result_count": strconv.Itoa(count), "result_bytes": strconv.Itoa(size)},
 	})
 	if err != nil {
 		return identity.UnavailableError{}

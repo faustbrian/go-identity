@@ -45,6 +45,8 @@ github.com/faustbrian/go-audit v1.0.0 h1:wVUkuXXBZIBj/6ORTZEgbbBPw2ymIaXnnTDrhBV
 github.com/faustbrian/go-audit v1.0.0/go.mod h1:IrR+KzmsdkEizekCStgGor5Mqj4OfAj25REXAqDJ540=
 github.com/faustbrian/go-audit/postgres v1.1.1-0.20261204040946-f61a8673dacb h1:bodokYFvYQyuSW4t2HiUGzmE4H929Xgjuz7Wf2flq9U=
 github.com/faustbrian/go-audit/postgres v1.1.1-0.20261204040946-f61a8673dacb/go.mod h1:A37wm6ipP6w3gUh0RvKOVZKnauwun2gM5KcFAPlUFSY=
+github.com/faustbrian/go-audit/postgres v1.1.1-0.20261204055021-15ae25e8c4a9 h1:OzzRUxaOWDLvqYbrkPA4RP3ME8jwVyaMlonRzjzftuE=
+github.com/faustbrian/go-audit/postgres v1.1.1-0.20261204055021-15ae25e8c4a9/go.mod h1:A37wm6ipP6w3gUh0RvKOVZKnauwun2gM5KcFAPlUFSY=
 github.com/faustbrian/go-authentication v1.2.2 h1:EUi92M8NWgWFxpTHmNV2c4fjPsQEtvedNO2eGxIOm5Q=
 github.com/faustbrian/go-authentication v1.2.2/go.mod h1:X9NQdoYe+tzQPppKNTS2L5VEfV1VlaJAjjfrsvNKTcg=
 github.com/faustbrian/go-authentication/oidc v1.1.0 h1:AVVqbC65xUh9awKVf/JFG4YtulgbCbjjoEoP2CzGHZU=
