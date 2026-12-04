@@ -3,12 +3,10 @@ package sessionhttp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
@@ -93,10 +91,7 @@ func NewAuditListOperation(c AuditListConfig) (identityhttp.OperationDescriptor,
 	name := c.OriginalCookieName
 	if adminStatusMissing(c.Native) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
-		len(name) <= len("__Host-") || len(name) > 128 || !strings.HasPrefix(name, "__Host-") ||
-		name == accountSetBrowserCookieName || strings.HasPrefix(name, "__Host-identity-account-slot-") ||
-		name == "__Host-identity_impersonation" || name == "__Host-identity_impersonation_csrf" ||
-		(&http.Cookie{Name: name, Value: "x", Path: "/", Secure: true}).Valid() != nil {
+		!validAuditReadCookieName(name) {
 		return identityhttp.OperationDescriptor{}, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -150,62 +145,17 @@ func (h auditListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAuditGetError(w, status, code)
 		return
 	}
-	var attempted, finished bool
-	var admittedUntil time.Time
-	var retry time.Duration
-	var admissionErr error
-	result, err := h.native.AuditListWithAdmission(ctx, input, func(bounded context.Context, actor identity.UserID) error {
-		if attempted || finished || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || !adminStatusID(string(actor)) {
-			attempted, retry, admissionErr = true, 0, identity.UnavailableError{}
-			return admissionErr
-		}
-		outerDeadline, _ := ctx.Deadline()
-		deadline, hasDeadline := bounded.Deadline()
-		if !hasDeadline || deadline.After(outerDeadline) {
-			attempted, retry, admissionErr = true, 0, identity.UnavailableError{}
-			return admissionErr
-		}
-		attempted, admittedUntil = true, deadline
-		retry, admissionErr = h.rate.AdmitAuditList(bounded, facts, actor)
-		if bounded.Err() != nil || ctx.Err() != nil {
-			retry, admissionErr = 0, identity.UnavailableError{}
-			return admissionErr
-		}
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && retry >= time.Second && retry <= time.Minute && retry%time.Second == 0 {
-			return admissionErr
-		}
-		if admissionErr != nil || retry != 0 {
-			retry, admissionErr = 0, identity.UnavailableError{}
-		}
-		return admissionErr
-	})
-	finished = true
-	if ctx.Err() != nil {
-		writeAuditGetError(w, 503, "unavailable")
+	admission := auditReadAdmission{ctx: ctx, facts: facts, rate: h.rate.AdmitAuditList}
+	result, err := h.native.AuditListWithAdmission(ctx, input, admission.admit)
+	if !admission.completed(w, err) {
 		return
 	}
-	if admissionErr != nil {
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
-			w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
-			writeAuditGetError(w, 429, "rate_limited")
-			return
-		}
-		writeAuditGetError(w, 503, "unavailable")
-		return
-	}
-	if err != nil {
-		status, code := adminStatusError(err)
-		writeAuditGetError(w, status, code)
-		return
-	}
-	// Like point reads, retain the native deadline rather than a child context
-	// that the native owner cancels when its completed call returns.
-	if !attempted || admittedUntil.IsZero() || !time.Now().Before(admittedUntil) || !validAuditListResult(result, input) {
+	if !admission.disclosable() || !validAuditListResult(result, input) {
 		writeAuditGetError(w, 503, "unavailable")
 		return
 	}
 	body, err := json.Marshal(result)
-	if err != nil || len(body)+1 > auditListResponseBytes || ctx.Err() != nil || !time.Now().Before(admittedUntil) {
+	if err != nil || len(body)+1 > auditListResponseBytes || !admission.disclosable() {
 		writeAuditGetError(w, 503, "unavailable")
 		return
 	}
@@ -215,24 +165,8 @@ func (h auditListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h auditListHandler) decode(r *http.Request) (AuditListInput, identityhttp.NetworkFacts, error) {
 	var input AuditListInput
 	var empty identityhttp.NetworkFacts
-	// net/http owns the empty HTTP/2 stream framing; reading it here could
-	// turn a bodyless list into unbounded IO (audit_get.go).
-	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 ||
-		r.ProtoMajor != 2 && r.Body != nil && r.Body != http.NoBody {
+	if !validAuditReadEnvelope(r, h.cookie) {
 		return input, empty, identityhttp.DecodeError{}
-	}
-	for name := range r.Header {
-		switch auditRetentionPolicyChannel(name) {
-		case "csrftoken", "xcsrftoken", "idempotencykey", "xidempotencykey":
-			return input, empty, identityhttp.DecodeError{}
-		}
-	}
-	for _, cookie := range r.Cookies() {
-		name := auditRetentionPolicyChannel(cookie.Name)
-		if name == "csrftoken" || name == "xcsrftoken" || name == "idempotencykey" || name == "xidempotencykey" ||
-			name == auditRetentionPolicyChannel(h.cookie) && cookie.Name != h.cookie {
-			return input, empty, identityhttp.DecodeError{}
-		}
 	}
 	query, err := h.decoder.Query(r)
 	if err != nil {
@@ -263,23 +197,9 @@ func (h auditListHandler) decode(r *http.Request) (AuditListInput, identityhttp.
 	if _, present := query["cursor"]; present && cursor == "" || !auditListCursor(cursor) {
 		return input, empty, identityhttp.DecodeError{}
 	}
-	facts, err := h.network.Resolve(r)
-	if err != nil {
-		var malformed identityhttp.DecodeError
-		if errors.As(err, &malformed) {
-			err = adminStatusMisdirected{}
-		}
-		return input, empty, err
-	}
-	if facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || facts.TenantID() == "" {
-		return input, empty, adminStatusMisdirected{}
-	}
-	bearer, present, err := h.decoder.CookieBearer(r, h.cookie, identityhttp.HeaderOptional)
+	facts, bearer, err := resolveAuditReadCredential(r, h.network, h.decoder, h.cookie)
 	if err != nil {
 		return input, empty, err
-	}
-	if !present {
-		return input, empty, identity.ForbiddenError{}
 	}
 	return AuditListInput{TenantID: facts.TenantID(), Bearer: bearer, From: from, To: to, Limit: uint32(limit), Cursor: cursor}, facts, nil
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in HTTPS audit search with exact indexed filters, an ordered
+  redacted projection, and a keyed normalized-query digest.
+
 - Preserve opaque audit-list cursor version prefixes unchanged.
 
 - Add opt-in audit listing on mapped HTTPS tenants using the original
