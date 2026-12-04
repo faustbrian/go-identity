@@ -1582,6 +1582,19 @@ read the account version, verify the current password and unlink. The
 [PostgreSQL/HTTPS journey](social_oauth_unlink_https_integration_test.go)
 also shows how to sign in again and recover the same result using its key.
 
+For configured OAuth2 providers, `SocialOAuth.Unlink.ProviderRevocation`
+selects exact same-origin revocation endpoints. Apply the OAuth PostgreSQL
+migration before enabling it. An explicit `revokeProvider: true` response
+reports local unlink and a pending provider attempt; it never promises the
+provider has revoked the grant. Dispatch the existing
+`social_provider.unlinked.v1` event to `FeatureSet.ConsumeSocialProviderUnlink`
+alongside the event's other consumers, and schedule tenant-scoped
+`ExpireSocialProviderUnlink` for expired custody. No worker starts by itself.
+Provider acknowledgement concerns only the submitted refresh token. Refusal
+or uncertainty never restores local access, and an ambiguous attempt is not
+automatically sent again. Retain the revocation history for cleanup when
+disabling the selection.
+
 The [native unlink consumer](social_oauth_unlink_integration_test.go) shows a
 real PostgreSQL link followed by fresh password verification, unlink, exact
 retry and authorized recovery. It also demonstrates that a failed audit

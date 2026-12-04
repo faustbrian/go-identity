@@ -37,7 +37,8 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 	var accountHistory migrations.Source = kernel.AccountLinkPreparationErasureValidationMigrationSource{Base: linkErasure, Version: 2404}
 	enterpriseSchema := f.enterpriseSessionSchema()
 	refreshHistory := f.socialOAuth != nil && f.socialOAuth.refreshHistory
-	if enterpriseSchema != "" || refreshHistory || f.socialOAuth != nil && f.socialOAuth.unlink != nil {
+	unlinkHistory := f.socialOAuth != nil && (f.socialOAuth.unlink != nil || f.socialOAuth.unlinkRevocationHistory)
+	if enterpriseSchema != "" || refreshHistory || unlinkHistory {
 		expand := kernel.AccountUnlinkPreparationMigrationSource{Base: accountHistory, Version: 2405}
 		accountHistory = kernel.AccountUnlinkPreparationValidationMigrationSource{Base: expand, Version: 2406}
 	}
@@ -137,7 +138,19 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 		catalog = append(catalog, refresh)
 	}
-	if f.socialOAuth.unlink != nil {
+	if f.socialOAuth.unlinkRevocationHistory {
+		const version = 1
+		steps, err := (oauthpg.UnlinkRevocationMigrationSource{Schema: schema, Version: version}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: "identity_social_unlink_revocation", history: steps,
+			owners: map[migrations.Version]ModuleID{version: "identity/oauth/postgres"},
+			guards: []migrationGuard{{version: version, schema: schema, tables: []string{"unlink_revocations"}}},
+		})
+	}
+	if unlinkHistory {
 		var predecessors []migrations.Migration
 		for _, history := range catalog {
 			for _, step := range history.history {

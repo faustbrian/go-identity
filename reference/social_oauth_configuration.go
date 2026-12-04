@@ -48,6 +48,9 @@ type SocialOAuthConfiguration struct {
 	// RetainRefreshHistory preserves installed migration histories when the
 	// refresh service is disabled. It adds no Go or HTTP refresh surface.
 	RetainRefreshHistory bool
+	// RetainUnlinkRevocationHistory preserves installed detached custody when
+	// no new deferred revocation endpoint is configured.
+	RetainUnlinkRevocationHistory bool
 }
 
 // SocialOAuthRefreshConfiguration opts in to native stored refresh for named
@@ -62,20 +65,22 @@ type SocialOAuthRefreshConfiguration struct{ ProviderIDs []string }
 type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback, Refresh, ProviderInfo bool }
 
 type socialOAuthState struct {
-	owner          *oauthpg.LinkService
-	schema, origin string
-	profile        oauth.ProviderProfile
-	callbacks      []string
-	version        authorization.Revision
-	duration       time.Duration
-	http           *HTTPSocialOAuthConfiguration
-	policy         string
-	signin         *socialSigninState
-	unlink         *oauthpg.UnlinkService
-	unlinkHTTP     *accountUnlinkHTTPState
-	refresh        *oauthpg.ProviderRefreshService
-	refreshHistory bool
-	sessionNow     func() time.Time
+	owner                   *oauthpg.LinkService
+	schema, origin          string
+	profile                 oauth.ProviderProfile
+	callbacks               []string
+	version                 authorization.Revision
+	duration                time.Duration
+	http                    *HTTPSocialOAuthConfiguration
+	policy                  string
+	signin                  *socialSigninState
+	unlink                  *oauthpg.UnlinkService
+	unlinkHTTP              *accountUnlinkHTTPState
+	unlinkRevocation        bool
+	unlinkRevocationHistory bool
+	refresh                 *oauthpg.ProviderRefreshService
+	refreshHistory          bool
+	sessionNow              func() time.Time
 }
 
 func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedSession *sessionState, evaluation risk.Evaluator) (*socialOAuthState, error) {
@@ -130,6 +135,7 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	}
 	s := &socialOAuthState{owner: owner, schema: n.Schema, origin: n.Origin, callbacks: slices.Clone(n.CallbackAllowlist), version: authorization.Revision(n.Coordinator.AdmissionPolicy.PolicyVersion), duration: n.MaximumDuration, policy: n.PolicyID, signin: signin}
 	s.refreshHistory = n.RetainRefreshHistory || n.Refresh != nil
+	s.unlinkRevocationHistory = n.RetainUnlinkRevocationHistory || n.Unlink != nil && n.Unlink.ProviderRevocation != nil
 	if n.Refresh != nil {
 		s.refresh, err = oauthpg.NewProviderRefreshService(owner, n.Refresh.ProviderIDs)
 		if err != nil {

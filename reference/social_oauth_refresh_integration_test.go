@@ -38,18 +38,20 @@ func TestReferenceNativeStoredProviderRefresh(t *testing.T) {
 }
 
 type referenceProviderRefreshFixture struct {
-	provider  *oauth.OAuth2UserInfoProvider
-	challenge atomic.Pointer[string]
-	sends     atomic.Int32
-	mode      string
-	entered   chan struct{}
-	release   chan struct{}
-	unblock   sync.Once
+	provider    *oauth.OAuth2UserInfoProvider
+	challenge   atomic.Pointer[string]
+	sends       atomic.Int32
+	mode        string
+	revokeMode  string
+	revokeSends atomic.Int32
+	entered     chan struct{}
+	release     chan struct{}
+	unblock     sync.Once
 }
 
-func configureReferenceProviderRefresh(t *testing.T, c *reference.StoreConfiguration, origin, mode string) *referenceProviderRefreshFixture {
+func configureReferenceProviderRefresh(t *testing.T, c *reference.StoreConfiguration, origin, mode, revokeMode string) *referenceProviderRefreshFixture {
 	t.Helper()
-	f := &referenceProviderRefreshFixture{mode: mode}
+	f := &referenceProviderRefreshFixture{mode: mode, revokeMode: revokeMode}
 	if mode == "concurrent" {
 		f.entered, f.release = make(chan struct{}), make(chan struct{})
 	}
@@ -80,6 +82,23 @@ func (f *referenceProviderRefreshFixture) serve(w http.ResponseWriter, r *http.R
 	switch {
 	case r.URL.Path == "/userinfo" && r.Method == http.MethodGet && r.Header.Get("Authorization") == "Bearer fixture-initial-access":
 		_, _ = io.WriteString(w, `{"id":42}`)
+	case r.URL.Path == "/revoke" && r.Method == http.MethodPost && f.revokeMode != "":
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if r.ParseForm() != nil || r.PostForm.Get("client_id") != "refresh-fixture-client" || r.PostForm.Get("client_secret") != "synthetic-refresh-fixture" ||
+			r.PostForm.Get("token") != "fixture-first-refresh" || r.PostForm.Get("token_type_hint") != "refresh_token" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.revokeSends.Add(1)
+		switch f.revokeMode {
+		case "acknowledged":
+			w.WriteHeader(http.StatusOK)
+		case "refused":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"unsupported_token_type"}`)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 	case r.URL.Path == "/token" && r.Method == http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if r.ParseForm() != nil || r.PostForm.Get("client_id") != "refresh-fixture-client" ||
@@ -171,7 +190,7 @@ func runReferenceProviderRefreshRace(t *testing.T, ctx context.Context, f *refer
 	}
 }
 
-func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, features reference.FeatureSet, f *referenceProviderRefreshFixture, user identity.UserID, cookies []*http.Cookie, wireCSRF string, fresh func(...string) ([]*http.Cookie, string), endpoint *referenceProviderRefreshEndpoint) {
+func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, features reference.FeatureSet, f *referenceProviderRefreshFixture, user identity.UserID, cookies []*http.Cookie, wireCSRF string, fresh func(...string) ([]*http.Cookie, string), endpoint *referenceProviderRefreshEndpoint, afterLink ...func()) {
 	t.Helper()
 	n := *c.SocialOAuth
 	validation := c.Session.Native.Validation
@@ -232,6 +251,10 @@ func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c referenc
 	account, ok := linked.Outcome.Identity()
 	if err != nil || !ok || account.UserID != user || account.AccountID == "" {
 		t.Fatalf("real OAuth exchange/link failed: %T %v", err, err)
+	}
+	if len(afterLink) == 1 {
+		afterLink[0]()
+		return
 	}
 	if endpoint != nil {
 		if endpoint.infoOnly {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to deferred refresh-token revocation for configured OAuth2 providers
+  through the existing social unlink event and scheduled tenant cleanup.
+
 - Select local account unlink with `SocialOAuth.Unlink.HTTP`. A signed-in
   user can read the linked account version, verify their password, then
   unlink it over HTTPS. An old cookie stays revoked; signing in again lets

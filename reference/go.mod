@@ -30,7 +30,7 @@ require (
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261130100206-37ef49012e02
-	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261204111736-0674ba933934
+	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261204114509-5b9f8790f30b
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261202113103-265e579238f3
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261204082239-3ab87708df70
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261130095311-3747b08ccf1d
@@ -49,7 +49,7 @@ require (
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204082436-fcba7c1a10cd
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261130021044-8a62cfb5d973
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a
-	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261204111736-0674ba933934
+	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261204114509-5b9f8790f30b
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c
@@ -57,7 +57,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261203123534-4af898f77fab
 	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261204111446-f1a6d9063894
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261204114123-eaa6626880e9
 	github.com/faustbrian/go-identity/risk v0.0.0-20261203022236-9a6b04d1dff9
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09

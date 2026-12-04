@@ -13,9 +13,15 @@ import (
 
 type accountUnlinkHTTPState struct{ config oauthhttp.AccountUnlinkConfig }
 
-type socialAccountUnlinkHTTP struct{ owner *oauthpg.UnlinkService }
+type socialAccountUnlinkHTTP struct {
+	owner  *oauthpg.UnlinkService
+	revoke bool
+}
 
 func (s socialAccountUnlinkHTTP) UnlinkAccount(ctx context.Context, in oauthhttp.AccountUnlinkInput) (identity.AccountUnlinkResult, error) {
+	if s.revoke {
+		return s.owner.UnlinkKeyedAndRevoke(ctx, oauthpg.KeyedUnlinkRequest(in))
+	}
 	return s.owner.UnlinkKeyed(ctx, oauthpg.KeyedUnlinkRequest(in))
 }
 
@@ -49,6 +55,9 @@ func composeAccountUnlinkHTTP(c StoreConfiguration, social *socialOAuthState, se
 		CSRFKeys: slices.Clone(c.Session.CSRFKeys), Origin: origin,
 		PolicyRevision: social.version, Now: now, MaximumDuration: social.duration,
 	}}
+	if social.unlinkRevocation {
+		social.unlinkHTTP.config.Revocation = socialAccountUnlinkHTTP{owner: social.unlink, revoke: true}
+	}
 	return nil
 }
 

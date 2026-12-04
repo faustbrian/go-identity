@@ -21,7 +21,7 @@ func TestReferencePostgresSocialUnlinkHTTPS(t *testing.T) {
 }
 
 func proveReferenceSocialUnlinkHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string,
-	fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool,
+	fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, deferred ...func(),
 ) {
 	t.Helper()
 	call := func(method, path, key, csrf string, cookies []*http.Cookie, body, result any) int {
@@ -94,12 +94,17 @@ func proveReferenceSocialUnlinkHTTPS(t *testing.T, ctx context.Context, client *
 	if status := call(http.MethodPost, "/v1/password/verify", "", csrf, original, verification, &verified); status != http.StatusOK || !verified.Verified || verified.Proof == nil {
 		t.Fatalf("password proof unavailable: status=%d", status)
 	}
-	body := map[string]any{"accountID": accounts[0].ID, "expectedVersion": accounts[0].Version, "revokeProvider": false, "proofID": verified.Proof.ProofID}
+	revoke := len(deferred) == 1
+	wantProvider := `"not_requested"`
+	if revoke {
+		wantProvider = `"pending"`
+	}
+	body := map[string]any{"accountID": accounts[0].ID, "expectedVersion": accounts[0].Version, "revokeProvider": revoke, "proofID": verified.Proof.ProofID}
 	const key = "reference-social-unlink-key"
 	const path = "/v1/account/unlink"
 	var first, recovered map[string]json.RawMessage
 	if status := call(http.MethodPost, path, key, csrf, original, body, &first); status != http.StatusOK ||
-		string(first["localOutcome"]) != `"unlinked"` || string(first["providerOutcome"]) != `"not_requested"` || len(first["version"]) == 0 {
+		string(first["localOutcome"]) != `"unlinked"` || string(first["providerOutcome"]) != wantProvider || len(first["version"]) == 0 {
 		t.Fatalf("local unlink did not return its committed receipt: status=%d", status)
 	}
 	if readSession(original) {
@@ -117,5 +122,8 @@ func proveReferenceSocialUnlinkHTTPS(t *testing.T, ctx context.Context, client *
 	after, _ := json.Marshal(recovered)
 	if status != http.StatusOK || !bytes.Equal(before, after) || !readSession(current) {
 		t.Fatalf("original receipt was not recovered without repeating unlink: status=%d", status)
+	}
+	if revoke {
+		deferred[0]()
 	}
 }

@@ -6,17 +6,20 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	outbox "github.com/faustbrian/go-transactional-outbox/v2"
 )
 
 // SocialOAuthUnlinkConfiguration selects native password-authorized account
 // unlink. HTTP optionally selects the local-only cookie route with the
-// existing password verification, shared rate and session profiles. Remote
-// provider revocation is never selected by this configuration.
+// existing password verification, shared rate and session profiles. The
+// optional ProviderRevocation selects exact provider endpoints for deferred
+// revocation and requires dispatch of the existing unlink lifecycle event.
 type SocialOAuthUnlinkConfiguration struct {
-	Primary passwordpg.AccountUnlinkPrimaryConfig
-	Query   identity.UserQueryConfig
-	Redact  identity.RedactFunc
-	HTTP    bool
+	Primary            passwordpg.AccountUnlinkPrimaryConfig
+	Query              identity.UserQueryConfig
+	Redact             identity.RedactFunc
+	HTTP               bool
+	ProviderRevocation *oauthpg.UnlinkProviderRevocationConfig
 }
 
 func composeSocialOAuthUnlink(c *SocialOAuthConfiguration, social *socialOAuthState, verification *passwordVerificationState) error {
@@ -32,6 +35,11 @@ func composeSocialOAuthUnlink(c *SocialOAuthConfiguration, social *socialOAuthSt
 		return err
 	}
 	social.unlink, err = oauthpg.NewUnlinkService(social.owner, primary, cfg.Query, cfg.Redact)
+	if err != nil || cfg.ProviderRevocation == nil {
+		return err
+	}
+	social.unlink, err = social.unlink.WithProviderRevocation(*cfg.ProviderRevocation)
+	social.unlinkRevocation = err == nil
 	return err
 }
 
@@ -75,4 +83,67 @@ func (f composedSocialUnlink) Recover(ctx context.Context, r identity.AccountUnl
 	}
 	defer done()
 	return f.state.features.socialOAuth.unlink.Recover(w, r)
+}
+
+// UnlinkAndRevokeSocialAccount commits local removal and original deferred
+// provider custody through the selected native Go profile. It does not call
+// the provider; the lifecycle dispatcher will do that after local commit.
+func (f FeatureSet) UnlinkAndRevokeSocialAccount(ctx context.Context, r oauthpg.UnlinkRequest) (identity.AccountUnlinkResult, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.Change.TenantID)
+	if err != nil {
+		return identity.AccountUnlinkResult{}, err
+	}
+	defer done()
+	native := f.state.features.socialOAuth
+	if native == nil || !native.unlinkRevocation {
+		return identity.AccountUnlinkResult{}, identity.UnavailableError{}
+	}
+	return native.unlink.UnlinkAndRevoke(w, r)
+}
+
+// ConsumeSocialProviderUnlink dispatches the existing unlink event alongside
+// its other lifecycle consumers. It starts no polling loop. The scoped event
+// envelope is revalidated against the original durable binding by the native
+// owner before any provider I/O.
+func (f FeatureSet) ConsumeSocialProviderUnlink(ctx context.Context, event outbox.Envelope) (oauthpg.UnlinkProviderRevocationState, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, identity.TenantID(event.Metadata["identity.tenant_id"]))
+	if err != nil {
+		return oauthpg.UnlinkProviderRevocationNone, err
+	}
+	defer done()
+	native := f.state.features.socialOAuth
+	if native == nil || !native.unlinkRevocation {
+		return oauthpg.UnlinkProviderRevocationNone, identity.UnavailableError{}
+	}
+	return native.unlink.ConsumeProviderUnlink(w, event)
+}
+
+// ObserveSocialProviderUnlink reads provider settlement for the same committed
+// lifecycle event without dispatching it or opening detached credentials.
+func (f FeatureSet) ObserveSocialProviderUnlink(ctx context.Context, event outbox.Envelope) (oauthpg.UnlinkProviderRevocationState, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, identity.TenantID(event.Metadata["identity.tenant_id"]))
+	if err != nil {
+		return oauthpg.UnlinkProviderRevocationNone, err
+	}
+	defer done()
+	native := f.state.features.socialOAuth
+	if native == nil || !native.unlinkRevocation {
+		return oauthpg.UnlinkProviderRevocationNone, identity.UnavailableError{}
+	}
+	return native.unlink.ObserveProviderUnlink(w, event)
+}
+
+// ExpireSocialProviderUnlink clears one bounded batch of expired detached
+// grants in the selected tenant; it is available with retained history too.
+func (f FeatureSet) ExpireSocialProviderUnlink(ctx context.Context, tenant identity.TenantID, limit int) (int64, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, tenant)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+	native := f.state.features.socialOAuth
+	if native == nil || !native.unlinkRevocationHistory {
+		return 0, identity.UnavailableError{}
+	}
+	return native.owner.ExpireProviderUnlinkRevocations(w, tenant, limit)
 }

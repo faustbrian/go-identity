@@ -409,6 +409,7 @@ type signupGraphExtensions struct {
 	socialProviderRefresh       string
 	socialProviderRefreshHTTPS  bool
 	socialProviderInfoHTTPS     bool
+	socialProviderUnlinkRemote  string
 	oneTapPopup                 bool
 	oneTapRedirect              bool
 	organizationKey             bool
@@ -717,7 +718,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var socialPolicy *referenceSocialOIDCPolicy
-	if extensions.socialOIDC || extensions.socialProviderRefresh != "" {
+	if extensions.socialOIDC || extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
 		socialPolicy = &referenceSocialOIDCPolicy{}
 		selectedAuthorization = socialPolicy
 	}
@@ -831,9 +832,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	calls := configureReferenceRegistration(t, &c, origin, selectedAuthorization)
 	var socialIssuer *referenceSocialOIDCIssuer
 	var refreshFixture *referenceProviderRefreshFixture
-	if extensions.socialProviderRefresh != "" {
-		refreshFixture = configureReferenceProviderRefresh(t, &c, origin, extensions.socialProviderRefresh)
-		if !extensions.socialProviderInfoHTTPS || extensions.socialProviderRefreshHTTPS {
+	if extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
+		refreshFixture = configureReferenceProviderRefresh(t, &c, origin, extensions.socialProviderRefresh, extensions.socialProviderUnlinkRemote)
+		if extensions.socialProviderUnlinkRemote == "" && (!extensions.socialProviderInfoHTTPS || extensions.socialProviderRefreshHTTPS) {
 			c.SocialOAuth.Refresh = &reference.SocialOAuthRefreshConfiguration{ProviderIDs: []string{refreshFixture.provider.ID()}}
 		}
 		if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
@@ -1102,6 +1103,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.socialOIDCUnlinkHTTPS {
 		c.SocialOAuth.Unlink.HTTP = true
 		f.freshLoginKeepsDevice = true
+	}
+	if extensions.socialProviderUnlinkRemote != "" {
+		c.SocialOAuth.Unlink.ProviderRevocation = &oauthpg.UnlinkProviderRevocationConfig{
+			Endpoints:      map[string]string{refreshFixture.provider.ID(): refreshFixture.provider.Profile().Issuer + "/revoke"},
+			MaximumAttempt: 2 * time.Second,
+		}
 	}
 	if extensions.linkedAccountList {
 		configureReferenceLinkedAccountList(&c)
@@ -2129,6 +2136,14 @@ END $$`); err != nil {
 		// widen the native authentication/read budgets to get the fixture ready.
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
+	}
+	if extensions.socialOIDCUnlinkHTTPS {
+		// The selected fixture includes the full signup and unlink histories.
+		// Resume only the original bounded operator command, never replace its
+		// plan, downgrade its checks, or extend a single native call deadline.
+		for i := 0; i < 10 && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown && ctx.Err() == nil; i++ {
+			migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
+		}
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
@@ -3422,7 +3437,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if refreshFixture != nil {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if extensions.socialProviderUnlinkRemote != "" {
+				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, nil, func() {
+					proveReferenceSocialUnlinkHTTPS(t, ctx, client, network.URL, origin, fresh, readSession, func() {
+						proveReferenceProviderUnlinkDispatch(t, ctx, deps, features, refreshFixture, user)
+					})
+				})
+				return
+			}
 			if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
 				endpoint := &referenceProviderRefreshEndpoint{client: client, base: network.URL, origin: origin,
 					providerInfo: extensions.socialProviderInfoHTTPS, infoOnly: !extensions.socialProviderRefreshHTTPS}
