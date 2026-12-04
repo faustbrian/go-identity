@@ -50,10 +50,12 @@ import (
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	oidc "github.com/faustbrian/go-oauth-server/oidc"
 	organization "github.com/faustbrian/go-organization"
 	primitive "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
 	scim "github.com/faustbrian/go-scim"
+	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 	ssopg "github.com/faustbrian/go-sso/postgres"
 	"github.com/jackc/pgx/v5"
 )
@@ -329,6 +331,8 @@ type signupGraphExtensions struct {
 	oauthProxyProviderAuthority    bool
 	oauthProxyRetirement           bool
 	oauthProxyMaintenance          bool
+
+	oauthConfidentialOIDCPairwise bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -735,7 +739,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceDevicePolicy{}
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
-	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
+	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise
+	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{}
 		selectedAuthorization = oidcManager
 	}
@@ -1060,10 +1065,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	var oidcLogout reference.OAuthConfidentialOIDCLogoutConfiguration
-	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
+	var oidcPairwise oidc.SubjectPolicyConfig
+	if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
 		if extensions.oauthConfidentialOIDCLogout {
 			oidcLogout = configureReferenceConfidentialOIDCLogout(t, &c)
+		}
+		if extensions.oauthConfidentialOIDCPairwise {
+			keys, ok := deps.EnvelopeKeys.(*keyring.Provider)
+			if !ok {
+				t.Fatal("pairwise issuer fixture requires the actual Reference keyring")
+			}
+			oidcPairwise = configureReferenceConfidentialOIDCPairwise(t, &c, keys)
 		}
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
@@ -2018,6 +2031,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	if extensions.oauthConfidentialOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
+	} else if extensions.oauthConfidentialOIDCPairwise {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
 	} else if extensions.resetCaptcha != nil {
 		captcha := extensions.resetCaptcha.configure(t)
 		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
@@ -2289,8 +2304,14 @@ END $$`); err != nil {
 		}
 		t.Fatal("registration HTTP server", err)
 	}
-	if extensions.oauthDevice || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
-		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs)
+	if extensions.oauthDevice || issuerOIDCSelected {
+		composeNativeIssuer := reference.ComposeStores
+		if extensions.oauthConfidentialOIDCPairwise {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
+			}
+		}
+		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs, composeNativeIssuer)
 	}
 	seen := map[string]bool{}
 	for _, op := range server.OpenAPI().Operations() {
@@ -4110,13 +4131,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout {
+	if issuerOIDCSelected {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if !readSession(cookies) {
 				t.Fatal("OIDC authorization requires a genuine current password session")
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCPairwise {
+				proveReferenceConfidentialOIDCPairwiseHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
 			if extensions.oauthConfidentialOIDCLogout {
 				proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf, func(clientID, idToken string) {
 					proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken, fresh, readSession)

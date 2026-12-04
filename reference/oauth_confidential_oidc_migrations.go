@@ -11,6 +11,7 @@ import (
 
 const oauthConfidentialOIDCMigrationVersion = 6
 const oauthConfidentialOIDCLogoutMigrationVersion = 7
+const oauthConfidentialOIDCPairwiseMigrationVersion = 7
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -54,6 +55,29 @@ func oauthConfidentialOIDCSelectedMigrationHistory(ctx context.Context, selected
 	return history, nil
 }
 
+func oauthConfidentialOIDCPairwiseMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	base, err := oauthConfidentialOIDCMigrationHistory(ctx, schema)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	steps, err := (oauthpg.PairwiseMigrationSource{
+		Base: fixedMigrationSource(base.history), Schema: schema, Version: oauthConfidentialOIDCPairwiseMigrationVersion,
+	}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	// Pairwise and browser logout are independent selections. Keep the
+	// pairwise addition in its own ledger so neither rewrites the issuer's
+	// installed prefix or reserves the other's position in that ledger.
+	return migrationHistory{
+		namespace: "identity_oauth_confidential_oidc_pairwise",
+		history:   steps[len(base.history):],
+		owners:    map[migrations.Version]ModuleID{oauthConfidentialOIDCPairwiseMigrationVersion: "oauth-server/postgres"},
+		guards: []migrationGuard{{version: oauthConfidentialOIDCPairwiseMigrationVersion, schema: schema,
+			tables: []string{"subject_keys", "subject_selection", "subject_bindings", "grant_subject_bindings"}}},
+	}, nil
+}
+
 func oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
 	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == enterpriseOIDCLogoutSessionHistory })
 	if index < 0 {
@@ -94,6 +118,13 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 		return nil, err
 	}
 	catalog = append(catalog, history)
+	if f.oauthConfidentialOIDC.pairwise != nil {
+		subjects, err := oauthConfidentialOIDCPairwiseMigrationHistory(ctx, f.oauthConfidentialOIDC.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, subjects)
+	}
 	if f.oauthConfidentialOIDC.logout != nil {
 		return oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx, catalog, f.oauthConfidentialOIDC.sessionSchema)
 	}
@@ -107,6 +138,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	if selected.logout != nil {
 		modules = append(modules, "identity/session/postgres")
 		version = oauthConfidentialOIDCLogoutMigrationVersion
+	}
+	if selected.pairwise != nil {
+		version = max(version, oauthConfidentialOIDCPairwiseMigrationVersion)
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
@@ -139,6 +173,13 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 		if len(required) != 2 {
 			return identity.UnavailableError{}
 		}
+	}
+	if selected.pairwise != nil {
+		subjects, err := oauthConfidentialOIDCPairwiseMigrationHistory(ctx, selected.schema)
+		if err != nil {
+			return err
+		}
+		required = append(required, subjects)
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, required)
 	if err != nil {

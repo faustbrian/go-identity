@@ -260,12 +260,14 @@ func proveReferenceDeviceReadiness(t *testing.T, ctx context.Context, server *re
 	}
 }
 
-func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, config reference.ReferenceConfig, origin string, delivery []deliverypg.WorkerConfig) {
+func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, config reference.ReferenceConfig, origin string, delivery []deliverypg.WorkerConfig,
+	compose func(reference.StoreConfiguration, reference.ReferenceDependencies) (reference.StoreSet, error),
+) {
 	t.Helper()
 	oidc := c.HTTPOAuthConfidentialOIDC != nil
 	c.HTTPOAuthDevice = nil
 	c.HTTPOAuthConfidentialOIDC = nil
-	stores, err := reference.ComposeStores(c, d)
+	stores, err := compose(c, d)
 	if err != nil {
 		t.Fatal("native issuer selection required HTTP", err)
 	}

@@ -1709,6 +1709,18 @@ The RP sends the ID-token hint through the browser; the issuer confirmation
 ends only the original session identified by that hint. See the
 [browser logout consumer journey](oauth_confidential_oidc_logout_integration_test.go).
 
+For managed confidential pairwise clients, select
+`ComposeStoresWithOAuthConfidentialOIDCPairwise` with the native
+`oidc.SubjectPolicyConfig` and exact trusted single-host registrations.
+The configured subject-key envelopes must use the existing Reference keyring
+and match the issuer, environment, policy ID and version. Apply the Reference
+migration plan, then use the in-process administration handle to install and
+activate the configured subject key. Install and publish a signing key as for
+the default issuer. The native store supplies the same sector-specific
+subject in the ID token and bearer-only UserInfo. HTTP still requires
+`HTTPOAuthConfidentialOIDC`; pairwise selection does not enable logout.
+See the [pairwise HTTPS journey](oauth_confidential_oidc_pairwise_integration_test.go).
+
 ## Optional OAuth device authorization
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native

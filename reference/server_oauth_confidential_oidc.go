@@ -58,6 +58,8 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
 		})
+	} else if n.pairwise != nil {
+		read, err = oauthhttp.NewPairwiseOIDCReadFeature(context.Background(), readConfig)
 	} else {
 		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
 	}

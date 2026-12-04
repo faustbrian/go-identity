@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the opt-in managed confidential pairwise OIDC issuer with native
+  subject-key custody and bearer-only UserInfo. The optional pairwise history
+  does not rewrite the installed default issuer or browser logout history.
+
 - Compose opt-in RP-initiated browser logout for the managed confidential
   OIDC issuer. Install the selected native histories and use the original
   password-session synchronizer to confirm logout of that session only.

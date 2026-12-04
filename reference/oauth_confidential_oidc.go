@@ -77,6 +77,7 @@ type oauthConfidentialOIDCState struct {
 	transport     *HTTPOAuthConfidentialOIDCConfiguration
 	rateBudget    time.Duration
 	logout        *oauthConfidentialOIDCLogoutState
+	pairwise      *oauthConfidentialOIDCPairwiseState
 }
 
 // OAuthConfidentialOIDCLogoutConfiguration selects the original readable Lax
@@ -113,7 +114,7 @@ func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d Refere
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
 }
 
-func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, logoutConfig *OAuthConfidentialOIDCLogoutConfiguration) (*oauthConfidentialOIDCState, error) {
+func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
 	if p == nil {
 		return nil, nil
@@ -133,7 +134,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	var logout *oauthConfidentialOIDCLogoutState
-	if logoutConfig != nil {
+	if logoutConfig := profiles.oidcLogout; logoutConfig != nil {
 		syncCookie, err := logoutConfig.CSRFCookie.DeletionAttributes()
 		if err != nil || mainCookie.Name == syncCookie.Name || mainCookie.SameSite != http.SameSiteLaxMode || syncCookie.SameSite != http.SameSiteLaxMode ||
 			logoutConfig.ContinuationKeyReference == "" || len(logoutConfig.ContinuationKeyReference) > 256 {
@@ -146,8 +147,16 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		logout = &oauthConfidentialOIDCLogoutState{config: *logoutConfig, envelope: codec}
 	}
 	protocol, err := p.Protocol.Validated()
-	if err != nil || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout) {
+	pairwiseSelected := profiles.oidcPairwise != nil
+	if err != nil || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected) {
 		return nil, invalid
+	}
+	var pairwise *oauthConfidentialOIDCPairwiseState
+	if pairwiseSelected {
+		pairwise, err = composeOAuthConfidentialOIDCPairwise(*profiles.oidcPairwise, protocol, keys)
+		if err != nil {
+			return nil, err
+		}
 	}
 	tenant := protocol.ManagedClients.TenantID
 	if !slices.Contains(c.OTP.BootstrapTenantIDs, tenant) || s.tenants[string(tenant)] == nil ||
@@ -166,12 +175,17 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	selected.Validation.Clock = selected.Execution.Clock
 	profile := sessionpg.SessionServiceConfig{Repository: selected.Execution.Repository, Profile: sessionpg.IdentifierAdmissionConfig(selected.Execution.Profile), Validation: selected.Validation}
-	store, err := oauthpg.NewBearerUserInfoStore(d.PostgreSQL, oauthpg.Config{
+	postgresConfig := oauthpg.Config{
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true, RPInitiatedLogout: logout != nil,
-	}, keys)
+	}
+	newIssuerStore := oauthpg.NewBearerUserInfoStore
+	if pairwise != nil {
+		newIssuerStore = oauthpg.NewPairwiseBearerUserInfoStore
+	}
+	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_store"}
 	}
@@ -191,6 +205,10 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	providerConfig := oidc.Config{Issuer: protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json",
 		UserInfoEndpoint: issuer + "/oauth2/userinfo", Signing: signing, SubjectKey: p.SubjectKey,
 		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration}
+	if pairwise != nil {
+		providerConfig.SubjectPolicy = pairwise.policy
+		pairwise.store = store
+	}
 	if logout != nil {
 		providerConfig.EndSessionEndpoint, providerConfig.SessionCookie = issuer+"/oauth2/end-session", selected.Cookie
 	}
@@ -203,7 +221,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
-		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout}
+		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise}
 	if c.HTTPOAuthConfidentialOIDC != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthConfidentialOIDC.Namespace == "" {
 			return nil, invalid
@@ -214,12 +232,12 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	return state, nil
 }
 
-func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration) bool {
+func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool) bool {
 	m := p.ManagedClients
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil || !m.ConfidentialOIDC ||
 		!slices.Equal(p.OIDCScopes.Scopes(), []string{"openid"}) || len(m.ConfidentialOIDCScopes) != 0 || m.ConfidentialOIDCUpdates ||
 		m.PublicClients || m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
-		len(m.PairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
+		pairwise != (len(m.PairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
 		return false
 	}

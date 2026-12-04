@@ -21,6 +21,7 @@ import (
 	"github.com/faustbrian/go-identity/risk"
 	riskpostgres "github.com/faustbrian/go-identity/risk/postgres"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
+	oidc "github.com/faustbrian/go-oauth-server/oidc"
 	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
@@ -494,6 +495,7 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 type referenceWorkflowProfiles struct {
 	resetCaptcha *PasswordResetCaptchaConfiguration
 	oidcLogout   *OAuthConfidentialOIDCLogoutConfiguration
+	oidcPairwise *oidc.SubjectPolicyConfig
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,

@@ -144,16 +144,21 @@ func configureReferenceConfidentialOIDC(t *testing.T, c *reference.StoreConfigur
 
 func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, afterTokens ...func(clientID, idToken string)) {
 	t.Helper()
+	proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, wireCSRF,
+		referenceConfidentialOIDCTrial{Redirect: referenceOIDCRedirect, InitializeSigning: true}, afterTokens...)
+}
+
+type referenceConfidentialOIDCTrial struct {
+	Label, Redirect     string
+	SubjectRegistration *oauth.OIDCSubjectRegistration
+	InitializeSigning   bool
+}
+
+func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, trial referenceConfidentialOIDCTrial, afterTokens ...func(clientID, idToken string)) string {
+	t.Helper()
 	admin, err := features.OAuthConfidentialOIDCAdministration()
 	if err != nil {
 		t.Fatal("selected native OIDC administration unavailable", err)
-	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := admin.InstallSigningKey(ctx, "reference-key", key); err != nil {
-		t.Fatal("install managed issuer signing key", err)
 	}
 	browser := *client
 	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -185,9 +190,18 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 		}
 		return got, resp.Header
 	}
-	call(request(http.MethodGet, "/.well-known/jwks.json", "", ""), http.StatusOK)
-	if err := admin.ActivateSigningKey(ctx, "reference-key"); err != nil {
-		t.Fatal("activate the published signing key", err)
+	if trial.InitializeSigning {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := admin.InstallSigningKey(ctx, "reference-key", key); err != nil {
+			t.Fatal("install managed issuer signing key", err)
+		}
+		call(request(http.MethodGet, "/.well-known/jwks.json", "", ""), http.StatusOK)
+		if err := admin.ActivateSigningKey(ctx, "reference-key"); err != nil {
+			t.Fatal("activate the published signing key", err)
+		}
 	}
 	csrf, err := session.ParseCSRFToken(wireCSRF)
 	if err != nil {
@@ -206,15 +220,16 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	if sessionWire == "" {
 		t.Fatal("password signin did not supply the ordinary session cookie")
 	}
-	requestKey, err := identity.NewIdempotencyKey([]byte("reference-managed-oidc-client-create"))
+	requestKey, err := identity.NewIdempotencyKey([]byte("reference-managed-oidc-client-create" + trial.Label))
 	if err != nil {
 		t.Fatal(err)
 	}
 	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
 		Owner: c.OAuthConfidentialOIDC.Protocol.ManagedClients.Owner, TenantID: otpTenant,
 		Session: auth.NewBearerCredential(sessionWire), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
-		RequestKey: requestKey, Redirects: []string{referenceOIDCRedirect}, Scopes: []string{"openid"},
+		RequestKey: requestKey, Redirects: []string{trial.Redirect}, Scopes: []string{"openid"},
 		PostLogoutRedirects: c.OAuthConfidentialOIDC.Protocol.ManagedClients.PostLogoutRedirects,
+		SubjectRegistration: trial.SubjectRegistration,
 	})
 	if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine managed Basic OIDC registration did not commit", err)
@@ -234,8 +249,9 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	if err != nil {
 		t.Fatal(err)
 	}
-	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {referenceOIDCRedirect},
-		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"reference-state"}, "nonce": {"reference-nonce"},
+	nonce := "reference-nonce" + trial.Label
+	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {trial.Redirect},
+		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"reference-state"}, "nonce": {nonce},
 		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
 	start := request(http.MethodGet, "/oauth2/authorize?"+query.Encode(), "", "")
 	for _, cookie := range cookies {
@@ -262,7 +278,8 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	}
 	wire, headers := call(continueRequest, http.StatusSeeOther)
 	location, err := url.Parse(headers.Get("Location"))
-	if err != nil || len(wire) != 0 || location.Host != "rp.example" || location.Scheme != "https" || location.Path != "/callback" ||
+	expectedRedirect, expectedErr := url.Parse(trial.Redirect)
+	if err != nil || expectedErr != nil || len(wire) != 0 || location.Host != expectedRedirect.Host || location.Scheme != expectedRedirect.Scheme || location.Path != expectedRedirect.Path ||
 		location.Query().Get("state") != "reference-state" || location.Query().Get("iss") != origin || location.Query().Get("code") == "" {
 		t.Fatal("consent did not return the exact guarded RP callback")
 	}
@@ -278,12 +295,12 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	}
 	var issued, rotated tokenResult
 	wire, _ = call(formRequest("/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {location.Query().Get("code")},
-		"redirect_uri": {referenceOIDCRedirect}, "code_verifier": {verifier}}), http.StatusOK)
+		"redirect_uri": {trial.Redirect}, "code_verifier": {verifier}}), http.StatusOK)
 	if json.Unmarshal(wire, &issued) != nil || issued.ID == "" || issued.Access == "" || issued.Refresh == "" {
 		t.Fatal("Basic S256 exchange did not return fresh ID, access and refresh tokens")
 	}
 	idToken, err := provider.Verifier(&rp.Config{ClientID: clientID}).Verify(rpCtx, issued.ID)
-	if err != nil || idToken.Nonce != "reference-nonce" || idToken.Subject == "" {
+	if err != nil || idToken.Nonce != nonce || idToken.Subject == "" {
 		t.Fatal("independent RP did not verify issuer, signature, audience and nonce")
 	}
 	userInfo := func(access string, status int) {
@@ -308,4 +325,5 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 	for _, after := range afterTokens {
 		after(clientID, issued.ID)
 	}
+	return idToken.Subject
 }
