@@ -8,7 +8,9 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/email"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -33,13 +35,23 @@ type EmailVerificationConfig struct {
 	// known commit. Nil preserves existing behavior. Retain configured callback
 	// policy with the deployment's versioned Send configuration.
 	VerificationHooks *email.VerificationHooks
+	// PreferredLocale optionally reads trusted display policy for the original
+	// session owner after successful send admission, before generation starts.
+	// It may select only an existing Send.LocaleChain entry; blank or unsupported
+	// values retain the configured default. Every chain entry must have a matching
+	// email template. Errors and panics fail closed with redacted ErrUnavailable;
+	// caller cancellation wins. The callback must honor ctx and support concurrent
+	// calls. It is never called for restored output or another OTP profile, and
+	// neither the bearer nor the preference is added to command intent.
+	PreferredLocale func(context.Context, identity.TenantID, identity.UserID, auth.BearerCredential) (string, error)
 }
 
 type emailVerificationProfile struct {
-	repository    *kernel.Repository
-	domain        *kernel.EmailAttachmentDomain
-	comparison    string
-	configuration [32]byte
+	repository      *kernel.Repository
+	domain          *kernel.EmailAttachmentDomain
+	comparison      string
+	configuration   [32]byte
+	preferredLocale func(context.Context, identity.TenantID, identity.UserID, auth.BearerCredential) (string, error)
 }
 
 // EmailVerificationService composes native OTP issuance and the email owner's
@@ -77,9 +89,26 @@ func NewEmailVerificationService(pool *database.Pool, c EmailVerificationConfig,
 	if err != nil {
 		return nil, err
 	}
+	p.preferredLocale = c.PreferredLocale
 	sender, err := newSendService(pool, c.Send, crypto, p, nil)
 	if err != nil {
 		return nil, err
+	}
+	if c.PreferredLocale != nil {
+		// The native sender has already bounded and validated both collections.
+		// A declared preferred locale must not silently use another language.
+		for _, locale := range sender.owner.store.send.locales {
+			found := false
+			for _, template := range c.Send.Templates {
+				if template.ID == c.Send.TemplateID && template.Version == uint64(c.Send.TemplateVersion) && template.Channel == delivery.ChannelEmail && template.Locale == locale {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, ErrInvalidConfiguration
+			}
+		}
 	}
 	source, err := NewCheckService(sender, CheckConfig{Coordinator: c.Send.Coordinator, CurrentAttemptKeyVersion: c.CurrentAttemptKeyVersion})
 	if err != nil {

@@ -277,6 +277,20 @@ preparation freezes the recipient and factor generation; a matching committed
 retry restores the original receipt without re-reading a now-verified address.
 Accepted issuance is not message delivery or verified ownership.
 
+Optionally set `EmailVerificationConfig.PreferredLocale` to read the original
+session owner's saved display language. It receives the original tenant, user
+and v2 session bearer after successful counted risk admission and before the
+kernel starts code generation. It must honor the bounded context and support
+concurrent calls. A matching `Send.LocaleChain` entry moves to the front of an
+invocation-local copy; blank or unsupported preferences use the configured
+default. With this callback selected, every declared chain entry must have the
+matching configured email template ID/version. The selected template must still
+substitute the actual generated code. Lookup errors or panics fail the new
+preparation with redacted `ErrUnavailable`; cancellation wins. Existing sealed
+output retains its rendered locale, subject, body and original code: retries
+and restoration do not read preferences or renew any attempt or lifetime.
+This selection adds no intent field, persistence, route or other OTP profile.
+
 Submit the captured opaque code with `EmailVerify`. Current session, target and
 factor fences precede comparison; counted wrong codes and successful consumption
 use the existing OTP transaction. The exact pending verification, protected audit

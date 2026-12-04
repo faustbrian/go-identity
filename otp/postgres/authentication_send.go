@@ -279,7 +279,14 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	return &authenticationSendAdmission{owner: p, original: base, dimensions: dims, admission: admission, generates: true}, nil
+	var preparer *otp.SendPreparer
+	if !isSuppressedSend(base) {
+		preparer, err = p.store.prepareEmailVerificationSend(ctx, base)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &authenticationSendAdmission{owner: p, original: base, dimensions: dims, admission: admission, generates: true, preparer: preparer}, nil
 }
 
 type authenticationSendAdmission struct {
@@ -288,6 +295,7 @@ type authenticationSendAdmission struct {
 	dimensions sendInitiationRisk
 	admission  risk.AuthenticationAdmission
 	generates  bool
+	preparer   *otp.SendPreparer
 }
 
 func (*authenticationSendAdmission) Format(s fmt.State, _ rune) {
@@ -313,7 +321,7 @@ func (a *authenticationSendAdmission) Generate(ctx context.Context, generation u
 	inner := []byte("IOAS1")
 	var err error
 	if !isSuppressedSend(a.original) {
-		inner, err = a.owner.store.GenerateFeaturePreparation(ctx, a.original, generation)
+		inner, err = a.owner.store.generateFeaturePreparation(ctx, a.original, generation, a.preparer)
 	}
 	if err != nil {
 		return nil, err

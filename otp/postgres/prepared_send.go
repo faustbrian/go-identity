@@ -221,6 +221,10 @@ func (p *Contributor) originalPreparedSend(ctx context.Context, command identity
 // fixed renderer's literal/substitution-only grammar. They do not fingerprint
 // templates: the configuration already binds complete validated source.
 func (p *Contributor) sendConfiguration(ctx context.Context, r sendRequestRecord) ([32]byte, error) {
+	return p.sendConfigurationForLocales(ctx, r, p.send.locales)
+}
+
+func (p *Contributor) sendConfigurationForLocales(ctx context.Context, r sendRequestRecord, locales []string) ([32]byte, error) {
 	profile, _, err := r.policy.Bindings()
 	b, other := r.continuation.Bindings()
 	if err != nil || other != nil || ctx == nil {
@@ -230,14 +234,14 @@ func (p *Contributor) sendConfiguration(ctx context.Context, r sendRequestRecord
 	if b.Scope.Channel == otp.ChannelSMS {
 		channel = delivery.ChannelSMS
 	}
-	message, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: p.send.locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[:1], profile.Length)}}})
+	message, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[:1], profile.Length)}}})
 	if err != nil {
 		if ctx.Err() != nil {
 			return [32]byte{}, ctx.Err()
 		}
 		return [32]byte{}, ErrInvalidCommand
 	}
-	alternate, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: p.send.locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[1:2], profile.Length)}}})
+	alternate, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[1:2], profile.Length)}}})
 	if err != nil {
 		if ctx.Err() != nil {
 			return [32]byte{}, ctx.Err()
@@ -248,6 +252,63 @@ func (p *Contributor) sendConfiguration(ctx context.Context, r sendRequestRecord
 		return [32]byte{}, ErrInvalidCommand
 	}
 	return p.send.configuration, nil
+}
+
+// Select display policy only after the native admission owner has authenticated
+// this original command and accepted risk. The returned preparer is invocation
+// local: lookup/validation must finish before the kernel starts generation, so
+// an unavailable preference cannot strand a started generation without output.
+func (p *Contributor) prepareEmailVerificationSend(ctx context.Context, original identity.Command) (preparer *otp.SendPreparer, err error) {
+	if ctx == nil || p == nil || p.send == nil {
+		return nil, ErrInvalidCommand
+	}
+	if p.emailVerification == nil || p.emailVerification.preferredLocale == nil {
+		return p.send.preparer, nil
+	}
+	defer func() {
+		if recover() != nil {
+			preparer, err = nil, ErrUnavailable
+		}
+		if ctx.Err() != nil {
+			preparer, err = nil, ctx.Err()
+		}
+	}()
+	r, _, err := p.originalPreparedSend(ctx, original)
+	if err != nil {
+		return nil, err
+	}
+	spec, _ := original.Feature()
+	bearer, ok := original.SessionToken()
+	if !ok {
+		return nil, ErrInvalidCommand
+	}
+	preferred, err := p.emailVerification.preferredLocale(ctx, spec.Binding.TenantID, spec.Binding.UserID, bearer)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	selected := 0
+	for i, locale := range p.send.locales {
+		if preferred == locale {
+			selected = i
+			break
+		}
+	}
+	if selected == 0 {
+		return p.send.preparer, nil
+	}
+	locales := append([]string(nil), p.send.locales...)
+	copy(locales[1:selected+1], p.send.locales[:selected])
+	locales[0] = p.send.locales[selected]
+	// Reuse the two-code substitution check for the selected template before
+	// entropy. This does not change the original configuration/intent digest.
+	if _, err := p.sendConfigurationForLocales(ctx, r, locales); err != nil {
+		return nil, err
+	}
+	preparer, err = otp.NewSendPreparer(otp.SendPreparationConfig{Policy: p.send.policy, Verifier: p.codec.verifier, Renderer: p.send.renderer, TemplateID: p.send.template, TemplateVersion: p.send.templateVersion, LocaleChain: locales})
+	if err != nil {
+		return nil, ErrInvalidConfiguration
+	}
+	return preparer, nil
 }
 
 // The probe exists only to derive the existing safe audit scope digest. It is
@@ -426,6 +487,10 @@ func preparedSendAAD(command identity.Command, generation uint64) (envelope.Cont
 // preparer and seals the same-code digest/delivery. The coordinator alone calls
 // this after durable generation-start acknowledgement; never use it on retry.
 func (p *Contributor) GenerateFeaturePreparation(ctx context.Context, original identity.Command, generation uint64) ([]byte, error) {
+	return p.generateFeaturePreparation(ctx, original, generation, nil)
+}
+
+func (p *Contributor) generateFeaturePreparation(ctx context.Context, original identity.Command, generation uint64, preparer *otp.SendPreparer) ([]byte, error) {
 	r, _, err := p.originalPreparedSend(ctx, original)
 	if err != nil {
 		return nil, err
@@ -434,12 +499,19 @@ func (p *Contributor) GenerateFeaturePreparation(ctx context.Context, original i
 	if err != nil {
 		return nil, err
 	}
-	return p.generatePreparedSend(ctx, original, r, generation, aad)
+	if preparer == nil {
+		preparer = p.send.preparer
+	}
+	return p.generatePreparedSendWithPreparer(ctx, original, r, generation, aad, preparer)
 }
 
 // Both native callers use the same generator and output checkpoint. Their
 // own admission and original AAD remain separate; no clearance is accepted.
 func (p *Contributor) generatePreparedSend(ctx context.Context, original identity.Command, r sendRequestRecord, generation uint64, aad envelope.Context) ([]byte, error) {
+	return p.generatePreparedSendWithPreparer(ctx, original, r, generation, aad, p.send.preparer)
+}
+
+func (p *Contributor) generatePreparedSendWithPreparer(ctx context.Context, original identity.Command, r sendRequestRecord, generation uint64, aad envelope.Context, preparer *otp.SendPreparer) ([]byte, error) {
 	spec, _ := original.Feature()
 	spec.Fields = nil
 	bearer, _ := original.SessionToken()
@@ -448,7 +520,7 @@ func (p *Contributor) generatePreparedSend(ctx context.Context, original identit
 		bearer, _ = original.PreAuthCookie()
 	}
 	var output []byte
-	_, err := p.send.preparer.Prepare(ctx, r.continuation, r.issuedAt, r.expiresAt, func(ctx context.Context, challenge otp.Challenge, recipient delivery.Recipient, message delivery.RenderedMessage) error {
+	_, err := preparer.Prepare(ctx, r.continuation, r.issuedAt, r.expiresAt, func(ctx context.Context, challenge otp.Challenge, recipient delivery.Recipient, message delivery.RenderedMessage) error {
 		var generated identity.Command
 		var err error
 		var selected []kernel.RecipientRecord

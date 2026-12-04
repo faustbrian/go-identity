@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add optional saved-language selection for native pending-email OTP sends.
+  Resolve the original session owner's preference after counted admission and
+  before generation starts, selecting only a configured email-template locale.
+  Lookup failures deny new preparation; absent or unsupported values retain the
+  default. Existing sealed output preserves its language and original code on
+  retry without another lookup or changes to intent, authority or lifetime.
+
 - Adopt authentication v3 opaque code, purpose and session-proof values while
   retaining v2 bearer credentials. Digest bindings, attempt/reservation/recovery
   policy, original proof age and stored formats remain unchanged.
