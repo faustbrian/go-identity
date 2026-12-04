@@ -418,6 +418,7 @@ type signupGraphExtensions struct {
 	userStatusAdministration    bool
 	privacyArchiveHolds         bool
 	privacyArchiveErasure       bool
+	auditRetentionPolicyAdmin   bool
 	userStatusHTTP              bool
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
@@ -1803,6 +1804,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if err := shortLeaseStores.Close(ctx); err != nil {
 			t.Fatal("close short-lease stores without closing the borrowed pool", err)
+		}
+	}
+	var auditRetentionPolicy *referenceAuditRetentionAdministrationPolicy
+	if extensions.auditRetentionPolicyAdmin {
+		keys := c.OTP.RequestKeys
+		keys.Namespace = referenceAuditPolicyKeyNamespace
+		auditRetentionPolicy = &referenceAuditRetentionAdministrationPolicy{revision: authorization.Revision(keys.Policy.PolicyVersion)}
+		keys.Policy.Authorization = auditRetentionPolicy
+		c.AuditRetentionPolicyAdministration = &reference.AuditRetentionPolicyAdministrationConfiguration{
+			RequestKeys: keys, Reasons: []string{"retention_alignment", "reviewed"},
 		}
 	}
 	var stores reference.StoreSet
@@ -3777,6 +3788,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditRetentionPolicyAdmin {
+		proveReferenceAuditRetentionPolicyAdministrator(t, ctx, f, features, workers, c, auditRetentionPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.impersonation || extensions.impersonationDenial || extensions.impersonationQuorum || extensions.impersonationConfigurable || extensions.impersonationRevocation || extensions.impersonationKeyedRequest || extensions.impersonationKeyedApproval || extensions.impersonationTyped {

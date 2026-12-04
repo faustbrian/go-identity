@@ -49,6 +49,9 @@ type StoreConfiguration struct {
 	// UserStatusAdministration selects authenticated native ban and unban.
 	// It does not select HTTP routes or lifecycle cleanup consumers.
 	UserStatusAdministration *UserStatusAdministrationConfiguration
+	// AuditRetentionPolicyAdministration opts in to the direct Go online
+	// policy updater. It does not initialize policy, mount HTTP or prune.
+	AuditRetentionPolicyAdministration *AuditRetentionPolicyAdministrationConfiguration
 	// PrivacyArchiveHoldAdministration selects the direct native privacy
 	// administrator over a private local archive. It mounts no HTTP routes.
 	PrivacyArchiveHoldAdministration *PrivacyArchiveHoldAdministrationConfiguration

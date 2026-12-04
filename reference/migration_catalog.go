@@ -509,7 +509,9 @@ func infrastructureMigrationCatalog(ctx context.Context, catalog []migrationHist
 				migrationGuard{version: 2, schema: "audit", tables: []string{"records_accepted_order_idx", "retention_events_record_order_idx"}, columns: []string{"records.accepted_order", "retention_events.accepted_order"}},
 				migrationGuard{version: 4, schema: "audit", tables: []string{"record_identities"}, functions: []string{"reject_record_identity_change", "canonical_json_string", "canonical_timestamp", "canonical_string_map", "canonical_actor", "canonical_record", "validate_record", "capture_record_identity"}},
 				migrationGuard{version: 5, schema: "audit", tables: []string{"identity_command_bindings"}, functions: []string{"append_identity_record"}},
-				migrationGuard{version: 6, schema: "audit", functions: []string{"identity_record_status"}})
+				migrationGuard{version: 6, schema: "audit", functions: []string{"identity_record_status"}},
+				migrationGuard{version: 8, schema: "audit", tables: []string{"retention_policy"}},
+				migrationGuard{version: 9, schema: "audit", tables: []string{"retention_policy_revisions"}})
 		}
 		for _, step := range steps {
 			owned.owners[step.Version()] = source.owner

@@ -1,5 +1,22 @@
 # Identity reference composition
 
+## Accept an online Audit retention policy revision
+
+Select `StoreConfiguration.AuditRetentionPolicyAdministration` on the native
+password/TOTP cookie graph. Supply a dedicated key namespace and policy that
+authorizes the deployment target, the operation's keyed admission and the
+original actor's command observation and recovery. Install the selected Audit
+migrations and provision the native startup/online grants before enabling the
+operator. Initialize the durable policy once with Audit’s startup store using
+its separate startup credential.
+
+Call `FeatureSet.AuditRetentionPolicyUpdate` with the original cookie and
+CSRF, proposed durations, expected accepted version, reason, effective time,
+and idempotency key. The result identifies the accepted revision and its
+protected audit; future revisions remain inactive until the primary-clock
+boundary. Retry the original request unchanged to recover the same receipt.
+This selection adds no HTTP route, pruning, or automatic initialization.
+
 ## Seal an already leased privacy export
 
 On Linux or Darwin, construct `NewLocalPrivacyExportSealer` with the native

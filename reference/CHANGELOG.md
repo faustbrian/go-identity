@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to direct Go Audit retention policy updates with native password/TOTP,
+  CSRF, a protected audit, and exact keyed recovery. Future revisions remain
+  inactive until their effective time. No HTTP or purge is enabled.
+
 - Opt in to direct-Go deletion of a denied local archive after its exact
   hold release. The worker records one native attempt, fences the original
   archive against later writes, and reconciles by observing absence without

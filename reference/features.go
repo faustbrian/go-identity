@@ -23,6 +23,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -111,6 +112,7 @@ type featureState struct {
 	httpOrganization             *organizationHTTPState
 	impersonation                *impersonationState
 	userStatusAdministration     *userStatusAdministrationState
+	auditRetentionPolicyAdmin    *sessionpg.AuditRetentionPolicyAdministrator
 	privacyArchiveHold           *privacyArchiveHoldOwners
 	archiveHoldHistory           bool
 	archiveErasureHistory        bool
@@ -200,6 +202,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	if err := validateUserStatusAdministrationSelection(c); err != nil {
+		return err
+	}
+	if err := validateAuditRetentionPolicyAdministrationSelection(c); err != nil {
 		return err
 	}
 	if err := validatePrivacyArchiveHoldAdministrationSelection(c); err != nil {
@@ -665,6 +670,10 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	userStatusOwner, err := composeUserStatusAdministration(c, d)
+	if err != nil {
+		return err
+	}
+	auditRetentionPolicyAdmin, err := composeAuditRetentionPolicyAdministration(c, d)
 	if err != nil {
 		return err
 	}
@@ -1166,6 +1175,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 	s.features.httpOrganization = httpOrganization
 	s.features.impersonation = impersonationOwner
 	s.features.userStatusAdministration = userStatusOwner
+	s.features.auditRetentionPolicyAdmin = auditRetentionPolicyAdmin
 	s.features.privacyArchiveHold = privacyArchiveHold
 	s.features.archiveErasureHistory = c.RetainPrivacyArchiveErasureHistory || privacyArchiveHold != nil && privacyArchiveHold.erasure != nil
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory
