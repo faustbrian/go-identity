@@ -219,6 +219,19 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 			t.Fatal("unexpected privacy effect set", uses, jobs, fragments, epoch, audits, commands, claims, err)
 		}
 	}
+	var proveLocalSealDownload func(identity.PrivacyExportJobID)
+	if localSeal {
+		expected := captureNativePrivacyLocalSealExpected(t, ctx, pool, intent)
+		proveLocalSealDownload = func(exportID identity.PrivacyExportJobID) {
+			artifact := proveNativePrivacyLocalSeal(t, ctx, pool, key, intent, exportID, registry)
+			browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, primary, issuer, key, intent, exportID)
+			csrfWire, err := browser.issue.CSRF.Reveal()
+			if err != nil {
+				t.Fatal("reveal the original session synchronizer", err)
+			}
+			proveNativePrivacyLocalSealDownload(t, ctx, pool, browser.issuer, browser.status, browser.config, browser.issue, artifact, expected, primary.Session.Token(), csrfWire)
+		}
+	}
 	denied, err := service.Request(ctx, request)
 	if err == nil || denied.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.ExportID != "" || staged.fragmentCalls != 1 {
 		t.Fatal("failure after fragment staging did not roll back", err, denied.CommitOutcome)
@@ -260,8 +273,8 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		publication, manifest, ciphertext := publishNativePrivacyDownloadArtifact(t, ctx, pool, key, *admission.PrivacyExport)
 		proveNativePrivacyDownloadIssue(t, ctx, pool, config, primary, issuer, key, intent, publication, manifest, ciphertext)
 	}
-	if localSeal {
-		proveNativePrivacyLocalSeal(t, ctx, pool, key, intent, queued.ExportID, registry)
+	if proveLocalSealDownload != nil {
+		proveLocalSealDownload(queued.ExportID)
 	}
 	if proveTOTPCapture != nil {
 		proveTOTPCapture(key, queued.ExportID)

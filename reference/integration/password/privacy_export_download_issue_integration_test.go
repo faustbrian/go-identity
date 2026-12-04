@@ -31,12 +31,15 @@ func TestNativePrivacyExportDownloadIssuanceIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyDownloadIssueProfile)
 }
 
-func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, source passwordpg.ReauthenticationRequest, signer *capabilitypg.Issuer, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, publication kernel.PrivacyExportWorkerPublication, manifest identity.PrivacyExportSealedManifestV1, ciphertext nativePrivacyDownloadCiphertext) {
+type nativePrivacyDownloadBrowser struct {
+	issuer *sessionpg.PrivacyDownloadIssuer
+	status *sessionpg.PrivacyExportStatusReader
+	config sessionpg.PrivacyDownloadIssuerConfig
+	issue  sessionpg.PrivacyDownloadIssueRequest
+}
+
+func prepareNativePrivacyDownloadBrowser(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, source passwordpg.ReauthenticationRequest, signer *capabilitypg.Issuer, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, exportID identity.PrivacyExportJobID) nativePrivacyDownloadBrowser {
 	t.Helper()
-	published, ok := publication.Record()
-	if !ok || published.State != "published" || !manifest.Valid() {
-		t.Fatal("original work did not publish its authenticated archive")
-	}
 	csrf, err := session.NewCSRFToken()
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +88,6 @@ func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *da
 	if err != nil {
 		t.Fatal(err)
 	}
-	op := kernel.PrivacyExportDownloadIssuanceOperation()
 	cfg := sessionpg.PrivacyDownloadIssuerConfig{Coordinator: config.Coordinator, Authorization: passwordQueryPolicy{}, PolicyID: "privacy-export-download", PolicyVersion: 9, AuditRetentionVersion: 1,
 		Source: sessionpg.SessionServiceConfig{Repository: config.Session, Profile: config.Profile, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: config.Profile.Audience,
 			Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: config.LookupKeys}},
@@ -96,8 +98,40 @@ func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *da
 		t.Fatal("compose exact session issuance owner", err)
 	}
 	req := sessionpg.PrivacyDownloadIssueRequest{Source: session.GetRequest{TenantID: intent.Binding.TenantID, Credential: cookie}, CSRF: csrf,
-		Origin: cfg.Origin, ExportID: manifest.Record().ExportID, PublicationGeneration: 1}
-	statusOwner := proveNativePrivacyExportOwnerStatus(t, ctx, pool, cfg, req)
+		Origin: cfg.Origin, ExportID: exportID, PublicationGeneration: 1}
+	status := proveNativePrivacyExportOwnerStatus(t, ctx, pool, cfg, req)
+	return nativePrivacyDownloadBrowser{issuer: owner, status: status, config: cfg, issue: req}
+}
+
+func waitNativePrivacyDownloadCreationBoundary(t *testing.T, ctx context.Context, createdAtMicroseconds int64) {
+	t.Helper()
+	// Signed windows use UTC seconds. Wait only for the first representable
+	// instant at or after this fixture's newly created artifact.
+	created := time.UnixMicro(createdAtMicroseconds)
+	boundary := created.Truncate(time.Second)
+	if boundary.Before(created) {
+		boundary = boundary.Add(time.Second)
+	}
+	if delay := time.Until(boundary); delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+}
+
+func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, source passwordpg.ReauthenticationRequest, signer *capabilitypg.Issuer, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, publication kernel.PrivacyExportWorkerPublication, manifest identity.PrivacyExportSealedManifestV1, ciphertext nativePrivacyDownloadCiphertext) {
+	t.Helper()
+	published, ok := publication.Record()
+	if !ok || published.State != "published" || !manifest.Valid() {
+		t.Fatal("original work did not publish its authenticated archive")
+	}
+	browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, source, signer, key, intent, manifest.Record().ExportID)
+	owner, statusOwner, cfg, req := browser.issuer, browser.status, browser.config, browser.issue
+	op := kernel.PrivacyExportDownloadIssuanceOperation()
 	for _, variant := range []struct {
 		name   string
 		change func(*sessionpg.PrivacyDownloadIssueRequest)
@@ -114,22 +148,7 @@ func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *da
 			}
 		})
 	}
-	// Signed windows use UTC seconds. Wait only for the first representable
-	// instant at or after this fixture's newly created artifact.
-	created := time.UnixMicro(manifest.Record().CreatedAtMicroseconds)
-	boundary := created.Truncate(time.Second)
-	if boundary.Before(created) {
-		boundary = boundary.Add(time.Second)
-	}
-	if delay := time.Until(boundary); delay > 0 {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
+	waitNativePrivacyDownloadCreationBoundary(t, ctx, manifest.Record().CreatedAtMicroseconds)
 	issued := func() sessionpg.PrivacyDownloadIssueResult {
 		t.Helper()
 		result, err := owner.Issue(ctx, req)
@@ -229,7 +248,7 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2`, stri
 		}
 	})
 	proveNativePrivacyDownloadIssueAdmission(t, ctx, pool, owner, cfg, req, issued)
-	csrfWire, err := csrf.Reveal()
+	csrfWire, err := req.CSRF.Reveal()
 	if err != nil {
 		t.Fatal("transfer the original synchronizer to the browser fixture", err)
 	}

@@ -29,7 +29,7 @@ func TestNativePrivacyExportLocalSealIntegration(t *testing.T) {
 
 // The original password-origin queue and native readers supply this archive.
 // Explicit absent-owner fixtures do not qualify every production contributor.
-func proveNativePrivacyLocalSeal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, exportID identity.PrivacyExportJobID, registry *kernel.ContributorRegistry) {
+func proveNativePrivacyLocalSeal(t *testing.T, ctx context.Context, pool *database.Pool, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, exportID identity.PrivacyExportJobID, registry *kernel.ContributorRegistry) nativePrivacyLocalSealedArtifact {
 	t.Helper()
 	store, err := kernel.NewPrivacyExportWorkerStore(pool, kernel.PrivacyExportWorkerStoreConfig{
 		MaximumDuration: 2 * time.Second, LeaseDuration: 30 * time.Second, JobDuration: time.Minute,
@@ -173,10 +173,16 @@ WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.export_id=$3 AND o.object_id=$4`,
 	if err := json.Unmarshal(manifestWire, &manifest); err != nil {
 		t.Fatal("restore native local-seal manifest", err)
 	}
-	if _, err := key.VerifyExportManifestV1(admitted, manifest); err != nil || jobState != "ready" || objectState != "published" ||
+	verified, err := key.VerifyExportManifestV1(admitted, manifest)
+	if err != nil || jobState != "ready" || objectState != "published" ||
 		manifest.Digest != sealed.ManifestDigest || manifest.SnapshotDigest != leased.Snapshot.Record().Digest ||
 		manifest.EncryptionEnvelopeVersion != 1 || manifest.EncryptionKeyVersion != 1 ||
 		ciphertextBytes != sealed.Ciphertext.ByteLength || !bytes.Equal(ciphertextDigest, sealed.Ciphertext.Digest[:]) {
 		t.Fatal("ready publication lost original admission, exact seal or ciphertext custody", err)
+	}
+	return nativePrivacyLocalSealedArtifact{
+		publication: publication, manifest: verified, snapshot: leased.Snapshot, seal: seal,
+		archive: archive, staging: staging, keys: keys, references: map[uint32]string{1: wrappingReference},
+		ciphertext: original, fileInfo: originalInfo,
 	}
 }
