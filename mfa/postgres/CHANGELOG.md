@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the original human administrator's TOTP enrollment and authority
+  for the two exact archive hold commands. The factor belongs to the actor,
+  not the target subject; this check does not grant authorization.
+
 - Stage retained TOTP identifiers and creation times in the original
   privacy-export transaction for a fully tracked TOTP-only cohort. Reject
   unsupported factor references and incomplete inventories without staging

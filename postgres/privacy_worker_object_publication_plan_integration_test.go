@@ -161,6 +161,8 @@ func verifyPrivacyWorkerPublicationPlans(t *testing.T, ctx context.Context, conn
 		{"archive-hold-place-missing", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-absent", true, "1"}, 0, true},
 		{"archive-hold-place-stale", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-4", true, "2"}, 0, true},
 		{"archive-hold-release-hot", applyPrivacyArchiveHoldSQL, "users", []any{"tenant-hot", "user-4", false, "2"}, 1, true},
+		{"archive-hold-confirm-current", currentPrivacyArchiveHoldReleaseSQL, "users", []any{"tenant-hot", "user-4", "1"}, 1, false},
+		{"archive-hold-confirm-stale", currentPrivacyArchiveHoldReleaseSQL, "users", []any{"tenant-2", "user-16002", "2"}, 0, false},
 		{"archive-hold-subject-lock-hot", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-hot", "user-4", "user-5"}, 2, false},
 		{"archive-hold-subject-lock-sparse", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-2", "user-16002", "user-16003"}, 1, false},
 		{"archive-hold-subject-lock-same", lockPrivacyArchiveHoldSubjectsSQL, "users", []any{"tenant-hot", "user-4", "user-4"}, 1, false},

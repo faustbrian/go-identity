@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Confirm an archive hold release from its exact committed primary receipt
+  and current unheld version. A superseded release cannot authorize the
+  storage side to reopen its fence.
+
 - Add closed native Work profiles for privacy archive hold placement and
   release. Placement denies earlier downloads and retains current export
   custody in the same transaction as the protected audit and receipt.

@@ -334,6 +334,33 @@ WHERE tenant_id=$1 AND user_id IN ($2,$3)`, string(tenant), string(target), stri
 					phase.applied || phase.checked || readSubject() != persisted {
 					t.Fatal("exact hold retry did not recover its original receipt without re-execution", err)
 				}
+				if !release {
+					if err := coordinator.ConfirmPrivacyArchiveHoldRelease(ctx, result); err == nil {
+						t.Fatal("a placement receipt confirmed release")
+					}
+					return
+				}
+				if err := coordinator.ConfirmPrivacyArchiveHoldRelease(ctx, replay); err != nil {
+					t.Fatal("exact primary release receipt was not confirmed", err)
+				}
+				substitute := replay
+				substitute.Binding.ActorID = identity.ActorID(target)
+				if err := coordinator.ConfirmPrivacyArchiveHoldRelease(ctx, substitute); err == nil {
+					t.Fatal("a different human actor could confirm the original release")
+				}
+				substitute = replay
+				substitute.AuditEventID = ""
+				if err := coordinator.ConfirmPrivacyArchiveHoldRelease(ctx, substitute); err == nil {
+					t.Fatal("a receipt without the protected audit confirmed release")
+				}
+				reholdBinding, reholdCommand, reholdPlan := prepare(true, before+1)
+				placed, err := execute(reholdBinding, reholdCommand, reholdPlan)
+				if err != nil || placed.Outcome != identity.CommitOutcomeCommitted {
+					t.Fatal("could not establish a newer hold", err)
+				}
+				if err := coordinator.ConfirmPrivacyArchiveHoldRelease(ctx, replay); err == nil {
+					t.Fatal("a real historical release confirmed against a newer hold")
+				}
 			})
 		}
 	}
