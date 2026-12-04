@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add native permission-filtered audit search over exact indexed predicates,
+  with a keyed query digest and an operation-bound continuation.
+
 - Optionally serve chronological audit listing over HTTPS with the original
   session cookie, shared administrative quota, and native snapshot custody.
 

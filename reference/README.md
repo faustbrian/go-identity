@@ -34,8 +34,25 @@ continuation. A continuation expires after five minutes and cannot broaden
 the original permission scope. Records that commit after page one appear
 only in a new traversal; records removed by authorized retention stay removed.
 
-This selection alone does not enable HTTP audit reads, search, export, or
-purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
+Call `AuditSearch` for exact indexed filtering over the same snapshot.
+Supply one or more predicate families and an ordered projection. Values
+within a family are alternatives; nonempty families must all match.
+`SubjectIDs` matches only canonical user subjects. `ResourceIDs` matches
+the recorded resource target regardless of type; the service never infers
+an affected user from the actor or from mutable records.
+
+The `identity.audit.search` policy must authorize the tenant investigation
+and each exact predicate before lookup: `audit_event` for event types,
+`audit_search_actor`, `audit_search_subject`, and `audit_search_resource`
+for the respective identifiers. Permission to learn whether an exact
+predicate matches is separate from permission to return a field. Event and
+`audit_field` grants govern the requested projection; a user target's
+`resource.id` additionally requires its `subject.id` field grant. The
+keyed query digest identifies the normalized query across pages without
+recording predicate values. Search and List cursors cannot be interchanged.
+
+This selection alone mounts no HTTP audit reads and enables neither export
+nor purge. For the HTTPS point lookup, explicitly select `HTTPAuditGet` and
 the shared `HTTPRate` configuration. When another selected administrative
 feature owns that quota, leave the audit lookup's quota options empty.
 Send `GET /v1/audit/get?recordID=<encoded-id>` on the mapped HTTPS tenant
