@@ -46,6 +46,10 @@ func (OIDCReadFeatureConfig) Format(f fmt.State, _ rune) {
 // metadata dependencies return no partial feature. Only the Authorization bearer
 // reaches native UserInfoByBearer; no client selector or session fallback exists.
 func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadFeature(ctx, c, nil)
+}
+
+func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -75,7 +79,15 @@ func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityh
 	if !allowed {
 		return identityhttp.Feature{}, invalid
 	}
-	requires, err := oidcReadDependencies(c.ProtocolFeatures, metadata)
+	dependencies := metadata
+	if logout != nil {
+		if metadata.EndSessionEndpoint != issuer+logoutArrivalPath || !slices.ContainsFunc(c.Network.TenantHosts, func(binding identityhttp.TenantHost) bool { return binding.Host == host }) {
+			return identityhttp.Feature{}, invalid
+		}
+		// The three logout descriptors are part of this feature, not siblings.
+		dependencies.EndSessionEndpoint = ""
+	}
+	requires, err := oidcReadDependencies(c.ProtocolFeatures, dependencies)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -103,6 +115,13 @@ func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityh
 		}
 		op.Wire = oidcReadWire(action, metadata)
 		operations = append(operations, op)
+	}
+	if logout != nil {
+		browser, err := oidcLogoutOperations(c, *logout, issuer, network, decoder, rate)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, browser...)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server/oidc", Requires: requires, Operations: operations})
 }

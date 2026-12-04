@@ -137,6 +137,22 @@ the issuer protocol limit and accepts one opaque Authorization bearer, with
 no caller-supplied client selector or cookie fallback. The native store owns
 bearer-to-client resolution and current grant authority.
 
+### Optional browser logout
+
+Select `NewOIDCReadFeatureWithLogout` when the native issuer is configured
+with the exact `/oauth2/end-session` endpoint and the original session-cookie
+policy. Supply the distinct Lax synchronizer-cookie policy and the existing
+envelope service. Configure the router's `CORSOIDCLogoutPostNavigation` only
+for POST `/oauth2/end-session`, with the exact HTTPS issuer as its sole
+destination. It admits a navigation without granting CORS script access.
+An RP can send an issued `id_token_hint` by GET or form POST,
+optionally with its registered `post_logout_redirect_uri` and `state`. Arrival
+does not end a session. The issuer shows an explicit confirmation; its form
+uses the original session and synchronizer from the same HTTPS issuer. Only a
+fresh native logout clears the cookies and returns the registered RP redirect,
+or a local `204` when no redirect was requested. Hintless and front-/back-channel
+logout are not selected.
+
 ## Workload access exchange
 
 Select `NewFeatureWithWorkloadExchange` with `Token` enabled and a native

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in RP-initiated browser logout for the selected confidential issuer.
+  GET and form POST arrive without changing the session; only explicit
+  same-issuer confirmation with the original session and synchronizer can
+  complete native logout.
+
 - Add opt-in OIDC discovery, JWKS and bearer-only UserInfo for the default
   confidential Basic provider. Require the exact advertised sibling routes
   and existing shared admission owners without rewriting native metadata.
