@@ -7,6 +7,7 @@ import (
 )
 
 func auditListWire(cookie string) *identityhttp.WireOperation {
+	const cursorPattern = "^[A-Za-z0-9._-]*$"
 	object := func(required []string, properties map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
 	}
@@ -33,7 +34,7 @@ func auditListWire(cookie string) *identityhttp.WireOperation {
 		"occurredAt": instant,
 		"fields":     map[string]any{"type": "array", "minItems": 2, "maxItems": 2, "prefixItems": []any{actor, subject}, "items": false},
 	})
-	cursor := map[string]any{"type": "string", "maxLength": 1024, "pattern": "^[A-Za-z0-9_-]*$", "description": "Opaque native URL-safe recorded-time cursor; empty at completion and never authentication or authorization."}
+	cursor := map[string]any{"type": "string", "maxLength": 1024, "pattern": cursorPattern, "description": "Opaque native URL-safe recorded-time cursor; empty at completion and never authentication or authorization."}
 	success := object([]string{"records", "nextCursor"}, map[string]any{
 		"records": map[string]any{"type": "array", "maxItems": 500, "items": record}, "nextCursor": cursor,
 	})
@@ -57,7 +58,7 @@ func auditListWire(cookie string) *identityhttp.WireOperation {
 			map[string]any{"in": "query", "name": "from", "required": true, "schema": instant, "description": "Inclusive UTC recorded-time lower bound, no later than to."},
 			map[string]any{"in": "query", "name": "to", "required": true, "schema": instant, "description": "Inclusive UTC recorded-time upper bound, at most 31 days after from."},
 			map[string]any{"in": "query", "name": "limit", "required": true, "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}, "description": "Canonical decimal without sign, leading zero, exponent or fraction."},
-			map[string]any{"in": "query", "name": "cursor", "required": false, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[A-Za-z0-9_-]{1,1024}$"}, "description": "Optional nonempty opaque native recorded-time locator. No normalization, padding or authority."},
+			map[string]any{"in": "query", "name": "cursor", "required": false, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024, "pattern": cursorPattern}, "description": "Optional nonempty opaque native recorded-time locator. No normalization, padding or authority."},
 		},
 		"responses": responses,
 	})

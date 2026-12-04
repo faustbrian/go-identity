@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve opaque audit-list cursor version prefixes unchanged.
+
 - Add opt-in audit listing on mapped HTTPS tenants using the original
   session cookie and shared administrative admission.
 

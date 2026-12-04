@@ -106,6 +106,8 @@ func auditListOperation(t testing.TB, c sessionhttp.AuditListConfig) identityhtt
 
 func TestAuditListCanonicalAdmissionAndSafePage(t *testing.T) {
 	n, rate, c := auditListFixture(t)
+	const nativeCursor = "alc2.opaque_next-1"
+	n.change = func(out *sessionhttp.AuditListResult) { out.NextCursor = nativeCursor }
 	op := auditListOperation(t, c)
 	w := serveAuditGet(t, op.Handler, auditListRequest(auditListQuery+"&cursor=opaque_previous-0"))
 	if w.Code != 200 || n.calls != 1 || rate.calls != 1 || n.input.TenantID != "tenant-a" || n.input.Limit != 2 || n.input.Cursor != "opaque_previous-0" || n.input.Bearer.Token() == "" {
@@ -115,8 +117,12 @@ func TestAuditListCanonicalAdmissionAndSafePage(t *testing.T) {
 		t.Fatal("range precision or native-derived quota custody changed")
 	}
 	var result sessionhttp.AuditListResult
-	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Records) != 1 || result.Records[0].TenantID != "tenant-a" || result.NextCursor != "opaque_next-1" || !result.Records[0].OccurredAt.After(n.input.To) {
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Records) != 1 || result.Records[0].TenantID != "tenant-a" || result.NextCursor != nativeCursor || !result.Records[0].OccurredAt.After(n.input.To) {
 		t.Fatal("safe list lost metadata or incorrectly constrained event occurrence to recorded-time range")
+	}
+	next := serveAuditGet(t, op.Handler, auditListRequest(auditListQuery+"&cursor="+result.NextCursor))
+	if next.Code != http.StatusOK || n.input.Cursor != nativeCursor || n.calls != 2 || rate.calls != 2 {
+		t.Fatalf("versioned native cursor did not round-trip: status=%d", next.Code)
 	}
 	if strings.Contains(fmt.Sprintf("%+v", n.input), n.input.Bearer.Token()) || strings.Contains(fmt.Sprintf("%+v", n.input), n.input.Cursor) {
 		t.Fatal("input formatting disclosed custody or cursor")
@@ -154,7 +160,7 @@ func TestAuditListCanonicalAdmissionAndSafePage(t *testing.T) {
 		"null":             []byte(`{"records":null,"nextCursor":""}`),
 		"extra-payload":    bytes.Replace(w.Body.Bytes(), []byte(`"recordID":`), []byte(`"payload":{},"recordID":`), 1),
 		"redacted-content": bytes.Replace(w.Body.Bytes(), []byte(`"value":"","redacted":true`), []byte(`"value":"hidden","redacted":true`), 1),
-		"unsafe-cursor":    bytes.Replace(w.Body.Bytes(), []byte(`opaque_next-1`), []byte(`not/url/safe`), 1),
+		"unsafe-cursor":    bytes.Replace(w.Body.Bytes(), []byte(nativeCursor), []byte(`not/url/safe`), 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			instance, err := parse.JSON(context.Background(), bytes.NewReader(payload), parse.DefaultLimits())
@@ -380,7 +386,7 @@ func TestAuditListMaximumEscapedNativePageStaysBounded(t *testing.T) {
 }
 
 func FuzzAuditListQuery(f *testing.F) {
-	for _, query := range []string{auditListQuery, auditListQuery + "&cursor=opaque_1", auditListQuery + "&limit=1", auditListQuery + "&cursor=%", "from=%00", auditListQuery + "&cursor="} {
+	for _, query := range []string{auditListQuery, auditListQuery + "&cursor=alc2.opaque_1", auditListQuery + "&limit=1", auditListQuery + "&cursor=%", "from=%00", auditListQuery + "&cursor="} {
 		f.Add(query)
 	}
 	f.Fuzz(func(t *testing.T, query string) {
