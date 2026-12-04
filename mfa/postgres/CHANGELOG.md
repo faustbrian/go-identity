@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Fence the original human administrator's TOTP enrollment and authority
+  for the exact Audit retention-policy update. The guard does not grant
+  authorization or renew the original factor proof.
+
+- Fence the original human administrator's TOTP enrollment and authority
   for the two exact archive hold commands. The factor belongs to the actor,
   not the target subject; this check does not grant authorization.
 
