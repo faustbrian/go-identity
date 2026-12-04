@@ -2376,7 +2376,17 @@ administrative targets. When an authenticated lookup returns its usual
 `403` and `error: "denied"`, the response can also include a translated
 `message` and `Content-Language`. A saved language takes precedence over
 `Accept-Language`; absence uses normal negotiation. Signed-out responses,
-rate limits, list reads, delivery templates, and other routes do not change.
+rate limits, list reads, and other routes do not change.
+
+To use the same preference for pending-email verification codes, enable
+`Email.OTPVerification.UseStoredLocale`. Select the existing OTP verification
+workflow and supply its versioned email template for the supported languages
+in `LocaleChain`. The current policy must allow `identity.i18n.get` for the
+original session's user. An absent preference or one outside that chain
+retains the configured default; a failed read is not treated as absence.
+Changing the stored language does not replace an already prepared email when
+the caller repeats its original request key. This does not enable HTTP or
+change the language of signup, recovery messages, or verification links.
 
 ## Localized email password-signin errors
 

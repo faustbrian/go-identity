@@ -1,12 +1,17 @@
 package reference
 
 import (
+	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
+	"github.com/faustbrian/go-identity/i18n"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -33,12 +38,16 @@ type EmailOTPVerificationConfiguration struct {
 	TemplateID               string
 	TemplateVersion          uint32
 	LocaleChain              []string
+	// UseStoredLocale reads the original signed-in user's preference through
+	// LocalePreferences. Only locales in LocaleChain are eligible. An
+	// authorized absence uses the configured default; other read errors do not.
+	UseStoredLocale bool
 	// VerificationHooks is explicit completion policy/observation, not delivery
 	// or send policy. Each OTP workflow selects it independently; nil disables.
 	VerificationHooks *email.VerificationHooks
 }
 
-func composeEmailOTPVerification(c StoreConfiguration, d ReferenceDependencies, base otppg.SendConfig, crypto *envelope.Service) (*otppg.EmailVerificationService, error) {
+func composeEmailOTPVerification(c StoreConfiguration, d ReferenceDependencies, base otppg.SendConfig, crypto *envelope.Service, locales *localePreferenceState) (*otppg.EmailVerificationService, error) {
 	invalid := identity.InvalidInputError{Field: "reference_email_otp"}
 	if c.Email == nil || c.Email.OTPVerification == nil {
 		return nil, invalid
@@ -48,7 +57,29 @@ func composeEmailOTPVerification(c StoreConfiguration, d ReferenceDependencies, 
 	if err != nil {
 		return nil, err
 	}
-	return otppg.NewEmailVerificationService(d.PostgreSQL, otppg.EmailVerificationConfig{Send: base, Domain: n.Domain, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, VerificationHooks: n.VerificationHooks}, crypto)
+	selected := otppg.EmailVerificationConfig{Send: base, Domain: n.Domain, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, VerificationHooks: n.VerificationHooks}
+	if n.UseStoredLocale {
+		if locales == nil {
+			return nil, invalid
+		}
+		selected.PreferredLocale = locales.preferredEmailOTPLocale
+	}
+	return otppg.NewEmailVerificationService(d.PostgreSQL, selected, crypto)
+}
+
+func (s *localePreferenceState) preferredEmailOTPLocale(ctx context.Context, tenant identity.TenantID, user identity.UserID, bearer authentication.BearerCredential) (string, error) {
+	prefs, err := s.store.ForSession(i18npg.PreferenceCredentials{Bearer: bearer})
+	if err != nil {
+		return "", err
+	}
+	preference, err := prefs.GetPreference(ctx, i18n.PreferenceKey{TenantID: tenant, SubjectID: user})
+	if errors.As(err, new(i18n.PreferenceNotFoundError)) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return preference.Locale, nil
 }
 
 func emailOTPSendConfig(c StoreConfiguration, n EmailOTPVerificationConfiguration, base otppg.SendConfig, action string) (otppg.SendConfig, error) {

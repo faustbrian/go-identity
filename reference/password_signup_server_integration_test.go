@@ -1470,7 +1470,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if extensions.emailChangeCase == "otp-verification-no-otp-signin" {
 				c.OTP.Signin = nil
 			}
-			if extensions.emailChangeCase == "otp-verification-reference-https" {
+			if extensions.emailChangeCase == "otp-verification-reference-https" || extensions.emailChangeCase == localizedEmailOTPMode {
 				c.HTTPEmailOTPVerification = &reference.HTTPEmailOTPVerificationConfiguration{Origin: origin, Device: *c.HTTPPreAuth.Device, PolicyRevision: 9}
 			}
 		}
@@ -1751,6 +1751,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceLocalePreferences(t, &c)
 		if extensions.localeEmailDenial {
 			configureReferenceLocalizedEmailGet(t, &c)
+		}
+		if extensions.emailChangeCase == localizedEmailOTPMode {
+			configureReferenceLocalizedEmailOTP(&c)
 		}
 	}
 	if extensions.directorySyncSCIMStart {
@@ -3685,6 +3688,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			var change *referenceEmailChangeOptions
 			if strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 				f.afterManagedPending = func(old capability.Proof, pending identity.IdentifierID, current []*http.Cookie, currentCSRF, callback string) {
+					if extensions.emailChangeCase == localizedEmailOTPMode {
+						proveReferenceLocalizedEmailOTPDelivery(t, ctx, managementFeatures, workers, messages, client, network.URL, origin, managementConfig, user, pending, current, currentCSRF)
+						return
+					}
 					if extensions.emailChangeCase == "otp-verification-reference-https" {
 						proveReferenceEmailOTPVerification(t, ctx, f, managementFeatures, workers, messages, user, pending, current, readSession, extensions.emailChangeCase, old, callback, managementConfig, currentCSRF, emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server})
 						return
@@ -3829,7 +3836,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())

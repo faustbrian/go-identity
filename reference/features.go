@@ -977,7 +977,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 		return err
 	}
 	if emailOwner != nil && c.Email.OTPVerification != nil {
-		emailOwner.otpVerification, err = composeEmailOTPVerification(c, d, otpConfig, crypto)
+		emailOwner.otpVerification, err = composeEmailOTPVerification(c, d, otpConfig, crypto, localePreferences)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally use the signed-in user's saved language for pending-email
+  verification codes. An exact retry retains the first prepared email.
+
 - Optionally use a signed-in user's saved language for the existing email
   address lookup denial, without changing its status or machine-readable code.
 
