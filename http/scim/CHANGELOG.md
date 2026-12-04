@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add one managed Bulk selector with opt-in acyclic User POST and independently
+  selected User DELETE, retaining Groups and both existing Bulk wire profiles.
+  Match the immutable native policy explicitly; keep User PUT, PATCH and cycles
+  unsupported and leave discovery separate.
+
 - Add an explicit managed Group and acyclic User DELETE Bulk selector over
   the shared bounded transport and quota. Preserve the Group-only selector;
   leave other User Bulk methods, cyclic User operations and discovery unselected.

@@ -84,6 +84,33 @@ does not prove rollback. Cookie authority, alternate credentials, query,
 conditional headers and trailers remain unsupported. Resource routes and
 discovery are not enabled by this constructor.
 
+## Managed bearer Bulk with opt-in User Create
+
+Use `NewManagedBulkFeature(ManagedBulkConfig)` as an alternative on the same
+canonical `POST /scim/v2/Bulk`. Every profile enables Group POST, PUT, PATCH
+and DELETE. Set `UserCreate: true` to select acyclic User POST and independently
+set `UserDelete: true` to select the existing acyclic User DELETE profile.
+Both flags default to false. User PUT, PATCH and User cycles are unsupported.
+The existing Group-only and Group-plus-DELETE constructors keep their profiles.
+
+Bind `ExecuteManagedBulkProtocol` through a native wrapper capturing exactly
+the same immutable `Request`, `Response`, `UserCreate` and `UserDelete`
+selection. This is a trusted assembly contract: the flags describe OpenAPI,
+and the native owner alone parses and authorizes supported operations. The
+HTTP transport does not inspect native policy or add an enforcement engine.
+Use the actual HTTPS tenant hosts and the existing shared atomic SCIM quota;
+the native payload ceiling must fit both raw and decoded ingress limits.
+
+A User create child uses `method: "POST"`, exactly `path: "/Users"`, a unique
+request-local `bulkId` and its own User `data` object, with no `version`.
+An acyclic Group child may refer to that User's request-local Bulk ID under
+the native graph contract. Send one issued managed bearer and a bounded
+`application/scim+json` BulkRequest; an original `Idempotency-Key` is optional.
+Original command custody, native resource limits, current authority, one shared
+quota admission and durable replay remain with the existing owners. Only a
+complete bounded native BulkResponse is disclosed. No new parser, result cache,
+transport retry, resource route or discovery operation is selected.
+
 ## Managed bearer mixed search
 
 Select `NewManagedRootSearchFeature` for `POST /scim/v2/.search` only. Bind

@@ -103,6 +103,31 @@ func managedGroupAndUserDeleteBulkWire(policy scim.BulkPolicy) *identityhttp.Wir
 	return wire
 }
 
+func managedBulkWire(policy scim.BulkPolicy, userCreate, userDelete bool) *identityhttp.WireOperation {
+	definition, wire := scimOperationWireParts(bulkOperation, policy, nil)
+	definition["summary"] = "Execute native managed Group Bulk with selected acyclic User operations"
+	definition["description"] = "Exact canonical HTTPS tenant POST with one issued managed bearer and an optional original Idempotency-Key. This selects ExecuteManagedBulkProtocol. Group POST, PUT, PATCH and DELETE are always enabled. The trusted immutable native and wire selections must agree: UserCreate=" + strconv.FormatBool(userCreate) + ", UserDelete=" + strconv.FormatBool(userDelete) + ". UserCreate selects acyclic User POST only at /Users with its own data and unique request-local bulkId, without a version. UserDelete independently selects acyclic User DELETE. User PUT, PATCH and cycles are unsupported. Native parsing, resource limits, bounded graph execution and durable replay remain native-owned. Current native bearer and connection authority precede one shared atomic protocol admission, including on replay. Raw and decoded input fit the configured native payload limit. Complete bounded BulkResponse bytes are forwarded unchanged; uncertain work never produces a partial response. No cookie authority, alternate credential, query, conditional headers, trailers or transport retry is selected."
+	request := bulkRequestSchema(policy)
+	operations := request["properties"].(fields)["Operations"].(fields)
+	variants := []fields{managedBulkChildSchema([]string{"POST", "PUT", "PATCH", "DELETE"}, `^/Groups(?:/[^/?#]+)?$`)}
+	if userCreate {
+		variants = append(variants, wireObject([]string{"method", "path", "bulkId", "data"}, fields{
+			"method": fields{"const": "POST"}, "path": fields{"const": "/Users"},
+			"bulkId": fields{"type": "string", "minLength": 1}, "data": fields{"type": "object"},
+		}))
+	}
+	if userDelete {
+		child := managedBulkChildSchema([]string{"DELETE"}, `^/Users/[^/?#]+$`)
+		delete(child["properties"].(fields), "data")
+		variants = append(variants, child)
+	}
+	operations["items"] = fields{"oneOf": variants,
+		"description": "Native validation binds each selected method, canonical target, version and writable data, and enforces graph and resource limits. Selected User operations are acyclic only."}
+	definition["requestBody"] = fields{"required": true, "content": fields{scimMedia: fields{"schema": request}}}
+	wire.Definition = wireJSON(definition)
+	return wire
+}
+
 func managedBulkChildSchema(methods []string, pathPattern string) fields {
 	return wireObject([]string{"method", "path"}, fields{
 		"method": fields{"type": "string", "enum": methods},
