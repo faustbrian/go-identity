@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive public organization member admission with exact versions and a
+  caller-owned request key; return the original native response.
+
 - Drive public organization metadata updates at an exact version using the
   original request key and unconsumed native response.
 

@@ -309,6 +309,30 @@ The helper does not look up or advance the expected version. It returns the
 original response, including a version conflict. An intentional retry uses the
 same key, expected version, name and slug. Do not log the response request.
 
+## Add a member to a fixture organization
+
+Select member admission on the disposable Reference graph. Use two already
+verified fixture users: the caller holds the organization's current authority,
+and the second user is the exact target.
+
+```go
+response, err := identitytest.IdentitytestOrganizationMemberAdd(t, ctx, identitytest.OrganizationMemberAddRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: ownerBearer,
+    OrganizationID: organizationID, OrganizationVersion: currentVersion,
+    UserID: fixtureMemberID, Role: "member", MemberVersion: 0, RequestKey: uniqueAddKey,
+})
+if err != nil {
+    t.Fatal("member add did not return a response")
+}
+defer response.Body.Close()
+// Assert the native commit, then read the organization as the new member.
+```
+
+Use zero membership version for a new membership, or the exact retained
+version for a supported readmission. The helper does not discover a user,
+send an invitation, infer versions, or retry. Keep an intentional retry's
+key and input unchanged. Do not log the response request.
+
 ## Issue a personal API key as a test user
 
 Select personal API-key creation on the disposable Reference HTTPS runtime

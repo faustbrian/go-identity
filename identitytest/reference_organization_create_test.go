@@ -26,7 +26,7 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		t.Skip("no isolated Reference organization fixture supplied")
 	}
 	var fixture struct {
-		Origin, Certificate, OwnerBearer, OutsiderBearer, Owner, Tenant string
+		Origin, Certificate, OwnerBearer, OutsiderBearer, Owner, Tenant, Member string
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
@@ -57,10 +57,12 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		CommitOutcome  string             `json:"commitOutcome"`
 		CommandID      identity.CommandID `json:"commandID"`
 		OrganizationID string             `json:"organizationID"`
+		MemberID       string             `json:"memberID"`
 		BeforeVersion  uint64             `json:"beforeVersion"`
 		AfterVersion   uint64             `json:"afterVersion"`
 		Recovery       *struct {
 			CommandID identity.CommandID `json:"commandID"`
+			ActorID   string             `json:"actorID"`
 			UserID    string             `json:"userID"`
 			TenantID  string             `json:"tenantID"`
 		} `json:"recovery"`
@@ -143,5 +145,57 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		} else if (response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusNotFound) || read.Organization != nil {
 			t.Fatal("native read did not deny the nonmember")
 		}
+	}
+	if fixture.Member == "" {
+		return // The earlier external create/update fixture does not select member admission.
+	}
+	memberRequest := identitytest.OrganizationMemberAddRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
+		OrganizationID: first.OrganizationID, OrganizationVersion: updated.AfterVersion, UserID: fixture.Member,
+		Role: "member", RequestKey: key + "-member"}
+	add := func() outcome {
+		t.Helper()
+		response, err := identitytest.IdentitytestOrganizationMemberAdd(t, ctx, memberRequest)
+		if err != nil {
+			t.Fatal("native organization member add did not return a response")
+		}
+		var result outcome
+		if readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.Cookies()) != 0 ||
+			!result.Committed || result.CommitOutcome != "committed" || result.OrganizationID != first.OrganizationID || result.MemberID != fixture.Member ||
+			result.Recovery == nil || result.Recovery.CommandID != result.CommandID || result.Recovery.ActorID != fixture.Owner ||
+			result.Recovery.UserID != fixture.Member || result.Recovery.TenantID != fixture.Tenant {
+			t.Fatal("native organization member add did not commit the selected membership")
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || result.CommandID == updated.CommandID {
+			t.Fatal("member add did not return a distinct native command")
+		}
+		return result
+	}
+	added, repeated := add(), add()
+	if added.CommandID != repeated.CommandID || added.BeforeVersion != repeated.BeforeVersion || added.AfterVersion != repeated.AfterVersion || *added.Recovery != *repeated.Recovery {
+		t.Fatal("unchanged member add request did not return its original result")
+	}
+	get, err := http.NewRequestWithContext(ctx, http.MethodGet, origin.String()+"/v1/organization/get?organizationID="+url.QueryEscape(first.OrganizationID), nil)
+	if err != nil {
+		t.Fatal("cannot construct the new member's ordinary organization read")
+	}
+	get.Header.Set("Authorization", "Bearer "+fixture.OutsiderBearer)
+	response, err := client.Do(get)
+	if err != nil {
+		t.Fatal("new member's ordinary organization read failed")
+	}
+	var read struct {
+		Organization struct {
+			ID, Name string
+			Version  uint64
+		} `json:"organization"`
+		Membership struct {
+			UserID, Role string
+			Version      uint64
+		} `json:"membership"`
+	}
+	if readReferenceConsumerJSON(response, &read) != nil || response.StatusCode != http.StatusOK || read.Organization.ID != first.OrganizationID ||
+		read.Organization.Name != updateRequest.Name || read.Organization.Version != updated.AfterVersion+1 || read.Membership.UserID != fixture.Member ||
+		read.Membership.Role != "member" || read.Membership.Version != 1 {
+		t.Fatal("new member could not read the committed organization and its original membership")
 	}
 }
