@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add exact anonymization intent and pending receipt to the existing command
+  journal codec. Add the independently validated forward privacy fence so a
+  status-only write cannot restore an account with pending destructive work.
+  No anonymization writer is enabled by these prerequisites.
+
 - Add the selected email reset preparation schema with exact original CAPTCHA
   issuance binding and atomic one-use finalization. Retain the ordinary reset
   command and recovery encoding unchanged.

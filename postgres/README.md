@@ -1,5 +1,20 @@
 # Identity PostgreSQL
 
+## Destructive user privacy fence
+
+`UserAnonymizeFenceMigrationSource` appends to the native status and privacy
+admission history. Install the check in one short, lock-timeout-bound migration;
+validate existing rows in the next migration without retaining the exclusive
+installation lock. Neither migration changes existing values. A conflicting
+row must be reconciled before validation; this source never repairs data.
+
+Both steps must be applied before enabling a destructive admission writer.
+An active user must have idle privacy state. Once a user is non-active and
+privacy cleanup is pending, old status-only writers cannot restore active
+status. These migrations do not expose an anonymization operation, process
+cleanup or report a terminal result. They are forward-only; reverting an
+application binary must not remove the required fence.
+
 ## Protected audit export command
 
 `AuditExportRegistration` selects the exact Audit participant for one owned

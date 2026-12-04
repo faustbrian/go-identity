@@ -25,7 +25,11 @@ type journalResultWire struct {
 }
 
 func encodeJournalResultFailure(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) ([]byte, error) {
-	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !matchesDirectoryUserImportResultIntent(q, r) || !matchesGlobalAuthorityAdvanceResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
+	if r.UserAnonymize != nil {
+		receipt := *r.UserAnonymize
+		r.UserAnonymize = &receipt
+	}
+	if r.Validate() != nil || (r.Outcome != identity.CommitOutcomeCommitted && r.Outcome != identity.CommitOutcomeNotCommitted) || !matchesResultFeature(q, r) || !matchesPrivacyResultIntent(q, r) || !matchesDirectoryUserImportResultIntent(q, r) || !matchesGlobalAuthorityAdvanceResultIntent(q, r) || !matchesUserAnonymizeResultIntent(q, r) || !bytes.Equal(q.safeFields, commandSafeFields(r.Binding, q.feature)) {
 		return nil, identity.InvalidInputError{Field: "command_result"}
 	}
 	if !validFeatureFailureResult(q, r, code, class) {
@@ -79,6 +83,18 @@ func matchesGlobalAuthorityAdvanceResultIntent(q claimRequest, r identity.Comman
 	}
 	s, ok := q.source.GlobalAuthorityAdvance()
 	return ok && s.Binding == r.Binding && s.ExpectedVersion == r.GlobalAuthorityAdvance.BeforeVersion
+}
+
+func matchesUserAnonymizeResultIntent(q claimRequest, r identity.CommandResult) bool {
+	if r.UserAnonymize == nil || q.source == nil {
+		return true
+	}
+	s, ok := q.source.UserAnonymize()
+	p := r.UserAnonymize
+	return ok && s.Binding == r.Binding && s.ExpectedUserVersion == p.PreviousUserVersion &&
+		s.ExpectedAuthorityVersion == p.PreviousAuthorityVersion && s.ExpectedPrivacyEpoch == p.PreviousPrivacyEpoch &&
+		s.ExpectedLegalHoldVersion == p.LegalHoldVersion && s.RetentionPolicyVersion == p.RetentionPolicyVersion &&
+		s.ConsumerManifestSHA256 == p.ConsumerManifestSHA256
 }
 
 // Request-bearing admission/replay retains the exact intent, not just its

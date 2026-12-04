@@ -68,6 +68,16 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 		payload["expected_global_version"] = cborUint(s.ExpectedVersion)
 		payload["reason"] = cborUint(uint64(s.Reason))
 		payload["consumer_manifest_sha256"] = cborBytes(s.ConsumerManifestSHA256[:])
+	case isUserAnonymize(c):
+		s, _ := c.UserAnonymize()
+		binding = s.Binding
+		payload["expected_user_version"] = cborUint(s.ExpectedUserVersion)
+		payload["expected_authority_version"] = cborUint(s.ExpectedAuthorityVersion)
+		payload["expected_privacy_epoch"] = cborUint(s.ExpectedPrivacyEpoch)
+		payload["expected_legal_hold_version"] = cborUint(s.ExpectedLegalHoldVersion)
+		payload["retention_policy_version"] = cborUint(s.RetentionPolicyVersion)
+		payload["reason"] = cborText(string(s.Reason))
+		payload["consumer_manifest_sha256"] = cborBytes(s.ConsumerManifestSHA256[:])
 	case isCreation(c):
 		s, _ := c.CreateUser()
 		binding = s.Binding
@@ -360,6 +370,10 @@ func isDirectoryUserImport(c identity.Command) bool {
 }
 func isGlobalAuthorityAdvance(c identity.Command) bool {
 	_, ok := c.GlobalAuthorityAdvance()
+	return ok
+}
+func isUserAnonymize(c identity.Command) bool {
+	_, ok := c.UserAnonymize()
 	return ok
 }
 
