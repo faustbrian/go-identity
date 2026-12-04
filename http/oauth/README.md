@@ -156,6 +156,24 @@ Accounts hidden by native policy are omitted. An empty list is `{"accounts":[]}`
 This read never returns provider subjects, issuers or credentials, issues a
 cookie, or refreshes a session.
 
+## Stored provider-token refresh
+
+Select `FeatureConfig.Refresh` with the native stored-refresh service, its
+single configured provider ID, the matching primary session reader, cookie,
+and shared provider limiter. This contributes `POST /v1/account/refresh-token`
+and its OpenAPI operation without enabling link, callback or signin routes.
+Send the current cookie, exact `Origin` and `X-CSRF-Token` with JSON containing
+only `accountID` and `expectedTokenVersion`. Do not send an `Idempotency-Key`.
+
+An acknowledged result reports the original `commandID`, `beforeVersion`,
+`afterVersion`, and `outcome`. `refreshed` includes `accessExpiresAt`;
+`revoked` confirms that the provider refused and the local grant was retired.
+If the outcome is `503 unknown`, retain the original session, account and
+expected version to reconcile. A retry does not initiate another provider
+exchange. A different current session may read a committed receipt but cannot
+take ownership of an unfinished attempt.
+No response contains provider credentials or issues a session cookie.
+
 ## Supported profile
 
 - One explicitly configured HTTPS OIDC code/query/S256 provider per selected

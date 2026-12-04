@@ -66,11 +66,13 @@ type Config struct {
 type FeatureConfig struct {
 	LinkStart, Callback *Config
 	SigninStart         *SigninStartConfig
+	// Refresh selects stored provider refresh independently of linking and signin.
+	Refresh *ProviderRefreshConfig
 }
 
 // NewFeature contributes only actual selected handlers and their wire contracts.
 func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
-	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil {
+	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil && c.Refresh == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -108,6 +110,13 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = wireSigninStart(*c.SigninStart)
+		operations = append(operations, op)
+	}
+	if c.Refresh != nil {
+		op, err := newProviderRefreshOperation(*c.Refresh)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
 		operations = append(operations, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/oauth", Operations: operations})

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to stored provider-token refresh over HTTPS. The original account
+  and expected token version identify the attempt; responses contain only
+  committed metadata or the original uncertain command reference.
+
 - Add an independently selected, current-cookie HTTPS read of linked account
   IDs, providers and versions. The native policy determines which accounts
   are visible. No provider credentials or session mutations are exposed.
