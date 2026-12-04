@@ -46,7 +46,7 @@ func (OIDCReadFeatureConfig) Format(f fmt.State, _ rune) {
 // metadata dependencies return no partial feature. Only the Authorization bearer
 // reaches native UserInfoByBearer; no client selector or session fallback exists.
 func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
-	return newOIDCReadFeature(ctx, c, []string{"public"}, nil)
+	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"openid"}, nil)
 }
 
 // NewPairwiseOIDCReadFeature selects the same read routes for a native
@@ -55,10 +55,19 @@ func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityh
 // registered clients. Discovery must already describe both subject types;
 // this constructor neither enables a native profile nor rewrites metadata.
 func NewPairwiseOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
-	return newOIDCReadFeature(ctx, c, []string{"public", "pairwise"}, nil)
+	return newOIDCReadFeature(ctx, c, []string{"public", "pairwise"}, []string{"openid"}, nil)
 }
 
-func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
+// NewEmailOIDCReadFeature selects discovery, JWKS and bearer-only UserInfo
+// for a native default-subject issuer with exactly openid and email. The
+// native child must own the email claim policy and the issuer must already
+// enable its matching bearer store. This constructor does not change claims,
+// enable other scopes or select browser logout.
+func NewEmailOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"email", "openid"}, nil)
+}
+
+func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -72,9 +81,14 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 	endpoint, err := url.Parse(issuer)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || issuer != "https://"+endpoint.Host ||
 		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
-		!slices.Equal(c.Service.Scopes().Scopes(), []string{"openid"}) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
+		!slices.Equal(c.Service.Scopes().Scopes(), profileScopes) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
 		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, []string{"client_secret_basic"}) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, []string{"client_secret_basic"}) ||
 		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
+		return identityhttp.Feature{}, invalid
+	}
+	email := slices.Contains(profileScopes, "email")
+	if email && (!slices.Contains(metadata.ScopesSupported, "email") || !slices.Contains(metadata.ClaimsSupported, "email") ||
+		!slices.Contains(metadata.ClaimsSupported, "email_verified") || metadata.EndSessionEndpoint != "") {
 		return identityhttp.Feature{}, invalid
 	}
 	host := endpoint.Hostname()
@@ -122,7 +136,7 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = oidcReadWire(action, metadata)
+		op.Wire = oidcReadWire(action, metadata, email)
 		operations = append(operations, op)
 	}
 	if logout != nil {

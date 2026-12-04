@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bearer-only UserInfo for a native default-subject `openid email`
+  issuer. Match discovery to native metadata and document the closed
+  subject-only and email response variants without expanding other profiles.
+
 - Add opt-in private browser-session proof preparation in the device-free
   base. Return the native proof and original custody IDs only on a fresh
   acknowledged commit. The preparation does not issue a JWT or enable any

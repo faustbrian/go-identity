@@ -67,13 +67,21 @@ func (*oidcReadSigning) ReserveSigningKey(context.Context, string, time.Time) er
 
 func oidcReadFixture(t *testing.T, changes ...func(*oidc.Config)) (OIDCReadFeatureConfig, *oidcReadStore, *oidcReadSigning, string) {
 	t.Helper()
+	return oidcReadFixtureWithScopes(t, []string{"openid"}, changes...)
+}
+
+func oidcReadFixtureWithScopes(t *testing.T, selectedScopes []string, changes ...func(*oidc.Config)) (OIDCReadFeatureConfig, *oidcReadStore, *oidcReadSigning, string) {
+	t.Helper()
 	c, wire, _ := featureFixture(t)
 	c.Network.PublicHosts = nil
 	c.Network.TenantHosts = []identityhttp.TenantHost{{Host: "issuer.example", TenantID: "tenant"}}
 	issuer, _ := oauth.NewIssuer("https://issuer.example")
 	owner, _ := oauth.NewPlatformOwner("platform")
 	scopes, _ := oauth.NewScopeCatalog([]string{"identity:read"})
-	openid, _ := oauth.NewOIDCScopeCatalog([]string{"openid"})
+	openid, err := oauth.NewOIDCScopeCatalog(selectedScopes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	secret, err := password.NewSecret([]byte(strings.Repeat("A", 43)))
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +100,7 @@ func oidcReadFixture(t *testing.T, changes ...func(*oidc.Config)) (OIDCReadFeatu
 		t.Fatal(err)
 	}
 	native := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
-		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}, Resource: "https://resource.example"}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
+		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"}, Scopes: slices.Clone(selectedScopes), Resource: "https://resource.example"}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke", IntrospectionEndpoint: issuer.String() + "/oauth2/introspect"},
 		Clock:     wire.clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	store := &oidcReadStore{wireStore: wire}

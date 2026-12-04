@@ -8,7 +8,7 @@ import (
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
 )
 
-func oidcReadWire(action string, metadata oidc.Discovery) *identityhttp.WireOperation {
+func oidcReadWire(action string, metadata oidc.Discovery, email bool) *identityhttp.WireOperation {
 	text := func() any { return map[string]any{"type": "string", "minLength": 1} }
 	object := func(required []string, fields map[string]any) any {
 		value := map[string]any{"type": "object", "additionalProperties": false, "properties": fields}
@@ -28,6 +28,12 @@ func oidcReadWire(action string, metadata oidc.Discovery) *identityhttp.WireOper
 		success = object([]string{"keys"}, map[string]any{"keys": map[string]any{"type": "array", "items": key}})
 	case "userinfo":
 		success = object([]string{"sub"}, map[string]any{"sub": text()})
+		if email {
+			withEmail := object([]string{"sub", "email", "email_verified"}, map[string]any{
+				"sub": text(), "email": text(), "email_verified": map[string]any{"type": "boolean"},
+			})
+			success = map[string]any{"oneOf": []any{success, withEmail}}
+		}
 	}
 	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "invalid_token", "insufficient_scope", "temporarily_unavailable", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}}})
 	responses := map[string]any{}
@@ -51,7 +57,9 @@ func oidcReadWire(action string, metadata oidc.Discovery) *identityhttp.WireOper
 		description += " Native JWKS publication deliberately records public-key publication before projecting its exact keys; HTTP neither filters, activates nor invents rotation/cache policy."
 	} else if action == "userinfo" {
 		description = "Exactly one Authorization Bearer header on trusted issuer HTTPS GET; no query, body, client identifier, Basic credentials, Idempotency-Key or session-cookie fallback. Existing issuer protocol IP/tenant admission precedes native bearer-only UserInfo, whose current token/client/grant/consent/signing/session authority and original deadline remain required."
-		if slices.Contains(metadata.SubjectTypesSupported, "pairwise") {
+		if email {
+			description += " The selected native email profile may also disclose the consented email and its verification status."
+		} else if slices.Contains(metadata.SubjectTypesSupported, "pairwise") {
 			description += " Only the selected native public or pairwise openid projection is exposed."
 		} else {
 			description += " Only the selected default-subject openid projection is exposed."

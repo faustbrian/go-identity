@@ -146,6 +146,13 @@ retain their public-subject profiles.
 
 ### Optional browser logout
 
+Select `NewEmailOIDCReadFeature` for a native, default-subject managed Basic
+issuer with the exact `openid email` profile and email-capable bearer UserInfo
+store. It publishes the native discovery document and uses the same bearer
+endpoint. UserInfo omits email on an `openid`-only grant and otherwise
+preserves the native email and boolean verification status when present.
+It does not select pairwise subjects, logout, or any other account claims.
+
 Select `NewOIDCReadFeatureWithLogout` when the native issuer is configured
 with the exact `/oauth2/end-session` endpoint and the original session-cookie
 policy. Supply the distinct Lax synchronizer-cookie policy and the existing
