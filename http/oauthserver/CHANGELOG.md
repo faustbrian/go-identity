@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit confidential human authorization-code/S256 and refresh token
+  constructors in the device-free base and facade. Preserve the canonical
+  Basic/HTTPS/rate pipeline and native grant ownership, with selected closed
+  request schemas and fresh-only access, rotated refresh and native ID-token
+  projection. No proprietary retry header or other grant/endpoints are selected;
+  existing constructors retain their profiles.
+
 - Add explicit modern USER API-key exchange constructors in the device-free
   base and facade. Use the existing native modern-key and opaque-descendant
   keyed entry point, Basic custody and required original Idempotency-Key in

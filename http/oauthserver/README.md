@@ -1,4 +1,4 @@
-# Opt-in workload, USER-key, session token, and device OAuth HTTP
+# Opt-in human, workload, USER-key, session token, and device OAuth HTTP
 
 Go 1.27 development profile. This optional module connects the public native
 OAuth service to the existing identity HTTP router. It owns transport and
@@ -38,6 +38,37 @@ Pass the returned feature to `identityhttp.NewOperationDescriptors`, then
 owns raw header/read/write/shutdown limits. Handlers and borrowed dependencies
 must remain alive until serving is drained; this feature starts no goroutines
 and does not close their stores.
+
+## Confidential human code and refresh
+
+Select `base.NewFeatureWithConfidentialCode` (or the matching facade
+constructor) with `Token` enabled and a real native human code/S256 service.
+Its configured discovery must select authorization-code, refresh and S256;
+workload clients or client-credentials discovery are not required. This
+constructor selects only code and refresh on the existing `POST /oauth2/token`
+route, plus independently enabled introspection and revocation. Existing
+constructors retain their selected grants and schemas.
+
+Send exactly one RFC 6749 `client_secret_basic` header. The authorization-code
+form requires `grant_type=authorization_code`, `code`, the exact registered
+`redirect_uri` and `code_verifier`; it forbids `scope` and `refresh_token`.
+The refresh form requires `grant_type=refresh_token` and `refresh_token`,
+permits optional non-expanding `scope`, and forbids code, redirect and verifier
+fields. Either variant permits the native selected `resource`. Body client
+credentials and proprietary retry headers are not accepted.
+
+Only a fresh known-committed native result reveals access, an optional rotated
+refresh token and, when selected by the native code/OIDC owner, an ID token.
+Every reveal finishes before any response is written; failure, historical
+replay and unknown outcomes return no token material. Responses remain bounded
+and no-store. The native owner retains client/grant authority, PKCE checks,
+one-use consumption, rotation, signing and durable outcomes. This transport
+neither retries nor reconstructs lost credentials.
+
+Authorization/continuation handlers, consent UI, discovery/JWKS and bearer-only
+UserInfo are separate selections, not supplied by this constructor. Focused
+HTTP tests use a native storage seam; they do not prove durable issuance,
+rotation, ID-token signing or Reference M30/M31 completion.
 
 ## Workload access exchange
 

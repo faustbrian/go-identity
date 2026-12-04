@@ -1,4 +1,4 @@
-// Package oauthserverbase composes opt-in OAuth workload token, introspection
+// Package oauthserverbase composes opt-in OAuth token, introspection
 // and revocation endpoints without linking the optional device implementation.
 // Native OAuth services retain credential, grant, authority and storage ownership.
 package oauthserverbase
@@ -20,7 +20,8 @@ import (
 // request deadlines win over MaximumDuration (1ms..30s). Native RFC8414
 // configuration supplies trusted issuer/endpoint availability without storage IO.
 // Each route is independently opt-in; Token selects Basic client_credentials.
-// Workload and modern USER-key exchange require their explicit constructors. No device, discovery,
+// Human code/refresh, workload and modern USER-key exchange require their
+// explicit constructors. No device, discovery,
 // password, session or other grant endpoints are implicitly selected.
 // Constructors start no goroutines and own none of the borrowed resources.
 type FeatureConfig struct {
@@ -72,6 +73,16 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 // unselected.
 func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
+}
+
+// NewFeatureWithConfidentialCode explicitly selects human authorization-code/
+// S256 and refresh grants on the existing Basic token route. Token and native
+// code/refresh discovery must be enabled. Fresh known-committed output alone
+// can reveal access, optional rotated refresh and selected ID-token custody.
+// No proprietary retry header or other grant, authorization or UserInfo route
+// is selected; Introspect and Revoke remain independent.
+func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithConfidentialCode(ctx, transportConfig(c))
 }
 
 func transportConfig(c FeatureConfig) transport.FeatureConfig {

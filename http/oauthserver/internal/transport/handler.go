@@ -175,7 +175,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 				return &protocolInput{facts: facts, devicePoll: poll}, nil
 			}
-			if len(headers) != 1 {
+			if authorizationHeaders != 1 || len(headers) != 1 {
 				return nil, oauth.ErrInvalidClient
 			}
 			in := &protocolInput{facts: facts, key: key}
@@ -189,8 +189,9 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				workloadExchange := profile == WorkloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
 				modernUserExchange := profile == ModernUserAPIKeyExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant &&
 					(in.token.SubjectTokenType == oauth.APIKeyTokenType || in.token.SubjectTokenType == oauth.AccessTokenType)
-				credentialsGrant := profile != ModernUserAPIKeyExchangeGrantProfile && in.token.GrantType == oauth.ClientCredentialsGrant
-				if err == nil && !credentialsGrant && !workloadExchange && !modernUserExchange {
+				credentialsGrant := (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile) && in.token.GrantType == oauth.ClientCredentialsGrant
+				confidentialCodeGrant := profile == ConfidentialCodeGrantProfile && (in.token.GrantType == oauth.AuthorizationCodeGrant || in.token.GrantType == oauth.RefreshTokenGrant)
+				if err == nil && !credentialsGrant && !workloadExchange && !modernUserExchange && !confidentialCodeGrant {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -265,6 +266,10 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 				if profile == ModernUserAPIKeyExchangeGrantProfile && out.Outcome == identity.CommitOutcomeCommitted && out.Replayed {
 					Reject(w, r, oauth.ErrInvalidGrant)
+					return
+				}
+				if profile == ConfidentialCodeGrantProfile {
+					writeConfidentialCodeToken(w, r, c.Now(), out)
 					return
 				}
 				now := c.Now()

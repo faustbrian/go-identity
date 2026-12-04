@@ -30,6 +30,7 @@ const (
 	CredentialsGrantProfile TokenGrantProfile = iota
 	WorkloadExchangeGrantProfile
 	ModernUserAPIKeyExchangeGrantProfile
+	ConfidentialCodeGrantProfile
 )
 
 // DevicePoll carries one parsed request's native poll invocation and projection.
@@ -68,6 +69,14 @@ func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	return newWorkloadFeature(ctx, c, ModernUserAPIKeyExchangeGrantProfile)
+}
+
+// NewFeatureWithConfidentialCode selects only confidential human code/refresh.
+func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	if !c.Token {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newWorkloadFeature(ctx, c, ConfidentialCodeGrantProfile)
 }
 
 func newWorkloadFeature(ctx context.Context, c FeatureConfig, profile TokenGrantProfile) (identityhttp.Feature, error) {
@@ -109,9 +118,11 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 		return nil, invalid
 	}
 	tokenSelected := c.Token || selected != nil
+	workloadToken := c.Token && (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile)
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
-		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || c.Token && profile != ModernUserAPIKeyExchangeGrantProfile && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
+		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || workloadToken && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
 		(profile == WorkloadExchangeGrantProfile || profile == ModernUserAPIKeyExchangeGrantProfile) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
+		profile == ConfidentialCodeGrantProfile && (!slices.Contains(m.GrantTypesSupported, string(oauth.AuthorizationCodeGrant)) || !slices.Contains(m.GrantTypesSupported, string(oauth.RefreshTokenGrant)) || !slices.Contains(m.CodeChallengeMethodsSupported, "S256")) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid
 	}

@@ -20,6 +20,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	result := any(nil)
 	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
 	selectedModernUserExchange := action == "token" && profile == ModernUserAPIKeyExchangeGrantProfile
+	selectedConfidentialCode := action == "token" && profile == ConfidentialCodeGrantProfile
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})
@@ -29,6 +30,25 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 		}
 		resultFieldsRequired := []string{"access_token", "token_type", "expires_in", "scope"}
 		result = object(resultFieldsRequired, resultFields)
+		if selectedConfidentialCode {
+			opaque := func() map[string]any {
+				return map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}
+			}
+			request = map[string]any{"oneOf": []any{
+				object([]string{"grant_type", "code", "redirect_uri", "code_verifier"}, map[string]any{
+					"grant_type": map[string]any{"const": string(oauth.AuthorizationCodeGrant)}, "code": opaque(), "redirect_uri": text(2048),
+					"code_verifier": map[string]any{"type": "string", "minLength": 43, "maxLength": 128, "pattern": "^[A-Za-z0-9._~-]+$", "writeOnly": true}, "resource": text(2048),
+				}),
+				object([]string{"grant_type", "refresh_token"}, map[string]any{
+					"grant_type": map[string]any{"const": string(oauth.RefreshTokenGrant)}, "refresh_token": opaque(), "scope": text(8192), "resource": text(2048),
+				}),
+			}}
+			refresh := opaque()
+			delete(refresh, "writeOnly")
+			refresh["readOnly"] = true
+			resultFields["refresh_token"] = refresh
+			resultFields["id_token"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 16384, "readOnly": true}
+		}
 		if selectedExchange {
 			variants := []any{request}
 			for _, target := range []string{"resource", "audience"} {
@@ -108,6 +128,9 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 		keyDescription = " Exactly one original bounded Idempotency-Key is required. Retry an uncertain 503 with the same key and identical intent, never a new key. A committed replay returns 400 invalid_grant without any token; changed intent returns 400 invalid_request."
 	}
 	description := profileDescription + " Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. " + forbiddenInputs + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + keyDescription + exchangeDescription
+	if profile == ConfidentialCodeGrantProfile {
+		description = "Explicit confidential human code/S256 and refresh profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Code requires the exact redirect and PKCE verifier and forbids scope; refresh permits only an optional non-expanding scope and resource. Native current-client authentication precedes the shared client rate budget; the final native operation owns current grant authority, code consumption, refresh rotation and OIDC selection. Only fresh known-committed output can reveal access, optional rotated refresh and selected native ID-token custody. No proprietary retry header, body/query client credentials, workload, exchange, device, authorization or UserInfo route is selected. Nonfresh/unknown outcomes disclose no credentials. Independently selected introspection/revocation retain their native client-bound behavior."
+	}
 	definition := map[string]any{
 		"operationId": "identity.oauth-server." + action,
 		"description": description,

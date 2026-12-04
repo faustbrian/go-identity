@@ -1,4 +1,4 @@
-// Package oauthserverhttp composes opt-in OAuth workload token, introspection
+// Package oauthserverhttp composes opt-in OAuth token, introspection
 // and revocation endpoints. OAuth core/native adapters retain all credential,
 // grant, current-authority, transaction and recovery ownership.
 package oauthserverhttp
@@ -24,7 +24,7 @@ import (
 // without storage IO; this feature does not register a discovery endpoint.
 //
 // Each route is independently opt-in. Token selects client_credentials with
-// confidential Basic authentication. Exchange and device variants require
+// confidential Basic authentication. Human code/refresh, exchange and device variants require
 // their separate constructors. Introspect requires native owning-client introspection.
 // Constructors allocate no durable state, start no goroutines and own none of
 // the borrowed service/store resources. Consumers must use a real configured
@@ -69,6 +69,16 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 // revocation are independent.
 func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
+}
+
+// NewFeatureWithConfidentialCode explicitly selects human authorization-code/
+// S256 and refresh grants on the existing Basic token route. Token and native
+// code/refresh discovery must be enabled. Only fresh known-committed native
+// output can reveal access, optional rotated refresh and selected ID-token
+// custody. No proprietary retry header, workload, exchange, device, authorization
+// or UserInfo route is selected. Introspect and Revoke remain independent.
+func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithConfidentialCode(ctx, transportConfig(c))
 }
 
 // DeviceFeatureConfig selects device authorization, native session consent,
