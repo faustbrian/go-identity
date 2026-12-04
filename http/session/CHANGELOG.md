@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the opt-in original-cookie transport for one protected audit record.
+
 - Offer an opt-in keyed Audit retention policy update with the original
   HTTPS session cookie and stored CSRF. Charge the shared administrative
   quota after native authorization and return only committed receipt data.
