@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer the opt-in HTTPS Audit Export with original-cookie CSRF, an exact retry
+  key and shared administrator quota. Return bounded JSON Lines or CSV with
+  the original protected audit ID, exact content digest and optional cursor.
+
 - Preserve optional retained-query investigation handles in audit search and
   list responses. Lists return the handle and lowercase query digest together
   or omit both; malformed native handles fail before disclosure.
