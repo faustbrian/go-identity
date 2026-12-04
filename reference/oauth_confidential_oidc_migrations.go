@@ -12,6 +12,7 @@ import (
 const oauthConfidentialOIDCMigrationVersion = 6
 const oauthConfidentialOIDCLogoutMigrationVersion = 7
 const oauthConfidentialOIDCPairwiseMigrationVersion = 7
+const oauthPublicOIDCMigrationVersion = 7
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -40,8 +41,22 @@ func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (
 
 func oauthConfidentialOIDCSelectedMigrationHistory(ctx context.Context, selected *oauthConfidentialOIDCState) (migrationHistory, error) {
 	history, err := oauthConfidentialOIDCMigrationHistory(ctx, selected.schema)
-	if err != nil || selected.logout == nil {
+	if err != nil {
 		return history, err
+	}
+	if selected.public {
+		steps, err := (oauthpg.ClientPublicMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthPublicOIDCMigrationVersion}).Load(ctx)
+		if err != nil {
+			return migrationHistory{}, err
+		}
+		history.history = steps
+		history.owners[oauthPublicOIDCMigrationVersion] = "oauth-server/postgres"
+		history.guards = append(history.guards, migrationGuard{version: oauthPublicOIDCMigrationVersion, schema: selected.schema,
+			constraints: []string{"managed_clients.managed_client_secret_class"}})
+		return history, nil
+	}
+	if selected.logout == nil {
+		return history, nil
 	}
 	steps, err := (oauthpg.EndSessionMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthConfidentialOIDCLogoutMigrationVersion}).Load(ctx)
 	if err != nil {
@@ -135,6 +150,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	selected := s.state.features.oauthConfidentialOIDC
 	modules := []ModuleID{"oauth-server/postgres"}
 	version := uint64(oauthConfidentialOIDCMigrationVersion)
+	if selected.public {
+		version = oauthPublicOIDCMigrationVersion
+	}
 	if selected.logout != nil {
 		modules = append(modules, "identity/session/postgres")
 		version = oauthConfidentialOIDCLogoutMigrationVersion

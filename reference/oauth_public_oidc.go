@@ -1,0 +1,101 @@
+package reference
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
+	oauth "github.com/faustbrian/go-oauth-server"
+)
+
+// OAuthPublicOIDCConfiguration selects the managed public, default-subject,
+// openid-only browser issuer. The existing configured Basic OAuth client
+// remains available without enabling confidential OIDC.
+type OAuthPublicOIDCConfiguration OAuthConfidentialOIDCConfiguration
+
+func (OAuthPublicOIDCConfiguration) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("reference.OAuthPublicOIDCConfiguration(redacted)"))
+}
+
+func (OAuthPublicOIDCConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, oauth.ErrInvalidRequest
+}
+
+func (OAuthPublicOIDCConfiguration) MarshalText() ([]byte, error) {
+	return nil, oauth.ErrInvalidRequest
+}
+
+// HTTPOAuthPublicOIDCConfiguration separately selects the browser, token,
+// revocation and OIDC read routes for the public-aware issuer.
+type HTTPOAuthPublicOIDCConfiguration HTTPOAuthConfidentialOIDCConfiguration
+
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration) bool {
+	m := p.ManagedClients
+	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||
+		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates ||
+		!slices.Equal(p.OIDCScopes.Scopes(), []string{"openid"}) || len(m.PublicOIDCScopes) != 0 ||
+		m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
+		len(m.PostLogoutRedirects) != 0 || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
+		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
+		return false
+	}
+	issuer := p.Issuer.String()
+	if !p.Discovery.Enabled || p.Discovery.AuthorizationEndpoint != issuer+"/oauth2/authorize" ||
+		p.Discovery.TokenEndpoint != issuer+"/oauth2/token" || p.Discovery.RevocationEndpoint != issuer+"/oauth2/revoke" ||
+		p.Discovery.IntrospectionEndpoint != "" {
+		return false
+	}
+	for _, registered := range p.Clients {
+		if registered.Public || registered.AuthenticationMethod != "client_secret_basic" ||
+			registered.Workload != nil || registered.DeviceAuthorization || registered.SubjectRegistration != nil ||
+			slices.Contains(registered.Scopes, "openid") {
+			return false
+		}
+	}
+	return true
+}
+
+func (n *oauthConfidentialOIDCState) closePublicRate() {
+	if n != nil && n.publicRate != nil {
+		_ = n.publicRate.Close()
+	}
+}
+
+// OAuthPublicOIDCAdministration is the selected issuer's in-process
+// public-client registration and signing administration handle.
+type OAuthPublicOIDCAdministration struct {
+	native OAuthConfidentialOIDCAdministration
+}
+
+// OAuthPublicOIDCAdministration borrows the explicitly selected native graph.
+// No client-management or signing route is mounted.
+func (f FeatureSet) OAuthPublicOIDCAdministration() (OAuthPublicOIDCAdministration, error) {
+	if f.state == nil || f.state.features == nil || f.state.features.oauthConfidentialOIDC == nil || !f.state.features.oauthConfidentialOIDC.public {
+		return OAuthPublicOIDCAdministration{}, identity.UnavailableError{}
+	}
+	return OAuthPublicOIDCAdministration{native: OAuthConfidentialOIDCAdministration{state: f.state}}, nil
+}
+
+// CreateClient requires an explicit secretless public registration and delegates
+// the original request and manager authorization to the native issuer.
+func (a OAuthPublicOIDCAdministration) CreateClient(ctx context.Context, req oauth.ClientManagementRequest) (oauth.ClientManagementResult, error) {
+	if !req.Public || !slices.Equal(req.Scopes, []string{"openid"}) || req.DeviceAuthorization ||
+		req.SubjectRegistration != nil || req.Workload != nil || len(req.PostLogoutRedirects) != 0 {
+		return oauth.ClientManagementResult{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc.client_class"}
+	}
+	return a.native.CreateClient(ctx, req)
+}
+
+// InstallSigningKey registers a key without publishing or selecting it.
+func (a OAuthPublicOIDCAdministration) InstallSigningKey(ctx context.Context, kid string, key *ecdsa.PrivateKey) error {
+	return a.native.InstallSigningKey(ctx, kid, key)
+}
+
+// ActivateSigningKey selects an already published key through native authority.
+func (a OAuthPublicOIDCAdministration) ActivateSigningKey(ctx context.Context, kid string) error {
+	return a.native.ActivateSigningKey(ctx, kid)
+}

@@ -83,6 +83,8 @@ type oauthConfidentialOIDCState struct {
 	consentRate   *identityhttp.KeyedSecretRateLimiter
 	consentDelete bool
 	consentUpdate bool
+	public        bool
+	publicRate    *identityhttp.SafeRateLimiter
 }
 
 type confidentialOIDCClaims uint8
@@ -193,10 +195,25 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentUpdate(c StoreConfiguration, d
 
 func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
+	httpConfig := c.HTTPOAuthConfidentialOIDC
+	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
+	public := c.OAuthPublicOIDC != nil
+	if public {
+		owned := OAuthConfidentialOIDCConfiguration(*c.OAuthPublicOIDC)
+		p = &owned
+		invalid = identity.InvalidInputError{Field: "reference_oauth_public_oidc"}
+		if c.HTTPOAuthPublicOIDC != nil {
+			ownedHTTP := HTTPOAuthConfidentialOIDCConfiguration(*c.HTTPOAuthPublicOIDC)
+			httpConfig = &ownedHTTP
+		}
+		if profiles.oidcLogout != nil || profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcProfile != nil ||
+			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
+			return nil, invalid
+		}
+	}
 	if p == nil {
 		return nil, nil
 	}
-	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	keys, keyringOK := d.EnvelopeKeys.(*keyring.Provider)
 	if !keyringOK || keys == nil || sessions == nil || c.PasswordSignin.MFA != nil || len(c.Session.CSRFKeys) == 0 || p.SigningAuthority == nil {
 		return nil, invalid
@@ -234,7 +251,14 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	case profiles.oidcProfile != nil:
 		claims = confidentialOIDCName
 	}
-	if err != nil || logout != nil && claims != confidentialOIDCSubjectOnly || !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims) {
+	if err != nil || logout != nil && claims != confidentialOIDCSubjectOnly {
+		return nil, invalid
+	}
+	if public {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout) {
+			return nil, invalid
+		}
+	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims) {
 		return nil, invalid
 	}
 	var pairwise *oauthConfidentialOIDCPairwiseState
@@ -265,11 +289,13 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
-		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true, RPInitiatedLogout: logout != nil,
+		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: !public, PublicClients: public, RPInitiatedLogout: logout != nil,
 		ConsentNarrowing: profiles.oidcConsentUpdate,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
-	if pairwise != nil {
+	if public {
+		newIssuerStore = oauthpg.NewPublicBearerUserInfoStore
+	} else if pairwise != nil {
 		newIssuerStore = oauthpg.NewPairwiseBearerUserInfoStore
 	} else if claims == confidentialOIDCEmail {
 		newIssuerStore = oauthpg.NewEmailBearerUserInfoStore
@@ -279,6 +305,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
 	if err != nil {
+		if public {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_store"}
+		}
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_store"}
 	}
 	primary, err := sessionpg.NewSessionService(d.PostgreSQL, profile)
@@ -314,16 +343,25 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
-		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise, claims: claims}
+		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration, logout: logout, pairwise: pairwise, claims: claims, public: public}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
 	}
-	if c.HTTPOAuthConfidentialOIDC != nil {
-		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthConfidentialOIDC.Namespace == "" {
+	if httpConfig != nil {
+		if s.httpRate == nil || c.HTTPRate == nil || httpConfig.Namespace == "" {
 			return nil, invalid
 		}
-		transport := *c.HTTPOAuthConfidentialOIDC
+		transport := *httpConfig
 		state.transport, state.rateBudget = &transport, c.HTTPRate.MaximumDuration
+		if public {
+			state.publicRate, err = identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+				Shared: s.httpRate.backend, Namespace: transport.Namespace, Now: protocol.Clock.Now, MaximumDuration: state.rateBudget,
+				Degraded: transport.Degraded, EmergencyMaximumKeys: transport.EmergencyMaximumKeys,
+			})
+			if err != nil {
+				return nil, invalid
+			}
+		}
 		if profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
 			state.consentRate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
 				Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
@@ -381,7 +419,7 @@ type OAuthConfidentialOIDCAdministration struct{ state *storeState }
 // signing and native authorized client-registration operations. It mounts no
 // administration route and does not begin a transaction.
 func (f FeatureSet) OAuthConfidentialOIDCAdministration() (OAuthConfidentialOIDCAdministration, error) {
-	if f.state == nil || f.state.features == nil || f.state.features.oauthConfidentialOIDC == nil {
+	if f.state == nil || f.state.features == nil || f.state.features.oauthConfidentialOIDC == nil || f.state.features.oauthConfidentialOIDC.public {
 		return OAuthConfidentialOIDCAdministration{}, identity.UnavailableError{}
 	}
 	return OAuthConfidentialOIDCAdministration{state: f.state}, nil

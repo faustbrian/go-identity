@@ -1,0 +1,65 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"testing"
+
+	rp "github.com/coreos/go-oidc/v3/oidc"
+	"github.com/faustbrian/go-identity/reference"
+	oauth "github.com/faustbrian/go-oauth-server"
+)
+
+func TestReferencePostgresManagedPublicOIDCHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthPublicOIDC: true})
+}
+
+func configureReferencePublicOIDC(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	configureReferenceConfidentialOIDC(t, c, origin)
+	issuer := reference.OAuthPublicOIDCConfiguration(*c.OAuthConfidentialOIDC)
+	issuer.Protocol.ManagedClients.PublicClients = true
+	issuer.Protocol.ManagedClients.PublicOIDC = true
+	issuer.Protocol.ManagedClients.ConfidentialOIDC = false
+	transport := reference.HTTPOAuthPublicOIDCConfiguration(*c.HTTPOAuthConfidentialOIDC)
+	transport.Namespace = "reference-public-oidc-http"
+	c.OAuthPublicOIDC, c.HTTPOAuthPublicOIDC = &issuer, &transport
+	c.OAuthConfidentialOIDC, c.HTTPOAuthConfidentialOIDC = nil, nil
+}
+
+func proveReferencePublicOIDCHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+	t.Helper()
+	proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, wireCSRF,
+		referenceConfidentialOIDCTrial{Redirect: referenceOIDCRedirect, InitializeSigning: true, Public: true})
+}
+
+func assertReferencePublicOIDCMetadata(t *testing.T, provider *rp.Provider, origin string) {
+	t.Helper()
+	var metadata struct {
+		oauth.DiscoveryOauthMetadata
+		oauth.OIDCDiscoveryProjection
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		t.Fatal("decode independently discovered public issuer metadata", err)
+	}
+	if metadata.Issuer != origin || metadata.AuthorizationEndpoint != origin+"/oauth2/authorize" || metadata.TokenEndpoint != origin+"/oauth2/token" ||
+		metadata.RevocationEndpoint != origin+"/oauth2/revoke" || metadata.UserInfoEndpoint != origin+"/oauth2/userinfo" || metadata.JWKSURI != origin+"/.well-known/jwks.json" {
+		t.Fatal("public issuer metadata did not retain its exact HTTPS endpoints")
+	}
+	for _, methods := range [][]string{metadata.TokenEndpointAuthMethodsSupported, metadata.RevocationEndpointAuthMethodsSupported} {
+		if !slices.Equal(methods, []string{"client_secret_basic", "none"}) {
+			t.Fatal("mixed issuer metadata did not advertise exactly configured Basic and managed public none")
+		}
+	}
+	if !slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) ||
+		!slices.Equal(metadata.ResponseTypesSupported, []string{"code"}) || !slices.Equal(metadata.ResponseModesSupported, []string{"query"}) ||
+		!slices.Equal(metadata.CodeChallengeMethodsSupported, []string{"S256"}) || !slices.Equal(metadata.ScopesSupported, []string{"identity:read", "openid"}) ||
+		!slices.Equal(metadata.SubjectTypesSupported, []string{"public"}) || !slices.Equal(metadata.IDTokenSigningAlgValuesSupported, []string{"ES256"}) ||
+		!slices.Equal(metadata.ClaimsSupported, []string{"iss", "sub", "aud", "azp", "iat", "exp", "nonce", "auth_time", "amr"}) ||
+		metadata.IntrospectionEndpoint != "" || metadata.EndSessionEndpoint != "" || len(metadata.IntrospectionEndpointAuthMethodsSupported) != 0 {
+		t.Fatal("public issuer metadata exceeded the selected code/S256, refresh and default-subject profile")
+	}
+}

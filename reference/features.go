@@ -1280,11 +1280,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner, profiles)
+	oauthSessionAccess, err := s.composeOAuthSessionAccess(c, d, sessionOwner, profiles.oauthSessionAccess)
 	if err != nil {
 		return err
 	}
-	oauthSessionAccess, err := s.composeOAuthSessionAccess(c, d, sessionOwner, profiles.oauthSessionAccess)
+	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner, profiles)
 	if err != nil {
 		return err
 	}

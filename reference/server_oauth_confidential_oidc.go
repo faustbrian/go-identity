@@ -35,18 +35,25 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	}
 	shared := s.state.httpRate.backend
 	rate := oauthhttp.RateConfig{Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget}
-	browser, err := oauthhttp.NewFeatureWithHumanAuthorization(context.Background(), oauthhttp.FeatureConfig{
+	browserFeature := oauthhttp.NewFeatureWithHumanAuthorization
+	if n.public {
+		browserFeature = oauthhttp.NewFeatureWithPublicHumanAuthorization
+	}
+	browser, err := browserFeature(context.Background(), oauthhttp.FeatureConfig{
 		Service: n.core, Token: true, Revoke: true, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
 	}, oauthhttp.HumanAuthorizationConfig{SessionCookie: n.cookie})
 	if err != nil {
 		return nil, err
 	}
-	safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
-		Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget,
-		Degraded: n.transport.Degraded, EmergencyMaximumKeys: n.transport.EmergencyMaximumKeys,
-	})
-	if err != nil {
-		return nil, err
+	safe := n.publicRate
+	if !n.public {
+		safe, err = identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+			Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget,
+			Degraded: n.transport.Degraded, EmergencyMaximumKeys: n.transport.EmergencyMaximumKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if n.consentReads != nil {
 		ops, err := oauthhttp.NewConsentReadOperations(oauthhttp.ConsentReadConfig{
@@ -93,7 +100,9 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		SafeRate: safe, Rate: rate, MaximumDuration: n.maximum,
 	}
 	var read identityhttp.Feature
-	if n.logout != nil {
+	if n.public {
+		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
+	} else if n.logout != nil {
 		read, err = oauthhttp.NewOIDCReadFeatureWithLogout(context.Background(), readConfig, oauthhttp.OIDCLogoutConfig{
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
@@ -108,7 +117,9 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
 	}
 	if err != nil {
-		_ = safe.Close()
+		if !n.public {
+			_ = safe.Close()
+		}
 		return nil, err
 	}
 	selected := []identityhttp.Feature{browser, read}

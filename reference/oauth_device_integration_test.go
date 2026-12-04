@@ -264,9 +264,10 @@ func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c refere
 	compose func(reference.StoreConfiguration, reference.ReferenceDependencies) (reference.StoreSet, error),
 ) {
 	t.Helper()
-	oidc := c.HTTPOAuthConfidentialOIDC != nil
+	oidc := c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil
 	c.HTTPOAuthDevice = nil
 	c.HTTPOAuthConfidentialOIDC = nil
+	c.HTTPOAuthPublicOIDC = nil
 	stores, err := compose(c, d)
 	if err != nil {
 		t.Fatal("native issuer selection required HTTP", err)

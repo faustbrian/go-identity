@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the optional managed public `openid` issuer with secretless
+  S256, refresh and bearer-only UserInfo over HTTPS. Keep existing Basic
+  OAuth registrations and leave confidential OIDC profiles unchanged.
+
 - Expose explicit own-consent scope narrowing on the managed Basic email
   issuer, with current native generation and original-key retry semantics.
 

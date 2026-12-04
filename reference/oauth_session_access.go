@@ -79,7 +79,7 @@ type oauthSessionAccessState struct {
 // Construction performs no network or database work.
 func ComposeStoresWithOAuthSessionAccess(c StoreConfiguration, d ReferenceDependencies, selection OAuthSessionAccessConfiguration) (StoreSet, error) {
 	if c.OTP == nil || c.Delivery == nil || c.Session == nil || c.PasswordSignin == nil || c.DurableAdmission == nil ||
-		c.OAuthDevice != nil || c.OAuthWorkload != nil || c.OAuthConfidentialOIDC != nil || c.OAuthUserAPIKeyExchange != nil ||
+		c.OAuthDevice != nil || c.OAuthWorkload != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil ||
 		c.ProviderDiscovery != nil || c.Passkey != nil && c.Passkey.Standalone != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_session_access"}
 	}

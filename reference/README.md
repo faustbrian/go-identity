@@ -1669,6 +1669,33 @@ current-authority checks and shutdown; consumers do not implement domain stores
 or handlers. No human login, OTP, delivery or device bootstrap is selected.
 See the [selected profile and operator walkthrough](OAUTH_WORKLOAD.md).
 
+## Optional managed public OIDC issuer
+
+Select `OAuthPublicOIDC` in place of the confidential issuer on the primary
+password-session and durable admission graph. Enable native public management
+and `PublicOIDC`, use an `openid`-only OIDC catalog and retain the configured
+Basic OAuth client. This profile does not select confidential OIDC, extra
+claims, pairwise subjects, device, introspection or logout.
+
+Apply the normal Reference `oauth-server/postgres` plan before initialization.
+The public profile appends the native public-client constraint migration to
+the standard browser issuer history. Use a bounded maintenance window for an
+installed issuer and replace unaware binaries before enabling issuance. Do
+not use the same schema with incompatible OIDC profiles or roll back to
+public-unaware binaries after public registrations exist.
+
+Only `HTTPOAuthPublicOIDC` mounts HTTPS. Bind its host to the managed tenant
+and select shared rate admission. Use `FeatureSet.OAuthPublicOIDCAdministration`
+to install a signing key, let an admitted JWKS read publish it, and then
+activate it. Register a secretless `Public=true`, `openid`-only client using
+the original manager session, synchronizer and authorization.
+The browser uses the normal consent and S256 routes. Token, refresh and
+revocation requests use `client_id` in the form without Authorization for
+public clients; configured Basic clients retain their original header
+method. A fresh OIDC access bearer retrieves only its subject, which must
+match the independently verified ID token.
+See the [real PostgreSQL and HTTPS journey](oauth_public_oidc_integration_test.go).
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

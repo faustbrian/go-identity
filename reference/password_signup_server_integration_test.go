@@ -343,6 +343,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
+	oauthPublicOIDC                    bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -752,7 +753,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	issuerOIDCSelected := extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
+	issuerOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate}
@@ -1091,7 +1092,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthSessionAccess {
 		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
 	}
-	if issuerOIDCSelected {
+	if extensions.oauthPublicOIDC {
+		configureReferencePublicOIDC(t, &c, origin)
+	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
 		if extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCConsentUpdate {
 			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
@@ -2180,7 +2183,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.SocialOAuth != nil || c.OneTap != nil {
 		modules = append(modules, "identity/oauth/postgres")
 	}
-	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || extensions.oauthSessionAccess {
+	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || extensions.oauthSessionAccess {
 		modules = append(modules, "oauth-server/postgres")
 	}
 	if c.Organization != nil || extensions.enforcementActivation {
@@ -2898,13 +2901,13 @@ END $$`); err != nil {
 		{"identity.oauth-server.device-inspect", c.HTTPOAuthDevice != nil},
 		{"identity.oauth-server.device-approve", c.HTTPOAuthDevice != nil},
 		{"identity.oauth-server.device-deny", c.HTTPOAuthDevice != nil},
-		{"identity.oauth-server.token", c.HTTPOAuthDevice != nil || c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.authorize", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.continue", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil},
-		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil},
+		{"identity.oauth-server.token", c.HTTPOAuthDevice != nil || c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.authorize", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.continue", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.consent-get", consentReadsSelected},
 		{"identity.oauth-server.consent-list", consentReadsSelected},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
@@ -4209,6 +4212,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthPublicOIDC {
+				proveReferencePublicOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
 			if extensions.oauthConfidentialOIDCConsentUpdate {
 				var grants []referenceConsentDeleteGrant
 				for i, label := range []string{"narrowed-consent", "retained-consent"} {
