@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -180,6 +181,9 @@ type referenceConfidentialOIDCTrial struct {
 	KeepLiveGrant       func(referenceConsentDeleteGrant)
 	ExistingClient      *referenceConsentDeleteGrant
 	BeforeAuthorization func(clientID string)
+	Prompt              string
+	MaxAge              *uint32
+	FreshSession        func() ([]*http.Cookie, string)
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -322,16 +326,30 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	nonce := "reference-nonce" + trial.Label
+	prompt := trial.Prompt
+	if prompt == "" {
+		prompt = "consent"
+	}
 	query := url.Values{"response_type": {"code"}, "scope": {strings.Join(scopes, " ")}, "client_id": {clientID}, "redirect_uri": {trial.Redirect},
 		"resource": {protocol.Resource}, "state": {"reference-state"}, "nonce": {nonce},
-		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "prompt": {prompt}}
+	if trial.MaxAge != nil {
+		query.Set("max_age", strconv.FormatUint(uint64(*trial.MaxAge), 10))
+	}
 	start := request(http.MethodGet, "/oauth2/authorize?"+query.Encode(), "", "")
 	for _, cookie := range cookies {
 		start.AddCookie(cookie)
 	}
 	wire, _ := call(start, http.StatusOK)
-	var interaction struct{ Outcome, Continuation string }
-	if err := json.Unmarshal(wire, &interaction); err != nil || interaction.Outcome != "consent_required" || interaction.Continuation == "" {
+	var interaction struct {
+		Outcome, Continuation string
+		ExpiresAt             time.Time `json:"expires_at"`
+	}
+	wantInteraction := "consent_required"
+	if trial.FreshSession != nil {
+		wantInteraction = "fresh_authentication_required"
+	}
+	if err := json.Unmarshal(wire, &interaction); err != nil || interaction.Outcome != wantInteraction || interaction.Continuation == "" {
 		t.Fatal("ordinary signed-in browser did not receive closed native consent")
 	}
 	approval, err := json.Marshal(struct {
@@ -342,13 +360,31 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	continueRequest := request(http.MethodPost, "/oauth2/continue", "application/json", string(approval))
-	continueRequest.Header.Set("Origin", origin)
-	continueRequest.Header.Set("X-CSRF-Token", wireCSRF)
-	for _, cookie := range cookies {
-		continueRequest.AddCookie(cookie)
+	continueRequest := func(cookies []*http.Cookie, csrf string) *http.Request {
+		req := request(http.MethodPost, "/oauth2/continue", "application/json", string(approval))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("X-CSRF-Token", csrf)
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		return req
 	}
-	wire, headers := call(continueRequest, http.StatusSeeOther)
+	var authenticatedAt time.Time
+	if trial.FreshSession != nil {
+		denial, headers := call(continueRequest(cookies, wireCSRF), http.StatusForbidden)
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(denial, &failure) != nil || failure.Error != "login_required" || headers.Get("Location") != "" || headers.Get("Set-Cookie") != "" {
+			t.Fatal("old session did not receive closed fresh-authentication denial")
+		}
+		cookies, wireCSRF = trial.FreshSession()
+		if wireCSRF == "" || !time.Now().Before(interaction.ExpiresAt) {
+			t.Fatal("fresh login did not complete inside the original protected deadline")
+		}
+		authenticatedAt = referenceOIDCSessionAuthenticationTime(t, ctx, features, cookies, attrs.Name, sessionWire)
+	}
+	wire, headers := call(continueRequest(cookies, wireCSRF), http.StatusSeeOther)
 	location, err := url.Parse(headers.Get("Location"))
 	expectedRedirect, expectedErr := url.Parse(trial.Redirect)
 	if err != nil || expectedErr != nil || len(wire) != 0 || location.Host != expectedRedirect.Host || location.Scheme != expectedRedirect.Scheme || location.Path != expectedRedirect.Path ||
@@ -385,6 +421,12 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	var idClaims map[string]json.RawMessage
 	if err := idToken.Claims(&idClaims); err != nil {
 		t.Fatal("decode independently verified ID token claims", err)
+	}
+	if !authenticatedAt.IsZero() {
+		var claim int64
+		if json.Unmarshal(idClaims["auth_time"], &claim) != nil || claim != authenticatedAt.Unix() {
+			t.Fatal("signed auth_time did not match the newly authenticated password session")
+		}
 	}
 	for _, name := range []string{"email", "email_verified", "name"} {
 		if _, present := idClaims[name]; present {
@@ -459,4 +501,39 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		after(clientID, issued.ID)
 	}
 	return idToken.Subject
+}
+
+func referenceOIDCSessionAuthenticationTime(t *testing.T, ctx context.Context, features reference.FeatureSet, cookies []*http.Cookie, name, previous string) time.Time {
+	t.Helper()
+	for _, cookie := range cookies {
+		if cookie.Name != name {
+			continue
+		}
+		if cookie.Value == previous {
+			t.Fatal("fresh login returned the original session")
+		}
+		token, err := session.ParseToken(cookie.Value)
+		if err != nil {
+			t.Fatal("fresh login returned no session token")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions, err := features.Sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+		if err != nil || !current.Authenticated {
+			t.Fatal("fresh genuine session not readable", err)
+		}
+		bindings, err := current.Session.Bindings()
+		if err != nil || bindings.Authentication.Proof.Method != "password" || bindings.Authentication.Proof.IssuedAt.IsZero() {
+			t.Fatal("fresh session did not retain its native password proof", err)
+		}
+		return bindings.Authentication.Proof.IssuedAt
+	}
+	t.Fatal("fresh login did not return the configured issuer cookie")
+	return time.Time{}
 }

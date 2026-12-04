@@ -87,6 +87,22 @@ func TestOAuthPublicOIDCSilentAppendsExactNativeHistory(t *testing.T) {
 	}
 }
 
+func TestOAuthPublicOIDCFreshKeepsSelectedNativeHistory(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		selected := &oauthConfidentialOIDCState{schema: "oauth_store", public: true, silent: silent}
+		baseline, err := oauthConfidentialOIDCSelectedMigrationHistory(t.Context(), selected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected.fresh = true
+		fresh, err := oauthConfidentialOIDCSelectedMigrationHistory(t.Context(), selected)
+		if err != nil || fresh.namespace != baseline.namespace ||
+			!slices.Equal(fresh.history, baseline.history) || !reflect.DeepEqual(fresh.guards, baseline.guards) {
+			t.Fatalf("fresh login changed installed history or guards (silent: %t): %v", silent, err)
+		}
+	}
+}
+
 func TestOAuthConfidentialOIDCLogoutReusesSharedSessionHistory(t *testing.T) {
 	const schema = "session_store"
 	native, err := (sessionpg.SSOOIDCLogoutMigrationSource{Schema: schema, Version: 1, ValidationVersion: 2, PreviousConstraint: "session_revocations_purpose_check"}).Load(t.Context())

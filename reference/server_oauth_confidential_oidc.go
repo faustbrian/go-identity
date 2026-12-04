@@ -37,10 +37,11 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	rate := oauthhttp.RateConfig{Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget}
 	browserFeature := oauthhttp.NewFeatureWithHumanAuthorization
 	if n.public {
-		browserFeature = oauthhttp.NewFeatureWithPublicHumanAuthorization
-	}
-	if n.silent {
-		browserFeature = oauthhttp.NewFeatureWithPublicSilentAuthorization
+		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
+			return oauthhttp.NewFeatureWithPublicAuthorization(ctx, c, auth, oauthhttp.PublicAuthorizationOptions{
+				FreshAuthentication: n.fresh, Silent: n.silent,
+			})
+		}
 	}
 	browser, err := browserFeature(context.Background(), oauthhttp.FeatureConfig{
 		Service: n.core, Token: true, Revoke: true, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,

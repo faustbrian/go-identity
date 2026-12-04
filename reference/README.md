@@ -1710,6 +1710,18 @@ condition. No session or approval is created or renewed by silent sign-in.
 Explicit consent uses the original routes, and the ordinary public
 configuration does not accept a silent request.
 
+Use `ComposeStoresWithOAuthPublicOIDCBrowser` with
+`OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true}` to accept
+public OpenID `prompt=login` over HTTPS. Explicit consent with `max_age=0`
+also requires fresh authentication. After `fresh_authentication_required`,
+sign in again with the password flow, then submit the original continuation
+with the newly issued cookie and its matching synchronizer. The original
+deadline still applies. The signed `auth_time` reflects the new password
+session, not the initial authorization request. A positive `ConsentReuseTTL`
+also enables silent sign-in and requires the same consent-expiry history
+described above. Fresh authentication alone adds no migration.
+See the [fresh password HTTPS journey](oauth_public_oidc_fresh_integration_test.go).
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

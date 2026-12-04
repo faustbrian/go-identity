@@ -85,6 +85,7 @@ type oauthConfidentialOIDCState struct {
 	consentUpdate bool
 	public        bool
 	silent        bool
+	fresh         bool
 	publicRate    *identityhttp.SafeRateLimiter
 }
 
@@ -345,7 +346,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
-		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0}
+		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
 	}

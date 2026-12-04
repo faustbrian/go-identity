@@ -345,6 +345,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
 	oauthPublicOIDCSilent              bool
+	oauthPublicOIDCFresh               bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -754,7 +755,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCSilent
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
@@ -2076,7 +2077,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var stores reference.StoreSet
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
-	if extensions.oauthPublicOIDCSilent {
+	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
+	if extensions.oauthPublicOIDCFresh {
+		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
+	} else if extensions.oauthPublicOIDCSilent {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCSilent(c, deps, publicSilent)
 	} else if extensions.oauthConfidentialOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
@@ -2367,7 +2371,11 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if extensions.oauthPublicOIDCSilent {
+		if extensions.oauthPublicOIDCFresh {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, d, publicBrowser)
+			}
+		} else if extensions.oauthPublicOIDCSilent {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCSilent(c, d, publicSilent)
 			}
@@ -4221,6 +4229,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthPublicOIDCFresh {
+				proveReferencePublicOIDCFreshHTTPS(t, ctx, c, features, client, origin, cookies, csrf, fresh)
+				return
+			}
 			if extensions.oauthPublicOIDCSilent {
 				proveReferencePublicOIDCSilentHTTPS(t, ctx, c, features, f.pool, client, origin, cookies, csrf)
 				return

@@ -508,6 +508,7 @@ type referenceWorkflowProfiles struct {
 	oidcConsentDelete  bool
 	oidcConsentUpdate  bool
 	oidcPublicSilent   time.Duration
+	oidcPublicFresh    bool
 	oauthSessionAccess *OAuthSessionAccessConfiguration
 }
 

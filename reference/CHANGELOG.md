@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into fresh password sign-in over HTTPS for managed public OpenID.
+  Continue the original authorization with the newly authenticated session.
+
 - Opt into silent managed public `openid` sign-in with current session and
   original bounded consent. No silent renewal or preexisting expiry backfill.
 

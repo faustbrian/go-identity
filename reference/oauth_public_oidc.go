@@ -39,16 +39,42 @@ type OAuthPublicOIDCSilentConfiguration struct {
 	ConsentReuseTTL time.Duration
 }
 
+// OAuthPublicOIDCBrowserConfiguration selects optional browser behavior in
+// addition to explicit consent. FreshAuthentication adds prompt=login; a
+// positive ConsentReuseTTL independently adds prompt=none.
+type OAuthPublicOIDCBrowserConfiguration struct {
+	FreshAuthentication bool
+	ConsentReuseTTL     time.Duration
+}
+
+// ComposeStoresWithOAuthPublicOIDCBrowser selects the requested prompt options
+// for the managed public openid issuer. A fresh password session is created
+// only by the existing sign-in flow, never by the OAuth continuation.
+func ComposeStoresWithOAuthPublicOIDCBrowser(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCBrowserConfiguration) (StoreSet, error) {
+	ttl := selection.ConsentReuseTTL
+	if c.OAuthPublicOIDC == nil || !selection.FreshAuthentication && ttl == 0 ||
+		ttl != 0 && !validPublicOIDCConsentReuseTTL(ttl) {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_browser"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{
+		oidcPublicSilent: ttl, oidcPublicFresh: selection.FreshAuthentication,
+	})
+}
+
 // ComposeStoresWithOAuthPublicOIDCSilent selects prompt=none for the optional
 // managed public openid issuer. Install the selected forward consent-expiry
 // history before enabling any accepting writer. Existing approvals without an
 // original expiry are not reusable. HTTPS selection remains independent.
 func ComposeStoresWithOAuthPublicOIDCSilent(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCSilentConfiguration) (StoreSet, error) {
 	ttl := selection.ConsentReuseTTL
-	if c.OAuthPublicOIDC == nil || ttl < time.Second || ttl > 24*time.Hour || ttl%time.Microsecond != 0 {
+	if c.OAuthPublicOIDC == nil || !validPublicOIDCConsentReuseTTL(ttl) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_consent_reuse"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPublicSilent: ttl})
+}
+
+func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
+	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
 func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration) bool {
