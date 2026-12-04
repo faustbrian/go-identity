@@ -29,6 +29,7 @@ type TokenGrantProfile uint8
 const (
 	CredentialsGrantProfile TokenGrantProfile = iota
 	WorkloadExchangeGrantProfile
+	ModernUserAPIKeyExchangeGrantProfile
 )
 
 // DevicePoll carries one parsed request's native poll invocation and projection.
@@ -60,6 +61,15 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 	return newWorkloadFeature(ctx, c, WorkloadExchangeGrantProfile)
 }
 
+// NewFeatureWithModernUserAPIKeyExchange selects the actual modern USER owner,
+// not the ambiguous token-exchange grant advertised by several native profiles.
+func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	if !c.Token || !c.Service.ModernUserAPIKeyExchangeEnabled() {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newWorkloadFeature(ctx, c, ModernUserAPIKeyExchangeGrantProfile)
+}
+
 func newWorkloadFeature(ctx context.Context, c FeatureConfig, profile TokenGrantProfile) (identityhttp.Feature, error) {
 	features, err := NewFeatures(ctx, c, nil, profile)
 	if err != nil {
@@ -73,6 +83,9 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || selected == nil && !c.Token && !c.Introspect && !c.Revoke || c.Now == nil ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
+		return nil, invalid
+	}
+	if profile == ModernUserAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.ModernUserAPIKeyExchangeEnabled()) {
 		return nil, invalid
 	}
 	metadata, err := c.Service.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})
@@ -97,8 +110,8 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	}
 	tokenSelected := c.Token || selected != nil
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
-		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || c.Token && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
-		profile == WorkloadExchangeGrantProfile && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
+		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || c.Token && profile != ModernUserAPIKeyExchangeGrantProfile && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
+		(profile == WorkloadExchangeGrantProfile || profile == ModernUserAPIKeyExchangeGrantProfile) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid
 	}

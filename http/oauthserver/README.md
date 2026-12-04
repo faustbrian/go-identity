@@ -1,4 +1,4 @@
-# Opt-in workload, session token, and device OAuth HTTP
+# Opt-in workload, USER-key, session token, and device OAuth HTTP
 
 Go 1.27 development profile. This optional module connects the public native
 OAuth service to the existing identity HTTP router. It owns transport and
@@ -48,6 +48,29 @@ resource or audience. The native issuer owns scope, lineage and expiry. Only
 exchange responses include `issued_token_type`. The default constructor does
 not accept or advertise the grant. This constructor does not select human,
 API-key, private exchange or device flows.
+
+## Modern USER API-key access exchange
+
+Select `base.NewFeatureWithModernUserAPIKeyExchange` (or the matching facade
+constructor) with `Token` enabled and a native service explicitly configured
+for modern `APIKeyExchange`. This selection does not require workload clients
+or `client_credentials` metadata. It exposes only the restricted exchange on
+the Basic token route, plus independently selected introspection/revocation.
+The default and workload constructors do not select USER-key exchange.
+
+The form uses the native parser: `grant_type` is the RFC 8693 token-exchange
+identifier, `subject_token_type` is the private
+`urn:golib:params:oauth:token-type:api-key` for a modern key or the standard
+access-token type for its opaque descendant. Supply exactly one registered
+`resource` or `audience`, and optionally narrow `scope`. Responses contain
+only opaque access custody and the standard `issued_token_type`; no refresh
+token, ID token or browser session is created. The native owner enforces
+current source authority, root/parent lineage, scope and expiry.
+
+Legacy SHA-256 configuration cannot select this constructor. Organization,
+human, workload, JWT and device exchange are not selected, including on a
+mixed native issuer. Unknown or nonfresh outcomes return no credential; the
+transport neither retries issuance nor creates another recovery owner.
 
 ## First-party session access
 

@@ -181,7 +181,10 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				}
 				in.token, err = oauth.ParseTokenFormWithClientAuthentication(raw, headers)
 				workloadExchange := profile == WorkloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
-				if err == nil && in.token.GrantType != oauth.ClientCredentialsGrant && !workloadExchange {
+				modernUserExchange := profile == ModernUserAPIKeyExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant &&
+					(in.token.SubjectTokenType == oauth.APIKeyTokenType || in.token.SubjectTokenType == oauth.AccessTokenType)
+				credentialsGrant := profile != ModernUserAPIKeyExchangeGrantProfile && in.token.GrantType == oauth.ClientCredentialsGrant
+				if err == nil && !credentialsGrant && !workloadExchange && !modernUserExchange {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -236,7 +239,16 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				issue := c.Service.Token
 				var issuedType string
 				if in.token.GrantType == oauth.TokenExchangeGrant {
-					issue, issuedType = c.Service.ExchangeWorkloadAccess, oauth.AccessTokenType
+					issuedType = oauth.AccessTokenType
+					switch profile {
+					case WorkloadExchangeGrantProfile:
+						issue = c.Service.ExchangeWorkloadAccess
+					case ModernUserAPIKeyExchangeGrantProfile:
+						issue = c.Service.ExchangeModernUserAPIKeyAccess
+					default:
+						Reject(w, r, oauth.ErrUnsupportedGrant)
+						return
+					}
 				}
 				out, err := issue(r.Context(), in.token)
 				if err != nil {

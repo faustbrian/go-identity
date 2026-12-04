@@ -60,6 +60,14 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 	return transport.NewFeatureWithWorkloadExchange(ctx, transportConfig(c))
 }
 
+// NewFeatureWithModernUserAPIKeyExchange selects modern USER-key exchange and
+// its opaque descendants from configured Basic clients. Token and the actual
+// native modern USER source must be enabled. Other exchange and issuance
+// profiles remain unselected; introspection and revocation are independent.
+func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
+}
+
 // DeviceFeatureConfig selects device authorization, native session consent,
 // and the device grant on the existing token route. It borrows the configured
 // native device service, including current session and protected rate stores.

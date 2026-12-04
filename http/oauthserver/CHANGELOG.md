@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit modern USER API-key exchange constructors in the device-free
+  base and facade. Use the existing native modern-key and opaque-descendant
+  entry point, Basic custody and selected OpenAPI profile without requiring
+  workload discovery. Preserve other constructors and native recovery.
+
 - Add opt-in first-party session-token issuance over HTTPS. Require the
   original cookie-bound CSRF token and a keyed request; return the JWT only
   after a fresh acknowledged native commit.

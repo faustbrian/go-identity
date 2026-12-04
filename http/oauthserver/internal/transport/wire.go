@@ -19,6 +19,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	request := object([]string{"token"}, map[string]any{"token": text(2048), "token_type_hint": text(128)})
 	result := any(nil)
 	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
+	selectedModernUserExchange := action == "token" && profile == ModernUserAPIKeyExchangeGrantProfile
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})
@@ -42,6 +43,25 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 			exchangeResultFields := maps.Clone(resultFields)
 			exchangeResultFields["issued_token_type"] = map[string]any{"const": oauth.AccessTokenType}
 			result = map[string]any{"oneOf": []any{result, object(append(resultFieldsRequired, "issued_token_type"), exchangeResultFields)}}
+		}
+		if selectedModernUserExchange {
+			var variants []any
+			for _, sourceType := range []string{oauth.APIKeyTokenType, oauth.AccessTokenType} {
+				subject := map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}
+				if sourceType == oauth.APIKeyTokenType {
+					subject["minLength"], subject["maxLength"], subject["pattern"] = 47, 47, "^idk_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+				}
+				for _, target := range []string{"resource", "audience"} {
+					variants = append(variants, object([]string{"grant_type", "subject_token", "subject_token_type", target}, map[string]any{
+						"grant_type": map[string]any{"const": string(oauth.TokenExchangeGrant)}, "subject_token": subject,
+						"subject_token_type": map[string]any{"const": sourceType}, "requested_token_type": map[string]any{"const": oauth.AccessTokenType},
+						"scope": text(8192), target: text(2048),
+					}))
+				}
+			}
+			request = map[string]any{"oneOf": variants}
+			resultFields["issued_token_type"] = map[string]any{"const": oauth.AccessTokenType}
+			result = object(append(resultFieldsRequired, "issued_token_type"), resultFields)
 		}
 	case "introspect":
 		inactive := object([]string{"active"}, map[string]any{"active": map[string]any{"const": false}})
@@ -69,11 +89,19 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	excludedExchange := "private/standard exchange"
 	exchangeDescription := ""
+	profileDescription := "Explicit confidential-workload profile."
 	if selectedExchange {
 		excludedExchange = "private, human or API-key exchange"
 		exchangeDescription = " The selected standard workload exchange accepts opaque access custody from the same Basic client and exactly one resource or audience. The native owner narrows scope and expiry."
 	}
-	description := "Explicit confidential-workload profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. No cookies, Idempotency-Key, body/query client credentials, " + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + exchangeDescription
+	if profile == ModernUserAPIKeyExchangeGrantProfile {
+		profileDescription = "Explicit modern USER API-key profile."
+		excludedExchange = "legacy, organization, human, workload or private exchange"
+		if selectedModernUserExchange {
+			exchangeDescription = " The selected exchange accepts a modern USER key under its private source type or an opaque access descendant, from an explicitly configured API-key Basic client and exactly one resource or audience. The native owner enforces current source authority and non-expanding lineage, scopes and expiry. Client credentials are not selected."
+		}
+	}
+	description := profileDescription + " Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. No cookies, Idempotency-Key, body/query client credentials, " + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + exchangeDescription
 	wire, _ := json.Marshal(map[string]any{
 		"operationId": "identity.oauth-server." + action,
 		"description": description,

@@ -20,7 +20,7 @@ import (
 // request deadlines win over MaximumDuration (1ms..30s). Native RFC8414
 // configuration supplies trusted issuer/endpoint availability without storage IO.
 // Each route is independently opt-in; Token selects Basic client_credentials.
-// Workload exchange requires its explicit constructor. No device, discovery,
+// Workload and modern USER-key exchange require their explicit constructors. No device, discovery,
 // password, session or other grant endpoints are implicitly selected.
 // Constructors start no goroutines and own none of the borrowed resources.
 type FeatureConfig struct {
@@ -61,6 +61,14 @@ func NewFeature(ctx context.Context, c FeatureConfig) (identityhttp.Feature, err
 // remain unselected, including on a mixed native issuer.
 func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithWorkloadExchange(ctx, transportConfig(c))
+}
+
+// NewFeatureWithModernUserAPIKeyExchange selects only modern USER-key exchange
+// and its opaque descendants on the Basic token route. Token and the actual
+// native modern USER source must be enabled. Workload, human, legacy,
+// organization, device and private exchange remain unselected.
+func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
 }
 
 func transportConfig(c FeatureConfig) transport.FeatureConfig {
