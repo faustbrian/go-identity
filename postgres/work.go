@@ -31,6 +31,7 @@ type workState struct {
 	failed                    error
 	rows                      *WorkRows
 	audits                    *workAudits
+	auditExportEvidence       *AuditExportEvidence
 	lifecycle                 *workLifecycle
 	registry                  *contributorRegistryState
 	sqlStarted                bool

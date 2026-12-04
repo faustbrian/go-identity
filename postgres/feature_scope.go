@@ -66,7 +66,7 @@ func (w Work) FeatureScope(p FeatureExecutionContributor) (identity.CommandBindi
 		return identity.CommandBinding{}, FeatureRegistration{}, LifecyclePlan{}, invalidWork()
 	}
 	if w.state.lifecycle == nil {
-		if breakGlassAuditOnlySelected(w.state.feature) || privacyDownloadAuditOnlySelected(w.state.feature) || privacyExportCancellationSelected(w.state.feature) {
+		if breakGlassAuditOnlySelected(w.state.feature) || privacyDownloadAuditOnlySelected(w.state.feature) || privacyExportCancellationSelected(w.state.feature) || auditExportSelected(w.state.feature) {
 			return w.state.binding, *w.state.feature, LifecyclePlan{}, nil
 		}
 		if w.state.execution != nil && w.state.execution.reservation != nil && w.state.execution.reservation.plan != nil && w.state.execution.reservation.plan.scimBulkDenial != 0 {

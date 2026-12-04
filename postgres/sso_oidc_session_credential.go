@@ -55,8 +55,8 @@ func (r *Repository) CheckLinkedSSOOIDCProviderCredential(ctx context.Context, e
 }
 
 // RequireLinkedSSOOIDCProviderCredential retains current user, credential and
-// account-association locks only for the registered session store's native
-// same-user, same-tenant revoke-one Apply or final invocation. The original
+// account-association locks only for the native same-user, same-tenant
+// revoke-one or protected Audit Export Apply or final invocation. The original
 // credential may belong to its target or its caller's source session; this
 // method does not bind or authorize either session. Every live denial poisons
 // Work, including ignored errors. Exclusive expiry is sampled after acquiring
@@ -85,7 +85,9 @@ func (w Work) RequireLinkedSSOOIDCProviderCredential(ctx context.Context, owner 
 	// dependency. MFA's RequireSSOOIDCSessionFactors uses this same profile.
 	revokeOne := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.revoke-one", SchemaID: "session-revoke-one", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	store := ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
-	if feature.Operation != revokeOne || feature.Contributor != store || w.state.featurePreparationPlan != nil || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 {
+	revocation := feature.Operation == revokeOne && feature.Contributor == store && life.EventType == "session.revoked.v1" && life.EventIndex == 0 && life.BeforeVersion != 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1
+	export := auditExportSelected(&feature) && validAuditExportBinding(b) && life == (LifecyclePlan{})
+	if w.state.featurePreparationPlan != nil || !revocation && !export {
 		return w.fail(ctx, invalidWork())
 	}
 	return w.lockLinkedSSOProviderCredential(ctx, owner, expected)

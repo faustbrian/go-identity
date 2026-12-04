@@ -1,5 +1,17 @@
 # Identity PostgreSQL
 
+## Protected audit export command
+
+`AuditExportRegistration` selects the exact Audit participant for one owned
+export. `AuditExportPlan` freezes the original investigator and immutable
+investigation with one protected audit event and no lifecycle mutation.
+The participant stages sealed output in the original Work, records only
+bounded access metadata, and checks complete custody immediately before
+commit. The shared receipt returns only the audit ID and unchanged
+investigation version. It supplies neither export bytes nor authority to
+read them. The Reference composition authenticates every request and retry
+before it reads the corresponding linked artifact.
+
 ## Invalidate one deployment authority
 
 Before enabling `GlobalAuthorityAdvanceService`, apply the directory authority

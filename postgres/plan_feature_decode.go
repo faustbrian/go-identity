@@ -106,6 +106,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	privacyDownloadIssue := fields == 8 && !proofBase && privacyDownloadIssuanceBinding(binding)
 	privacyDownloadConsume := fields == 8 && proofBase && validPrivacyDownloadConsumptionBinding(binding)
 	privacyCancellation := fields == 8 && !proofBase && privacyExportCancellationBinding(binding)
+	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
+	if auditExport && (fields != 7 || proofBase || !validAuditExportBinding(binding)) {
+		return fail()
+	}
 	r.key("audits")
 	count, ok := r.head(4)
 	// Check the untrusted array count before allocating or narrowing it.
@@ -115,7 +119,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	p := CommandPlan{Audits: make([]AuditPlan, int(count))}
 	for i := range p.Audits {
 		a := &p.Audits[i]
-		if fields >= 8 || breakGlassIssue {
+		if fields >= 8 || breakGlassIssue || auditExport {
 			r.expect(5, 10)
 		} else {
 			r.expect(5, 9)
@@ -131,7 +135,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		r.digest(&a.BindingDigest)
 		r.key("schema_version")
 		a.SchemaVersion = uint32(r.number(math.MaxUint32))
-		if fields >= 8 || breakGlassIssue {
+		if fields >= 8 || breakGlassIssue || auditExport {
 			r.key("retention_class")
 			a.RetentionClass = r.string(9)
 		}
@@ -195,6 +199,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if auditExport {
+		r.consume(cborText(auditExportProfile))
 	} else if privacyDownloadIssue {
 		r.consume(cborText(privacyDownloadIssuanceProfile))
 	} else if privacyDownloadConsume {
@@ -221,7 +227,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -243,7 +249,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport {
 		contributors = 3
 	}
 	if otpProfile {
@@ -256,14 +262,14 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	} else if fields >= 9 && !captchaProfile {
 		contributors = 5
 	}
-	if auditRetentionPolicyUpdateSelected(p.Feature) {
+	if auditRetentionPolicyUpdateSelected(p.Feature) || auditExport {
 		contributors--
 	}
 	r.expect(4, uint64(contributors))
 	for range contributors {
 		p.Contributors = append(p.Contributors, readFeaturePlanContributor(&r))
 	}
-	if fields >= 8 || breakGlassIssue {
+	if fields >= 8 || breakGlassIssue || auditExport {
 		r.key("subject_type")
 		p.SubjectType = r.string(96)
 		if p.SubjectType == "" {

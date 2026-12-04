@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Admit a protected Audit Export as one audit-only Identity Work operation.
+  The exact registered Audit participant must supply bounded metadata and
+  check complete protected custody before commit. No export content enters
+  the command receipt. Preserve original linked enterprise credentials in
+  the same Work when the investigator authenticated through selected SSO.
+
 - Confirm eligibility to initialize a never-held archive's local fence only
   for its original, expired publication with pending cleanup and no attempt.
   The primary check alone does not grant deletion authority.

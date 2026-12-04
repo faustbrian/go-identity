@@ -362,6 +362,15 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		} else if w.state.lifecycle.record != nil {
 			return invalidLifecycle()
 		}
+	} else if auditExportSelected(plan.feature) {
+		evidence := w.state.auditExportEvidence
+		if w.state.lifecycle != nil || len(w.state.audits.records) != 1 || evidence == nil || result.AuditEventID != string(evidence.AuditID) {
+			return invalidAudit()
+		}
+		record := w.state.audits.records[0]
+		if record.ID() != result.AuditEventID || record.Outcome() != audit.OutcomeSucceeded || !validAuditExportRecord(w.state.binding, record) {
+			return invalidAudit()
+		}
 	} else {
 		lifecycle := plan.lifecycle
 		var before, after uint64
@@ -636,7 +645,10 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 	if r.plan.scimBulkDenial != 0 && failureCode != r.plan.scimBulkDenial {
 		complete = false // No generic failure can close a declared 404/428.
 	}
-	if complete {
+	if complete && auditExportSelected(r.plan.feature) {
+		record := records[0]
+		complete = record.Outcome() == outcome && record.ReasonCode() == reason && validAuditExportRecord(w.state.binding, record)
+	} else if complete {
 		before := "0"
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)

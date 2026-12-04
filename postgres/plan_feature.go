@@ -35,6 +35,10 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
+	if auditExport && (proofBase || !validAuditExportPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if privacyArchiveHoldClaimed(binding.OperationID, binding.SchemaID) && (proofBase || !validPrivacyArchiveHoldPlan(binding, p)) {
 		return nil, invalidPlan()
 	}
@@ -164,7 +168,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -173,8 +177,10 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !validAuditRetentionPolicyUpdateDeclaration(p) {
 			return nil, invalidPlan()
 		}
-		// Only this closed native operation reuses its genuine audit instance
-		// as the feature owner. Domain and lifecycle remain separate owners.
+	}
+	combinedAudit := auditPolicyUpdate || auditExport
+	if combinedAudit {
+		// These exact profiles use the feature's own protected audit instance.
 		count--
 	}
 	if p.OTP != nil && p.Feature.Contributor != otpDescriptor() {
@@ -207,7 +213,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		switch {
 		case d == p.Feature.Contributor:
 			features++
-			if auditPolicyUpdate {
+			if combinedAudit {
 				audits++
 			}
 			if d == otpDescriptor() {
@@ -254,6 +260,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if auditExport {
+		fields["profile"] = cborText(auditExportProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		return cborMap(fields), nil
+	}
 	if privacyCancellation {
 		fields["profile"] = cborText(privacyExportCancellationProfile)
 		fields["subject_type"] = cborText(p.SubjectType)

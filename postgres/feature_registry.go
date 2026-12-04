@@ -143,6 +143,10 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 		registration := AuditRetentionPolicyUpdateRegistration()
 		return op == registration.Operation && d == registration.Contributor
 	}
+	if auditExportClaimed(op.OperationID, op.SchemaID) {
+		registration := AuditExportRegistration()
+		return op == registration.Operation && d == registration.Contributor
+	}
 	if op.OperationID == privacyExportCancellationID {
 		r := PrivacyExportCancellationRegistration()
 		return op == r.Operation && d == r.Contributor

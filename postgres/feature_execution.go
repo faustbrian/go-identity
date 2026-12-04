@@ -65,6 +65,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if auditExportSelected(plan.Feature) {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		_, audits := phase.(AuditContributor)
+		if !ok || !final || !audits || !validAuditExportPlan(spec.Binding, plan) {
+			return invalidPlan()
+		}
+	}
 	if privacyArchiveHoldSelected(plan.Feature) {
 		_, final := phase.(FeatureCommitContributor)
 		if !final || plan.Lifecycle == nil || !validPrivacyArchiveHoldCommand(command, *plan.Feature, *plan.Lifecycle) {
@@ -448,6 +456,13 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
+	if auditExportSelected(p.Feature) {
+		_, final := feature.contributor.(FeatureCommitContributor)
+		_, audits := feature.contributor.(AuditContributor)
+		if !final || !audits || preparation || !validAuditExportPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
 	if p.APIKeyVerification != nil {
 		if _, ok := feature.contributor.(APIKeyVerificationContributor); !ok {
 			return nil, invalidPlan()
@@ -694,6 +709,9 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			}
 		}
 		expected := securityAuditScopeDigest(b, &p.Feature.Operation, kind, target, actorKind, "identity-feature-audit-binding-v1")
+		if auditExportSelected(p.Feature) {
+			expected = auditExportAuditDigest(b)
+		}
 		if a.BindingDigest != expected {
 			return nil, invalidPlan()
 		}
@@ -1095,6 +1113,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, w.fail(ctx, invalidWork())
 		}
 		before, after = p.privacyExportCancellationVersion, p.privacyExportCancellationVersion
+	} else if auditExportSelected(p.feature) {
+		if w.state.auditExportEvidence == nil {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = auditInvestigationVersion, auditInvestigationVersion
 	} else if breakGlassIssueSelected(p.feature) {
 		intent, ok := decodeSSOBreakGlassIssue(command)
 		if !ok || intent.PolicyVersion != p.ssoBreakGlassPolicyVersion {
@@ -1192,7 +1215,15 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, w.fail(ctx, e)
 		}
 	} else {
-		success, e = featureMutationAudits(ctx, p, now, "committed")
+		if auditExportSelected(p.feature) {
+			var record audit.Record
+			record, e = buildAuditExportAudit(ctx, p.binding, now, audit.OutcomeSucceeded, *w.state.auditExportEvidence)
+			if e == nil {
+				success = []audit.Record{record}
+			}
+		} else {
+			success, e = featureMutationAudits(ctx, p, now, "committed")
+		}
 		if e != nil {
 			return result, w.fail(ctx, e)
 		}
@@ -1325,6 +1356,13 @@ func invokeFeature(p FeatureExecutionContributor, ctx context.Context, w Work, c
 }
 
 func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.Time, class string) ([]audit.Record, error) {
+	if auditExportSelected(p.feature) {
+		record, err := auditExportFailureRecord(ctx, p.binding, now, class)
+		if err != nil {
+			return nil, err
+		}
+		return []audit.Record{record}, nil
+	}
 	if class == "committed" && p.feature != nil && oauthCallbackDenialSelected(p.feature.Operation) {
 		class = "provider-denied"
 	}

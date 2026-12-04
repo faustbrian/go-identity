@@ -93,6 +93,12 @@ func AuditBindingDigest(binding identity.CommandBinding, record audit.Record) ([
 // service actor representation; their distinct kind remains in command scope.
 // Invalid/mismatched bindings return redacted InvalidInputError; no IO occurs.
 func FeatureAuditBindingDigest(binding identity.CommandBinding, operation identity.FeatureOperation, subjectType string, record audit.Record) ([32]byte, error) {
+	if auditExportClaimed(operation.OperationID, operation.SchemaID) {
+		if operation != AuditExportRegistration().Operation || subjectType != auditExportSubject || !validAuditExportRecord(binding, record) {
+			return [32]byte{}, invalidAudit()
+		}
+		return auditExportAuditDigest(binding), nil
+	}
 	if binding.ValidateFor(operation) != nil || !auditName(subjectType) {
 		return [32]byte{}, invalidAudit()
 	}
@@ -306,7 +312,15 @@ func (w Work) StageAudit(index uint16, record audit.Record) error {
 		}
 		boundSubject = privacyExportAuditSubject
 	}
-	if record.Action() != p.EventType || !validSecurityAuditRecord(record, boundSubject) {
+	validRecord := false
+	limits := securityAuditLimits()
+	if auditExportSelected(w.state.feature) {
+		validRecord = boundSubject == auditExportSubject && validAuditExportRecord(w.state.binding, record)
+		limits = auditExportLimits()
+	} else {
+		validRecord = validSecurityAuditRecord(record, boundSubject)
+	}
+	if record.Action() != p.EventType || !validRecord {
 		return deny()
 	}
 	digest, err := AuditBindingDigest(w.state.binding, record)
@@ -320,7 +334,7 @@ func (w Work) StageAudit(index uint16, record audit.Record) error {
 	if err != nil || len(encoded) > int(p.MaxRecordBytes) || len(encoded) > int(p.MaxAggregateBytes) || len(encoded) > (1<<20)-a.bytes {
 		return deny()
 	}
-	if _, err = audit.ParseCanonicalJSON(encoded, securityAuditLimits()); err != nil {
+	if _, err = audit.ParseCanonicalJSON(encoded, limits); err != nil {
 		return deny()
 	}
 	if err = w.usable(); err != nil {
