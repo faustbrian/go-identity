@@ -39,6 +39,10 @@ func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, 
 
 func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
 	modules := []ModuleID{"identity/postgres", "identity/password/postgres", "passkey/postgres"}
+	members := s.state.features.userAnonymization.members
+	if members != nil {
+		modules = append(modules, "identity/session/postgres")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -50,6 +54,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		if status.Compatibility != MigrationCompatible {
 			return identity.UnavailableError{}
 		}
+	}
+	if members != nil {
+		// An applied ledger proves history, not that the physical index still
+		// exists. Use the same native check that guards the bounded sweep.
+		return members.CheckReady(ctx)
 	}
 	return nil
 }

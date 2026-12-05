@@ -56,6 +56,10 @@ type SessionConfiguration struct {
 	// AccountSetHistory retains the optional account-set and effect tables.
 	// Keep it selected after installation even when AccountSets is disabled.
 	AccountSetHistory bool
+	// AccountSetAnonymizationHistory retains the native subject index. It
+	// requires AccountSetHistory and activates neither account switching nor
+	// anonymization cleanup. Retain the history when disabling the worker.
+	AccountSetAnonymizationHistory bool
 	// DeviceHistory selects the shared session label and inventory history.
 	// Keep it selected after installation even when inventory routes are off.
 	DeviceHistory bool
@@ -89,6 +93,7 @@ type sessionState struct {
 	transferHistory             *sessionTransferHistory
 	accountSets                 *sessionpg.AccountSetExecutor
 	accountSetSchema            string
+	accountSetAnonymization     bool
 	deviceHistorySchema         string
 	organizationSelectionSchema string
 	selfDevices                 *session.ListService
@@ -105,6 +110,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	invalid := identity.InvalidInputError{Field: "reference_session"}
 	if d.PostgreSQL == nil {
 		return nil, invalid
+	}
+	if c.Session.AccountSetAnonymizationHistory && !c.Session.AccountSetHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_account_set_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -280,6 +288,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.AccountSetHistory {
 		state.accountSetSchema = e.Repository.Schema
+		state.accountSetAnonymization = c.Session.AccountSetAnonymizationHistory
 	}
 	if c.Session.DeviceHistory {
 		state.deviceHistorySchema = e.Repository.Schema

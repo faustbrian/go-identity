@@ -34,6 +34,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableSessionPayloadSweep exposes only the native session payload worker.
 	// It requires Session.RotationHistory and does not start background work.
 	EnableSessionPayloadSweep bool
+	// EnableAccountMemberSweep exposes the direct-Go account member worker.
+	// It requires Session.AccountSetAnonymizationHistory, not account switching.
+	EnableAccountMemberSweep bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -75,6 +78,7 @@ type userAnonymizationState struct {
 	http        *userAnonymizationHTTPState
 	native      *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
 	payloads    *sessionpg.AnonymizedSessionPayloadCleaner
+	members     *sessionpg.AnonymizedSessionAccountMemberCleaner
 	verifier    *passwordpg.CookieVerificationWorkflow
 	sessions    *session.SessionService
 	clock       clock.Clock
@@ -98,6 +102,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSessionPayloadSweep && (!c.Session.RotationHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_session_payloads"}
+	}
+	if c.UserAnonymization.EnableAccountMemberSweep && (!c.Session.AccountSetAnonymizationHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_account_members"}
 	}
 	return nil
 }
@@ -164,8 +171,15 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var members *sessionpg.AnonymizedSessionAccountMemberCleaner
+	if n.EnableAccountMemberSweep {
+		members, err = sessionpg.NewAnonymizedSessionAccountMemberCleaner(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
-		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads}, nil
+		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

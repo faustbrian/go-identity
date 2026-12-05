@@ -468,6 +468,7 @@ type signupGraphExtensions struct {
 	userAnonymization           bool
 	userAnonymizationHTTP       bool
 	userAnonymizationPayloads   bool
+	anonymizeAccountMembers     bool
 	privacyArchiveHolds         bool
 	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
@@ -1424,6 +1425,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.UserAnonymization.EnableSessionPayloadSweep = true
 			c.Session.RotationHistory = true
 		}
+		if extensions.anonymizeAccountMembers {
+			c.Session.AccountSetHistory = true
+			c.Session.AccountSetAnonymizationHistory = true
+			c.UserAnonymization.EnableAccountMemberSweep = true
+		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}
@@ -2336,6 +2342,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+		if extensions.anonymizeAccountMembers {
+			installReferenceUserAnonymizationAccountMemberIndex(t, ctx, stores, features, f.pool, c.Session.Native.Execution.Repository.Schema)
+		}
 	}
 	if extensions.oauthDeviceBaseInstalled {
 		proveReferenceCapabilityNativeSuffix(t, ctx, stores, f.pool)

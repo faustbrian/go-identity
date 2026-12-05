@@ -17,7 +17,7 @@ import (
 func TestReferencePostgresUserAnonymizationHoldsSessionPayloads(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
-		userAnonymization: true, userAnonymizationPayloads: true,
+		userAnonymization: true, userAnonymizationPayloads: true, anonymizeAccountMembers: true,
 	}, true)
 }
 

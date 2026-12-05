@@ -745,6 +745,22 @@ commit result is unknown. A legal hold preserves the payloads. A drained
 result concerns the payloads only: account-set memberships and retained
 command evidence are separate, and the cascade remains pending.
 
+For account-set membership cleanup, retain `Session.AccountSetHistory` and
+select `Session.AccountSetAnonymizationHistory`. Apply the transactional
+Reference plan first. Then apply
+`StoreSet.UserAnonymizationAccountMemberMigrationSource()` with the native
+PostgreSQL runner in `UserAnonymizationAccountMemberMigrationNamespace`.
+That separate concurrent index must be ready before starting the selected
+cleanup; keep its history selected if disabling the worker later.
+
+Opt in with `UserAnonymization.EnableAccountMemberSweep` and obtain
+`FeatureSet.UserAnonymizationAccountMembers()` from the initialized graph.
+Call `Sweep` with the original cascade scope and a limit of 1–32. Repeat
+the same scope for remaining work or an unknown commit. Held memberships
+remain; surviving account sets keep their other members and advance their
+version. No account-switching service or HTTP route is enabled by these
+settings. A drained membership sweep does not complete anonymization.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

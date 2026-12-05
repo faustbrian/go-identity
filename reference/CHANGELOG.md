@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded account-set membership removal from the Reference
+  anonymization worker without enabling account switching. The native
+  concurrent index is installed separately from transactional migrations.
+
 - Opt into bounded anonymized session payload removal from the Reference
   worker without enabling HTTP refresh. Preserve legal holds, terminal token
   claims and pending cascade state.

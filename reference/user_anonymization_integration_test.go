@@ -140,6 +140,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
 	policy.admin, policy.target = actor.user, target.user
+	var accountMembers referenceAnonymizationAccountMembers
+	if c.UserAnonymization.EnableAccountMemberSweep {
+		accountMembers = prepareReferenceUserAnonymizationAccountMembers(t, ctx, f, c, origin, target.user, actor.user)
+	}
 	credentials := func(cookies []*http.Cookie, wire string) reference.AdminUserAnonymizeSession {
 		t.Helper()
 		csrf, err := session.ParseCSRFToken(wire)
@@ -247,6 +251,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if c.UserAnonymization.EnableAccountMemberSweep {
+		proveReferenceUserAnonymizationAccountMembers(t, ctx, f, features, accountMembers, result)
+	} else if worker, err := features.UserAnonymizationAccountMembers(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the account-member worker")
 	}
 	if c.UserAnonymization.EnableSessionPayloadSweep {
 		proveReferenceUserAnonymizationPayloads(t, ctx, f, features, c, result)

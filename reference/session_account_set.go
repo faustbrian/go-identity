@@ -110,9 +110,20 @@ func (s StoreSet) sessionAccountSetMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{namespace: "identity_session_account_set", history: append(membership, effects...),
+	catalog = append(catalog, migrationHistory{namespace: "identity_session_account_set", history: append(membership, effects...),
 		owners: map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres"},
 		guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_account_sets", "session_account_members"},
 			constraints: []string{"session_account_sets.session_account_sets_active_member"}},
-			{version: 2, schema: schema, tables: []string{"session_account_set_effects"}}}}), nil
+			{version: 2, schema: schema, tables: []string{"session_account_set_effects"}}}})
+	if !f.session.accountSetAnonymization {
+		return catalog, nil
+	}
+	index, err := userAnonymizationAccountMemberMigrationSource(schema).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: UserAnonymizationAccountMemberMigrationNamespace,
+		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationAccountMemberMigrationVersion: "identity/session/postgres"},
+		nativeOnly: true, nativeAfterReference: true,
+		guards: []migrationGuard{{version: userAnonymizationAccountMemberMigrationVersion, schema: schema, tables: []string{"session_account_subject_order"}}}}), nil
 }
