@@ -21,7 +21,7 @@ func sealAdminStatusVersions(key [32]byte, binding RequestKeyPreparationBinding,
 	var pair [16]byte
 	binary.BigEndian.PutUint64(pair[:8], version)
 	binary.BigEndian.PutUint64(pair[8:], authority)
-	return aead.Seal(nil, nil, pair[:], statusVersionAAD(binding)), nil
+	return aead.Seal(nil, nil, pair[:], requestPreparationAAD(binding)), nil
 }
 
 func openAdminStatusVersions(key [32]byte, binding RequestKeyPreparationBinding, sealed []byte) (uint64, uint64, error) {
@@ -29,7 +29,7 @@ func openAdminStatusVersions(key [32]byte, binding RequestKeyPreparationBinding,
 	if err != nil || len(sealed) != 16+aead.Overhead() {
 		return 0, 0, identity.UnavailableError{}
 	}
-	pair, err := aead.Open(nil, nil, sealed, statusVersionAAD(binding))
+	pair, err := aead.Open(nil, nil, sealed, requestPreparationAAD(binding))
 	if err != nil || len(pair) != 16 {
 		return 0, 0, identity.UnavailableError{}
 	}
@@ -41,13 +41,17 @@ func openAdminStatusVersions(key [32]byte, binding RequestKeyPreparationBinding,
 }
 
 func statusVersionCipher(key [32]byte, command identity.CommandID) (cipher.AEAD, error) {
+	return requestPreparationCipher(key, command, "golib.identity.admin-status-versions.v1\x00")
+}
+
+func requestPreparationCipher(key [32]byte, command identity.CommandID, domain string) (cipher.AEAD, error) {
 	if _, err := identity.ParseCommandID(string(command)); err != nil || key == ([32]byte{}) {
 		return nil, identity.UnavailableError{}
 	}
 	// Use the original mapping key revision and a command-specific subkey. This
 	// separates encryption from fingerprints and limits nonce use to one command.
 	derive := hmac.New(sha256.New, key[:])
-	_, _ = derive.Write([]byte("golib.identity.admin-status-versions.v1\x00"))
+	_, _ = derive.Write([]byte(domain))
 	_, _ = derive.Write([]byte(command))
 	derived := derive.Sum(nil)
 	block, err := aes.NewCipher(derived)
@@ -58,7 +62,7 @@ func statusVersionCipher(key [32]byte, command identity.CommandID) (cipher.AEAD,
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-func statusVersionAAD(b RequestKeyPreparationBinding) []byte {
+func requestPreparationAAD(b RequestKeyPreparationBinding) []byte {
 	feature := requestPreparationIdentity(b.Feature)
 	return cborMap(map[string][]byte{
 		"namespace": cborText(b.Namespace), "policy": cborUint(b.PolicyVersion),

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep one original anonymization intent and its exact primary versions under
+  the authorized administrator's request key. Retries reuse durable custody
+  without preparing the target again or issuing a password proof.
 - Prepare an original anonymization intent from an authorized primary read of
   the target's current versions. Preparation neither reserves the command nor
   authorizes execution or issues a password proof.
