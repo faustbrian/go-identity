@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stage use of the original committed anonymization password proof in its
+  owning transaction after rechecking current custody and expiry.
 - Expose a stable correlation digest of the original committed anonymization
   proof for native command custody, without renewing or exporting the proof.
 - Prepare opaque original password-proof custody for the exact administrative
