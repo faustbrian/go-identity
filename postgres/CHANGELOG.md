@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Process bounded pages of older privacy exports for an admitted user
+  anonymization. Current holds retain encrypted objects; unheld objects
+  receive durable erasure scheduling. Retries preserve existing operations.
+  Scheduling does not contact storage or complete user anonymization.
 - Keep one original anonymization intent and its exact primary versions under
   the authorized administrator's request key. Retries reuse durable custody
   without preparing the target again or issuing a password proof.
