@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Advance only the original anonymization target's existing factor authority;
+  retain factor and recovery records for the later cleanup cascade.
 - Recheck original native session factor authority inside the exact protected
   Audit Export Work. Existing factor, passkey and provider authority rules
   stay in force; selecting an export grants no new session authority.
