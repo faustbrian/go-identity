@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sweep bounded last-login consent and observations before terminal
+  anonymization. Preserve held preferences and other subjects; do not
+  acknowledge the session consumer or change the account status.
+
 - Check the installed physical account-set subject index before starting a
   selected anonymization worker; use the same check before each sweep.
 
