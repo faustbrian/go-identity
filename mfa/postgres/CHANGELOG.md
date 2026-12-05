@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fence the original administrator's confirmed TOTP enrollment and factor
+  generation inside anonymization password-proof issuance and use. Neither
+  step modifies MFA records or borrows the target's factor authority.
 - Advance only the original anonymization target's existing factor authority;
   retain factor and recovery records for the later cleanup cascade.
 - Recheck original native session factor authority inside the exact protected
