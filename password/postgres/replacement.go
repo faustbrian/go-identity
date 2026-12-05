@@ -146,7 +146,7 @@ func (r *Repository) applyReplacement(ctx context.Context, w kernel.Work, owner 
 	}
 	bounded, cancel := context.WithTimeout(ctx, r.maximumDuration)
 	defer cancel()
-	rows, err := w.Query(bounded, `SELECT version::text,algorithm,CASE WHEN octet_length(encoded_hash)<=$4 THEN encoded_hash ELSE '' END,created_at,updated_at FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 FOR UPDATE`, string(b.TenantID), string(b.UserID), b.RecordID, r.limits.EncodedHashBytes)
+	rows, err := w.Query(bounded, `SELECT version::text,algorithm,CASE WHEN octet_length(encoded_hash)<=$4 THEN encoded_hash ELSE '' END,created_at,updated_at FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND encoded_hash IS NOT NULL FOR UPDATE`, string(b.TenantID), string(b.UserID), b.RecordID, r.limits.EncodedHashBytes)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -182,7 +182,7 @@ func (r *Repository) applyReplacement(ctx context.Context, w kernel.Work, owner 
 	if err != nil || string(old.Algorithm()) != algorithm || !storedTime(created) || !storedTime(updated) || updated.Before(created) {
 		return identity.FeatureReceipt{}, password.ErrPasswordWork
 	}
-	n, err := w.Exec(bounded, `UPDATE identity_password.credentials SET version=version+1,algorithm=$5,encoded_hash=$6,updated_at=GREATEST(updated_at,clock_timestamp()) WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND version=$4::numeric`, string(b.TenantID), string(b.UserID), b.RecordID, version, string(hash.Algorithm()), hash.String())
+	n, err := w.Exec(bounded, `UPDATE identity_password.credentials SET version=version+1,algorithm=$5,encoded_hash=$6,updated_at=GREATEST(updated_at,clock_timestamp()) WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND version=$4::numeric AND encoded_hash IS NOT NULL`, string(b.TenantID), string(b.UserID), b.RecordID, version, string(hash.Algorithm()), hash.String())
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

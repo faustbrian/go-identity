@@ -195,7 +195,7 @@ func (a AccountUnlinkPrimaryAdmission) requireCurrent(ctx context.Context, w unl
 }
 
 const lockReauthenticationPasswordSQL = `SELECT version::text,CASE WHEN octet_length(encoded_hash)<=$4 THEN encoded_hash ELSE '' END
-FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 FOR SHARE`
+FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND encoded_hash IS NOT NULL FOR SHARE`
 
 // The kernel reference fence protects authority, not the actual password
 // material. Lock and validate the exact password record before it can count as

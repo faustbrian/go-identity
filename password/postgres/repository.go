@@ -81,7 +81,7 @@ p.created_at,p.updated_at
 FROM identity_password.credentials p
 JOIN identity.users u ON u.tenant_id=p.tenant_id AND u.user_id=p.user_id
 JOIN identity.credential_references c ON c.tenant_id=p.tenant_id AND c.user_id=p.user_id AND c.credential_id=p.credential_id
-WHERE p.tenant_id=$1 AND p.user_id=$2 LIMIT 2`, string(key.TenantID), string(key.SubjectID), r.limits.EncodedHashBytes)
+WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.encoded_hash IS NOT NULL LIMIT 2`, string(key.TenantID), string(key.SubjectID), r.limits.EncodedHashBytes)
 	if err != nil {
 		return password.CredentialSnapshot{}, readerFailure(bounded)
 	}

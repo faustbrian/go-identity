@@ -202,7 +202,7 @@ func (p *signinMFAChallengePhase) ApplyFeature(ctx context.Context, w kernel.Wor
 	if p.upgrade != nil {
 		lock = " FOR UPDATE"
 	}
-	rows, err := w.Query(ctx, `SELECT version::text,CASE WHEN octet_length(encoded_hash)<=$4 THEN encoded_hash ELSE '' END FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3`+lock, string(b.TenantID), string(p.recipient.User.ID), string(material.Credential.ID), int(s.c.Repository.HashPolicy.Limits().EncodedHashBytes))
+	rows, err := w.Query(ctx, `SELECT version::text,CASE WHEN octet_length(encoded_hash)<=$4 THEN encoded_hash ELSE '' END FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND encoded_hash IS NOT NULL`+lock, string(b.TenantID), string(p.recipient.User.ID), string(material.Credential.ID), int(s.c.Repository.HashPolicy.Limits().EncodedHashBytes))
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -213,7 +213,7 @@ func (p *signinMFAChallengePhase) ApplyFeature(ctx context.Context, w kernel.Wor
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	if p.upgrade != nil {
-		n, err := w.Exec(ctx, `UPDATE identity_password.credentials SET version=version+1,algorithm=$5,encoded_hash=$6,updated_at=GREATEST(updated_at,clock_timestamp()) WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND version=$4::numeric`, string(b.TenantID), string(p.recipient.User.ID), string(material.Credential.ID), version, string(p.replacement.Algorithm()), p.replacement.String())
+		n, err := w.Exec(ctx, `UPDATE identity_password.credentials SET version=version+1,algorithm=$5,encoded_hash=$6,updated_at=GREATEST(updated_at,clock_timestamp()) WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND version=$4::numeric AND encoded_hash IS NOT NULL`, string(b.TenantID), string(p.recipient.User.ID), string(material.Credential.ID), version, string(p.replacement.Algorithm()), p.replacement.String())
 		if err != nil {
 			return identity.FeatureReceipt{}, err
 		}

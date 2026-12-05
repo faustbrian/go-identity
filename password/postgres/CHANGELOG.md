@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage erasure of the admitted target's current verifier in the owner's
+  transaction. Keep the structural credential and original command history;
+  a current legal hold retains material. Install the selected forward
+  migration first. This does not acknowledge the whole password consumer.
+
 - Keep the original confirmed TOTP actor authority when issuing and consuming
   a password proof for administrative anonymization. A removed factor or an
   expired authentication window cannot authorize the target mutation.

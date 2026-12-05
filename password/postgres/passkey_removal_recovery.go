@@ -108,7 +108,7 @@ JOIN identity.credential_references c USING(tenant_id,user_id)
 JOIN identity_password.credentials p ON p.tenant_id=c.tenant_id AND p.user_id=c.user_id AND p.credential_id=c.credential_id
 WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.kind='email' AND i.verified
 AND i.verification_state=2 AND i.verified_at IS NOT NULL AND u.status='active'
-AND c.kind=1 AND c.owner='identity/password' AND c.enabled
+AND c.kind=1 AND c.owner='identity/password' AND c.enabled AND p.encoded_hash IS NOT NULL
 AND NOT EXISTS(SELECT 1 FROM identity.credential_references other WHERE other.tenant_id=c.tenant_id AND other.user_id=c.user_id AND other.kind=1 AND other.owner='identity/password' AND other.credential_id<>c.credential_id)
 ORDER BY i.is_primary DESC,i.identifier_id LIMIT 1 FOR SHARE OF u,i,c,p`, string(b.TenantID), string(b.UserID), s.reset.repository.limits.EncodedHashBytes)
 	if err != nil {
