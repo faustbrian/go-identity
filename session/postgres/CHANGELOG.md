@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Page the original native session IDs for the separate Valkey anonymization
+  consumer, even after PostgreSQL payload cleanup. Install the concurrent
+  issuance subject index first. This operation does not mutate Valkey, advance
+  a durable cursor, or acknowledge the cache consumer.
+
 - Record one sealed session-cleanup acknowledgement for an admitted
   anonymization generation, after the selected PostgreSQL histories are
   drained and no legal hold is active. Install the acknowledgement migration
