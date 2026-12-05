@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -17,10 +18,10 @@ import (
 // serially within the originating finite context and transaction; neither may
 // be replaced or retained beyond that borrow. Zero is non-actionable.
 type UserAnonymizeSessionUpdateWork struct {
-	state *userAnonymizeSessionUpdateState
+	state *userAnonymizeSessionCommandState
 }
 
-type userAnonymizeSessionUpdateState struct {
+type userAnonymizeSessionCommandState struct {
 	ctx   context.Context
 	tx    pgx.Tx
 	scope UserAnonymizeCascadeScope
@@ -43,22 +44,27 @@ func (UserAnonymizeSessionUpdateWork) MarshalJSON() ([]byte, error) {
 // It opens no transaction, invokes no policy or contributor, and reads no
 // native session table. The caller retains commit/rollback ownership.
 func LockUserAnonymizeSessionUpdates(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, selection UserAnonymizeConsumerSelection) (UserAnonymizeSessionUpdateWork, error) {
+	state, err := lockUserAnonymizeSessionCommand(ctx, tx, scope, selection, "user_anonymize_session_updates")
+	return UserAnonymizeSessionUpdateWork{state: state}, err
+}
+
+func lockUserAnonymizeSessionCommand(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, selection UserAnonymizeConsumerSelection, field string) (*userAnonymizeSessionCommandState, error) {
 	if ctx == nil || selection.ID != "identity/session" {
-		return UserAnonymizeSessionUpdateWork{}, identity.InvalidInputError{Field: "user_anonymize_session_updates"}
+		return nil, identity.InvalidInputError{Field: field}
 	}
 	if _, finite := ctx.Deadline(); !finite {
-		return UserAnonymizeSessionUpdateWork{}, identity.InvalidInputError{Field: "user_anonymize_session_updates"}
+		return nil, identity.InvalidInputError{Field: field}
 	}
 	if err := ctx.Err(); err != nil {
-		return UserAnonymizeSessionUpdateWork{}, readFailure(ctx, err)
+		return nil, readFailure(ctx, err)
 	}
 	admission, err := LockUserAnonymizeConsumerAdmission(ctx, tx, scope, selection)
 	if err != nil {
-		return UserAnonymizeSessionUpdateWork{}, err
+		return nil, err
 	}
-	return UserAnonymizeSessionUpdateWork{state: &userAnonymizeSessionUpdateState{
+	return &userAnonymizeSessionCommandState{
 		ctx: ctx, tx: tx, scope: scope, held: admission.Held,
-	}}, nil
+	}, nil
 }
 
 // Held reports the admission's live locked hold. Zero fails closed as held and
@@ -74,26 +80,40 @@ func (w UserAnonymizeSessionUpdateWork) Held() bool {
 // Clean pending history returns ConflictError; every denial returns zero custody
 // and a typed redacted error. The earlier origin/call cancellation or deadline
 // bounds each read, and a closed borrowing transaction cannot be substituted.
-func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64) (binding identity.CommandBinding, err error) {
-	if w.Held() || w.state.ctx == nil || nilQueryDependency(w.state.tx) {
+func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64) (identity.CommandBinding, error) {
+	binding, err := w.state.committed(ctx, command, sessionID, before, after, sessionAnonymizationCommand{
+		operationID: "identity.session.update", schemaID: "session-update", eventType: "session.updated.v1", field: "user_anonymize_session_update",
+	})
+	// Retain the published update worker's unkeyed pending conflict contract.
+	var pending identity.InProgressError
+	if errors.As(err, &pending) {
+		return identity.CommandBinding{}, identity.ConflictError{}
+	}
+	return binding, err
+}
+
+type sessionAnonymizationCommand struct{ operationID, schemaID, eventType, field string }
+
+func (s *userAnonymizeSessionCommandState) committed(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64, profile sessionAnonymizationCommand) (binding identity.CommandBinding, err error) {
+	if s == nil || s.held || s.ctx == nil || nilQueryDependency(s.tx) {
 		return binding, identity.ForbiddenError{}
 	}
 	if ctx == nil || !queryScopeText(sessionID) || before == 0 || before == ^uint64(0) || after != before+1 {
-		return binding, identity.InvalidInputError{Field: "user_anonymize_session_update"}
+		return binding, identity.InvalidInputError{Field: profile.field}
 	}
 	if _, parseErr := identity.ParseCommandID(string(command)); parseErr != nil {
-		return binding, identity.InvalidInputError{Field: "user_anonymize_session_update"}
+		return binding, identity.InvalidInputError{Field: profile.field}
 	}
 	if ctx.Err() != nil {
 		return binding, readFailure(ctx, ctx.Err())
 	}
-	if w.state.ctx.Err() != nil {
-		return binding, readFailure(w.state.ctx, w.state.ctx.Err())
+	if s.ctx.Err() != nil {
+		return binding, readFailure(s.ctx, s.ctx.Err())
 	}
-	bounded, cancel := context.WithCancel(w.state.ctx)
+	bounded, cancel := context.WithCancel(s.ctx)
 	if deadline, ok := ctx.Deadline(); ok {
 		cancel()
-		bounded, cancel = context.WithDeadline(w.state.ctx, deadline)
+		bounded, cancel = context.WithDeadline(s.ctx, deadline)
 	}
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
@@ -101,8 +121,8 @@ func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, com
 	defer func() {
 		if ctx.Err() != nil {
 			err = readFailure(ctx, ctx.Err())
-		} else if w.state.ctx.Err() != nil {
-			err = readFailure(w.state.ctx, w.state.ctx.Err())
+		} else if s.ctx.Err() != nil {
+			err = readFailure(s.ctx, s.ctx.Err())
 		} else if bounded.Err() != nil {
 			err = readFailure(bounded, bounded.Err())
 		}
@@ -114,7 +134,7 @@ func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, com
 		return binding, readFailure(bounded, bounded.Err())
 	}
 	id, _ := base64.RawURLEncoding.Strict().DecodeString(string(command))
-	observed, readErr := readRecoveryObservation(bounded, w.state.tx, id)
+	observed, readErr := readRecoveryObservation(bounded, s.tx, id)
 	defer func() {
 		clear(observed.scope)
 		clear(observed.result)
@@ -122,10 +142,10 @@ func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, com
 		clear(observed.fingerprint)
 		clear(observed.declaration)
 	}()
-	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.update",
-		SchemaID: "session-update", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
-	query := identity.RecoveryQuery{CommandID: command, TenantID: w.state.scope.TenantID, UserID: w.state.scope.UserID,
-		ActorID: identity.ActorID(w.state.scope.UserID), ActorKind: authorization.SubjectUser,
+	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: profile.operationID,
+		SchemaID: profile.schemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	query := identity.RecoveryQuery{CommandID: command, TenantID: s.scope.TenantID, UserID: s.scope.UserID,
+		ActorID: identity.ActorID(s.scope.UserID), ActorKind: authorization.SubjectUser,
 		OperationID: operation.OperationID, RecordID: sessionID}
 	result, receiptErr := commandReceipt(query, observed, readErr)
 	if receiptErr != nil {
@@ -137,12 +157,12 @@ func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, com
 	plan, _, planErr := observedCommandPlan(result.Binding, &operation, observed)
 	native := ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
 	if planErr != nil || plan.Feature == nil || plan.Feature.Contributor != native || plan.Feature.Operation != operation ||
-		plan.SubjectType != "session" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "session.updated.v1" ||
+		plan.SubjectType != "session" || plan.Lifecycle == nil || plan.Lifecycle.EventType != profile.eventType ||
 		plan.Lifecycle.BeforeVersion != before || plan.Lifecycle.AfterVersion != after {
 		return binding, identity.UnavailableError{}
 	}
 	if result.Outcome == identity.CommitOutcomeInProgress {
-		return binding, identity.ConflictError{}
+		return binding, identity.InProgressError{CommandID: command, RetryAfter: result.RetryAfter}
 	}
 	if result.Outcome != identity.CommitOutcomeCommitted || result.Feature.BeforeVersion != before || result.Feature.AfterVersion != after {
 		return binding, identity.ForbiddenError{}

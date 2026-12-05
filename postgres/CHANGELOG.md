@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify an admitted unheld subject's original committed session rotation in
+  a borrowed native transaction. Distinguish pending history without recovering
+  or changing it, and return no custody for other operations.
+
 - Let the native session owner verify exact committed update custody under
   a borrowed pending-anonymization transaction before disposing snapshots.
   Held or nonterminal commands gain no disposal authority.

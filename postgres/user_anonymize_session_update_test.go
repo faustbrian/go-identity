@@ -111,7 +111,7 @@ func (r anonymizeSessionUpdateRow) Scan(dest ...any) error {
 }
 
 func anonymizeSessionUpdateBorrow(ctx context.Context, tx pgx.Tx, b identity.CommandBinding, held bool) UserAnonymizeSessionUpdateWork {
-	return UserAnonymizeSessionUpdateWork{state: &userAnonymizeSessionUpdateState{ctx: ctx, tx: tx,
+	return UserAnonymizeSessionUpdateWork{state: &userAnonymizeSessionCommandState{ctx: ctx, tx: tx,
 		scope: UserAnonymizeCascadeScope{TenantID: b.TenantID, UserID: b.UserID}, held: held}}
 }
 
