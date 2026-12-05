@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Record the authenticated Valkey acknowledgement separately from the native
+  session acknowledgement. Apply and validate the forward owner constraint
+  first; the exact exhausted evidence is read within the owner transaction.
+  The original account remains pending.
+
 - Record the authenticated PostgreSQL session acknowledgement on the exact
   owner anonymization generation. Apply the forward owner migration first;
   retries recover one immutable record without changing the original request,

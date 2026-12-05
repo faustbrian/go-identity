@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify the original exhausted Valkey acknowledgement inside the trusted
+  identity owner's transaction. The read neither changes the checkpoint nor
+  takes ownership of the transaction.
+
 - Record one signed Valkey consumer acknowledgement for the exact exhausted
   invalidation checkpoint and configured projection. Apply the forward
   acknowledgement migration and retain original evidence keys for exact read

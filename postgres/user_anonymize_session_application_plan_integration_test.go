@@ -42,6 +42,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := contracts["identity/session"]
+	cacheContract := contracts["identity/session/valkey"]
 	// Retain the native constraints and full frozen consumer manifest. The
 	// synthetic journal/application bytes model storage width, not authenticated
 	// acknowledgements, original admission or authority to settle a consumer.
@@ -86,8 +87,33 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
  ANALYZE identity.user_anonymize_consumer_applications`); err != nil {
 		t.Fatal("populate and analyze retained native applications", err)
 	}
+	cacheHistory, err := (UserAnonymizeCacheApplicationMigrationSource{Version: 16, ValidationVersion: 17}).Load(ctx)
+	if err != nil || len(cacheHistory) != 2 {
+		t.Fatal("load native cache application expansion and validation", err)
+	}
+	for _, step := range cacheHistory {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal("expand and validate populated native application history", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.user_anonymize_consumer_applications
+ (tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
+ SELECT tenant_id,cascade_id,generation,'identity/session/valkey',
+ sha256(convert_to('cache-application-'||g::text,'UTF8')),1,now()
+ FROM identity.user_anonymize_cascades c JOIN generate_series(1,5999) g ON c.cascade_id=lpad(g::text,21,'0')||'A';
+ ANALYZE identity.user_anonymize_consumer_applications`); err != nil {
+		t.Fatal("populate distinct retained cache owner applications", err)
+	}
 	var engine, columns, indexes string
-	var cascades, consumers, applications int
+	var cascades, consumers, applications, sessionApplications, cacheApplications int
 	if err := pool.Raw().QueryRow(ctx, `SELECT version(),
  (SELECT string_agg(table_name||'.'||column_name||' '||COALESCE(domain_name,udt_name),', ' ORDER BY table_name,ordinal_position)
  FROM information_schema.columns WHERE table_schema='identity' AND table_name IN ('user_anonymize_cascades','user_anonymize_consumers','user_anonymize_consumer_applications')),
@@ -95,11 +121,14 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
  AND tablename IN ('user_anonymize_cascades','user_anonymize_consumers','user_anonymize_consumer_applications')),
  (SELECT count(*) FROM identity.user_anonymize_cascades),
  (SELECT count(*) FROM identity.user_anonymize_consumers),
- (SELECT count(*) FROM identity.user_anonymize_consumer_applications)`).Scan(&engine, &columns, &indexes, &cascades, &consumers, &applications); err != nil || cascades != 6000 || consumers != 168000 || applications != 5999 {
-		t.Fatal("unexpected populated native application corpus", cascades, consumers, applications, err)
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications),
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/session'),
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/session/valkey')`).Scan(&engine, &columns, &indexes, &cascades, &consumers, &applications, &sessionApplications, &cacheApplications); err != nil ||
+		cascades != 6000 || consumers != 168000 || applications != 11998 || sessionApplications != 5999 || cacheApplications != 5999 {
+		t.Fatal("unexpected populated native application corpus", cascades, consumers, applications, sessionApplications, cacheApplications, err)
 	}
-	t.Logf("engine=%s columns=%s indexes=%s; cascades=%d full_manifest_consumers=%d applications=%d; dense_tenant_cascades=5940 sparse_tenant_cascades=60 frozen_manifest_size=28", engine, columns, indexes, cascades, consumers, applications)
-	t.Log("New statements, no predecessor. Native binary text/int64/bytea bindings and unforced planner. One discarded warmup and three warm serial read samples; one rollback-isolated EXPLAIN INSERT and an actual INSERT after savepoint rollback. Read probes permit the exact cascade's <=28 frozen consumer rows through an ordinal index. Setup/pool acquisition excluded; client time includes EXPLAIN encoding/transfer. No authenticated acknowledgement, complete Apply/admission latency, commit/durability, cold-cache, concurrent or production-throughput claim.")
+	t.Logf("engine=%s columns=%s indexes=%s; cascades=%d full_manifest_consumers=%d applications=%d session_applications=%d cache_applications=%d; dense_tenant_cascades=5940 sparse_tenant_cascades=60 frozen_manifest_size=28", engine, columns, indexes, cascades, consumers, applications, sessionApplications, cacheApplications)
+	t.Log("New statements, no predecessor. Native binary text/int64/bytea bindings and unforced planner. One discarded warmup and three warm serial read samples; each consumer has one rollback-isolated EXPLAIN INSERT and an actual INSERT after savepoint rollback. Read probes permit the exact cascade's <=28 frozen consumer rows through an ordinal index. Setup/pool acquisition excluded; client time includes EXPLAIN encoding/transfer. No authenticated acknowledgement, complete Apply/admission latency, commit/durability, cold-cache, concurrent or production-throughput claim.")
 	rollback := func(tx pgx.Tx) {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
@@ -113,26 +142,33 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 		version                                   int64
 		fingerprint                               []byte
 		want                                      int
+		cache                                     bool
 	}{
-		{"dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 1},
-		{"sparse-hit", "application-plan-b", "1", "subject", "7", 5999, int64(contract.Version), contract.Fingerprint[:], 1},
-		{"missing-application", "application-plan-b", "1", "neighbor", "7", 6000, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"wrong-tenant", "application-plan-b", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"missing-cascade", "application-plan-a", "1", "subject", "7", 7000, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"wrong-generation", "application-plan-a", "2", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"wrong-retention", "application-plan-a", "1", "subject", "8", 1, int64(contract.Version), contract.Fingerprint[:], 0},
-		{"wrong-contract-version", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version) + 1, contract.Fingerprint[:], 0},
-		{"wrong-contract-fingerprint", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), bytes.Repeat([]byte{0x5D}, 32), 0},
+		{"dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 1, false},
+		{"sparse-hit", "application-plan-b", "1", "subject", "7", 5999, int64(contract.Version), contract.Fingerprint[:], 1, false},
+		{"missing-application", "application-plan-b", "1", "neighbor", "7", 6000, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"wrong-tenant", "application-plan-b", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"missing-cascade", "application-plan-a", "1", "subject", "7", 7000, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"wrong-generation", "application-plan-a", "2", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"wrong-retention", "application-plan-a", "1", "subject", "8", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
+		{"wrong-contract-version", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version) + 1, contract.Fingerprint[:], 0, false},
+		{"wrong-contract-fingerprint", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), bytes.Repeat([]byte{0x5D}, 32), 0, false},
+		{"cache-dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 1, true},
+		{"cache-wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 0, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			query, digestPrefix := readUserAnonymizeSessionApplicationSQL, "application-"
+			if test.cache {
+				query, digestPrefix = readUserAnonymizeSessionCacheApplicationSQL, "cache-application-"
+			}
 			args := []any{test.tenant, fmt.Sprintf("%021dA", test.ordinal), test.generation, test.user, test.retention, test.version, test.fingerprint}
 			codecs := pgtype.NewMap()
 			values, oids, formats, err := encodeWorkParameters(codecs, args)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("exact SQL=%s; native Go bindings=string,string,string,string,string,int64,[]byte; OIDs=%v; binary format=1; values omitted", readUserAnonymizeSessionApplicationSQL, oids)
+			t.Logf("exact SQL=%s; native Go bindings=string,string,string,string,string,int64,[]byte; OIDs=%v; binary format=1; values omitted", query, oids)
 			for sample := range 4 {
 				func() {
 					tx, err := pool.Raw().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -145,7 +181,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 					}
 					started := time.Now()
 					rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx,
-						"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+readUserAnonymizeSessionApplicationSQL, values, oids, formats, nil))
+						"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, values, oids, formats, nil))
 					encoded, err := pgx.CollectOneRow(rows, pgx.RowTo[[]byte])
 					elapsed := time.Since(started)
 					var plans []scimStandaloneMappingPlan
@@ -184,7 +220,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 					if plan.ActualRows*plan.ActualLoops != float64(test.want) || plan.SharedHits+plan.SharedReads > 128 {
 						t.Fatalf("application lookup result or bounded shared-buffer work changed: %s", encoded)
 					}
-					rows = pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, readUserAnonymizeSessionApplicationSQL, values, oids, formats, nil))
+					rows = pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, query, values, oids, formats, nil))
 					result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AppliedUserAnonymizeSession, error) {
 						var out AppliedUserAnonymizeSession
 						var digest []byte
@@ -200,7 +236,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 					if err != nil || len(result) != test.want {
 						t.Fatal("application lookup escaped its original scope", len(result), err)
 					}
-					if test.want == 1 && result[0].AcknowledgementDigest != sha256.Sum256([]byte(fmt.Sprintf("application-%d", test.ordinal))) {
+					if test.want == 1 && result[0].AcknowledgementDigest != sha256.Sum256([]byte(fmt.Sprintf("%s%d", digestPrefix, test.ordinal))) {
 						t.Fatal("application lookup returned another retained receipt digest")
 					}
 					if sample > 0 {
@@ -210,44 +246,51 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 			}
 		})
 	}
-	t.Run("new-insert-existing-consumer", func(t *testing.T) {
-		tx, err := pool.Raw().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rollback(tx)
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'; SET LOCAL lock_timeout='1s'; SAVEPOINT application_insert_trial`); err != nil {
-			t.Fatal(err)
-		}
-		args := []any{"application-plan-b", fmt.Sprintf("%021dA", 6000), "1", bytes.Repeat([]byte{0x6E}, 32), int64(2)}
-		codecs := pgtype.NewMap()
-		values, oids, formats, err := encodeWorkParameters(codecs, args)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx,
-			"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+insertUserAnonymizeSessionApplicationSQL, values, oids, formats, nil))
-		encoded, err := pgx.CollectOneRow(rows, pgx.RowTo[[]byte])
-		var plans []scimStandaloneMappingPlan
-		if err != nil || json.Unmarshal(encoded, &plans) != nil || len(plans) != 1 || plans[0].Plan.ActualRows != 1 || plans[0].Plan.ActualLoops != 1 || plans[0].Plan.SharedHits+plans[0].Plan.SharedReads > 128 {
-			t.Fatal("new native application INSERT was not a bounded one-row result", err, string(encoded))
-		}
-		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT application_insert_trial`); err != nil {
-			t.Fatal("restore uninserted native FK parent before actual INSERT", err)
-		}
-		started := time.Now()
-		rows = pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, insertUserAnonymizeSessionApplicationSQL, values, oids, formats, nil))
-		appliedAt, err := pgx.CollectOneRow(rows, pgx.RowTo[time.Time])
-		elapsed := time.Since(started)
-		if err != nil || !postgresExactTime(appliedAt) {
-			t.Fatal("actual new INSERT did not return its retained application instant", err)
-		}
-		var exact bool
-		if err := tx.QueryRow(ctx, `SELECT acknowledgement_digest=$4 AND evidence_key_version=$5 AND applied_at=$6
+	for _, owner := range []struct {
+		name, consumer, query string
+	}{
+		{"new-insert-existing-consumer", "identity/session", insertUserAnonymizeSessionApplicationSQL},
+		{"cache-new-insert-existing-consumer", "identity/session/valkey", insertUserAnonymizeSessionCacheApplicationSQL},
+	} {
+		t.Run(owner.name, func(t *testing.T) {
+			tx, err := pool.Raw().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rollback(tx)
+			if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'; SET LOCAL lock_timeout='1s'; SAVEPOINT application_insert_trial`); err != nil {
+				t.Fatal(err)
+			}
+			args := []any{"application-plan-b", fmt.Sprintf("%021dA", 6000), "1", bytes.Repeat([]byte{0x6E}, 32), int64(2)}
+			codecs := pgtype.NewMap()
+			values, oids, formats, err := encodeWorkParameters(codecs, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx,
+				"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+owner.query, values, oids, formats, nil))
+			encoded, err := pgx.CollectOneRow(rows, pgx.RowTo[[]byte])
+			var plans []scimStandaloneMappingPlan
+			if err != nil || json.Unmarshal(encoded, &plans) != nil || len(plans) != 1 || plans[0].Plan.ActualRows != 1 || plans[0].Plan.ActualLoops != 1 || plans[0].Plan.SharedHits+plans[0].Plan.SharedReads > 128 {
+				t.Fatal("new native application INSERT was not a bounded one-row result", err, string(encoded))
+			}
+			if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT application_insert_trial`); err != nil {
+				t.Fatal("restore uninserted native FK parent before actual INSERT", err)
+			}
+			started := time.Now()
+			rows = pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, owner.query, values, oids, formats, nil))
+			appliedAt, err := pgx.CollectOneRow(rows, pgx.RowTo[time.Time])
+			elapsed := time.Since(started)
+			if err != nil || !postgresExactTime(appliedAt) {
+				t.Fatal("actual new INSERT did not return its retained application instant", err)
+			}
+			var exact bool
+			if err := tx.QueryRow(ctx, `SELECT acknowledgement_digest=$4 AND evidence_key_version=$5 AND applied_at=$6
  FROM identity.user_anonymize_consumer_applications WHERE tenant_id=$1 AND cascade_id=$2 AND generation=$3::text::numeric
- AND consumer_id='identity/session'`, append(args, appliedAt)...).Scan(&exact); err != nil || !exact {
-			t.Fatal("actual INSERT did not retain the exact synthetic application", err)
-		}
-		t.Logf("exact INSERT SQL=%s; native Go bindings=string,string,string,[]byte,int64 OIDs=%v binary format=1; EXPLAIN server_ms=%g root_shared_hit=%g root_shared_read=%g; actual INSERT client=%s; transaction rolled back", insertUserAnonymizeSessionApplicationSQL, oids, plans[0].ExecutionTime, plans[0].Plan.SharedHits, plans[0].Plan.SharedReads, elapsed)
-	})
+ AND consumer_id=$7`, append(args, appliedAt, owner.consumer)...).Scan(&exact); err != nil || !exact {
+				t.Fatal("actual INSERT did not retain the exact synthetic application", err)
+			}
+			t.Logf("exact INSERT SQL=%s; native Go bindings=string,string,string,[]byte,int64 OIDs=%v binary format=1; EXPLAIN server_ms=%g root_shared_hit=%g root_shared_read=%g; actual INSERT client=%s; rollback-isolated transaction", owner.query, oids, plans[0].ExecutionTime, plans[0].Plan.SharedHits, plans[0].Plan.SharedReads, elapsed)
+		})
+	}
 }

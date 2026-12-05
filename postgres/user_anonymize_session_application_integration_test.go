@@ -20,16 +20,24 @@ type testUserAnonymizeNativeSessionSource struct {
 }
 
 func (s testUserAnonymizeNativeSessionSource) ReadUserAnonymizeSessionCompletion(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	return s.read(ctx, tx, scope, userAnonymizeAppliedSessionConsumer)
+}
+
+func (s testUserAnonymizeNativeSessionSource) ReadUserAnonymizeSessionCacheCompletion(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	return s.read(ctx, tx, scope, userAnonymizeAppliedSessionCacheConsumer)
+}
+
+func (s testUserAnonymizeNativeSessionSource) read(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, consumer string) (identity.LifecycleAcknowledgementV1, error) {
 	var wire []byte
 	if err := tx.QueryRow(ctx, `SELECT wire FROM public.identity_test_applied_session_source
- WHERE tenant_id=$1 AND user_id=$2 AND cascade_id=$3 AND generation=$4::text::numeric`,
-		string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)).Scan(&wire); err != nil {
+ WHERE tenant_id=$1 AND user_id=$2 AND cascade_id=$3 AND generation=$4::text::numeric AND consumer_id=$5`,
+		string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), consumer).Scan(&wire); err != nil {
 		return identity.LifecycleAcknowledgementV1{}, readFailure(ctx, err)
 	}
 	return identity.ParseLifecycleAcknowledgementV1(wire, s.key)
 }
 
-func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contract StatusConsumerContract) {
+func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contract, cacheContract StatusConsumerContract) {
 	t.Helper()
 	admission := result.UserAnonymize
 	scope := UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: admission.CascadeID, Generation: admission.Generation}
@@ -45,12 +53,12 @@ func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, poo
 	if _, err := tx.Exec(ctx, steps[0].UpSQL()); err != nil {
 		t.Fatal("install the exact owner application schema", err)
 	}
-	// This test supplies only canonical session-owned history. The caller is
+	// This test supplies only canonical consumer-owned history. The caller is
 	// the genuine coordinator admission above. The native session adapter and
 	// its actual cleanup/migration are exercised in the session module.
 	if _, err := tx.Exec(ctx, `CREATE TABLE public.identity_test_applied_session_source(
- tenant_id text NOT NULL,user_id text NOT NULL,cascade_id text NOT NULL,generation numeric NOT NULL,wire bytea NOT NULL,
- PRIMARY KEY(tenant_id,user_id,cascade_id,generation))`); err != nil {
+ tenant_id text NOT NULL,user_id text NOT NULL,cascade_id text NOT NULL,generation numeric NOT NULL,consumer_id text NOT NULL,wire bytea NOT NULL,
+ PRIMARY KEY(tenant_id,user_id,cascade_id,generation,consumer_id))`); err != nil {
 		t.Fatal("install the test session store output boundary", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -73,12 +81,12 @@ func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, poo
 	if got, err := worker.Status(ctx, scope); !errors.Is(err, ErrUserAnonymizeSessionApplicationAbsent) || got != (AppliedUserAnonymizeSession{}) {
 		t.Fatal("missing source evidence cannot produce a durable application", err)
 	}
-	seed := func(event string) identity.LifecycleAcknowledgementV1 {
+	seed := func(consumer string, contract StatusConsumerContract, event string, revision uint64) identity.LifecycleAcknowledgementV1 {
 		t.Helper()
 		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{
-			CascadeID: scope.CascadeID, Generation: scope.Generation, ConsumerID: "identity/session", ContractVersion: contract.Version,
+			CascadeID: scope.CascadeID, Generation: scope.Generation, ConsumerID: consumer, ContractVersion: contract.Version,
 			EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: event, EventSchemaMajor: 1,
-			CheckpointVersion: 1, MutationVersion: 1, Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UTC().UnixMicro(),
+			CheckpointVersion: revision, MutationVersion: revision, Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UTC().UnixMicro(),
 		}, key)
 		if err != nil {
 			t.Fatal(err)
@@ -87,18 +95,18 @@ func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, poo
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_applied_session_source VALUES($1,$2,$3,$4::text::numeric,$5)
- ON CONFLICT(tenant_id,user_id,cascade_id,generation) DO UPDATE SET wire=EXCLUDED.wire`,
-			string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), wire); err != nil {
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_applied_session_source VALUES($1,$2,$3,$4::text::numeric,$5,$6)
+ ON CONFLICT(tenant_id,user_id,cascade_id,generation,consumer_id) DO UPDATE SET wire=EXCLUDED.wire`,
+			string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), consumer, wire); err != nil {
 			t.Fatal("persist canonical selected test consumer evidence", err)
 		}
 		return ack
 	}
-	seed(lifecycleEventID(result.Binding.CommandID, 1))
+	seed(userAnonymizeAppliedSessionConsumer, contract, lifecycleEventID(result.Binding.CommandID, 1), 1)
 	if got, err := worker.Apply(ctx, scope); err == nil || got != (AppliedUserAnonymizeSession{}) {
 		t.Fatal("a signed acknowledgement for another event must not settle this consumer", err)
 	}
-	proof := seed(lifecycleEventID(result.Binding.CommandID, 0)).Record()
+	proof := seed(userAnonymizeAppliedSessionConsumer, contract, lifecycleEventID(result.Binding.CommandID, 0), 1).Record()
 	wrong := scope
 	wrong.Generation++
 	if got, err := worker.Apply(ctx, wrong); err == nil || got != (AppliedUserAnonymizeSession{}) {
@@ -136,6 +144,71 @@ func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, poo
 	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "user_anonymize_consumer_application_guard" {
 		t.Fatal("installed owner history must refuse replacement", err)
 	}
+
+	cacheSteps, err := (UserAnonymizeCacheApplicationMigrationSource{Version: 18, ValidationVersion: 19}).Load(ctx)
+	if err != nil || len(cacheSteps) != 2 {
+		t.Fatal("load the forward Valkey owner application migrations", err)
+	}
+	for i, step := range cacheSteps {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("upgrade the populated owner application table", err)
+		}
+		var validated bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT convalidated FROM pg_catalog.pg_constraint
+ WHERE conrelid='identity.user_anonymize_consumer_applications'::regclass
+ AND conname='user_anonymize_consumer_applications_supported_owner'`).Scan(&validated); err != nil || validated != (i == 1) {
+			t.Fatal("forward migration must install and then validate the exact constraint", validated, err)
+		}
+	}
+	cache, err := NewUserAnonymizeSessionCacheApplication(pool, UserAnonymizeSessionCacheApplicationConfig{
+		ConsumerContract: cacheContract, RetentionPolicyVersion: admission.RetentionPolicyVersion,
+		MaximumDuration: 4 * time.Second, Completion: testUserAnonymizeNativeSessionSource{key: key},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cache.Status(ctx, scope); !errors.Is(err, ErrUserAnonymizeSessionApplicationAbsent) || got != (AppliedUserAnonymizeSession{}) {
+		t.Fatal("an existing PostgreSQL session application is not a Valkey application", err)
+	}
+	if got, err := cache.Apply(ctx, scope); err == nil || got != (AppliedUserAnonymizeSession{}) {
+		t.Fatal("an absent Valkey acknowledgement must not apply", err)
+	}
+	seed(userAnonymizeAppliedSessionCacheConsumer, cacheContract, lifecycleEventID(result.Binding.CommandID, 1), 3)
+	if got, err := cache.Apply(ctx, scope); err == nil || got != (AppliedUserAnonymizeSession{}) {
+		t.Fatal("a signed Valkey acknowledgement for another event must not apply", err)
+	}
+	cacheProof := seed(userAnonymizeAppliedSessionCacheConsumer, cacheContract, lifecycleEventID(result.Binding.CommandID, 0), 3).Record()
+	wrong = scope
+	wrong.Generation++
+	if got, err := cache.Apply(ctx, wrong); err == nil || got != (AppliedUserAnonymizeSession{}) {
+		t.Fatal("a different generation cannot borrow the Valkey acknowledgement", err)
+	}
+	applied, err := cache.Apply(ctx, scope)
+	if err != nil || applied.AppliedAt.IsZero() || applied.AcknowledgementDigest != cacheProof.Digest || applied.EvidenceKeyVersion != cacheProof.EvidenceKeyVersion {
+		t.Fatal("Valkey application must retain the exact signed exhausted evidence for the original generation", err)
+	}
+	if got, err := cache.Apply(ctx, scope); err != nil || got != applied {
+		t.Fatal("Valkey retry must recover the same application", err)
+	}
+	if got, err := cache.Status(ctx, scope); err != nil || got != applied {
+		t.Fatal("Valkey status must recover the same application", err)
+	}
+	wrong = scope
+	wrong.TenantID = "other-tenant"
+	if got, err := cache.Status(ctx, wrong); !errors.Is(err, ErrUserAnonymizeSessionApplicationAbsent) || got != (AppliedUserAnonymizeSession{}) {
+		t.Fatal("a different tenant cannot read the Valkey application", err)
+	}
+	if got, err := worker.Status(ctx, scope); err != nil || got != first.value {
+		t.Fatal("upgrading and applying Valkey must preserve the original PostgreSQL session application", err)
+	}
+	_, err = pool.Raw().Exec(ctx, `INSERT INTO identity.user_anonymize_consumer_applications
+ (tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
+ SELECT tenant_id,cascade_id,generation,'identity/password',acknowledgement_digest,evidence_key_version,applied_at
+ FROM identity.user_anonymize_consumer_applications WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='identity/session'`,
+		string(scope.TenantID), string(scope.CascadeID))
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "user_anonymize_consumer_applications_supported_owner" {
+		t.Fatal("the widened owner table must still refuse nonselected consumers", err)
+	}
 	var owners, applications int
 	var disposition, state string
 	if err := pool.Raw().QueryRow(ctx, `SELECT
@@ -144,7 +217,7 @@ func proveUserAnonymizeSessionApplication(t *testing.T, ctx context.Context, poo
  (SELECT privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2),
  (SELECT state FROM identity.user_anonymize_cascades WHERE tenant_id=$1 AND cascade_id=$3)`,
 		string(scope.TenantID), string(scope.UserID), string(scope.CascadeID)).Scan(&owners, &applications, &disposition, &state); err != nil ||
-		owners != 28 || applications != 1 || disposition != "anonymization-pending" || state != "pending" {
-		t.Fatal("single application must preserve the original frozen owners and pending account", err)
+		owners != 28 || applications != 2 || disposition != "anonymization-pending" || state != "pending" {
+		t.Fatal("independent applications must preserve the original frozen owners and pending account", err)
 	}
 }

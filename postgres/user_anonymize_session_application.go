@@ -38,8 +38,8 @@ type UserAnonymizeSessionApplicationConfig struct {
 	Completion             UserAnonymizeSessionCompletionSource
 }
 
-// AppliedUserAnonymizeSession describes the owner's recorded application of the
-// original session acknowledgement. It is not an account terminal receipt.
+// AppliedUserAnonymizeSession describes the owner's recorded application of one
+// original session consumer acknowledgement. It is not an account terminal receipt.
 type AppliedUserAnonymizeSession struct {
 	AcknowledgementDigest [32]byte
 	EvidenceKeyVersion    uint32
@@ -51,19 +51,29 @@ type UserAnonymizeSessionApplication struct {
 	pool       *database.Pool
 	selection  UserAnonymizeConsumerSelection
 	maximum    time.Duration
-	completion UserAnonymizeSessionCompletionSource
+	completion func(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }
 
 // NewUserAnonymizeSessionApplication selects one explicit trusted completion
 // source without I/O. Install the owner application migration before use.
 func NewUserAnonymizeSessionApplication(pool *database.Pool, config UserAnonymizeSessionApplicationConfig) (*UserAnonymizeSessionApplication, error) {
-	if pool == nil || pool.Raw() == nil || config.ConsumerContract.Version == 0 || config.ConsumerContract.Fingerprint == ([32]byte{}) ||
-		config.RetentionPolicyVersion == 0 || config.MaximumDuration <= 0 || config.MaximumDuration > time.Minute || nilQueryDependency(config.Completion) {
+	if nilQueryDependency(config.Completion) {
+		return nil, identity.InvalidInputError{Field: "user_anonymize_session_application"}
+	}
+	return newUserAnonymizeSessionApplication(pool, UserAnonymizeConsumerSelection{
+		ID: userAnonymizeAppliedSessionConsumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion,
+	}, config.MaximumDuration, config.Completion.ReadUserAnonymizeSessionCompletion)
+}
+
+func newUserAnonymizeSessionApplication(pool *database.Pool, selection UserAnonymizeConsumerSelection, maximum time.Duration,
+	completion func(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error),
+) (*UserAnonymizeSessionApplication, error) {
+	if pool == nil || pool.Raw() == nil || selection.Contract.Version == 0 || selection.Contract.Fingerprint == ([32]byte{}) ||
+		selection.RetentionPolicyVersion == 0 || maximum <= 0 || maximum > time.Minute || completion == nil {
 		return nil, identity.InvalidInputError{Field: "user_anonymize_session_application"}
 	}
 	return &UserAnonymizeSessionApplication{
-		pool: pool, maximum: config.MaximumDuration, completion: config.Completion,
-		selection: UserAnonymizeConsumerSelection{ID: userAnonymizeAppliedSessionConsumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
+		pool: pool, maximum: maximum, completion: completion, selection: selection,
 	}, nil
 }
 
@@ -73,8 +83,12 @@ func NewUserAnonymizeSessionApplication(pool *database.Pool, config UserAnonymiz
 // source; applying its previously committed receipt is not an erasure. This
 // does not update the account, apply a Valkey acknowledgement or waive work.
 func (s *UserAnonymizeSessionApplication) Apply(ctx context.Context, scope UserAnonymizeCascadeScope) (AppliedUserAnonymizeSession, error) {
+	return s.apply(ctx, scope, userAnonymizeAppliedSessionConsumer)
+}
+
+func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserAnonymizeCascadeScope, consumer string) (AppliedUserAnonymizeSession, error) {
 	var zero AppliedUserAnonymizeSession
-	if s == nil || s.pool == nil || !validSessionApplicationScope(ctx, scope) {
+	if s == nil || s.pool == nil || s.selection.ID != consumer || !validSessionApplicationScope(ctx, scope) {
 		return zero, identity.InvalidInputError{Field: "user_anonymize_session_application_scope"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximum)
@@ -92,11 +106,20 @@ func (s *UserAnonymizeSessionApplication) Apply(ctx context.Context, scope UserA
 	if err != nil {
 		return zero, err
 	}
-	ack, err := s.completion.ReadUserAnonymizeSessionCompletion(call, tx, scope)
+	ack, err := s.completion(call, tx, scope)
 	if err != nil {
 		return zero, err
 	}
-	if !validSessionApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version) {
+	insert := insertUserAnonymizeSessionApplicationSQL
+	var accepted bool
+	switch consumer {
+	case userAnonymizeAppliedSessionConsumer:
+		accepted = validSessionApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedSessionCacheConsumer:
+		insert = insertUserAnonymizeSessionCacheApplicationSQL
+		accepted = validSessionCacheApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	}
+	if !accepted {
 		return zero, identity.ConflictError{}
 	}
 	proof := ack.Record()
@@ -111,7 +134,7 @@ func (s *UserAnonymizeSessionApplication) Apply(ctx context.Context, scope UserA
 		return zero, err
 	}
 	var appliedAt time.Time
-	if err := tx.QueryRow(call, insertUserAnonymizeSessionApplicationSQL,
+	if err := tx.QueryRow(call, insert,
 		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), proof.Digest[:], int64(proof.EvidenceKeyVersion)).Scan(&appliedAt); err != nil || call.Err() != nil {
 		return zero, readFailure(call, err)
 	}
@@ -127,7 +150,11 @@ func (s *UserAnonymizeSessionApplication) Apply(ctx context.Context, scope UserA
 // Status returns the owner's exact retained application for trusted dispatch.
 // It is historical and does not read current authority or invoke the source.
 func (s *UserAnonymizeSessionApplication) Status(ctx context.Context, scope UserAnonymizeCascadeScope) (AppliedUserAnonymizeSession, error) {
-	if s == nil || s.pool == nil || !validSessionApplicationScope(ctx, scope) {
+	return s.status(ctx, scope, userAnonymizeAppliedSessionConsumer)
+}
+
+func (s *UserAnonymizeSessionApplication) status(ctx context.Context, scope UserAnonymizeCascadeScope, consumer string) (AppliedUserAnonymizeSession, error) {
+	if s == nil || s.pool == nil || s.selection.ID != consumer || !validSessionApplicationScope(ctx, scope) {
 		return AppliedUserAnonymizeSession{}, identity.InvalidInputError{Field: "user_anonymize_session_application_scope"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximum)
@@ -135,16 +162,22 @@ func (s *UserAnonymizeSessionApplication) Status(ctx context.Context, scope User
 	return s.read(call, s.pool.Raw(), scope)
 }
 
-const insertUserAnonymizeSessionApplicationSQL = `INSERT INTO identity.user_anonymize_consumer_applications
- (tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
- VALUES($1,$2,$3::text::numeric,'identity/session',$4,$5,pg_catalog.clock_timestamp()) RETURNING applied_at`
+const insertUserAnonymizeSessionApplicationSQL = insertAnonymizeSessionApplicationPrefix + userAnonymizeAppliedSessionConsumer + insertAnonymizeSessionApplicationSuffix
 
-const readUserAnonymizeSessionApplicationSQL = `SELECT a.acknowledgement_digest,a.evidence_key_version,a.applied_at
+const insertAnonymizeSessionApplicationPrefix = `INSERT INTO identity.user_anonymize_consumer_applications
+ (tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
+ VALUES($1,$2,$3::text::numeric,'`
+const insertAnonymizeSessionApplicationSuffix = `',$4,$5,pg_catalog.clock_timestamp()) RETURNING applied_at`
+
+const readUserAnonymizeSessionApplicationSQL = readAnonymizeSessionApplicationPrefix + userAnonymizeAppliedSessionConsumer + readAnonymizeSessionApplicationSuffix
+
+const readAnonymizeSessionApplicationPrefix = `SELECT a.acknowledgement_digest,a.evidence_key_version,a.applied_at
  FROM identity.user_anonymize_consumer_applications a
  JOIN identity.user_anonymize_consumers m USING(tenant_id,cascade_id,generation,consumer_id)
  JOIN identity.user_anonymize_cascades c USING(tenant_id,cascade_id,generation)
  WHERE a.tenant_id=$1 AND a.cascade_id=$2 AND a.generation=$3::text::numeric
- AND a.consumer_id='identity/session' AND c.user_id=$4 AND c.retention_policy_version=$5::text::numeric
+ AND a.consumer_id='`
+const readAnonymizeSessionApplicationSuffix = `' AND c.user_id=$4 AND c.retention_policy_version=$5::text::numeric
  AND m.contract_version=$6 AND m.contract_fingerprint=$7`
 
 type sessionApplicationReader interface {
@@ -155,7 +188,11 @@ func (s *UserAnonymizeSessionApplication) read(ctx context.Context, reader sessi
 	var result AppliedUserAnonymizeSession
 	var digest []byte
 	var version int64
-	err := reader.QueryRow(ctx, readUserAnonymizeSessionApplicationSQL, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
+	query := readUserAnonymizeSessionApplicationSQL
+	if s.selection.ID == userAnonymizeAppliedSessionCacheConsumer {
+		query = readUserAnonymizeSessionCacheApplicationSQL
+	}
+	err := reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &version, &result.AppliedAt)
 	if ctx.Err() == nil && errors.Is(err, pgx.ErrNoRows) {
 		return AppliedUserAnonymizeSession{}, ErrUserAnonymizeSessionApplicationAbsent
@@ -181,12 +218,17 @@ func validSessionApplicationScope(ctx context.Context, scope UserAnonymizeCascad
 }
 
 func validSessionApplicationAcknowledgement(ack identity.LifecycleAcknowledgementV1, scope UserAnonymizeCascadeScope, admission UserAnonymizeConsumerAdmission, contractVersion uint32) bool {
+	return validUserAnonymizeApplicationAcknowledgement(ack, scope, admission, contractVersion, userAnonymizeAppliedSessionConsumer) &&
+		ack.Record().CheckpointVersion == 1 && ack.Record().MutationVersion == 1
+}
+
+func validUserAnonymizeApplicationAcknowledgement(ack identity.LifecycleAcknowledgementV1, scope UserAnonymizeCascadeScope, admission UserAnonymizeConsumerAdmission, contractVersion uint32, consumer string) bool {
 	if !ack.Valid() || admission.EventSchemaVersion != 1 || contractVersion == 0 {
 		return false
 	}
 	r := ack.Record()
-	return r.CascadeID == scope.CascadeID && r.Generation == scope.Generation && r.ConsumerID == userAnonymizeAppliedSessionConsumer &&
+	return r.CascadeID == scope.CascadeID && r.Generation == scope.Generation && r.ConsumerID == consumer &&
 		r.ContractVersion == contractVersion && r.EventProfile == identity.LifecycleEventKernelLifecycleSHA256V1 && r.EventID == admission.EventID &&
-		r.EventSchemaMajor == admission.EventSchemaVersion && r.EventSchemaMinor == 0 && r.CheckpointVersion == 1 && r.MutationVersion == 1 &&
+		r.EventSchemaMajor == admission.EventSchemaVersion && r.EventSchemaMinor == 0 &&
 		r.Status == identity.LifecycleAcknowledgementApplied && r.LimitationCode == "" && r.EvidenceKeyVersion != 0 && r.Digest != ([32]byte{})
 }
