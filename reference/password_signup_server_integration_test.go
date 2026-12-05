@@ -312,6 +312,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 type signupGraphExtensions struct {
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
+	anonymizeSessionCompletion              bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
@@ -1467,6 +1468,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Session.SSORecoveryPreAuthAnonymizationHistory = true
 			c.UserAnonymization.EnableSSOPreAuthSweep = true
 		}
+		if extensions.anonymizeSessionCompletion {
+			configureReferenceSessionAnonymizationCompletion(t, &c)
+		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}
@@ -2370,7 +2374,7 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions {
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions || extensions.anonymizeSessionCompletion {
 		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.
@@ -2383,6 +2387,11 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.anonymizeSessionCompletion {
+		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)
+		proveReferenceSessionCompletionRequiresPhysicalStorage(t, ctx, f, features, c.Session.Native.Execution.Repository.Schema)
+	} else if extensions.userAnonymization {
 		if extensions.anonymizeAccountMembers {
 			installReferenceUserAnonymizationAccountMemberIndex(t, ctx, stores, features, f.pool, c.Session.Native.Execution.Repository.Schema)
 		}

@@ -141,13 +141,13 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var updates referenceAnonymizationUpdateSnapshots
 	var rotations referenceAnonymizationRotationSnapshots
 	var prepareSnapshots func(string, *organizationTestHuman)
-	if c.UserAnonymization.EnableUpdateSnapshotSweep {
+	if c.UserAnonymization.EnableUpdateSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		updates = newReferenceAnonymizationUpdateSnapshots(t, c)
 		prepareSnapshots = func(_ string, human *organizationTestHuman) {
 			updates.commit(t, ctx, f, c, human)
 		}
 	}
-	if c.UserAnonymization.EnableRotationSnapshotSweep {
+	if c.UserAnonymization.EnableRotationSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		rotations = newReferenceAnonymizationRotationSnapshots(t, c)
 		prepareSnapshots = func(profile string, human *organizationTestHuman) {
 			signed, token := referencePasswordLogin(t, ctx, f, &transport, url, origin, nil, c.PasswordSignin.Native, "synthetic-registration-password", profile+"@example.invalid")
@@ -190,21 +190,21 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
 	policy.admin, policy.target = actor.user, target.user
-	if c.UserAnonymization.EnableUpdateSnapshotSweep {
+	if c.UserAnonymization.EnableUpdateSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		updates.freeze(t, ctx, f, target.user, actor.user)
 	}
-	if c.UserAnonymization.EnableRotationSnapshotSweep {
+	if c.UserAnonymization.EnableRotationSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		rotations.freeze(t, ctx, f, target.user, actor.user)
 	}
 	if selections != nil {
 		selections.freeze(t, ctx, f, target.user, actor.user)
 	}
 	var accountMembers referenceAnonymizationAccountMembers
-	if c.UserAnonymization.EnableAccountMemberSweep {
+	if c.UserAnonymization.EnableAccountMemberSweep && c.UserAnonymization.SessionCompletion == nil {
 		accountMembers = prepareReferenceUserAnonymizationAccountMembers(t, ctx, f, c, origin, target.user, actor.user)
 	}
 	var lastLogin referenceAnonymizationLastLoginMethods
-	if c.UserAnonymization.EnableLastLoginMethodSweep {
+	if c.UserAnonymization.EnableLastLoginMethodSweep && c.UserAnonymization.SessionCompletion == nil {
 		lastLogin = prepareReferenceUserAnonymizationLastLoginMethods(t, ctx, f, c, target.user, actor.user)
 	}
 	credentials := func(cookies []*http.Cookie, wire string) reference.AdminUserAnonymizeSession {
@@ -317,6 +317,10 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if c.UserAnonymization.SessionCompletion != nil {
+		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
+		return
 	}
 	if selections != nil {
 		selections.prove(t, ctx, f, features, result)

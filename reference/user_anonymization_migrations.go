@@ -97,6 +97,15 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
+	if n.sessionCompletion != nil {
+		present, err := sessionCompletionStorageGuard(n.sessionCompletionSchema).exists(ctx, s.state)
+		if err != nil {
+			return checkFailure(ctx, err)
+		}
+		if !present {
+			return identity.UnavailableError{}
+		}
+	}
 	return nil
 }
 
@@ -157,5 +166,12 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	catalog = append(catalog, migrationHistory{namespace: UserAnonymizationPasskeyMigrationNamespace,
 		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationPasskeyMigrationVersion: "passkey/postgres"}, nativeOnly: true, nativeAfterReference: true,
 		guards: []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}})
+	if n := s.state.features.userAnonymization; n.sessionCompletion != nil {
+		steps, err := n.sessionCompletionMigration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
+	}
 	return catalog, nil
 }

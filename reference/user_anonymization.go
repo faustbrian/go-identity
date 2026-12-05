@@ -55,6 +55,10 @@ type UserAnonymizationConfiguration struct {
 	// EnableSSOPreAuthSweep removes eligible SSO recovery browser data without
 	// selecting any browser issuance or redemption service.
 	EnableSSOPreAuthSweep bool
+	// SessionCompletion exposes the exact PostgreSQL session acknowledgement.
+	// All eight native cleanup workers must also be selected. No routes or
+	// background work are enabled.
+	SessionCompletion *UserAnonymizationSessionCompletionConfig
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -107,10 +111,12 @@ type userAnonymizationState struct {
 	policyID        string
 	revision        uint64
 
-	rotationSnapshots      *sessionpg.AnonymizedSessionRotationSnapshotCleaner
-	organizationSelections *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
-	ssoRecoverySessions    *sessionpg.AnonymizedSSORecoverySessionCleaner
-	ssoPreAuth             *sessionpg.AnonymizedSSOPreAuthCleaner
+	rotationSnapshots       *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	organizationSelections  *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
+	ssoRecoverySessions     *sessionpg.AnonymizedSSORecoverySessionCleaner
+	ssoPreAuth              *sessionpg.AnonymizedSSOPreAuthCleaner
+	sessionCompletion       *sessionpg.AnonymizedSessionCompletion
+	sessionCompletionSchema string
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -149,7 +155,7 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if c.UserAnonymization.EnableSSOPreAuthSweep && (!c.Session.SSORecoveryPreAuthAnonymizationHistory || !c.Session.SSORecoverySessionHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_sso_preauth"}
 	}
-	return nil
+	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
 
 func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState) (*userAnonymizationState, error) {
@@ -263,9 +269,22 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var completion *sessionpg.AnonymizedSessionCompletion
+	var completionSchema string
+	if n.SessionCompletion != nil {
+		completion, err = sessionpg.NewAnonymizedSessionCompletion(d.PostgreSQL, sessionpg.SessionAnonymizationCompletionConfiguration{
+			Repository: ordinary.Execution.Repository, ConsumerContract: n.ConsumerContracts["identity/session"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+			CurrentKeyVersion: n.SessionCompletion.CurrentKeyVersion, RetainedKeys: n.SessionCompletion.RetainedKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+		completionSchema = ordinary.Execution.Repository.Schema
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
-		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth}, nil
+		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
+		sessionCompletion: completion, sessionCompletionSchema: completionSchema}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

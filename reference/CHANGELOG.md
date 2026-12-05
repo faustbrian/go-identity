@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into PostgreSQL session completion for an admitted anonymization
+  generation. Select all eight cleanup workers and retain the evidence keys
+  used by earlier acknowledgements. This adds no HTTP routes and does not
+  complete account anonymization or acknowledge Valkey.
+
 - Opt into bounded anonymization of redeemed and unredeemed SSO recovery
   browser data without enabling recovery workflows or routes. Requires the
   separately applied native recipient index and retains original outcomes.

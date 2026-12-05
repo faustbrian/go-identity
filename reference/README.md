@@ -853,6 +853,16 @@ Retry the same scope for remaining work or uncertain commit. This does not
 enable any SSO workflow or route, acknowledge the session consumer, or
 complete anonymization.
 
+After selecting all eight cleanup workers and their histories, set
+`UserAnonymization.SessionCompletion` with the current and retained evidence
+keys. Apply the Reference migration plan and the required native indexes,
+then get `FeatureSet.UserAnonymizationSessionCompletion()`. Call `Complete`
+with the original admitted scope from trusted dispatch. A current hold or
+remaining session data leaves it pending; otherwise `Status` and exact retries
+recover the original acknowledgement. Preserve its signing key version for
+as long as that history is needed. This is a Go worker only: the account
+stays pending and the Valkey consumer is separate.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and
