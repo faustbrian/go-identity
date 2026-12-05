@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sweep prunable session payloads only under an exact unheld anonymization
+  cascade and its configured retention revision. Retire original token
+  digests and leave retained command evidence; this is not a full session
+  consumer acknowledgement.
+
 - Allow trusted archive-hold transports to admit the authenticated administrator
   before keyed command preparation without extending the original session window.
 

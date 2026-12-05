@@ -1966,6 +1966,16 @@ See `CHANGELOG.md`. Complete mutation, coverage, API/catalog, clean-consumer,
 kernel/reference composition and release gates remain pending.
 ## Native privacy eligibility
 
+For native anonymization, select `NewAnonymizedSessionPayloadCleaner` with the
+same `identity/session` contract and retention policy revision used at
+admission. Call `Sweep` from trusted lifecycle dispatch with the exact tenant,
+subject, cascade ID, and generation. It checks the current primary hold in
+the same transaction as payload removal and leaves a held subject unchanged.
+Retry the same scope on an uncertain return or when payloads remain. Even
+`SessionPayloadsDrained` only describes this payload store: retained
+rotation/update records, account memberships, cache invalidation, and final
+cascade acknowledgement are separate.
+
 `NewRepositoryWithPrivacyExportAdmission(pool, config, profile)` explicitly
 opts the same store into `identitypostgres.PrivacyExportAdmissionContributor`.
 Use trusted deployment, policy namespace, audience and method/kind/owner fields
