@@ -45,6 +45,10 @@ type SessionConfiguration struct {
 	// Passkey admits the explicitly configured native passkey issuer into common
 	// reads and signout. False retains the separate Passkeys handle only.
 	Passkey bool
+	// RotationHistory selects the existing session-rotation storage without
+	// enabling HTTP refresh. Retain it when disabling a native worker that
+	// required it; installed history is not a runtime feature flag.
+	RotationHistory bool
 	// TransferIssuancePredecessor selects the exact installed, validated
 	// issuance purpose constraint that transfer extends. Retain it when
 	// disabling HTTP transfer; forward migration history is not a feature flag.
@@ -104,6 +108,17 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
+	if c.Session.RotationHistory {
+		var signinSchema string
+		if o != nil && o.Signin != nil {
+			signinSchema = o.Signin.Session.Schema
+		} else if c.PasswordSignin != nil {
+			signinSchema = c.PasswordSignin.Native.Session.Schema
+		}
+		if signinSchema == "" || signinSchema != e.Repository.Schema {
+			return nil, invalid
+		}
+	}
 	if n.Validation.Clock != nil {
 		return nil, invalid
 	}

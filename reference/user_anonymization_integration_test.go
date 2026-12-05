@@ -248,4 +248,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
 	}
+	if c.UserAnonymization.EnableSessionPayloadSweep {
+		proveReferenceUserAnonymizationPayloads(t, ctx, f, features, c, result)
+	} else if worker, err := features.UserAnonymizationSessionPayloads(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the session payload worker")
+	}
 }

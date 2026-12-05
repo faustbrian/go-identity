@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded anonymized session payload removal from the Reference
+  worker without enabling HTTP refresh. Preserve legal holds, terminal token
+  claims and pending cascade state.
+
 - Drive scheduled exports from an admitted anonymization through the selected
   local archive worker. Preserve hold and operation custody and reconcile
   unknown outcomes without resending the erasure. No route or terminal

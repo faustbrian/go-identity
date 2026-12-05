@@ -733,6 +733,18 @@ may omit the password and device cookie. The backend verifies and consumes the
 bound proof internally. The response includes the pending cascade and the
 recorded retention and hold versions; clients cannot choose those decisions.
 
+To run session payload cleanup, select `Session.RotationHistory` in the
+transactional Reference migration plan and opt in with
+`UserAnonymization.EnableSessionPayloadSweep`. Apply the plan before
+initializing; this does not enable HTTP refresh. Keep `RotationHistory`
+selected after installation even when disabling the worker. From the
+initialized graph, obtain `FeatureSet.UserAnonymizationSessionPayloads()` and
+call `Sweep` with the original receipt's tenant, target, cascade ID and
+generation. Use a limit of 1–32. Repeat the same scope if work remains or the
+commit result is unknown. A legal hold preserves the payloads. A drained
+result concerns the payloads only: account-set memberships and retained
+command evidence are separate, and the cascade remains pending.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

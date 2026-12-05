@@ -467,6 +467,7 @@ type signupGraphExtensions struct {
 	userStatusAdministration    bool
 	userAnonymization           bool
 	userAnonymizationHTTP       bool
+	userAnonymizationPayloads   bool
 	privacyArchiveHolds         bool
 	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
@@ -1419,6 +1420,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
+		if extensions.userAnonymizationPayloads {
+			c.UserAnonymization.EnableSessionPayloadSweep = true
+			c.Session.RotationHistory = true
+		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}

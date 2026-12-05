@@ -696,7 +696,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 	}()
 	migrationConfig.singleSessionRevocation = sessionOwner != nil
-	migrationConfig.sessionRotation = sessionOwner != nil && sessionOwner.refresh != nil
+	migrationConfig.sessionRotation = sessionOwner != nil && (sessionOwner.refresh != nil || c.Session.RotationHistory)
 	sessionTransfer, err := composeSessionTransfer(c, d, sessionOwner, s.httpRate)
 	if err != nil {
 		return err
