@@ -878,7 +878,12 @@ and call `Invalidate` with the admitted scope from trusted dispatch and a batch
 limit of 1–32. `Status` reports durable confirmed progress; repeat the same
 scope after an unconfirmed outcome. The worker uses the same cache as ordinary
 session reads. Legal retention does not preserve cached authority. There is
-no new route, automatic worker, or cache acknowledgement.
+no new route or automatic worker. To enable the separate cache acknowledgement,
+also select `UserAnonymization.SessionCacheAcknowledgement` with independent
+evidence keys and apply the optional Reference migration. Call `Acknowledge`
+after invalidation exhausts the exact original scope, then use
+`AcknowledgementStatus` to recover the original sealed result. Neither call
+applies the receipt to the owner or finalizes the account.
 
 ## User status administration
 

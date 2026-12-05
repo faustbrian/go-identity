@@ -1473,6 +1473,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceSessionAnonymizationCompletion(t, &c)
 		}
 		c.UserAnonymization.EnableSessionCacheInvalidation = extensions.anonymizeSessionCache
+		if extensions.anonymizeSessionCache {
+			configureReferenceSessionCacheAcknowledgement(t, &c)
+		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}

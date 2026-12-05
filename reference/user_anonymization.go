@@ -62,6 +62,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableSessionCacheInvalidation selects bounded invalidation of the
 	// existing Session.Cache projection. It starts no jobs or HTTP routes.
 	EnableSessionCacheInvalidation bool
+	// SessionCacheAcknowledgement separately selects durable signed evidence
+	// after the enabled cache invalidator has confirmed all exact targets.
+	SessionCacheAcknowledgement *sessionpg.SessionCacheAnonymizationCompletionConfiguration
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -162,6 +165,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSessionCacheInvalidation && (c.Session.Cache == nil || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache"}
+	}
+	if c.UserAnonymization.SessionCacheAcknowledgement != nil && !c.UserAnonymization.EnableSessionCacheInvalidation {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache_acknowledgement"}
 	}
 	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
@@ -301,7 +307,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	}
 	var cacheCleanup *userAnonymizationSessionCacheState
 	if n.EnableSessionCacheInvalidation {
-		cacheCleanup, err = newUserAnonymizationSessionCacheState(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session/valkey"], n.RetentionPolicyVersion)
+		cacheCleanup, err = newUserAnonymizationSessionCacheState(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session/valkey"], n.RetentionPolicyVersion, n.SessionCacheAcknowledgement)
 		if err != nil {
 			return nil, err
 		}

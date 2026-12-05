@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"maps"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -20,14 +21,23 @@ type userAnonymizationSessionCacheState struct {
 	retention  uint64
 	targets    *sessionpg.AnonymizedSessionCacheTargetReader
 	worker     *sessionpg.AnonymizedSessionCacheInvalidator
+	signing    *sessionpg.SessionCacheAnonymizationCompletionConfiguration
+	completion *sessionpg.AnonymizedSessionCacheCompletion
 }
 
-func newUserAnonymizationSessionCacheState(pool *database.Pool, config sessionpg.Config, contract kernel.StatusConsumerContract, retention uint64) (*userAnonymizationSessionCacheState, error) {
+func newUserAnonymizationSessionCacheState(pool *database.Pool, config sessionpg.Config, contract kernel.StatusConsumerContract, retention uint64, signing *sessionpg.SessionCacheAnonymizationCompletionConfiguration) (*userAnonymizationSessionCacheState, error) {
 	targets, err := sessionpg.NewAnonymizedSessionCacheTargetReader(pool, config, contract, retention)
 	if err != nil {
 		return nil, err
 	}
-	return &userAnonymizationSessionCacheState{repository: config, contract: contract, retention: retention, targets: targets}, nil
+	state := &userAnonymizationSessionCacheState{repository: config, contract: contract, retention: retention, targets: targets}
+	if signing != nil {
+		if signing.CurrentKeyVersion == 0 || len(signing.RetainedKeys) > 64 || signing.RetainedKeys[signing.CurrentKeyVersion] == (identity.LifecycleAcknowledgementEvidenceKey{}) {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_session_cache_acknowledgement"}
+		}
+		state.signing = &sessionpg.SessionCacheAnonymizationCompletionConfiguration{CurrentKeyVersion: signing.CurrentKeyVersion, RetainedKeys: maps.Clone(signing.RetainedKeys)}
+	}
+	return state, nil
 }
 
 func (s *userAnonymizationSessionCacheState) targetSource() migrations.Source {
@@ -50,7 +60,7 @@ func (s StoreSet) UserAnonymizationSessionCacheMigrationSource() (migrations.Sou
 }
 
 // UserAnonymizationSessionCacheWorker borrows the graph's ordinary Valkey
-// cache. It never acknowledges the consumer or finalizes the user.
+// cache. It never applies a receipt to the owner or finalizes the user.
 type UserAnonymizationSessionCacheWorker struct{ service UserAnonymizationService }
 
 // UserAnonymizationSessionCacheInvalidation returns the explicitly selected Go
@@ -72,25 +82,53 @@ func (f FeatureSet) UserAnonymizationSessionCacheInvalidation() (*UserAnonymizat
 // cache and records only confirmed effects. Scope must come from trusted
 // dispatch; a current legal hold does not retain positive authorization.
 func (w *UserAnonymizationSessionCacheWorker) Invalidate(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, limit int) (sessionpg.SessionCacheInvalidationProgress, error) {
-	ctx, done, native, err := w.enter(ctx, scope.TenantID)
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
 	if err != nil {
 		return sessionpg.SessionCacheInvalidationProgress{}, err
 	}
 	defer done()
-	return native.Invalidate(ctx, scope, limit)
+	return cache.worker.Invalidate(ctx, scope, limit)
 }
 
 // Status returns durable progress for the trusted scope without cache I/O.
 func (w *UserAnonymizationSessionCacheWorker) Status(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (sessionpg.SessionCacheInvalidationProgress, error) {
-	ctx, done, native, err := w.enter(ctx, scope.TenantID)
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
 	if err != nil {
 		return sessionpg.SessionCacheInvalidationProgress{}, err
 	}
 	defer done()
-	return native.Status(ctx, scope)
+	return cache.worker.Status(ctx, scope)
 }
 
-func (w *UserAnonymizationSessionCacheWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *sessionpg.AnonymizedSessionCacheInvalidator, error) {
+// Acknowledge signs only the original exhausted invalidation checkpoint when
+// separately selected. It performs no cache I/O or identity-owner settlement.
+func (w *UserAnonymizationSessionCacheWorker) Acknowledge(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (sessionpg.SessionCacheAnonymizationCompletionResult, error) {
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
+	if err != nil {
+		return sessionpg.SessionCacheAnonymizationCompletionResult{}, err
+	}
+	defer done()
+	if cache.completion == nil {
+		return sessionpg.SessionCacheAnonymizationCompletionResult{}, identity.UnavailableError{}
+	}
+	return cache.completion.Complete(ctx, scope)
+}
+
+// AcknowledgementStatus authenticates the original retained evidence for the
+// selected exact scope without repeating invalidation or signing.
+func (w *UserAnonymizationSessionCacheWorker) AcknowledgementStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
+	defer done()
+	if cache.completion == nil {
+		return identity.LifecycleAcknowledgementV1{}, identity.UnavailableError{}
+	}
+	return cache.completion.Status(ctx, scope)
+}
+
+func (w *UserAnonymizationSessionCacheWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationSessionCacheState, error) {
 	if w == nil {
 		return nil, nil, nil, identity.UnavailableError{}
 	}
@@ -102,9 +140,13 @@ func (w *UserAnonymizationSessionCacheWorker) enter(ctx context.Context, tenant 
 		done()
 		return nil, nil, nil, identity.UnavailableError{}
 	}
-	return ctx, done, n.sessionCacheCleanup.worker, nil
+	return ctx, done, n.sessionCacheCleanup, nil
 }
 
 func sessionCacheInvalidationStorageGuard(schema string) migrationGuard {
 	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_cache_progress"}}
+}
+
+func sessionCacheAcknowledgementStorageGuard(schema string) migrationGuard {
+	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_cache_acknowledgements"}}
 }

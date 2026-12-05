@@ -127,6 +127,15 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		if err := cache.targets.CheckReady(ctx); err != nil {
 			return err
 		}
+		if cache.signing != nil {
+			present, err := sessionCacheAcknowledgementStorageGuard(cache.repository.Schema).exists(ctx, s.state)
+			if err != nil {
+				return checkFailure(ctx, err)
+			}
+			if !present {
+				return identity.UnavailableError{}
+			}
+		}
 	}
 	return nil
 }
@@ -210,6 +219,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			return nil, err
 		}
 		appendOwned("identity_session_cache_anonymization_progress", owner, steps, sessionCacheInvalidationStorageGuard(schema))
+		if cache.signing != nil {
+			ack, err := (sessionpg.UserAnonymizeCacheAcknowledgementMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			appendOwned("identity_session_cache_anonymization_ack", owner, ack, sessionCacheAcknowledgementStorageGuard(schema))
+		}
 		index, err := cache.targetSource().Load(ctx)
 		if err != nil {
 			return nil, err

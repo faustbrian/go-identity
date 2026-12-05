@@ -1,6 +1,21 @@
 package reference
 
-import "testing"
+import (
+	"testing"
+
+	kernel "github.com/faustbrian/go-identity/postgres"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+func TestUserAnonymizationSessionCacheAcknowledgementRequiresWorker(t *testing.T) {
+	var worker *UserAnonymizationSessionCacheWorker
+	if got, err := worker.Acknowledge(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got != (sessionpg.SessionCacheAnonymizationCompletionResult{}) {
+		t.Fatal("an absent worker cannot acknowledge cache invalidation")
+	}
+	if got, err := worker.AcknowledgementStatus(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got.Valid() {
+		t.Fatal("an absent worker cannot disclose retained evidence")
+	}
+}
 
 func TestUserAnonymizationSessionCacheInvalidationIsOptIn(t *testing.T) {
 	if got, err := (FeatureSet{}).UserAnonymizationSessionCacheInvalidation(); err == nil || got != nil {

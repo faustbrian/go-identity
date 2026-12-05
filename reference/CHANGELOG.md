@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately select signed evidence after the live Valkey invalidation worker
+  confirms the original generation. The explicit Go acknowledgement does not
+  apply the receipt to the identity owner or finalize the account.
+
 - Opt into bounded anonymization invalidation through the existing ordinary
   session Valkey cache. Install the progress migration and native retained
   issuance index first. This exposes a Go worker without adding routes or

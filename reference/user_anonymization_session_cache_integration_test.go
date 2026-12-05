@@ -25,6 +25,17 @@ func TestReferencePostgresUserAnonymizationSessionValkey(t *testing.T) {
 	}, true)
 }
 
+func configureReferenceSessionCacheAcknowledgement(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	key, err := identity.NewLifecycleAcknowledgementEvidenceKey(5, [32]byte{0x6E})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UserAnonymization.SessionCacheAcknowledgement = &sessionpg.SessionCacheAnonymizationCompletionConfiguration{
+		CurrentKeyVersion: 5, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{5: key},
+	}
+}
+
 func installReferenceSessionAnonymizationCacheIndex(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet, schema string) {
 	t.Helper()
 	if err := features.Initialize(ctx); err == nil {
@@ -51,7 +62,9 @@ func installReferenceSessionAnonymizationCacheIndex(t *testing.T, ctx context.Co
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("apply the supported concurrent target index", err)
 	}
-	for _, entry := range [][2]string{{"INDEX", "session_issuances_subject_order"}, {"TABLE", "user_anonymize_cache_progress"}} {
+	for _, entry := range [][2]string{
+		{"INDEX", "session_issuances_subject_order"}, {"TABLE", "user_anonymize_cache_progress"}, {"TABLE", "user_anonymize_cache_acknowledgements"},
+	} {
 		func() {
 			name := pgx.Identifier{schema, entry[1]}.Sanitize()
 			displaced := pgx.Identifier{schema, "displaced_cache_anonymization_storage"}.Sanitize()
@@ -133,6 +146,9 @@ func (p *referenceSessionCacheProof) proveAnonymizationInvalidation(t *testing.T
 	if got, err := worker.Status(ctx, scope); err != nil || got != (sessionpg.SessionCacheInvalidationProgress{}) {
 		t.Fatal("admission alone must not run cache invalidation", err)
 	}
+	if got, err := worker.Acknowledge(ctx, scope); err != nil || got.State != sessionpg.SessionCacheAnonymizationRemaining || got.Acknowledgement.Valid() {
+		t.Fatal("the graph must not acknowledge a cache with no completed effects", err)
+	}
 	var progress sessionpg.SessionCacheInvalidationProgress
 	for range 16 {
 		after, err := worker.Invalidate(ctx, scope, 1)
@@ -160,5 +176,17 @@ func (p *referenceSessionCacheProof) proveAnonymizationInvalidation(t *testing.T
 	before = p.reads.Load()
 	if got, err := sessions.Get(ctx, actor); err != nil || !got.Authenticated || p.reads.Load() != before {
 		t.Fatal("invalidating the target must not discard the administrator's warm session", err)
+	}
+	settled, err := worker.Acknowledge(ctx, scope)
+	if err != nil || settled.State != sessionpg.SessionCacheAnonymizationApplied || !settled.Acknowledgement.Valid() {
+		t.Fatal("real exhausted Valkey invalidation should admit the separate signed checkpoint", err)
+	}
+	proof := settled.Acknowledgement.Record()
+	if proof.CascadeID != scope.CascadeID || proof.Generation != scope.Generation || proof.ConsumerID != "identity/session/valkey" ||
+		proof.CheckpointVersion != progress.Revision || proof.MutationVersion != progress.Revision {
+		t.Fatal("signed acknowledgement must bind the live cache effects to the exact original generation and revision")
+	}
+	if got, err := worker.AcknowledgementStatus(ctx, scope); err != nil || got.Record() != proof {
+		t.Fatal("status must return the original live Valkey acknowledgement", err)
 	}
 }
