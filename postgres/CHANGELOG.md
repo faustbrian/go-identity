@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stage the exact target's `identity-self` authorization advance and lend
+  original transaction scope to selected MFA and passkey authority owners.
 - Add a typed password phase for the reserved anonymization transaction.
   The phase borrows the original claim and primary locks; it cannot start or
   commit anonymization independently.

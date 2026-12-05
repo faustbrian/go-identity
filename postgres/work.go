@@ -42,6 +42,8 @@ type workState struct {
 	userAnonymize             *identity.UserAnonymizeReceipt
 	anonymizePasswordInvoking bool
 	anonymizePasswordConsumed bool
+	anonymizeAuthInvoking     bool
+	anonymizeAuthDone         bool
 	scimUserCreation          *identity.User
 	scimUserUpdate            *identity.User
 	registrationUser          *identity.User
