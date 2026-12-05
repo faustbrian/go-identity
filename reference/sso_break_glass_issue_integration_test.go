@@ -33,9 +33,10 @@ func TestReferenceNativeBreakGlassIssueFromRealPasswordTOTP(t *testing.T) {
 }
 
 type referenceBreakGlassFixture struct {
-	dependencies reference.ReferenceDependencies
-	recipient    identity.UserID
-	onConsumed   func(identity.CommandID, identity.CommandResult, func(context.Context) (identity.CommandResult, error))
+	dependencies   reference.ReferenceDependencies
+	recipient      identity.UserID
+	onConsumed     func(identity.CommandID, identity.CommandResult, func(context.Context) (identity.CommandResult, error))
+	onBrowserFlows func(redeemed, unredeemed identity.PreAuthTransactionID)
 }
 
 type referenceBreakGlassAuthorization struct {

@@ -837,6 +837,22 @@ cleanup preserves the original outcome and one-use history. These settings
 do not enable SSO enforcement or recovery routes, remove browser pre-auth
 data, or acknowledge the session consumer.
 
+For SSO recovery browser data, select `Session.SSORecoverySessionHistory`
+and `Session.SSORecoveryPreAuthAnonymizationHistory`. Apply the transactional
+Reference plan, then use the native PostgreSQL runner to apply
+`StoreSet.UserAnonymizationSSOPreAuthMigrationSource()` in
+`UserAnonymizationSSOPreAuthMigrationNamespace`. Upgrade all SSO browser
+issuers and receipt readers before enabling irreversible cleanup. Keep both
+history settings selected when disabling the worker later.
+
+Select `UserAnonymization.EnableSSOPreAuthSweep` and obtain
+`FeatureSet.UserAnonymizationSSOPreAuth()` from the initialized graph. Call
+`Sweep` with the original cascade scope and a limit of 1–32. Both redeemed
+and unredeemed flows are eligible, but unresolved or held data stays intact.
+Retry the same scope for remaining work or uncertain commit. This does not
+enable any SSO workflow or route, acknowledge the session consumer, or
+complete anonymization.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

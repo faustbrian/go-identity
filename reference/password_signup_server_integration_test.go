@@ -1464,6 +1464,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Session.SSORecoverySessionHistory = true
 			c.Session.SSORecoverySessionAnonymizationHistory = true
 			c.UserAnonymization.EnableSSORecoverySessionSweep = true
+			c.Session.SSORecoveryPreAuthAnonymizationHistory = true
+			c.UserAnonymization.EnableSSOPreAuthSweep = true
 		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)

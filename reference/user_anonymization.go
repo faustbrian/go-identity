@@ -52,6 +52,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableSSORecoverySessionSweep exposes bounded removal of recovery-only
 	// payloads. It requires retained SSO recovery disposition history.
 	EnableSSORecoverySessionSweep bool
+	// EnableSSOPreAuthSweep removes eligible SSO recovery browser data without
+	// selecting any browser issuance or redemption service.
+	EnableSSOPreAuthSweep bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -107,6 +110,7 @@ type userAnonymizationState struct {
 	rotationSnapshots      *sessionpg.AnonymizedSessionRotationSnapshotCleaner
 	organizationSelections *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
 	ssoRecoverySessions    *sessionpg.AnonymizedSSORecoverySessionCleaner
+	ssoPreAuth             *sessionpg.AnonymizedSSOPreAuthCleaner
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -141,6 +145,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSSORecoverySessionSweep && (!c.Session.SSORecoverySessionAnonymizationHistory || !c.Session.SSORecoverySessionHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_sso_recovery_sessions"}
+	}
+	if c.UserAnonymization.EnableSSOPreAuthSweep && (!c.Session.SSORecoveryPreAuthAnonymizationHistory || !c.Session.SSORecoverySessionHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_sso_preauth"}
 	}
 	return nil
 }
@@ -249,9 +256,16 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var ssoPreAuth *sessionpg.AnonymizedSSOPreAuthCleaner
+	if n.EnableSSOPreAuthSweep {
+		ssoPreAuth, err = sessionpg.NewAnonymizedSSOPreAuthCleaner(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
-		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions}, nil
+		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

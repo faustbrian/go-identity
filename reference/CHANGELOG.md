@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded anonymization of redeemed and unredeemed SSO recovery
+  browser data without enabling recovery workflows or routes. Requires the
+  separately applied native recipient index and retains original outcomes.
+
 - Opt into bounded removal of committed, unheld SSO recovery-only session data
   without enabling SSO enforcement or recovery routes. The separate recipient
   index is required; original outcomes and one-use history remain intact.

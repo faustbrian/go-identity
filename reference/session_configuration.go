@@ -84,6 +84,10 @@ type SessionConfiguration struct {
 	// SSORecoverySessionAnonymizationHistory retains the disposal and recipient
 	// index. It requires SSORecoverySessionHistory and does not activate cleanup.
 	SSORecoverySessionAnonymizationHistory bool
+	// SSORecoveryPreAuthAnonymizationHistory retains the browser disposition
+	// and index without enabling SSO recovery or cleanup. It requires the
+	// original recovery-session history for redeemed browser flows.
+	SSORecoveryPreAuthAnonymizationHistory bool
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
@@ -100,6 +104,7 @@ type sessionState struct {
 	organizationSelectionAnonymization bool
 	ssoRecoveryHistorySchema           string
 	ssoRecoveryAnonymization           bool
+	ssoRecoveryPreAuthAnonymization    bool
 
 	reader                      *session.SessionService
 	cache                       *sessionCacheState
@@ -149,6 +154,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.SSORecoverySessionAnonymizationHistory && !c.Session.SSORecoverySessionHistory {
 		return nil, identity.InvalidInputError{Field: "reference_session_sso_recovery_anonymization_history"}
+	}
+	if c.Session.SSORecoveryPreAuthAnonymizationHistory && !c.Session.SSORecoverySessionHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_sso_preauth_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -340,6 +348,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if c.Session.SSORecoverySessionHistory {
 		state.ssoRecoveryHistorySchema = e.Repository.Schema
 		state.ssoRecoveryAnonymization = c.Session.SSORecoverySessionAnonymizationHistory
+		state.ssoRecoveryPreAuthAnonymization = c.Session.SSORecoveryPreAuthAnonymizationHistory
 	}
 	if c.Session.LastLoginMethodHistory {
 		state.lastLoginHistorySchema = e.Repository.Schema

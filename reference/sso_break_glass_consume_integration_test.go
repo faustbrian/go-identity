@@ -368,6 +368,9 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.
 			return service.RecoverBreakGlassConsume(ctx, query, originalCaller)
 		})
 	}
+	if observe := f.breakGlass.onBrowserFlows; observe != nil {
+		observe(bound.Transaction.Binding.ID, otherBound.Transaction.Binding.ID)
+	}
 	caller.Request.Subject.ID = "foreign-recovery-service"
 	if _, err := service.RecoverBreakGlassConsume(ctx, query, caller); err == nil {
 		t.Fatal("foreign service obtained original redemption receipt")

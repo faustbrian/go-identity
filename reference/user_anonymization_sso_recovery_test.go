@@ -77,3 +77,28 @@ func TestSSORecoveryAnonymizationRequiresMatchingHistory(t *testing.T) {
 		t.Fatal("cleanup accepted a different session schema")
 	}
 }
+
+func TestSSOPreAuthAnonymizationRetainsHistorySeparatelyFromCleanup(t *testing.T) {
+	state := &sessionState{ssoRecoveryHistorySchema: "identity_sessions"}
+	stores := StoreSet{state: &storeState{features: &featureState{composed: true, session: state, userAnonymization: &userAnonymizationState{}}}}
+	if src, err := stores.UserAnonymizationSSOPreAuthMigrationSource(); err == nil || src != nil {
+		t.Fatal("original SSO history alone exposed a browser cleanup index")
+	}
+	base, err := stores.ssoRecoveryAnonymizationMigrationCatalog(t.Context(), nil)
+	if err != nil || len(base) != 1 {
+		t.Fatal("browser cleanup depends on the original SSO history, not recovery-session disposal", err)
+	}
+	state.ssoRecoveryPreAuthAnonymization = true
+	selected, err := stores.ssoPreAuthAnonymizationMigrationCatalog(t.Context(), base)
+	if err != nil || len(selected) != 3 || migrationSourceDigest(selected[0]) != migrationSourceDigest(base[0]) {
+		t.Fatal("browser cleanup changed the original history", err)
+	}
+	disposition, index := selected[1], selected[2]
+	if len(disposition.history) != 3 || disposition.nativeOnly || len(index.history) != 1 || !index.nativeOnly || !index.nativeAfterReference ||
+		index.history[0].TransactionMode() != migrations.TransactionModeNone || index.namespace != UserAnonymizationSSOPreAuthMigrationNamespace {
+		t.Fatal("browser disposition and projection must precede the concurrent recipient index")
+	}
+	if worker, err := (FeatureSet{state: stores.state}).UserAnonymizationSSOPreAuth(); err == nil || worker != nil {
+		t.Fatal("keeping history enabled the browser cleanup worker")
+	}
+}

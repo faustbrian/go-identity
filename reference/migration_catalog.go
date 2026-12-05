@@ -221,6 +221,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.ssoPreAuthAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	return s.userAnonymizationMigrationCatalog(ctx, catalog)
 }
 
@@ -307,7 +311,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 	if c.signinSchema == "" && c.passwordSigninSchema != "" {
 		c.signinSchema = c.passwordSigninSchema
 	}
-	if c.preauthIssue {
+	browserHistory := s.state.features.session != nil && s.state.features.session.ssoRecoveryPreAuthAnonymization
+	if browserHistory && c.sessionSchema != s.state.features.session.ssoRecoveryHistorySchema {
+		return nil, identity.InvalidInputError{Field: "reference_sso_preauth_history_schema"}
+	}
+	if c.preauthIssue || browserHistory {
 		// Initiation and consuming Signin are independently selectable. A later
 		// shared-ledger allocation would prevent enabling earlier Signin steps
 		// on an initiation-first deployment. Native namespaces retain one global
