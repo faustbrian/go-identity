@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read all original scheduled export-object erasure requests covered by an
+  exact pending anonymization. A bounded primary check supports initializing
+  only the local never-held fence, without granting deletion or claiming
+  completion.
+
 - Process bounded pages of older privacy exports for an admitted user
   anonymization. Current holds retain encrypted objects; unheld objects
   receive durable erasure scheduling. Retries preserve existing operations.

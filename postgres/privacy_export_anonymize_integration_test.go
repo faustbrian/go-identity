@@ -26,6 +26,9 @@ func TestAnonymizedExportBatchIntegration(t *testing.T) {
 			})
 		})
 	}
+	t.Run("all older object generations retain independent custody", func(t *testing.T) {
+		runPrivacyAllocationIntegration(t, proveAnonymizedExportMultipleGenerations)
+	})
 }
 
 func proveAnonymizedExportBatch(t *testing.T, ctx context.Context, pool *database.Pool, store *PrivacyExportWorkerStore, lease PrivacyExportWorkerLease, seal PrivacyExportWorkerObjectSeal, manifest identity.PrivacyExportSealedManifestRecordV1, held bool) {
@@ -127,6 +130,9 @@ AND NOT legal_hold AND legal_hold_version=$6::text::numeric`, string(key.TenantI
 			t.Fatal("exclusive cursor selected an earlier export or changed its custody", cursor, err)
 		}
 	}
+	if got, err := store.ReadAnonymizedExportErasures(ctx, scope, key.ExportID); err == nil || len(got) != 0 {
+		t.Fatal("an unscheduled live archive returned anonymization erasure custody", err)
+	}
 	batch, err := store.ScheduleAnonymizedExportBatch(ctx, scope, 0, 1)
 	if err != nil || len(batch.Jobs) != 1 || batch.More {
 		t.Fatal("bounded batch did not return exactly the retained older-epoch export", err)
@@ -159,6 +165,7 @@ FROM identity.privacy_export_objects WHERE tenant_id=$1 AND user_id=$2 AND expor
 		t.Fatal("cleanup substituted authenticated archive custody or the original current hold")
 	}
 	scheduled := readCustody()
+	proveAnonymizedExportErasureDiscovery(t, ctx, pool, store, scope, key, leased.Generation, held)
 	for range 3 {
 		repeated, err := store.ScheduleAnonymizedExportBatch(ctx, scope, 0, 1)
 		if err != nil || !reflect.DeepEqual(repeated, batch) || readCustody() != scheduled {

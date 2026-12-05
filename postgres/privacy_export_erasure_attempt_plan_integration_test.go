@@ -398,26 +398,35 @@ func probeInitialExpiryConfirmation(t *testing.T, ctx context.Context, conn *pgx
 	}
 	expiry := now.Add(-15 * time.Minute)
 	for _, point := range []struct {
-		name string
-		args []any
-		want bool
+		name, query string
+		args        []any
+		want        bool
 	}{
-		{"pending", []any{availableExport, "1", tenant, availableUser, expiry}, true},
-		{"has-attempt", []any{attemptedExport, "1", tenant, attemptedUser, expiry}, false},
-		{"unexpired", []any{availableExport, "1", tenant, availableUser, now.Add(time.Minute)}, false},
-		{"missing", []any{strings.Repeat("Z", 22), "1", tenant, availableUser, expiry}, false},
+		{"expiry-pending", confirmPrivacyExportInitialExpirySQL, []any{availableExport, "1", tenant, availableUser, expiry}, true},
+		{"expiry-has-attempt", confirmPrivacyExportInitialExpirySQL, []any{attemptedExport, "1", tenant, attemptedUser, expiry}, false},
+		{"expiry-unexpired", confirmPrivacyExportInitialExpirySQL, []any{availableExport, "1", tenant, availableUser, now.Add(time.Minute)}, false},
+		{"expiry-missing", confirmPrivacyExportInitialExpirySQL, []any{strings.Repeat("Z", 22), "1", tenant, availableUser, expiry}, false},
+		{"anonymization-pending", confirmPrivacyExportInitialAnonymizeSQL, []any{availableExport, "1", tenant, availableUser}, true},
+		{"anonymization-has-attempt", confirmPrivacyExportInitialAnonymizeSQL, []any{attemptedExport, "1", tenant, attemptedUser}, false},
+		{"anonymization-wrong-subject", confirmPrivacyExportInitialAnonymizeSQL, []any{availableExport, "1", tenant, attemptedUser}, false},
+		{"anonymization-missing", confirmPrivacyExportInitialAnonymizeSQL, []any{strings.Repeat("Z", 22), "1", tenant, availableUser}, false},
 	} {
+		statement, err := conn.Prepare(ctx, "", point.query)
+		if err != nil {
+			t.Fatal("describe native initial erasure statement", err)
+		}
+		t.Logf("initial erasure %s exact SQL=%s; PostgreSQL parameter OIDs=%v", point.name, point.query, statement.ParamOIDs)
 		for sample := range 4 {
 			start := time.Now()
 			var have bool
-			if err := tx.QueryRow(ctx, confirmPrivacyExportInitialExpirySQL, point.args...).Scan(&have); err != nil || have != point.want {
-				t.Fatal("initial expiry statement returned wrong eligibility", point.name, have, err)
+			if err := tx.QueryRow(ctx, point.query, point.args...).Scan(&have); err != nil || have != point.want {
+				t.Fatal("initial erasure statement returned wrong eligibility", point.name, have, err)
 			}
 			if sample != 0 {
-				t.Logf("initial expiry %s sample=%d client elapsed=%s eligible=%t; bindings string,string(numeric),string,string,time.Time", point.name, sample, time.Since(start), have)
+				t.Logf("initial erasure %s sample=%d client elapsed=%s eligible=%t; first four bindings are string, expiry adds time.Time", point.name, sample, time.Since(start), have)
 			}
 		}
-		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+confirmPrivacyExportInitialExpirySQL, point.args...)
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+point.query, point.args...)
 		if err != nil {
 			t.Fatal("explain exact initial expiry statement", err)
 		}
@@ -429,8 +438,8 @@ func probeInitialExpiryConfirmation(t *testing.T, ctx context.Context, conn *pgx
 		}
 		if err != nil || strings.Contains(plan, "Seq Scan") || !strings.Contains(plan, "Index Scan using privacy_export_objects_pkey") ||
 			!indexedAttempt || !strings.Contains(plan, "object_generation =") {
-			t.Fatal("initial expiry lost either existing bounded access path", plan, err)
+			t.Fatal("initial erasure lost either existing bounded access path", plan, err)
 		}
-		t.Logf("initial expiry %s engine plan:\n%s", point.name, plan)
+		t.Logf("initial erasure %s engine plan:\n%s", point.name, plan)
 	}
 }
