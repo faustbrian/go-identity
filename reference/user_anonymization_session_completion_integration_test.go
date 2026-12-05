@@ -72,7 +72,7 @@ func configureReferenceSessionAnonymizationCompletion(t *testing.T, c *reference
 	}
 	n, s := c.UserAnonymization, c.Session
 	n.SessionCompletion = &reference.UserAnonymizationSessionCompletionConfig{
-		CurrentKeyVersion: 5, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{5: key},
+		CurrentKeyVersion: 5, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{5: key}, EnableOwnerApplication: true,
 	}
 	n.EnableSessionPayloadSweep, n.EnableAccountMemberSweep, n.EnableLastLoginMethodSweep = true, true, true
 	n.EnableUpdateSnapshotSweep, n.EnableRotationSnapshotSweep, n.EnableOrganizationSelectionSweep = true, true, true
@@ -85,18 +85,22 @@ func configureReferenceSessionAnonymizationCompletion(t *testing.T, c *reference
 
 func proveReferenceSessionCompletionRequiresPhysicalStorage(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, schema string) {
 	t.Helper()
-	original := pgx.Identifier{schema, "user_anonymize_acknowledgements"}.Sanitize()
-	displaced := pgx.Identifier{schema, "displaced_session_acknowledgements"}.Sanitize()
-	if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE "+original+" RENAME TO displaced_session_acknowledgements"); err != nil {
-		t.Fatal("displace the selected disposable checkpoint table", err)
-	}
-	defer func() {
-		if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE "+displaced+" RENAME TO user_anonymize_acknowledgements"); err != nil {
-			t.Error("restore the selected disposable checkpoint table", err)
-		}
-	}()
-	if err := features.Initialize(ctx); err == nil {
-		t.Fatal("an applied ledger must not mask a missing completion table")
+	for _, entry := range [][2]string{{schema, "user_anonymize_acknowledgements"}, {"identity", "user_anonymize_consumer_applications"}} {
+		func() {
+			original := pgx.Identifier{entry[0], entry[1]}.Sanitize()
+			displaced := pgx.Identifier{entry[0], "displaced_session_acknowledgements"}.Sanitize()
+			if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE "+original+" RENAME TO displaced_session_acknowledgements"); err != nil {
+				t.Fatal("displace the selected disposable checkpoint table", err)
+			}
+			defer func() {
+				if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE "+displaced+" RENAME TO "+pgx.Identifier{entry[1]}.Sanitize()); err != nil {
+					t.Error("restore the selected disposable checkpoint table", err)
+				}
+			}()
+			if err := features.Initialize(ctx); err == nil {
+				t.Fatal("an applied ledger must not mask a missing session owner table", entry[1])
+			}
+		}()
 	}
 }
 
@@ -113,6 +117,9 @@ func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Cont
 	}
 	if got, err := worker.Status(ctx, scope); !errors.Is(err, sessionpg.ErrRecordAbsent) || got.Valid() {
 		t.Fatal("held session data must not produce status evidence", err)
+	}
+	if got, err := worker.ApplyToOwner(ctx, scope); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("owner application must refuse a generation without the native checkpoint", err)
 	}
 	tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID))
@@ -153,6 +160,19 @@ func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Cont
 	}
 	if got, err := worker.Complete(ctx, scope); err != nil || got.State != sessionpg.SessionAnonymizationApplied || got.Acknowledgement.Record() != record {
 		t.Fatal("retry must recover the same original evidence", err)
+	}
+	if got, err := worker.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeSessionApplicationAbsent) || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("session completion must not implicitly apply its receipt to the owner", err)
+	}
+	applied, err := worker.ApplyToOwner(ctx, scope)
+	if err != nil || applied.AcknowledgementDigest != record.Digest || applied.EvidenceKeyVersion != record.EvidenceKeyVersion || applied.AppliedAt.IsZero() {
+		t.Fatal("the owner must apply the actual native acknowledgement in its own transaction", err)
+	}
+	if got, err := worker.ApplyToOwner(ctx, scope); err != nil || got != applied {
+		t.Fatal("exact retry must recover the immutable owner's application", err)
+	}
+	if got, err := worker.ApplicationStatus(ctx, scope); err != nil || got != applied {
+		t.Fatal("owner status must recover the same application without replaying it", err)
 	}
 	var state, disposition string
 	var checkpoints int

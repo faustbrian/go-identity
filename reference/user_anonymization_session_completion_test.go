@@ -1,6 +1,20 @@
 package reference
 
-import "testing"
+import (
+	"testing"
+
+	kernel "github.com/faustbrian/go-identity/postgres"
+)
+
+func TestUserAnonymizationSessionApplicationDoesNotExposeAbsentOwner(t *testing.T) {
+	var worker *UserAnonymizationSessionCompletionWorker
+	if got, err := worker.ApplyToOwner(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("an absent worker cannot apply completion to the owner")
+	}
+	if got, err := worker.ApplicationStatus(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("an absent worker cannot disclose owner application status")
+	}
+}
 
 func TestUserAnonymizationSessionCompletionIsOptIn(t *testing.T) {
 	if worker, err := (FeatureSet{}).UserAnonymizationSessionCompletion(); worker != nil || err == nil {

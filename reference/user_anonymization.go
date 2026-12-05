@@ -117,6 +117,7 @@ type userAnonymizationState struct {
 	ssoPreAuth              *sessionpg.AnonymizedSSOPreAuthCleaner
 	sessionCompletion       *sessionpg.AnonymizedSessionCompletion
 	sessionCompletionSchema string
+	sessionApplication      *kernel.UserAnonymizeSessionApplication
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -271,6 +272,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	}
 	var completion *sessionpg.AnonymizedSessionCompletion
 	var completionSchema string
+	var application *kernel.UserAnonymizeSessionApplication
 	if n.SessionCompletion != nil {
 		completion, err = sessionpg.NewAnonymizedSessionCompletion(d.PostgreSQL, sessionpg.SessionAnonymizationCompletionConfiguration{
 			Repository: ordinary.Execution.Repository, ConsumerContract: n.ConsumerContracts["identity/session"], RetentionPolicyVersion: n.RetentionPolicyVersion,
@@ -280,11 +282,20 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 		completionSchema = ordinary.Execution.Repository.Schema
+		if n.SessionCompletion.EnableOwnerApplication {
+			application, err = kernel.NewUserAnonymizeSessionApplication(d.PostgreSQL, kernel.UserAnonymizeSessionApplicationConfig{
+				ConsumerContract: n.ConsumerContracts["identity/session"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+				MaximumDuration: config.MaximumDuration, Completion: completion,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
-		sessionCompletion: completion, sessionCompletionSchema: completionSchema}, nil
+		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

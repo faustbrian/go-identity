@@ -15,6 +15,9 @@ import (
 type UserAnonymizationSessionCompletionConfig struct {
 	CurrentKeyVersion uint32
 	RetainedKeys      map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	// EnableOwnerApplication selects a separate owner action and its native
+	// migration. Complete never invokes the owner application implicitly.
+	EnableOwnerApplication bool
 }
 
 func validateUserAnonymizationSessionCompletion(config *UserAnonymizationConfiguration) error {
@@ -87,8 +90,50 @@ func (w *UserAnonymizationSessionCompletionWorker) Status(ctx context.Context, s
 	return n.sessionCompletion.Status(ctx, scope)
 }
 
+// ApplyToOwner lets trusted dispatch record the original completed session
+// acknowledgement in the identity owner's pending generation. Application must
+// be enabled separately; no account or other consumer state changes.
+func (w *UserAnonymizationSessionCompletionWorker) ApplyToOwner(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeSession, error) {
+	ctx, done, application, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeSession{}, err
+	}
+	defer done()
+	return application.Apply(ctx, scope)
+}
+
+// ApplicationStatus reads only the owner's retained application for the
+// trusted exact scope; it neither runs Complete nor applies a receipt.
+func (w *UserAnonymizationSessionCompletionWorker) ApplicationStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeSession, error) {
+	ctx, done, application, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeSession{}, err
+	}
+	defer done()
+	return application.Status(ctx, scope)
+}
+
+func (w *UserAnonymizationSessionCompletionWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeSessionApplication, error) {
+	if w == nil {
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	ctx, done, n, err := w.service.enter(ctx, tenant)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if n.sessionApplication == nil {
+		done()
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	return ctx, done, n.sessionApplication, nil
+}
+
 func sessionCompletionStorageGuard(schema string) migrationGuard {
 	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_acknowledgements"}}
+}
+
+func sessionApplicationStorageGuard() migrationGuard {
+	return migrationGuard{version: 1, schema: "identity", tables: []string{"user_anonymize_consumer_applications"}}
 }
 
 func (n *userAnonymizationState) sessionCompletionMigration(ctx context.Context) ([]migrations.Migration, error) {

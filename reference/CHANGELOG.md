@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately opt into applying the original session acknowledgement to the
+  identity owner's admitted generation. `ApplyToOwner` and `ApplicationStatus`
+  use the native PostgreSQL owner record and do not finalize the account.
+
 - Opt into PostgreSQL session completion for an admitted anonymization
   generation. Select all eight cleanup workers and retain the evidence keys
   used by earlier acknowledgements. This adds no HTTP routes and does not

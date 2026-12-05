@@ -863,6 +863,12 @@ recover the original acknowledgement. Preserve its signing key version for
 as long as that history is needed. This is a Go worker only: the account
 stays pending and the Valkey consumer is separate.
 
+Select `SessionCompletion.EnableOwnerApplication` to install the separate
+identity-owner migration. After `Complete` succeeds, call `ApplyToOwner`
+for the same scope. `ApplicationStatus` and exact retries recover the original
+owner record. Enabling this option does not run the application automatically
+and does not finalize the account.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

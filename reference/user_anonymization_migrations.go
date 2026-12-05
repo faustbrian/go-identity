@@ -106,6 +106,15 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
+	if n.sessionApplication != nil {
+		present, err := sessionApplicationStorageGuard().exists(ctx, s.state)
+		if err != nil {
+			return checkFailure(ctx, err)
+		}
+		if !present {
+			return identity.UnavailableError{}
+		}
+	}
 	return nil
 }
 
@@ -172,6 +181,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			return nil, err
 		}
 		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
+		if n.sessionApplication != nil {
+			applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
+		}
 	}
 	return catalog, nil
 }
