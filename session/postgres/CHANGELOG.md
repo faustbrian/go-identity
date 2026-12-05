@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Invalidate bounded pages of original session IDs in the selected Valkey
+  projection. Persist only the confirmed prefix after rechecking the admitted
+  generation and original cursor; retries resume the first unconfirmed target.
+  Install the forward progress migration. This does not acknowledge the cache
+  consumer or finalize anonymization.
+
 - Allow the trusted identity owner to verify the retained native session
   acknowledgement inside its existing admitted transaction. The read does not
   mutate the session checkpoint or consume the caller's transaction.
