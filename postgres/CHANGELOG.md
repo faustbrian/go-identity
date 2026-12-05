@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Record the authenticated PostgreSQL session acknowledgement on the exact
+  owner anonymization generation. Apply the forward owner migration first;
+  retries recover one immutable record without changing the original request,
+  cache consumer, or pending account.
+
 - Verify original committed SSO browser pre-auth issuance from the admitted
   session cleaner's transaction, without reconciling pending commands or
   disclosing browser data.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow the trusted identity owner to verify the retained native session
+  acknowledgement inside its existing admitted transaction. The read does not
+  mutate the session checkpoint or consume the caller's transaction.
+
 - Page the original native session IDs for the separate Valkey anonymization
   consumer, even after PostgreSQL payload cleanup. Install the concurrent
   issuance subject index first. This operation does not mutate Valkey, advance

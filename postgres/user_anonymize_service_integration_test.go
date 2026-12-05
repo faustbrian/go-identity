@@ -280,6 +280,9 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				return
 			}
 			proveUserAnonymizeConsumerLock(t, ctx, pool, result, contracts["identity/session"])
+			t.Run("apply exact session completion", func(t *testing.T) {
+				proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"])
+			})
 			allow = false
 			var forbidden identity.ForbiddenError
 			if got, err := restarted.Recover(ctx, spec.Binding, caller); !errors.As(err, &forbidden) || got.UserAnonymize != nil {

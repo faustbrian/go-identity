@@ -114,6 +114,22 @@ func TestAnonymizedSessionCompletionChecksCurrentResidueAndCommitsOnce(t *testin
 	if got, err := restarted.Status(ctx, scope); err != nil || got.Record() != first.result.Acknowledgement.Record() {
 		t.Fatal("restart and key rotation must preserve original acknowledgement bytes", err)
 	}
+	ownerTx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ownerTx.Rollback(ctx) }()
+	if _, err := kernel.LockUserAnonymizeConsumerAdmission(ctx, ownerTx, scope, kernel.UserAnonymizeConsumerSelection{
+		ID: "identity/session", Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion,
+	}); err != nil {
+		t.Fatal("owner must hold the original admission for a borrowed read", err)
+	}
+	if got, err := restarted.ReadUserAnonymizeSessionCompletion(ctx, ownerTx, scope); err != nil || got.Record() != first.result.Acknowledgement.Record() {
+		t.Fatal("the borrowed owner transaction must recover the original acknowledgement with the retained key", err)
+	}
+	if err := ownerTx.Commit(ctx); err != nil {
+		t.Fatal("reading the checkpoint must not consume the owner's transaction", err)
+	}
 	wrong = scope
 	wrong.UserID = "neighbor"
 	if got, err := restarted.Status(ctx, wrong); !errors.Is(err, ErrRecordAbsent) || got.Valid() {
