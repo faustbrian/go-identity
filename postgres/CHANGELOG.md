@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the native session owner verify exact committed update custody under
+  a borrowed pending-anonymization transaction before disposing snapshots.
+  Held or nonterminal commands gain no disposal authority.
+
 - Lock an admitted anonymization generation, its selected consumer contract,
   and the current primary hold in the native consumer's transaction. The
   lookup preserves the original committed trigger and grants no cleanup or
