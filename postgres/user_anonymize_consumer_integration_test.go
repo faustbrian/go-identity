@@ -30,7 +30,8 @@ func proveUserAnonymizeConsumerLock(t *testing.T, ctx context.Context, pool *dat
 		return LockUserAnonymizeConsumerAdmission(ctx, tx, selected, pin)
 	}
 	locked, err := read(t, scope, selection)
-	if err != nil || locked.EventID != lifecycleEventID(result.Binding.CommandID, 0) || locked.EventSchemaVersion != 1 ||
+	if err != nil || locked.CommandID != result.Binding.CommandID || locked.ManifestVersion != admitted.ManifestVersion ||
+		locked.EventID != lifecycleEventID(result.Binding.CommandID, 0) || locked.EventSchemaVersion != 1 ||
 		locked.PrivacyEpoch != admitted.PrivacyEpoch || locked.UserVersion != admitted.UserVersion || !locked.Held ||
 		locked.HoldVersion != admitted.LegalHoldVersion || locked.Deadline.IsZero() {
 		t.Fatal("the locked consumer did not observe the original committed event and current hold", err)

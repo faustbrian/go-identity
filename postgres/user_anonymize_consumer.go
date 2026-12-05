@@ -41,7 +41,11 @@ type UserAnonymizeConsumerSelection struct {
 // hold locked by the borrowing transaction. Do not retain it after that
 // transaction ends or use it as an acknowledgement or deletion grant. The
 // worker independently owns the exact retention policy and its local effects.
+// CommandID and ManifestVersion identify the already-validated original
+// admission for evidence recorded inside that transaction.
 type UserAnonymizeConsumerAdmission struct {
+	CommandID          identity.CommandID
+	ManifestVersion    string
 	EventID            string
 	EventSchemaVersion uint16
 	UserVersion        uint64
@@ -104,10 +108,13 @@ func LockUserAnonymizeConsumerAdmission(ctx context.Context, tx pgx.Tx, scope Us
 	if err := ctx.Err(); err != nil {
 		return zero, readFailure(ctx, err)
 	}
+	out.CommandID, out.ManifestVersion = commandID, userAnonymizeConsumerManifestV1
 	out.UserVersion, out.PrivacyEpoch = userVersion, cut
 	out.Held, out.HoldVersion, out.Deadline = owner.hold, holdVersion, out.Deadline.UTC()
 	return out, nil
 }
+
+const userAnonymizeConsumerManifestV1 = "identity-lifecycle-consumers-v1"
 
 // The user and cascade locks were acquired first. Retain the frozen consumer
 // row through the owner's effect; the terminal scoped journal is read-only.
@@ -117,5 +124,5 @@ const lockUserAnonymizeConsumerSQL = `SELECT c.command_key,c.trigger_event_id,c.
  JOIN identity.user_anonymize_consumers m USING(tenant_id,cascade_id,generation)
  JOIN identity.commands j ON (j.tenant_id,j.purpose,j.command_id)=(c.tenant_id,c.operation,c.command_key)
  WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=$3::text::numeric AND m.consumer_id=$4
- AND c.retention_policy_version=$5::text::numeric AND c.manifest_version='identity-lifecycle-consumers-v1'
+ AND c.retention_policy_version=$5::text::numeric AND c.manifest_version='` + userAnonymizeConsumerManifestV1 + `'
  AND c.state='pending' AND j.state='committed' FOR SHARE OF m`

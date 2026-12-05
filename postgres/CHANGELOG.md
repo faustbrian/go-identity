@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return the original command ID and frozen manifest version already verified
+  by the anonymization consumer lock. They identify evidence recorded only
+  within the existing borrowed transaction and grant no additional authority.
+
 - Record the authenticated Valkey acknowledgement separately from the native
   session acknowledgement. Apply and validate the forward owner constraint
   first; the exact exhausted evidence is read within the owner transaction.
