@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare an original anonymization intent from an authorized primary read of
+  the target's current versions. Preparation neither reserves the command nor
+  authorizes execution or issues a password proof.
 - Add opt-in administrative anonymization admission and original receipt
   recovery. The native coordinator commits one-use password proof, target
   authority changes, pending generation, protected audit and outbox together.
