@@ -544,6 +544,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// The exact native anonymization route also uses the original stored
+		// administrator synchronizer, without a separate age or Referer fallback.
+		if r.OperationID == "identity.user.anonymize" {
+			csrfMatches = csrfMatches || r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Native single-session and all-session administrator revocation check
 		// the original actor-session synchronizer without independent token age.
 		// Other administrative rows retain their canonical profile.

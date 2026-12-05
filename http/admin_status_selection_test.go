@@ -14,6 +14,7 @@ func TestCanonicalAdminUserStatusSelectsStoredSynchronizer(t *testing.T) {
 	for _, operation := range []struct{ id, path string }{
 		{"identity.admin.user-ban", "/v1/admin/user-ban"},
 		{"identity.admin.user-unban", "/v1/admin/user-unban"},
+		{"identity.user.anonymize", "/v1/user/anonymize"},
 	} {
 		for _, profile := range []struct {
 			name string
@@ -77,7 +78,7 @@ func TestCanonicalAdminUserStatusSelectsStoredSynchronizer(t *testing.T) {
 
 func TestCanonicalAdminUserStatusRejectsWeakerStoredSynchronizer(t *testing.T) {
 	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
-	for _, operation := range []string{"identity.admin.user-ban", "identity.admin.user-unban"} {
+	for _, operation := range []string{"identity.admin.user-ban", "identity.admin.user-unban", "identity.user.anonymize"} {
 		for _, profile := range []struct {
 			name string
 			csrf identityhttp.CSRFPolicy

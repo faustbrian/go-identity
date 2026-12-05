@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow the exact native user anonymization route to use the original stored
+  session synchronizer without Referer fallback or independent token age.
+
 - Recognize the original stored synchronizer for own OAuth consent narrowing.
   Use the shared secret IP budget and original-key subject admission separately.
 
