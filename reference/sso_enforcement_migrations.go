@@ -10,6 +10,22 @@ import (
 	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
+func ssoRecoverySessionMigrationHistory(ctx context.Context, sessionSchema string) (migrationHistory, error) {
+	recovery := migrationHistory{namespace: "identity_sso_recovery_session", owners: map[migrations.Version]ModuleID{}}
+	if err := appendEnterpriseMigration(ctx, &recovery, "identity/session/postgres", sessionpg.SSORecoverySessionMigrationSource{Schema: sessionSchema, Version: 1}, migrationGuard{
+		version: 1, schema: sessionSchema, tables: []string{"sso_recovery_sessions"},
+	}); err != nil {
+		return migrationHistory{}, err
+	}
+	if err := appendEnterpriseMigration(ctx, &recovery, "identity/session/postgres", sessionpg.SSORecoverySessionUseMigrationSource{Schema: sessionSchema, Version: 2}, migrationGuard{
+		version: 2, schema: sessionSchema, columns: []string{"sso_recovery_sessions.used_at", "sso_recovery_sessions.use_command_id"},
+		constraints: []string{"sso_recovery_sessions.sso_recovery_sessions_use_pair"},
+	}); err != nil {
+		return migrationHistory{}, err
+	}
+	return recovery, nil
+}
+
 func requiredSSOMigrationCatalog(ctx context.Context, catalog []migrationHistory, sessionSchema string) ([]migrationHistory, error) {
 	enforcement := migrationHistory{namespace: "identity_sso_enforcement", owners: map[migrations.Version]ModuleID{}}
 	if err := appendEnterpriseMigration(ctx, &enforcement, "sso/postgres", ssopg.ProviderEnforcementMigrationSource{Version: 1}, migrationGuard{
@@ -25,16 +41,8 @@ func requiredSSOMigrationCatalog(ctx context.Context, catalog []migrationHistory
 	}); err != nil {
 		return nil, err
 	}
-	recovery := migrationHistory{namespace: "identity_sso_recovery_session", owners: map[migrations.Version]ModuleID{}}
-	if err := appendEnterpriseMigration(ctx, &recovery, "identity/session/postgres", sessionpg.SSORecoverySessionMigrationSource{Schema: sessionSchema, Version: 1}, migrationGuard{
-		version: 1, schema: sessionSchema, tables: []string{"sso_recovery_sessions"},
-	}); err != nil {
-		return nil, err
-	}
-	if err := appendEnterpriseMigration(ctx, &recovery, "identity/session/postgres", sessionpg.SSORecoverySessionUseMigrationSource{Schema: sessionSchema, Version: 2}, migrationGuard{
-		version: 2, schema: sessionSchema, columns: []string{"sso_recovery_sessions.used_at", "sso_recovery_sessions.use_command_id"},
-		constraints: []string{"sso_recovery_sessions.sso_recovery_sessions_use_pair"},
-	}); err != nil {
+	recovery, err := ssoRecoverySessionMigrationHistory(ctx, sessionSchema)
+	if err != nil {
 		return nil, err
 	}
 

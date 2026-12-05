@@ -42,12 +42,12 @@ func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 }
 
 type referenceUserAnonymizationPolicy struct {
-	admin, target         identity.UserID
-	organizationSelection bool
+	admin, target identity.UserID
+	organizations bool
 }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
-	if p.organizationSelection && strings.HasPrefix(string(dc.Request.Action), "identity.organization.") {
+	if p.organizations && strings.HasPrefix(string(dc.Request.Action), "identity.organization.") {
 		return (referenceOrganizationPolicy{}).Decide(ctx, dc)
 	}
 	if dc.Request.Action == authorization.Action(session.RotateOperation().OperationID) || dc.Request.Action == authorization.Action(session.RevokeFamilyOperation().OperationID) {
@@ -126,7 +126,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -169,7 +169,13 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		return func(human *organizationTestHuman) { prepareSnapshots(profile, human) }
 	}
 	const actorProfile, targetProfile = "anonymization-actor", "anonymization-target"
-	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, actorProfile, prepare(actorProfile))
+	prepareActor := prepare(actorProfile)
+	if recoverySessions != nil {
+		prepareActor = func(actor *organizationTestHuman) {
+			recoverySessions.producer.createOrganization(t, ctx, f, features, actor.cookies, actor.csrf)
+		}
+	}
+	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, actorProfile, prepareActor)
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
@@ -211,6 +217,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	admin := credentials(actorCookies, actorWire)
 	other := credentials(targetCookies, targetWire)
+	if recoverySessions != nil {
+		recoverySessions.commit(t, ctx, f, target.user, actorCookies[0].Value, admin.CSRF)
+	}
 	if !withArchive {
 		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)); err != nil {
 			t.Fatal("set independent legal hold for the enrolled target fixture", err)
@@ -313,6 +322,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		selections.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationOrganizationSelections(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the organization-selection worker")
+	}
+	if recoverySessions != nil {
+		recoverySessions.prove(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationSSORecoverySessions(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the SSO recovery cleanup worker")
 	}
 	if c.UserAnonymization.EnableUpdateSnapshotSweep {
 		proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)

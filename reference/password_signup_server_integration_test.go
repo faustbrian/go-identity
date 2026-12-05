@@ -311,6 +311,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 
 type signupGraphExtensions struct {
 	anonymizeOrganizationSelectionSnapshots bool
+	anonymizeSSORecoverySessions            bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
@@ -761,7 +762,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var userAnonymizationPolicy *referenceUserAnonymizationPolicy
 	if extensions.userAnonymization {
-		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{organizationSelection: extensions.anonymizeOrganizationSelectionSnapshots}
+		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{organizations: extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions}
 		selectedAuthorization = userAnonymizationPolicy
 	}
 	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
@@ -960,7 +961,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPOrganization = nil
 		}
 	}
-	if extensions.enforcementAdminAdmission {
+	if extensions.enforcementAdminAdmission || extensions.anonymizeSSORecoverySessions {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
 	var scimBulkSource *referenceDirectorySCIMSource
@@ -1458,6 +1459,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Session.OrganizationSelectionHistory = true
 			c.Session.OrganizationSelectionAnonymizationHistory = true
 			c.UserAnonymization.EnableOrganizationSelectionSweep = true
+		}
+		if extensions.anonymizeSSORecoverySessions {
+			c.Session.SSORecoverySessionHistory = true
+			c.Session.SSORecoverySessionAnonymizationHistory = true
+			c.UserAnonymization.EnableSSORecoverySessionSweep = true
 		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
@@ -2362,7 +2368,7 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots {
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions {
 		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.
@@ -2389,6 +2395,9 @@ END $$`); err != nil {
 		}
 		if extensions.anonymizeOrganizationSelectionSnapshots {
 			installReferenceOrganizationSelectionSnapshotIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
+		}
+		if extensions.anonymizeSSORecoverySessions {
+			installReferenceSSORecoveryRecipientIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
 		}
 	}
 	if extensions.oauthDeviceBaseInstalled {
@@ -4446,7 +4455,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots)
+		var recoverySessions *referenceAnonymizationSSORecovery
+		if extensions.anonymizeSSORecoverySessions {
+			selected := c
+			selected.Organization = enforcementOrganization
+			recoverySessions = prepareReferenceAnonymizationSSORecovery(selected, deps)
+		}
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions)
 		return
 	}
 	if extensions.privacyArchiveHolds {

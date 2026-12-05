@@ -820,6 +820,23 @@ Held snapshots remain intact. Disposal preserves the original command outcome
 and digests, changes no membership or live session, and enables no organization
 workflow, route, consumer acknowledgement or terminal state.
 
+For retained SSO recovery-only session data, select
+`Session.SSORecoverySessionHistory` and `Session.SSORecoverySessionAnonymizationHistory`.
+Apply the transactional Reference plan first, then apply
+`StoreSet.UserAnonymizationSSORecoverySessionMigrationSource()` using the native
+PostgreSQL runner in `UserAnonymizationSSORecoverySessionMigrationNamespace`.
+Upgrade readers before enabling irreversible disposal. Keep both history
+settings selected when disabling cleanup later.
+
+Select `UserAnonymization.EnableSSORecoverySessionSweep`, obtain
+`FeatureSet.UserAnonymizationSSORecoverySessions()` from the initialized graph,
+and call `Sweep` with the original cascade scope and a limit of 1–32. Repeat
+the same scope for remaining work or uncertain commit. If original history
+is pending, let its owner resolve it before retrying. Held data stays intact;
+cleanup preserves the original outcome and one-use history. These settings
+do not enable SSO enforcement or recovery routes, remove browser pre-auth
+data, or acknowledge the session consumer.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

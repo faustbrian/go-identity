@@ -40,7 +40,7 @@ func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, 
 func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
 	modules := []ModuleID{"identity/postgres", "identity/password/postgres", "passkey/postgres"}
 	n := s.state.features.userAnonymization
-	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil {
+	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil {
 		modules = append(modules, "identity/session/postgres")
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
@@ -84,6 +84,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	}
 	if n.organizationSelections != nil {
 		if err := n.organizationSelections.CheckReady(ctx); err != nil {
+			return err
+		}
+	}
+	if n.ssoRecoverySessions != nil {
+		if err := n.ssoRecoverySessions.CheckReady(ctx); err != nil {
 			return err
 		}
 	}

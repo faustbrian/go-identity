@@ -362,6 +362,12 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.
 		receipt.Feature.BeforeVersion != 7 || receipt.Feature.AfterVersion != 7 || receipt.Binding.CommandID != request.CommandID || receipt.Binding.ActorID != actor || receipt.Binding.UserID != f.breakGlass.recipient {
 		t.Fatal("original service could not recover precise outcome-only redemption receipt", err)
 	}
+	if observe := f.breakGlass.onConsumed; observe != nil {
+		originalCaller := caller.Clone()
+		observe(consumed.SessionID, receipt, func(ctx context.Context) (identity.CommandResult, error) {
+			return service.RecoverBreakGlassConsume(ctx, query, originalCaller)
+		})
+	}
 	caller.Request.Subject.ID = "foreign-recovery-service"
 	if _, err := service.RecoverBreakGlassConsume(ctx, query, caller); err == nil {
 		t.Fatal("foreign service obtained original redemption receipt")

@@ -78,6 +78,12 @@ type SessionConfiguration struct {
 	// native index for OrganizationSelectionHistory. It does not enable active
 	// organization selection, anonymization cleanup or HTTP routes.
 	OrganizationSelectionAnonymizationHistory bool
+	// SSORecoverySessionHistory retains the native recovery-only session and
+	// one-use storage without selecting SSO enforcement or recovery workflows.
+	SSORecoverySessionHistory bool
+	// SSORecoverySessionAnonymizationHistory retains the disposal and recipient
+	// index. It requires SSORecoverySessionHistory and does not activate cleanup.
+	SSORecoverySessionAnonymizationHistory bool
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
@@ -92,6 +98,8 @@ type SessionConfiguration struct {
 
 type sessionState struct {
 	organizationSelectionAnonymization bool
+	ssoRecoveryHistorySchema           string
+	ssoRecoveryAnonymization           bool
 
 	reader                      *session.SessionService
 	cache                       *sessionCacheState
@@ -138,6 +146,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.OrganizationSelectionAnonymizationHistory && !c.Session.OrganizationSelectionHistory {
 		return nil, identity.InvalidInputError{Field: "reference_session_organization_selection_anonymization_history"}
+	}
+	if c.Session.SSORecoverySessionAnonymizationHistory && !c.Session.SSORecoverySessionHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_sso_recovery_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -325,6 +336,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if c.Session.OrganizationSelectionHistory || organizationPassword != nil {
 		state.organizationSelectionSchema = e.Repository.Schema
 		state.organizationSelectionAnonymization = c.Session.OrganizationSelectionAnonymizationHistory
+	}
+	if c.Session.SSORecoverySessionHistory {
+		state.ssoRecoveryHistorySchema = e.Repository.Schema
+		state.ssoRecoveryAnonymization = c.Session.SSORecoverySessionAnonymizationHistory
 	}
 	if c.Session.LastLoginMethodHistory {
 		state.lastLoginHistorySchema = e.Repository.Schema

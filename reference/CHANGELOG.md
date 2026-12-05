@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded removal of committed, unheld SSO recovery-only session data
+  without enabling SSO enforcement or recovery routes. The separate recipient
+  index is required; original outcomes and one-use history remain intact.
+
 - Opt into bounded removal of committed organization-selection snapshots for
   an admitted, unheld subject. Install the separate disposition and native
   index history before enabling the worker. Organization workflows and HTTP
