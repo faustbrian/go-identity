@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the identity owner read the original authenticated locale anonymization
+  acknowledgement inside its existing PostgreSQL transaction without taking
+  ownership of that transaction or emitting another acknowledgement.
+
 - Opt into native PostgreSQL locale anonymization for an exact admitted
   generation. Erase retained locale payloads in bounded batches while keeping
   ordinary command history. The final mutation commits the sole signed locale
