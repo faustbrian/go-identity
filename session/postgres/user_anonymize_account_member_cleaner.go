@@ -61,6 +61,18 @@ func NewAnonymizedSessionAccountMemberCleaner(pool *database.Pool, config Config
 	}}, nil
 }
 
+// CheckReady verifies that the exact subject index is present on the selected
+// primary. It reads no account or preference rows and does not apply or attest
+// migration history. Sweep repeats this physical check before querying members.
+func (s *AnonymizedSessionAccountMemberCleaner) CheckReady(ctx context.Context) error {
+	if s == nil || s.repository == nil || ctx == nil {
+		return identity.InvalidInputError{Field: "session_anonymization_account_member_readiness"}
+	}
+	call, cancel := context.WithTimeout(ctx, s.repository.maximumDuration)
+	defer cancel()
+	return requireAccountMemberSweepIndex(call, s.repository.pool.Raw(), s.schema)
+}
+
 // Sweep prunes up to limit (1–32) exact target memberships from the original
 // admitted scope in one transaction. A surviving parent keeps its custody and
 // lifetime, advances its CAS version, and loses the active pointer only if it
@@ -108,13 +120,8 @@ func (s *AnonymizedSessionAccountMemberCleaner) Sweep(ctx context.Context, scope
 
 func sweepAnonymizedAccountMembers(ctx context.Context, tx pgx.Tx, schema, tenant, subject string, limit int) (AccountMemberSweepResult, error) {
 	var zero AccountMemberSweepResult
-	var ready bool
-	if err := tx.QueryRow(ctx, accountMemberSweepIndexReadySQL,
-		pgx.Identifier{schema, "session_account_subject_order"}.Sanitize(), pgx.Identifier{schema, "session_account_members"}.Sanitize()).Scan(&ready); err != nil {
-		return zero, readError(ctx, err)
-	}
-	if !ready {
-		return zero, identity.UnavailableError{}
+	if err := requireAccountMemberSweepIndex(ctx, tx, schema); err != nil {
+		return zero, err
 	}
 	rows, err := tx.Query(ctx, accountMemberSweepCandidatesSQL(schema), tenant, subject, int32(limit+1))
 	if err != nil {
@@ -142,6 +149,22 @@ func sweepAnonymizedAccountMembers(ctx context.Context, tx pgx.Tx, schema, tenan
 		}
 	}
 	return result, nil
+}
+
+type accountMemberIndexReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func requireAccountMemberSweepIndex(ctx context.Context, reader accountMemberIndexReader, schema string) error {
+	var ready bool
+	if err := reader.QueryRow(ctx, accountMemberSweepIndexReadySQL,
+		pgx.Identifier{schema, "session_account_subject_order"}.Sanitize(), pgx.Identifier{schema, "session_account_members"}.Sanitize()).Scan(&ready); err != nil || ctx.Err() != nil {
+		return readError(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 func removeAnonymizedAccountMember(ctx context.Context, tx pgx.Tx, schema, tenant, subject, container string) (bool, error) {

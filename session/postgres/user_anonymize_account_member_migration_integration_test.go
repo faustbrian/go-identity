@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -42,6 +44,14 @@ func TestUserAnonymizeAccountMemberMigrationNativePopulatedReadiness(t *testing.
 		return runner
 	}
 	apply(AccountSetMigrationSource{Schema: "session_store", Version: 138})
+	cleaner, err := NewAnonymizedSessionAccountMemberCleaner(pool, Config{Schema: "session_store", MaximumDuration: 2 * time.Second}, kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{1}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unavailable identity.UnavailableError
+	if err := cleaner.CheckReady(ctx); !errors.As(err, &unavailable) {
+		t.Fatal("an absent physical subject index was treated as ready", err)
+	}
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO session_store.session_account_sets
  (tenant_id,container_id,origin,audience,set_version,digest_version,digest,created_at,expires_at)
  VALUES('tenant-a','owned-container-one','https://identity.example','identity-service',1,1,decode(repeat('01',32),'hex'),'2026-01-01T12:00:00.000000000Z','2026-01-01T13:00:00.000000000Z'),
@@ -65,6 +75,9 @@ func TestUserAnonymizeAccountMemberMigrationNativePopulatedReadiness(t *testing.
 	}
 	source := UserAnonymizeAccountMemberMigrationSource{Schema: "session_store", Version: 140}
 	runner := apply(source)
+	if err := cleaner.CheckReady(ctx); err != nil {
+		t.Fatal("selected cleaner did not recognize the installed index", err)
+	}
 	var valid, ready, unique, plain bool
 	var keys, attributes int
 	var method, columns string

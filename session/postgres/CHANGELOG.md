@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check the installed physical account-set subject index before starting a
+  selected anonymization worker; use the same check before each sweep.
+
 - Sweep bounded account-set memberships for the exact unheld anonymization
   cascade. Keep surviving sets and their custody intact, advance their CAS
   version, and retain command evidence. Install the subject index before use.
