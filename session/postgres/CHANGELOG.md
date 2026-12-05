@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Record one sealed session-cleanup acknowledgement for an admitted
+  anonymization generation, after the selected PostgreSQL histories are
+  drained and no legal hold is active. Install the acknowledgement migration
+  before running completion, and retain the original evidence keys for exact
+  recovery. This neither acknowledges Valkey nor completes account anonymization.
+
 - Remove eligible SSO recovery browser data in bounded anonymization batches,
   including unredeemed flows. Apply the validated disposition, recipient
   projection and concurrent index first. Preserve current holds, unresolved
