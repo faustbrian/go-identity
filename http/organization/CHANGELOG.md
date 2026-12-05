@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit exact user anonymization through the existing shared actor, tenant and
+  trusted full-IP budgets, charging every attempt and retaining the exact
+  operation in denial auditing without granting anonymization authority.
+
 - Admit exact privacy archive hold placement and release through the existing
   shared actor, tenant and IP budgets, charging every attempt and retaining the
   exact operation in denial auditing without granting hold authority.
