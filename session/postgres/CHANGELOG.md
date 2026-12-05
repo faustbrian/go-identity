@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sweep bounded account-set memberships for the exact unheld anonymization
+  cascade. Keep surviving sets and their custody intact, advance their CAS
+  version, and retain command evidence. Install the subject index before use.
+
 - Sweep prunable session payloads only under an exact unheld anonymization
   cascade and its configured retention revision. Retire original token
   digests and leave retained command evidence; this is not a full session
