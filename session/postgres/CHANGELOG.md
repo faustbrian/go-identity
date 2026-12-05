@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Remove retained organization-selection snapshots in bounded batches for an
+  admitted, unheld subject. Preserve the committed outcome and original
+  digests; pending and held history remain intact. Install the validated
+  disposition and concurrent subject index before enabling the worker.
+  The worker does not change memberships or acknowledge the session consumer.
+
 - Remove retained session-rotation snapshot pairs for an admitted, unheld
   subject in bounded batches. Preserve exact historical outcomes and the
   original retired-predecessor family protection. Upgrade readers and install

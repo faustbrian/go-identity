@@ -202,7 +202,11 @@ func organizationSelectionEvidence(b identity.CommandBinding, l kernel.Lifecycle
 }
 
 func (e *OrganizationSelectionEffect) selectHistory() string {
-	return `SELECT purpose,user_id,session_id,before_version::text,after_version::text,binding_digest,source_digest,successor_digest,source_record::text,successor_record::text FROM ` + e.native.schema + `.organization_selections WHERE tenant_id=$1 AND command_id=$2`
+	return organizationSelectionHistorySQL(e.native.schema)
+}
+
+func organizationSelectionHistorySQL(quotedSchema string) string {
+	return `SELECT purpose,user_id,session_id,before_version::text,after_version::text,binding_digest,source_digest,successor_digest,source_record::text,successor_record::text FROM ` + quotedSchema + `.organization_selections WHERE tenant_id=$1 AND command_id=$2`
 }
 
 func scanOrganizationSelection(row rotationScanner, b identity.CommandBinding, l kernel.LifecyclePlan) (session.OrganizationSelectionCommandSpec, error) {
