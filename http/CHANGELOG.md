@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the exact anonymization route on the router's protected write policy
+  for request trailers.
+
 - Allow the exact native user anonymization route to use the original stored
   session synchronizer without Referer fallback or independent token age.
 
