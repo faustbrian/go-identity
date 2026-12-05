@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-audit"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
@@ -42,6 +43,9 @@ func testOwnedSSORecoveryPreAuthIssue(t *testing.T, ctx context.Context, pool *d
 		t.Fatal(err)
 	}
 	scope := session.SSORecoveryPreAuthScope{OrganizationID: "recovery-organization", RecipientID: "recovery-recipient", PolicyVersion: 7, CapabilityID: string(capability)}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('issue',$1,'active',1)`, string(scope.RecipientID)); err != nil {
+		t.Fatal("seed an active recipient through the shared identity fixture", err)
+	}
 	prepared, err := issuer.PrepareSSORecovery(session.PreAuthPrepareInput{CommandID: id, TenantID: "issue", CorrelationID: "sso-recovery-initiation"}, scope)
 	if err != nil {
 		t.Fatal("prepare original scoped recovery flow", err)
@@ -159,5 +163,39 @@ func testOwnedSSORecoveryPreAuthIssue(t *testing.T, ctx context.Context, pool *d
 	var flows, evidence, audits, events int
 	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM session_store.preauth_transactions WHERE tenant_id='issue' AND flow_id=$1),(SELECT count(*) FROM session_store.preauth_issuances WHERE command_id=$2),(SELECT count(*) FROM audit.identity_command_bindings WHERE command_id=$2),(SELECT count(*) FROM public.identity_outbox_bindings WHERE command_id=$2),(SELECT count(*) FROM session_store.sessions)`, string(original.Transaction.Binding.ID), mustCommandBytes(t, id)).Scan(&flows, &evidence, &audits, &events, &sessionsAfter); err != nil || flows != 1 || evidence != 1 || audits != 1 || events != 1 || sessionsAfter != sessionsBefore {
 		t.Fatal("SSO recovery initiation lost atomic singleton effects or created a session", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='suspended',version=version+1,authority_version=authority_version+1 WHERE tenant_id='issue' AND user_id=$1`, string(scope.RecipientID)); err != nil {
+		t.Fatal("apply the fixture recipient's lifecycle restriction", err)
+	}
+	nextID, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := restartedIssuer.PrepareSSORecovery(session.PreAuthPrepareInput{CommandID: nextID, TenantID: "issue", CorrelationID: "sso-recovery-inactive-recipient"}, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextCommand, ok := next.Command()
+	if !ok {
+		t.Fatal("original restricted-recipient preparation is unavailable")
+	}
+	nextRecord, err := nextCommand.Record.SSORecoveryBindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if denied, err := restartedIssuer.Issue(ctx, next); err == nil || denied.Flow != (session.PreAuthTransaction{}) || denied.CommitOutcome == identity.CommitOutcomeCommitted {
+		t.Fatal("only an active recipient can acquire new browser pre-auth state")
+	}
+	var denialAudits int
+	if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM session_store.preauth_transactions WHERE tenant_id='issue' AND flow_id=$2),
+ (SELECT count(*) FROM session_store.preauth_issuances WHERE command_id=$1),
+ (SELECT count(*) FROM audit.identity_command_bindings WHERE command_id=$1),
+ (SELECT count(*) FROM audit.identity_command_bindings b JOIN audit.records a ON a.record_id=b.event_id WHERE b.command_id=$1 AND a.outcome=$3),
+ (SELECT count(*) FROM public.identity_outbox_bindings WHERE command_id=$1)`, mustCommandBytes(t, nextID), string(nextRecord.Transaction.Binding.ID), int16(audit.OutcomeDenied)).Scan(&flows, &evidence, &audits, &denialAudits, &events); err != nil || flows != 0 || evidence != 0 || audits != 1 || denialAudits != 1 || events != 0 {
+		t.Fatal("restricted-recipient issuance must retain only its denial audit", err)
+	}
+	if historic, err := restartedIssuer.Recover(ctx, command); err != nil || historic.CommitOutcome != identity.CommitOutcomeCommitted || !historic.Replayed || historic.Flow != (session.PreAuthTransaction{}) {
+		t.Fatal("recipient restriction changed the original outcome-only recovery", err)
 	}
 }

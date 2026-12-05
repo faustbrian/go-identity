@@ -72,6 +72,11 @@ func (r *Repository) applyPreAuthIssue(ctx context.Context, w kernel.Work, comma
 	if err != nil || bound != b || feature.Operation != preAuthIssueOperation() || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 		return identity.FeatureReceipt{}, session.ErrInvalidPreAuthTransaction
 	}
+	if r.preAuthIssue.recovery {
+		if err := w.RequireActiveSSORecoveryPreAuthRecipient(ctx, r, command); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	}
 	config := Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}
 	if err := stagePreAuthIssueProfile(ctx, w, config, b, record, r.preAuthIssue.provider, r.preAuthIssue.recovery); err != nil {
 		return identity.FeatureReceipt{}, err

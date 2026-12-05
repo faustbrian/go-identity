@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require a current active recipient before storing an SSO recovery browser
+  flow. Ordinary browser flows and historical receipt recovery are unchanged.
+
 - Remove eligible committed SSO recovery-only payloads and browser origins in
   bounded batches. Preserve original receipts, unique claims and use markers;
   held or unresolved history remains intact. Install the selected disposition
