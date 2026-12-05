@@ -91,10 +91,12 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	recovery, recoveryMatch, recoveryHistory := anonymizeSSORecoveryHistory(t, func(b *identity.CommandBinding) {
 		b.TenantID, b.UserID = spec.Binding.TenantID, spec.Binding.UserID
 	})
+	browserIssue, browserFlow, browserHistory := anonymizeSSOPreAuthIssueHistory(t, spec.Binding.TenantID)
 	key, _ := base64.RawURLEncoding.DecodeString(string(binding.CommandID))
 	rotationKey, _ := base64.RawURLEncoding.DecodeString(string(rotationID))
 	selectionKey, _ := base64.RawURLEncoding.DecodeString(string(selectionID))
 	recoveryKey, _ := base64.RawURLEncoding.DecodeString(string(recovery.CommandID))
+	browserKey, _ := base64.RawURLEncoding.DecodeString(string(browserIssue.CommandID))
 	const installHistory = `WITH claimed AS (
  INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  VALUES($1,$2,$3,$4,1,$5) RETURNING command_id,tenant_id,purpose)
@@ -116,6 +118,10 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if _, err := setup.Exec(ctx, installHistory, recoveryKey, recoveryHistory.tenant, recoveryHistory.purpose,
 		recoveryHistory.fingerprint, recoveryHistory.scope, *recoveryHistory.until, recoveryHistory.plan, recoveryHistory.result); err != nil {
 		t.Fatal("persist canonical terminal SSO consume in kernel history only", err)
+	}
+	if _, err := setup.Exec(ctx, installHistory, browserKey, browserHistory.tenant, browserHistory.purpose,
+		browserHistory.fingerprint, browserHistory.scope, *browserHistory.until, browserHistory.plan, browserHistory.result); err != nil {
+		t.Fatal("persist canonical terminal browser issuance in kernel history only", err)
 	}
 	if err := setup.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -151,6 +157,9 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	heldRecovery, err := LockUserAnonymizeSSORecoverySessions(ctx, borrow, scope, selection)
 	if err != nil || !heldRecovery.Held() || heldRecovery.RequireCommittedConsume(ctx, recoveryMatch) == nil {
 		t.Fatal("current primary hold allowed original recovery-session custody", err)
+	}
+	if got, err := heldRecovery.CommittedSSOPreAuthIssue(ctx, browserIssue.CommandID, browserFlow, browserIssue.PolicyID, browserIssue.PolicyVersion); err == nil || got != (identity.CommandBinding{}) {
+		t.Fatal("current primary hold allowed original browser-issue custody", err)
 	}
 	if err := borrow.Rollback(ctx); err != nil {
 		t.Fatal(err)
@@ -199,6 +208,9 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	}
 	if err := recoveryWork.RequireCommittedConsume(ctx, recoveryMatch); err != nil {
 		t.Fatal("the native transaction lost exact expired committed SSO custody", err)
+	}
+	if got, err := recoveryWork.CommittedSSOPreAuthIssue(ctx, browserIssue.CommandID, browserFlow, browserIssue.PolicyID, browserIssue.PolicyVersion); err != nil || got != browserIssue {
+		t.Fatal("the native transaction lost the original anonymous browser-issue binding", err)
 	}
 	sibling := recoveryMatch
 	sibling.ConsumeCommandID = selectionID

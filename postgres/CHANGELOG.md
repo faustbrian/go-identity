@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify original committed SSO browser pre-auth issuance from the admitted
+  session cleaner's transaction, without reconciling pending commands or
+  disclosing browser data.
+
 - Fence the active recipient of the native SSO recovery browser issuance in
   the original anonymous command's transaction. Keep historical recovery
   independent of recipient status.

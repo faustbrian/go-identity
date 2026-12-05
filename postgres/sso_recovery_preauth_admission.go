@@ -32,11 +32,8 @@ func (w Work) RequireActiveSSORecoveryPreAuthRecipient(ctx context.Context, owne
 }
 
 func ssoRecoveryPreAuthRecipient(binding identity.CommandBinding, registration FeatureRegistration, transition LifecyclePlan, spec identity.FeatureCommandSpec) identity.UserID {
-	// These are the frozen session.PreAuthIssueOperation and PreAuthSSORecovery
-	// discriminants; the kernel cannot import the downstream session module.
-	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.preauth-issue", SchemaID: "session-preauth-issue-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
-	participant := ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
-	if registration != (FeatureRegistration{Operation: operation, Contributor: participant}) || spec.Operation != operation || spec.Binding != binding ||
+	operation := nativePreAuthIssueOperation()
+	if registration != (FeatureRegistration{Operation: operation, Contributor: sessionSnapshotContributor()}) || spec.Operation != operation || spec.Binding != binding ||
 		transition != (LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}) || binding.ValidateFor(operation) != nil ||
 		binding.ActorKind != authorization.SubjectServiceAccount || binding.RecordID != binding.AnonymousFlowID {
 		return ""
@@ -52,6 +49,8 @@ func ssoRecoveryPreAuthRecipient(binding identity.CommandBinding, registration F
 			recipient = field.Value
 		}
 	}
+	// This is the frozen PreAuthSSORecovery discriminator; the kernel cannot
+	// import the downstream session module.
 	const ssoRecoveryPurpose = 2
 	if action.Kind != identity.FeatureText || action.Text != "identity.sso.break-glass.consume" || purpose.Kind != identity.FeatureUint64 || purpose.Uint64 != ssoRecoveryPurpose || recipient.Kind != identity.FeatureText {
 		return ""
@@ -61,4 +60,9 @@ func ssoRecoveryPreAuthRecipient(binding identity.CommandBinding, registration F
 		return ""
 	}
 	return user.ID
+}
+
+func nativePreAuthIssueOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.preauth-issue", SchemaID: "session-preauth-issue-v1", SchemaVersion: 1,
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
