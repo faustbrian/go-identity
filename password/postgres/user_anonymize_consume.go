@@ -4,6 +4,7 @@ import (
 	"context"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
@@ -42,18 +43,23 @@ func (a UserAnonymizePrimaryAdmission) ConsumeUserAnonymizePassword(ctx context.
 	// lookup and the password-owned record belong to its distinct actor.
 	actorBinding := expected.Binding
 	actorBinding.UserID = identity.UserID(actorBinding.ActorID)
-	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(source.c.Profile, state.original, actorBinding)
+	actor, err := originalUserAnonymizeActor(source.c.Profile, state.original, actorBinding)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}
-	if err := w.RequireOriginal(ctx, directory, credential, policy); err != nil {
+	if err := w.RequireOriginal(ctx, actor.directory, actor.credential, actor.policy); err != nil {
 		return err
+	}
+	if actor.factor.FactorID != "" {
+		if err := mfapg.RequireUserAnonymizeConsumptionActorTOTP(ctx, w, actor.factor.FactorID, actor.factorState()); err != nil {
+			return err
+		}
 	}
 	// RequireCSRF also locks and rechecks the exact stored session and family.
 	if err := sessionpg.RequireCSRF(ctx, w, source.c.Session, state.original, state.request.CSRFToken, state.csrfKey); err != nil {
 		return err
 	}
-	if err := requireUnlinkPasswordMaterial(ctx, w, credential.Credential, source.repository.limits); err != nil {
+	if err := requireUnlinkPasswordMaterial(ctx, w, actor.credential.Credential, source.repository.limits); err != nil {
 		return err
 	}
 	if err := unlinkPrimaryTime(ctx, w, state); err != nil {

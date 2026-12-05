@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the original confirmed TOTP actor authority when issuing and consuming
+  a password proof for administrative anonymization. A removed factor or an
+  expired authentication window cannot authorize the target mutation.
 - Stage use of the original committed anonymization password proof in its
   owning transaction after rechecking current custody and expiry.
 - Expose a stable correlation digest of the original committed anonymization

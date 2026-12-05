@@ -12,7 +12,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 // UserAnonymizePrimaryConfig selects the original password policy audience and
@@ -111,10 +110,11 @@ func (s *UserAnonymizePrimarySource) Prepare(ctx context.Context, original ident
 	}
 	actorBinding := spec.Binding
 	actorBinding.UserID = bindings.UserID
-	_, credential, _, err := sessionpg.OriginalSessionAdmission(source.c.Profile, originalSession, actorBinding)
+	actor, err := originalUserAnonymizeActor(source.c.Profile, originalSession, actorBinding)
 	if err != nil {
 		return out, identity.ForbiddenError{}
 	}
+	credential := actor.credential
 	csrf := reauthenticationCSRF{token: request.CSRFToken, keys: s.primary.config.CSRFKeys}
 	csrfKey, err := csrf.key(originalSession)
 	if err != nil {
@@ -158,7 +158,7 @@ func (s *UserAnonymizePrimarySource) Prepare(ctx context.Context, original ident
 		return out, err
 	}
 	now := source.c.Verifier.Now()
-	if identity.CheckCredentialAuthority(current.Authority(), credential.Credential, credential.CredentialAuthorityVersion, now) != nil {
+	if !actor.currentFactorTime(now) || identity.CheckCredentialAuthority(current.Authority(), credential.Credential, credential.CredentialAuthorityVersion, now) != nil {
 		return out, identity.ForbiddenError{}
 	}
 	state := emailPrimaryCustody{source: s.primary, original: originalSession, record: record, use: use, csrfKey: csrfKey,
@@ -196,8 +196,28 @@ func (a UserAnonymizePrimaryAdmission) Original() (session.Session, error) {
 	return a.primary.Original()
 }
 
-// Deadline is the earliest original proof-age, proof-expiry and session limit.
-func (a UserAnonymizePrimaryAdmission) Deadline() (time.Time, error) { return a.primary.Deadline() }
+// Deadline is the earliest original proof-age, proof-expiry, session or TOTP
+// freshness limit. The earlier deadline remains fixed through retries.
+func (a UserAnonymizePrimaryAdmission) Deadline() (time.Time, error) {
+	deadline, err := a.primary.Deadline()
+	if err != nil {
+		return time.Time{}, err
+	}
+	original, err := a.primary.Original()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if original.MFAAuthentication() != (session.MFAAuthentication{}) {
+		factor, err := original.MFAAuthentication().Bindings()
+		if err != nil || factor.Method != "totp" {
+			return time.Time{}, identity.ForbiddenError{}
+		}
+		if factorLimit := (userAnonymizeActorAdmission{factor: factor}).factorDeadline(); factorLimit.Before(deadline) {
+			deadline = factorLimit
+		}
+	}
+	return deadline, nil
+}
 
 // Format withholds authentication and administrative request custody.
 func (UserAnonymizePrimaryAdmission) Format(s fmt.State, _ rune) {

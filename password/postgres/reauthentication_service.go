@@ -307,7 +307,13 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 	}
 	spec, _ := original.Bindings()
 	b := identity.CommandBinding{CommandID: id, TenantID: r.TenantID, UserID: spec.UserID, ActorID: identity.ActorID(spec.UserID), ActorKind: authorization.SubjectUser, RecordID: string(id), OperationID: "identity.password.verify", PolicyID: "password-reauthentication", PolicyVersion: s.c.Coordinator.AdmissionPolicy.PolicyVersion, SchemaID: "password-verify", SchemaVersion: 1, CorrelationID: string(id)}
-	if _, _, _, err = sessionpg.OriginalSessionAdmission(s.c.Profile, original, b); err != nil {
+	var anonymizeActor userAnonymizeActorAdmission
+	if anonymize != nil {
+		anonymizeActor, err = originalUserAnonymizeActor(s.c.Profile, original, b)
+		if err != nil || !anonymizeActor.currentFactorTime(s.c.Verifier.Now().UTC()) {
+			return result, identity.ForbiddenError{}
+		}
+	} else if _, _, _, err = sessionpg.OriginalSessionAdmission(s.c.Profile, original, b); err != nil {
 		return result, err
 	}
 	if err = s.authorize(ctx, r.Caller, b, r.Target); err != nil {
@@ -383,6 +389,9 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 	credential := reader.last.Authority()
 	if !credential.ExpiresAt.IsZero() && credential.ExpiresAt.Before(until) {
 		until = credential.ExpiresAt
+	}
+	if factorLimit := anonymizeActor.factorDeadline(); !factorLimit.IsZero() && factorLimit.Before(until) {
+		until = factorLimit
 	}
 	if !until.After(now) {
 		return result, identity.ForbiddenError{}

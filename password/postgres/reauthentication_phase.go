@@ -12,6 +12,7 @@ import (
 	bearerauth "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -114,10 +115,16 @@ func (p *reauthenticationPhase) ApplyFeature(ctx context.Context, w kernel.Work,
 	if err != nil || b != spec.Binding || feature.Operation != reauthenticationOperation() || transition.EventType != "password.verified.v1" || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 		return identity.FeatureReceipt{}, password.ErrPasswordWork
 	}
-	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(p.service.c.Profile, p.original, b)
+	var actor userAnonymizeActorAdmission
+	if p.anonymize != nil {
+		actor, err = originalUserAnonymizeActor(p.service.c.Profile, p.original, b)
+	} else {
+		actor.directory, actor.credential, actor.policy, err = sessionpg.OriginalSessionAdmission(p.service.c.Profile, p.original, b)
+	}
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	directory, credential, policy := actor.directory, actor.credential, actor.policy
 	observed := p.material.Authority()
 	if observed.Credential != credential.Credential || observed.AuthorityVersion != credential.CredentialAuthorityVersion {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
@@ -138,6 +145,11 @@ func (p *reauthenticationPhase) ApplyFeature(ctx context.Context, w kernel.Work,
 	}
 	if err = w.RequireActiveUserAuthorization(ctx, p, policy); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if p.anonymize != nil && actor.factor.FactorID != "" {
+		if err := mfapg.RequireUserAnonymizeProofActorTOTP(ctx, w, p, c, p.anonymize.command, actor.factor.FactorID, actor.factorState()); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if p.csrf != nil {
 		key, e := p.csrf.key(p.original)
