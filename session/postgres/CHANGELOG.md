@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Record one signed Valkey consumer acknowledgement for the exact exhausted
+  invalidation checkpoint and configured projection. Apply the forward
+  acknowledgement migration and retain original evidence keys for exact read
+  and retry. This does not apply the receipt or finalize the account.
+
 - Invalidate bounded pages of original session IDs in the selected Valkey
   projection. Persist only the confirmed prefix after rechecking the admitted
   generation and original cursor; retries resume the first unconfirmed target.
