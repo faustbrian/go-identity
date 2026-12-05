@@ -313,6 +313,7 @@ type signupGraphExtensions struct {
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
 	anonymizeSessionCompletion              bool
+	anonymizeSessionCache                   bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
@@ -1471,6 +1472,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.anonymizeSessionCompletion {
 			configureReferenceSessionAnonymizationCompletion(t, &c)
 		}
+		c.UserAnonymization.EnableSessionCacheInvalidation = extensions.anonymizeSessionCache
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}
@@ -2387,6 +2389,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.anonymizeSessionCache {
+		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
 	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)
@@ -4224,7 +4229,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.phoneTOTP || extensions.mfaOTPEnrollment {
 		f.config = c
 	}
-	if proof := extensions.sessionCache; proof != nil {
+	if proof := extensions.sessionCache; proof != nil && !extensions.anonymizeSessionCache {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, deps, stores, features, client, network.URL, origin, user, cookies, csrf, fresh)
 		}
@@ -4472,7 +4477,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			selected.Organization = enforcementOrganization
 			recoverySessions = prepareReferenceAnonymizationSSORecovery(selected, deps)
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache)
 		return
 	}
 	if extensions.privacyArchiveHolds {

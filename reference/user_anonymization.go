@@ -59,6 +59,9 @@ type UserAnonymizationConfiguration struct {
 	// All eight native cleanup workers must also be selected. No routes or
 	// background work are enabled.
 	SessionCompletion *UserAnonymizationSessionCompletionConfig
+	// EnableSessionCacheInvalidation selects bounded invalidation of the
+	// existing Session.Cache projection. It starts no jobs or HTTP routes.
+	EnableSessionCacheInvalidation bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -118,6 +121,7 @@ type userAnonymizationState struct {
 	sessionCompletion       *sessionpg.AnonymizedSessionCompletion
 	sessionCompletionSchema string
 	sessionApplication      *kernel.UserAnonymizeSessionApplication
+	sessionCacheCleanup     *userAnonymizationSessionCacheState
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -155,6 +159,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSSOPreAuthSweep && (!c.Session.SSORecoveryPreAuthAnonymizationHistory || !c.Session.SSORecoverySessionHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_sso_preauth"}
+	}
+	if c.UserAnonymization.EnableSessionCacheInvalidation && (c.Session.Cache == nil || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache"}
 	}
 	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
@@ -292,10 +299,17 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			}
 		}
 	}
+	var cacheCleanup *userAnonymizationSessionCacheState
+	if n.EnableSessionCacheInvalidation {
+		cacheCleanup, err = newUserAnonymizationSessionCacheState(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session/valkey"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
-		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application}, nil
+		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

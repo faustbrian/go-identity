@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bounded anonymization invalidation through the existing ordinary
+  session Valkey cache. Install the progress migration and native retained
+  issuance index first. This exposes a Go worker without adding routes or
+  acknowledging the cache consumer.
+
 - Separately opt into applying the original session acknowledgement to the
   identity owner's admitted generation. `ApplyToOwner` and `ApplicationStatus`
   use the native PostgreSQL owner record and do not finalize the account.

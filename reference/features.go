@@ -1702,6 +1702,16 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var cacheCleanup *userAnonymizationSessionCacheState
+	var cacheWorker *sessionpg.AnonymizedSessionCacheInvalidator
+	if n := s.features.userAnonymization; n != nil && n.sessionCacheCleanup != nil {
+		cacheCleanup = n.sessionCacheCleanup
+		cacheWorker, err = sessionpg.NewAnonymizedSessionCacheInvalidator(s.pool, cacheCleanup.repository, cacheCleanup.contract, cacheCleanup.retention, cache)
+		if err != nil {
+			cache.Close()
+			return err
+		}
+	}
 	s.mu.Lock()
 	if err := w.Err(); err != nil {
 		s.mu.Unlock()
@@ -1715,6 +1725,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if cacheOwner != nil {
 		cacheOwner.native = cache
+	}
+	if cacheCleanup != nil {
+		cacheCleanup.worker = cacheWorker
 	}
 	s.features.ready = true
 	s.mu.Unlock()

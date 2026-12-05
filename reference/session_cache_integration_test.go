@@ -32,6 +32,11 @@ type referenceSessionCacheProof struct {
 }
 
 func TestReferenceSessionValkey(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionCache: newReferenceSessionCacheProof(t)})
+}
+
+func newReferenceSessionCacheProof(t *testing.T) *referenceSessionCacheProof {
+	t.Helper()
 	fixture := os.Getenv("IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE")
 	if !filepath.IsAbs(fixture) {
 		t.Fatal("explicit owned session cache fixture required")
@@ -61,11 +66,10 @@ func TestReferenceSessionValkey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof := &referenceSessionCacheProof{fixture: fixture, configuration: reference.SessionCacheConfiguration{
+	return &referenceSessionCacheProof{fixture: fixture, configuration: reference.SessionCacheConfiguration{
 		Codec:  session.EncryptedCacheConfig{Issuer: "deployment", Environment: "reference-test", DeploymentEpoch: 1, KeyReference: "issue-envelope", MaximumAge: 20 * time.Second, MaximumBytes: 32768},
 		Valkey: sessionvalkey.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: "rediss://127.0.0.1:" + strconv.Itoa(port), Username: "default", Password: password, NamespaceKey: namespace, Namespace: "reference-session", TrustPEM: read("server.crt", 65536), DeploymentEpoch: 1, MaximumDuration: 3 * time.Second, CacheTimeout: 100 * time.Millisecond, MaximumConcurrent: 4, MaximumScopes: 128, MaximumPayloadBytes: 32768},
 	}}
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionCache: proof})
 }
 
 func (p *referenceSessionCacheProof) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {

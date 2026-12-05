@@ -7,6 +7,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	passkeypg "github.com/faustbrian/go-passkey/postgres"
 )
@@ -40,7 +41,7 @@ func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, 
 func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
 	modules := []ModuleID{"identity/postgres", "identity/password/postgres", "passkey/postgres"}
 	n := s.state.features.userAnonymization
-	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil || n.ssoPreAuth != nil {
+	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil || n.ssoPreAuth != nil || n.sessionCacheCleanup != nil {
 		modules = append(modules, "identity/session/postgres")
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
@@ -113,6 +114,18 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 		if !present {
 			return identity.UnavailableError{}
+		}
+	}
+	if cache := n.sessionCacheCleanup; cache != nil {
+		present, err := sessionCacheInvalidationStorageGuard(cache.repository.Schema).exists(ctx, s.state)
+		if err != nil {
+			return checkFailure(ctx, err)
+		}
+		if !present {
+			return identity.UnavailableError{}
+		}
+		if err := cache.targets.CheckReady(ctx); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -188,6 +201,22 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			}
 			appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
 		}
+	}
+	if cache := s.state.features.userAnonymization.sessionCacheCleanup; cache != nil {
+		const owner ModuleID = "identity/session/postgres"
+		schema := cache.repository.Schema
+		steps, err := (sessionpg.UserAnonymizeCacheInvalidationMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned("identity_session_cache_anonymization_progress", owner, steps, sessionCacheInvalidationStorageGuard(schema))
+		index, err := cache.targetSource().Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{namespace: UserAnonymizationSessionCacheMigrationNamespace,
+			history: index, owners: map[migrations.Version]ModuleID{1: owner}, nativeOnly: true, nativeAfterReference: true,
+			guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_issuances_subject_order"}}}})
 	}
 	return catalog, nil
 }

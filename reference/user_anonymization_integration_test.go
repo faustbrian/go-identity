@@ -126,7 +126,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -273,9 +273,16 @@ JOIN identity.commands c USING(tenant_id,purpose,command_id)
 WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, string(actor.user)).Scan(&issuedBefore); err != nil {
 		t.Fatal("observe the administrator's committed password proofs before keyed request", err)
 	}
+	if c.UserAnonymization.EnableSessionCacheInvalidation {
+		cacheProof.assertWarmAnonymizationSession(t, ctx, sessions, c.Session.Native.Cookie, targetCookies, target.user)
+		cacheProof.assertWarmAnonymizationSession(t, ctx, sessions, c.Session.Native.Cookie, actorCookies, actor.user)
+	}
 	result, err := referenceAnonymizationRequest(t, ctx, c, owner, request, admin, &transport, url, origin, actorCookies, actorWire)
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || result.UserAnonymize.LegalHold == withArchive {
 		t.Fatal("keyed native request did not commit the exact administrator, target and hold disposition", err)
+	}
+	if c.UserAnonymization.EnableSessionCacheInvalidation {
+		cacheProof.proveAnonymizationInvalidation(t, ctx, features, sessions, c.Session.Native.Cookie, targetCookies, actorCookies, result)
 	}
 	if read(target.user) != (authorityVersions{before.authorization + 1, before.factor + 1, before.passkey + 1}) || read(actor.user) != actorBefore {
 		t.Fatal("native anonymization did not advance exactly the target's authority")

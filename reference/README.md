@@ -869,6 +869,17 @@ for the same scope. `ApplicationStatus` and exact retries recover the original
 owner record. Enabling this option does not run the application automatically
 and does not finalize the account.
 
+For native Valkey session invalidation, configure `Session.Cache` and select
+`UserAnonymization.EnableSessionCacheInvalidation`. Apply the Reference
+transactional plan, then apply `StoreSet.UserAnonymizationSessionCacheMigrationSource()`
+in `UserAnonymizationSessionCacheMigrationNamespace` with the native runner.
+From the initialized graph get `FeatureSet.UserAnonymizationSessionCacheInvalidation()`
+and call `Invalidate` with the admitted scope from trusted dispatch and a batch
+limit of 1–32. `Status` reports durable confirmed progress; repeat the same
+scope after an unconfirmed outcome. The worker uses the same cache as ordinary
+session reads. Legal retention does not preserve cached authority. There is
+no new route, automatic worker, or cache acknowledgement.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and
