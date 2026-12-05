@@ -40,7 +40,7 @@ func anonymizeSessionUpdateHistory(t *testing.T, edit func(*identity.FeatureComm
 		edit(&spec, &plan)
 	}
 	seed, err := securityMutationAudit(t.Context(), spec.Binding, plan.Lifecycle.BeforeVersion, plan.Lifecycle.AfterVersion,
-		time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, "session", spec.Binding.RecordID, "standard", true)
+		time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, "session", spec.Binding.RecordID, plan.Audits[0].RetentionClass, true)
 	if err != nil {
 		t.Fatal("build exact session-update audit binding", err)
 	}

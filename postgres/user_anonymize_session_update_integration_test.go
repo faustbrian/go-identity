@@ -80,8 +80,17 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 		s.Binding.CommandID = rotationID
 		s.Binding.TenantID, s.Binding.UserID, s.Binding.ActorID = spec.Binding.TenantID, spec.Binding.UserID, identity.ActorID(spec.Binding.UserID)
 	})
+	selectionID, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeSelection, selectionHistory := anonymizeOrganizationSelectionHistory(t, func(s *identity.FeatureCommandSpec, _ *CommandPlan) {
+		s.Binding.CommandID = selectionID
+		s.Binding.TenantID, s.Binding.UserID, s.Binding.ActorID = spec.Binding.TenantID, spec.Binding.UserID, identity.ActorID(spec.Binding.UserID)
+	})
 	key, _ := base64.RawURLEncoding.DecodeString(string(binding.CommandID))
 	rotationKey, _ := base64.RawURLEncoding.DecodeString(string(rotationID))
+	selectionKey, _ := base64.RawURLEncoding.DecodeString(string(selectionID))
 	const installHistory = `WITH claimed AS (
  INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  VALUES($1,$2,$3,$4,1,$5) RETURNING command_id,tenant_id,purpose)
@@ -95,6 +104,10 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if _, err := setup.Exec(ctx, installHistory, rotationKey, rotationHistory.tenant, rotationHistory.purpose,
 		rotationHistory.fingerprint, rotationHistory.scope, *rotationHistory.until, rotationHistory.plan, rotationHistory.result); err != nil {
 		t.Fatal("persist canonical terminal rotation in kernel history only", err)
+	}
+	if _, err := setup.Exec(ctx, installHistory, selectionKey, selectionHistory.tenant, selectionHistory.purpose,
+		selectionHistory.fingerprint, selectionHistory.scope, *selectionHistory.until, selectionHistory.plan, selectionHistory.result); err != nil {
+		t.Fatal("persist canonical terminal organization selection in kernel history only", err)
 	}
 	if err := setup.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -119,6 +132,13 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	}
 	if got, err := heldRotation.CommittedRotation(ctx, rotationID, rotation.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("held subject acquired original rotation binding", err)
+	}
+	heldSelection, err := LockUserAnonymizeOrganizationSelections(ctx, borrow, scope, selection)
+	if err != nil || !heldSelection.Held() {
+		t.Fatal("current primary hold did not inhibit organization selection custody", err)
+	}
+	if got, err := heldSelection.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
+		t.Fatal("held subject acquired original organization selection binding", err)
 	}
 	if err := borrow.Rollback(ctx); err != nil {
 		t.Fatal(err)
@@ -151,6 +171,16 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if got, err := rotationWork.CommittedRotation(ctx, binding.CommandID, binding.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("rotation reader accepted update journal history", err)
 	}
+	selectionWork, err := LockUserAnonymizeOrganizationSelections(origin, borrow, scope, selection)
+	if err != nil || selectionWork.Held() {
+		t.Fatal("released exact consumer could not borrow organization selection history", err)
+	}
+	if got, err := selectionWork.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); err != nil || got != activeSelection {
+		t.Fatal("the native transaction lost the exact terminal organization selection binding", err)
+	}
+	if got, err := selectionWork.CommittedSelection(ctx, rotationID, rotation.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
+		t.Fatal("organization selection reader accepted rotation history", err)
+	}
 	for _, variant := range []struct {
 		name string
 		edit func(*UserAnonymizeCascadeScope, *UserAnonymizeConsumerSelection)
@@ -169,6 +199,9 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 			if got, err := LockUserAnonymizeSessionRotations(ctx, borrow, other, pin); err == nil || got != (UserAnonymizeSessionRotationWork{}) {
 				t.Fatal("unadmitted cascade or contract obtained rotation custody", err)
 			}
+			if got, err := LockUserAnonymizeOrganizationSelections(ctx, borrow, other, pin); err == nil || got != (UserAnonymizeOrganizationSelectionWork{}) {
+				t.Fatal("unadmitted cascade or contract obtained organization selection custody", err)
+			}
 		})
 	}
 	if _, err := borrow.Exec(ctx, `UPDATE identity.commands SET state='pending',result_version=NULL,terminal_class=NULL,result=NULL,terminal_at=NULL WHERE command_id=$1`, key); err != nil {
@@ -184,6 +217,12 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if got, err := rotationWork.CommittedRotation(ctx, rotationID, rotation.RecordID, 4, 5); !errors.As(err, &pending) || pending.CommandID != rotationID || got != (identity.CommandBinding{}) {
 		t.Fatal("pending rotation was not retained as unresolved", err)
 	}
+	if _, err := borrow.Exec(ctx, `UPDATE identity.commands SET state='pending',result_version=NULL,terminal_class=NULL,result=NULL,terminal_at=NULL WHERE command_id=$1`, selectionKey); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := selectionWork.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); !errors.As(err, &pending) || pending.CommandID != selectionID || got != (identity.CommandBinding{}) {
+		t.Fatal("pending organization selection was not retained as unresolved", err)
+	}
 	if err := borrow.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -192,5 +231,8 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	}
 	if got, err := rotationWork.CommittedRotation(ctx, rotationID, rotation.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("ended native transaction retained rotation custody", err)
+	}
+	if got, err := selectionWork.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
+		t.Fatal("ended native transaction retained organization selection custody", err)
 	}
 }

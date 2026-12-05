@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify the original committed organization selection for an admitted unheld
+  session subject inside the caller's native transaction. This preserves the
+  original command binding and grants no power to recover or erase history.
+
 - Verify an admitted unheld subject's original committed session rotation in
   a borrowed native transaction. Distinguish pending history without recovering
   or changing it, and return no custody for other operations.

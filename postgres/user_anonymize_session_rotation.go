@@ -44,6 +44,7 @@ func (w UserAnonymizeSessionRotationWork) Held() bool { return w.state == nil ||
 // return a binding. The earlier origin or call deadline always wins.
 func (w UserAnonymizeSessionRotationWork) CommittedRotation(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64) (identity.CommandBinding, error) {
 	return w.state.committed(ctx, command, sessionID, before, after, sessionAnonymizationCommand{
-		operationID: "identity.session.refresh", schemaID: "session-refresh", eventType: "session.rotated.v1", field: "user_anonymize_session_rotation",
+		owner: "identity/session", operationID: "identity.session.refresh", schemaID: "session-refresh", eventType: "session.rotated.v1",
+		field: "user_anonymize_session_rotation", contributor: sessionSnapshotContributor(),
 	})
 }

@@ -82,7 +82,8 @@ func (w UserAnonymizeSessionUpdateWork) Held() bool {
 // bounds each read, and a closed borrowing transaction cannot be substituted.
 func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64) (identity.CommandBinding, error) {
 	binding, err := w.state.committed(ctx, command, sessionID, before, after, sessionAnonymizationCommand{
-		operationID: "identity.session.update", schemaID: "session-update", eventType: "session.updated.v1", field: "user_anonymize_session_update",
+		owner: "identity/session", operationID: "identity.session.update", schemaID: "session-update", eventType: "session.updated.v1",
+		field: "user_anonymize_session_update", contributor: sessionSnapshotContributor(),
 	})
 	// Retain the published update worker's unkeyed pending conflict contract.
 	var pending identity.InProgressError
@@ -92,7 +93,14 @@ func (w UserAnonymizeSessionUpdateWork) CommittedUpdate(ctx context.Context, com
 	return binding, err
 }
 
-type sessionAnonymizationCommand struct{ operationID, schemaID, eventType, field string }
+type sessionAnonymizationCommand struct {
+	owner, operationID, schemaID, eventType, field string
+	contributor                                    ContributorDescriptor
+}
+
+func sessionSnapshotContributor() ContributorDescriptor {
+	return ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
+}
 
 func (s *userAnonymizeSessionCommandState) committed(ctx context.Context, command identity.CommandID, sessionID string, before, after uint64, profile sessionAnonymizationCommand) (binding identity.CommandBinding, err error) {
 	if s == nil || s.held || s.ctx == nil || nilQueryDependency(s.tx) {
@@ -142,7 +150,7 @@ func (s *userAnonymizeSessionCommandState) committed(ctx context.Context, comman
 		clear(observed.fingerprint)
 		clear(observed.declaration)
 	}()
-	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: profile.operationID,
+	operation := identity.FeatureOperation{Owner: profile.owner, OperationID: profile.operationID,
 		SchemaID: profile.schemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	query := identity.RecoveryQuery{CommandID: command, TenantID: s.scope.TenantID, UserID: s.scope.UserID,
 		ActorID: identity.ActorID(s.scope.UserID), ActorKind: authorization.SubjectUser,
@@ -155,8 +163,7 @@ func (s *userAnonymizeSessionCommandState) committed(ctx context.Context, comman
 		return binding, identity.ForbiddenError{}
 	}
 	plan, _, planErr := observedCommandPlan(result.Binding, &operation, observed)
-	native := ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
-	if planErr != nil || plan.Feature == nil || plan.Feature.Contributor != native || plan.Feature.Operation != operation ||
+	if planErr != nil || plan.Feature == nil || plan.Feature.Contributor != profile.contributor || plan.Feature.Operation != operation ||
 		plan.SubjectType != "session" || plan.Lifecycle == nil || plan.Lifecycle.EventType != profile.eventType ||
 		plan.Lifecycle.BeforeVersion != before || plan.Lifecycle.AfterVersion != after {
 		return binding, identity.UnavailableError{}
