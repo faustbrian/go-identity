@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bounded removal of committed session-update snapshots from an
+  admitted, unheld subject. Preserve the original outcome and pending
+  snapshots. Install the native concurrent index after the transactional
+  disposition plan; neither selection enables an HTTP route.
+
 - Opt into bounded deletion of last-login preferences under an admitted
   anonymization cascade without activating preference tracking or HTTP.
 

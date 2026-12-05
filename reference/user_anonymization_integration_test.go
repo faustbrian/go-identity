@@ -43,6 +43,9 @@ func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 type referenceUserAnonymizationPolicy struct{ admin, target identity.UserID }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if dc.Request.Action == "identity.session.update" || dc.Request.Action == "identity.session.update.recover" {
+		return (referenceAnonymizationUpdateSnapshotPolicy{}).Decide(ctx, dc)
+	}
 	if dc.Request.Action != identity.UserAnonymizeOperation {
 		return (referenceRegistrationPolicy{}).Decide(ctx, dc)
 	}
@@ -125,11 +128,19 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	transport := *client
 	transport.Jar = nil
-	actorCookies, actorWire := referenceImpersonationAdmin(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-actor")
+	var updates referenceAnonymizationUpdateSnapshots
+	var prepareUpdates func(*organizationTestHuman)
+	if c.UserAnonymization.EnableUpdateSnapshotSweep {
+		updates = newReferenceAnonymizationUpdateSnapshots(t, c)
+		prepareUpdates = func(human *organizationTestHuman) {
+			updates.commit(t, ctx, f, c, human)
+		}
+	}
+	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-actor", prepareUpdates)
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
-	targetCookies, targetWire := referenceImpersonationAdmin(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-target", func(first organizationTestHuman) {
+	targetCookies, targetWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-target", prepareUpdates, func(first organizationTestHuman) {
 		if withArchive {
 			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
 		}
@@ -140,6 +151,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
 	policy.admin, policy.target = actor.user, target.user
+	if c.UserAnonymization.EnableUpdateSnapshotSweep {
+		updates.freeze(t, ctx, f, target.user, actor.user)
+	}
 	var accountMembers referenceAnonymizationAccountMembers
 	if c.UserAnonymization.EnableAccountMemberSweep {
 		accountMembers = prepareReferenceUserAnonymizationAccountMembers(t, ctx, f, c, origin, target.user, actor.user)
@@ -255,6 +269,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if c.UserAnonymization.EnableUpdateSnapshotSweep {
+		proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)
+	} else if worker, err := features.UserAnonymizationUpdateSnapshots(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the update-snapshot worker")
 	}
 	if c.UserAnonymization.EnableAccountMemberSweep {
 		proveReferenceUserAnonymizationAccountMembers(t, ctx, f, features, accountMembers, result)

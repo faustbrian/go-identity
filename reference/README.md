@@ -770,6 +770,22 @@ remaining work or an uncertain commit. Under hold nothing is read from the
 preference table. A drained result covers preference rows only, not the
 whole session consumer or cascade.
 
+For retained session-update snapshots, select `Session.DeviceHistory` and
+`Session.UpdateSnapshotAnonymizationHistory`. Apply the transactional
+Reference plan, then apply `StoreSet.UserAnonymizationUpdateSnapshotMigrationSource()`
+with the native PostgreSQL runner in `UserAnonymizationUpdateSnapshotMigrationNamespace`.
+Upgrade readers before enabling irreversible disposal. Keep both history
+settings selected when disabling the worker later.
+
+Select `UserAnonymization.EnableUpdateSnapshotSweep` and obtain
+`FeatureSet.UserAnonymizationUpdateSnapshots()` from the initialized graph.
+Call `Sweep` with the original cascade scope and a limit of 1–32. Repeat
+the same scope for remaining work or uncertain commit. If the result is
+`awaiting-commit`, let the original command owner resolve pending history
+before retrying. A legal hold preserves both snapshots without reading them.
+Disposal retains the original command outcome and does not enable HTTP,
+change rotation replay, acknowledge the session consumer or complete the cascade.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

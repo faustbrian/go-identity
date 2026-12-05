@@ -158,12 +158,32 @@ func (s StoreSet) sessionDeviceMigrationCatalog(ctx context.Context, existing []
 	if err != nil {
 		return nil, err
 	}
-	return append(existing, migrationHistory{
+	device := migrationHistory{
 		namespace: "identity_admin_session_list", history: append(labels, index...),
 		owners: map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres"},
 		guards: []migrationGuard{
 			{version: 1, schema: schema, tables: []string{"session_labels", "session_updates"}},
 			{version: 2, schema: schema, tables: []string{"session_owner_audience_order"}},
 		},
-	}), nil
+	}
+	if f.session == nil || !f.session.updateSnapshotAnonymization {
+		return append(existing, device), nil
+	}
+	const disposition, validation = 3, 4
+	steps, err := (sessionpg.UserAnonymizeUpdateDispositionMigrationSource{Schema: schema, Version: disposition, ValidationVersion: validation}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	device.history = append(device.history, steps...)
+	device.owners[disposition], device.owners[validation] = "identity/session/postgres", "identity/session/postgres"
+	device.guards = append(device.guards, migrationGuard{version: validation, schema: schema,
+		constraints: []string{"session_updates.session_updates_snapshot_disposition"}})
+	subjectIndex, err := userAnonymizationUpdateSnapshotMigrationSource(schema).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(existing, device, migrationHistory{namespace: UserAnonymizationUpdateSnapshotMigrationNamespace,
+		history: subjectIndex, owners: map[migrations.Version]ModuleID{userAnonymizationUpdateSnapshotMigrationVersion: "identity/session/postgres"},
+		nativeOnly: true, nativeAfterReference: true,
+		guards: []migrationGuard{{version: userAnonymizationUpdateSnapshotMigrationVersion, schema: schema, tables: []string{"session_updates_subject_order"}}}}), nil
 }

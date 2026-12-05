@@ -30,11 +30,19 @@ import (
 // the real registration, verification and authentication owners.
 func referenceImpersonationAdmin(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile string, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
+	return referenceImpersonationAdminPrepared(t, ctx, client, base, origin, features, workers, messages, profile, nil, afterRegistration...)
+}
+
+func referenceImpersonationAdminPrepared(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile string, prepare func(*organizationTestHuman), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
 	if len(afterRegistration) == 1 {
 		afterRegistration[0](approver)
+	}
+	if prepare != nil {
+		prepare(&approver)
 	}
 
 	post := func(path string, body any, cookies []*http.Cookie, csrf, key, variant string) (*http.Response, []byte) {

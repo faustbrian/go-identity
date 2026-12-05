@@ -40,6 +40,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableLastLoginMethodSweep exposes the bounded native preference cleaner.
 	// It requires Session.LastLoginMethodHistory, not preference tracking.
 	EnableLastLoginMethodSweep bool
+	// EnableUpdateSnapshotSweep exposes bounded removal of committed update
+	// snapshots. It requires Session.UpdateSnapshotAnonymizationHistory.
+	EnableUpdateSnapshotSweep bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -76,20 +79,21 @@ func (AdminUserAnonymizeSession) MarshalText() ([]byte, error) {
 type UserAnonymizationService struct{ state *storeState }
 
 type userAnonymizationState struct {
-	coordinator *kernel.Coordinator
-	authorizer  authorization.Service
-	http        *userAnonymizationHTTPState
-	native      *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
-	payloads    *sessionpg.AnonymizedSessionPayloadCleaner
-	members     *sessionpg.AnonymizedSessionAccountMemberCleaner
-	lastLogin   *sessionpg.AnonymizedLastLoginMethodCleaner
-	verifier    *passwordpg.CookieVerificationWorkflow
-	sessions    *session.SessionService
-	clock       clock.Clock
-	csrf        session.CSRFKey
-	audience    string
-	policyID    string
-	revision    uint64
+	coordinator     *kernel.Coordinator
+	authorizer      authorization.Service
+	http            *userAnonymizationHTTPState
+	native          *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
+	payloads        *sessionpg.AnonymizedSessionPayloadCleaner
+	members         *sessionpg.AnonymizedSessionAccountMemberCleaner
+	lastLogin       *sessionpg.AnonymizedLastLoginMethodCleaner
+	updateSnapshots *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
+	verifier        *passwordpg.CookieVerificationWorkflow
+	sessions        *session.SessionService
+	clock           clock.Clock
+	csrf            session.CSRFKey
+	audience        string
+	policyID        string
+	revision        uint64
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -112,6 +116,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableLastLoginMethodSweep && (!c.Session.LastLoginMethodHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_last_login_methods"}
+	}
+	if c.UserAnonymization.EnableUpdateSnapshotSweep && (!c.Session.UpdateSnapshotAnonymizationHistory || !c.Session.DeviceHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_update_snapshots"}
 	}
 	return nil
 }
@@ -192,8 +199,15 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var updateSnapshots *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
+	if n.EnableUpdateSnapshotSweep {
+		updateSnapshots, err = sessionpg.NewAnonymizedSessionUpdateSnapshotCleaner(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
-		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin}, nil
+		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin, updateSnapshots: updateSnapshots}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

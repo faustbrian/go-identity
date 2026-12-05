@@ -63,6 +63,10 @@ type SessionConfiguration struct {
 	// DeviceHistory selects the shared session label and inventory history.
 	// Keep it selected after installation even when inventory routes are off.
 	DeviceHistory bool
+	// UpdateSnapshotAnonymizationHistory retains the paired disposition and
+	// native subject index. It requires DeviceHistory and enables neither the
+	// worker nor HTTP. Retain the history after installation.
+	UpdateSnapshotAnonymizationHistory bool
 	// OrganizationSelectionHistory retains the session-owned selection history
 	// after the native organization selection feature is disabled.
 	OrganizationSelectionHistory bool
@@ -95,6 +99,7 @@ type sessionState struct {
 	accountSetSchema            string
 	accountSetAnonymization     bool
 	deviceHistorySchema         string
+	updateSnapshotAnonymization bool
 	organizationSelectionSchema string
 	selfDevices                 *session.ListService
 	selfDevicesClock            func() time.Time
@@ -113,6 +118,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.AccountSetAnonymizationHistory && !c.Session.AccountSetHistory {
 		return nil, identity.InvalidInputError{Field: "reference_session_account_set_anonymization_history"}
+	}
+	if c.Session.UpdateSnapshotAnonymizationHistory && !c.Session.DeviceHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_update_snapshot_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -292,6 +300,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.DeviceHistory {
 		state.deviceHistorySchema = e.Repository.Schema
+		state.updateSnapshotAnonymization = c.Session.UpdateSnapshotAnonymizationHistory
 	}
 	if c.Session.OrganizationSelectionHistory || organizationPassword != nil {
 		state.organizationSelectionSchema = e.Repository.Schema
