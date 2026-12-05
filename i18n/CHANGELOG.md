@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into native PostgreSQL locale anonymization for an exact admitted
+  generation. Erase retained locale payloads in bounded batches while keeping
+  ordinary command history. The final mutation commits the sole signed locale
+  acknowledgement; holds and partial work cannot acknowledge completion.
+
 - Validate the PostgreSQL locale-preference deployment once and bind each
   request's original credentials to its own handle. Existing direct store
   construction and persisted preference behavior are unchanged.
