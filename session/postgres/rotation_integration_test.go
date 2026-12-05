@@ -101,6 +101,9 @@ func testNativeSessionRotation(t *testing.T, ctx context.Context, pool *database
 		}
 		return executor, request, input
 	}
+	t.Run("native rotation snapshots under held anonymization", func(t *testing.T) {
+		testAnonymizedRotationSnapshotCleanup(t, ctx, pool, execution, validation, reader, prepare, issuedTokens, successorTokens)
+	})
 	t.Run("retired credential revokes its family", func(t *testing.T) {
 		executor, request, _ := prepare(t)
 		command, _ := request.Command()

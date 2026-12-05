@@ -252,19 +252,8 @@ func testDisposedSessionUpdateRecovery(t *testing.T, ctx context.Context, pool *
 
 func installDisposedUpdateRecoveryHistory(t *testing.T, ctx context.Context, pool *database.Pool) {
 	t.Helper()
-	base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
-	privacy := kernel.PrivacyExportMigrationSource{Base: base, Version: 180}
-	fence := kernel.UserAnonymizeFenceMigrationSource{Base: privacy, Version: 181, ValidationVersion: 182}
-	installed, err := base.Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	history, err := (kernel.UserAnonymizeCascadeMigrationSource{Base: fence, Version: 183}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	installDisposedSessionRecoveryHistory(t, ctx, pool)
 	for _, source := range []migrations.Source{
-		fixtureSource(history[len(installed):]),
 		UserAnonymizeUpdateDispositionMigrationSource{Schema: "session_store", Version: 184, ValidationVersion: 185},
 		UserAnonymizeUpdateSubjectMigrationSource{Schema: "session_store", Version: 186},
 	} {
@@ -276,6 +265,34 @@ func installDisposedUpdateRecoveryHistory(t *testing.T, ctx context.Context, poo
 			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
 				t.Fatal("install native disposed update recovery suffix", err)
 			}
+		}
+	}
+}
+
+func installDisposedSessionRecoveryHistory(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	// Rotation and update journeys share one native database and kernel suffix.
+	var installedCascade bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.user_anonymize_cascades') IS NOT NULL`).Scan(&installedCascade); err != nil {
+		t.Fatal("inspect shared native anonymization history", err)
+	}
+	if installedCascade {
+		return
+	}
+	base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
+	privacy := kernel.PrivacyExportMigrationSource{Base: base, Version: 180}
+	fence := kernel.UserAnonymizeFenceMigrationSource{Base: privacy, Version: 181, ValidationVersion: 182}
+	installed, err := base.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := (kernel.UserAnonymizeCascadeMigrationSource{Base: fence, Version: 183}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range history[len(installed):] {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("install shared native anonymization recovery suffix", err)
 		}
 	}
 }

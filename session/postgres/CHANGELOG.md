@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Remove retained session-rotation snapshot pairs for an admitted, unheld
+  subject in bounded batches. Preserve exact historical outcomes and the
+  original retired-predecessor family protection. Upgrade readers and install
+  the validated disposition plus both concurrent indexes before enabling
+  cleanup. Pending commands and held data stay intact; no terminal user or
+  consumer status is set by this worker.
+
 - Remove retained session-update snapshot pairs in bounded batches for an
   admitted, unheld subject. Original committed updates remain recoverable as
   outcomes only; pending commands keep their snapshots. Deploy readers that

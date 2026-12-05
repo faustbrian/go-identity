@@ -32,18 +32,11 @@ func (r *Repository) requireReplayEvidence(ctx context.Context, w kernel.Work, c
 	if err != nil || version != strconv.FormatUint(proof.version, 10) {
 		return identity.ConflictError{}
 	}
-	rows, err = w.Query(ctx, r.replayEvidenceSQL(true), string(b.TenantID), int64(proof.lookup.KeyVersion), proof.lookup.Sum[:])
+	current, found, err := readReplayEvidenceFrom(ctx, w, r, b.TenantID, proof.lookup, true)
 	if err != nil {
 		return err
 	}
-	if !rows.Next() {
-		rows.Close()
-		return session.ErrUnavailable
-	}
-	current, err := scanReplayEvidence(rows, b.TenantID, proof.lookup)
-	extra := rows.Next() || rows.Err() != nil
-	rows.Close()
-	if err != nil || extra || current != proof {
+	if !found || current != proof {
 		return session.ErrUnavailable
 	}
 	now, err := w.DatabaseTime(ctx)

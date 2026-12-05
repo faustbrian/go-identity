@@ -122,23 +122,41 @@ func (s *AnonymizedSessionUpdateSnapshotCleaner) Sweep(ctx context.Context, scop
 	return result, nil
 }
 
-type updateSnapshotCandidate struct {
+type sessionSnapshotCandidate struct {
 	key                    []byte
 	session, before, after string
 }
 
-func (s *AnonymizedSessionUpdateSnapshotCleaner) sweep(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, work kernel.UserAnonymizeSessionUpdateWork, limit int) (SessionUpdateSnapshotSweepResult, error) {
-	var zero SessionUpdateSnapshotSweepResult
-	rows, err := tx.Query(ctx, updateSnapshotSweepCandidatesSQL(s.schema), string(scope.TenantID), string(scope.UserID), int32(limit+1))
+func lockSnapshotCandidates(ctx context.Context, tx pgx.Tx, query string, scope kernel.UserAnonymizeCascadeScope, limit int) ([]sessionSnapshotCandidate, error) {
+	rows, err := tx.Query(ctx, query, string(scope.TenantID), string(scope.UserID), int32(limit+1))
 	if err != nil {
-		return zero, readError(ctx, err)
+		return nil, readError(ctx, err)
 	}
-	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (candidate updateSnapshotCandidate, err error) {
+	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (candidate sessionSnapshotCandidate, err error) {
 		err = row.Scan(&candidate.key, &candidate.session, &candidate.before, &candidate.after)
 		return candidate, err
 	})
 	if err != nil {
-		return zero, readError(ctx, err)
+		return nil, readError(ctx, err)
+	}
+	return candidates, nil
+}
+
+func (c sessionSnapshotCandidate) transition() (identity.CommandID, kernel.LifecyclePlan, error) {
+	id, idErr := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(c.key))
+	before, beforeErr := strconv.ParseUint(c.before, 10, 64)
+	after, afterErr := strconv.ParseUint(c.after, 10, 64)
+	if idErr != nil || beforeErr != nil || afterErr != nil || before == 0 || before == ^uint64(0) || after != before+1 {
+		return "", kernel.LifecyclePlan{}, identity.UnavailableError{}
+	}
+	return id, kernel.LifecyclePlan{BeforeVersion: before, AfterVersion: after}, nil
+}
+
+func (s *AnonymizedSessionUpdateSnapshotCleaner) sweep(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, work kernel.UserAnonymizeSessionUpdateWork, limit int) (SessionUpdateSnapshotSweepResult, error) {
+	var zero SessionUpdateSnapshotSweepResult
+	candidates, err := lockSnapshotCandidates(ctx, tx, updateSnapshotSweepCandidatesSQL(s.schema), scope, limit)
+	if err != nil {
+		return zero, err
 	}
 	result := SessionUpdateSnapshotSweepResult{State: SessionUpdateSnapshotsDrained}
 	if len(candidates) > limit {
@@ -159,14 +177,12 @@ func (s *AnonymizedSessionUpdateSnapshotCleaner) sweep(ctx context.Context, tx p
 	return result, nil
 }
 
-func (s *AnonymizedSessionUpdateSnapshotCleaner) dispose(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, work kernel.UserAnonymizeSessionUpdateWork, candidate updateSnapshotCandidate) (bool, error) {
-	id, idErr := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(candidate.key))
-	before, beforeErr := strconv.ParseUint(candidate.before, 10, 64)
-	after, afterErr := strconv.ParseUint(candidate.after, 10, 64)
-	if idErr != nil || beforeErr != nil || afterErr != nil || before == 0 || before == ^uint64(0) || after != before+1 {
-		return false, identity.UnavailableError{}
+func (s *AnonymizedSessionUpdateSnapshotCleaner) dispose(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, work kernel.UserAnonymizeSessionUpdateWork, candidate sessionSnapshotCandidate) (bool, error) {
+	id, lifecycle, err := candidate.transition()
+	if err != nil {
+		return false, err
 	}
-	binding, err := work.CommittedUpdate(ctx, id, candidate.session, before, after)
+	binding, err := work.CommittedUpdate(ctx, id, candidate.session, lifecycle.BeforeVersion, lifecycle.AfterVersion)
 	// The native custody seam returns an unkeyed conflict for a verified pending
 	// plan. A terminal conflict comes from the original journal and is keyed;
 	// that is contradictory snapshot history, not another pending candidate.
@@ -177,7 +193,6 @@ func (s *AnonymizedSessionUpdateSnapshotCleaner) dispose(ctx context.Context, tx
 	if err != nil {
 		return false, err
 	}
-	lifecycle := kernel.LifecyclePlan{BeforeVersion: before, AfterVersion: after}
 	if _, err := scanUpdate(tx.QueryRow(ctx, s.repository.updateSelect(), string(scope.TenantID), candidate.key), binding, lifecycle); err != nil {
 		return false, readError(ctx, err)
 	}
@@ -191,12 +206,18 @@ func (s *AnonymizedSessionUpdateSnapshotCleaner) dispose(ctx context.Context, tx
 	return true, nil
 }
 
-func requireUpdateSnapshotSweepStorage(ctx context.Context, reader interface {
+type snapshotSweepStorageReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}, schema string) error {
+}
+
+func requireUpdateSnapshotSweepStorage(ctx context.Context, reader snapshotSweepStorageReader, schema string) error {
+	return requireSnapshotSweepStorage(ctx, reader, schema, "session_updates", "session_updates_subject_order", "session_updates_snapshot_disposition")
+}
+
+func requireSnapshotSweepStorage(ctx context.Context, reader snapshotSweepStorageReader, schema, table, index, constraint string) error {
 	var ready bool
-	if err := reader.QueryRow(ctx, updateSnapshotSweepStorageSQL,
-		pgx.Identifier{schema, "session_updates_subject_order"}.Sanitize(), pgx.Identifier{schema, "session_updates"}.Sanitize()).Scan(&ready); err != nil || ctx.Err() != nil {
+	if err := reader.QueryRow(ctx, snapshotSweepStorageSQL, pgx.Identifier{schema, index}.Sanitize(),
+		pgx.Identifier{schema, table}.Sanitize(), constraint).Scan(&ready); err != nil || ctx.Err() != nil {
 		return readError(ctx, err)
 	}
 	if !ready {
@@ -205,7 +226,7 @@ func requireUpdateSnapshotSweepStorage(ctx context.Context, reader interface {
 	return nil
 }
 
-const updateSnapshotSweepStorageSQL = `SELECT EXISTS (
+const snapshotSweepStorageSQL = `SELECT EXISTS (
  SELECT 1 FROM pg_catalog.pg_index i
  JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
  JOIN pg_catalog.pg_am a ON a.oid=c.relam
@@ -218,13 +239,17 @@ const updateSnapshotSweepStorageSQL = `SELECT EXISTS (
  AND i.indcollation[1]='pg_catalog."C"'::pg_catalog.regcollation AND i.indcollation[2]=0
  AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)='(source_record IS NOT NULL)'
  AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint d WHERE d.conrelid=i.indrelid
- AND d.conname='session_updates_snapshot_disposition' AND d.contype='c' AND d.convalidated)
+ AND d.conname=$3 AND d.contype='c' AND d.convalidated)
 )`
 
 func updateSnapshotSweepCandidatesSQL(schema string) string {
+	return snapshotSweepCandidatesSQL(schema, "session_updates")
+}
+
+func snapshotSweepCandidatesSQL(schema, table string) string {
 	// Keep subject order visible to the planner so dense histories prefer
 	// the partial subject index instead of scanning sibling users by command.
-	return `SELECT command_id,session_id,before_version::text,after_version::text FROM ` + pgx.Identifier{schema, "session_updates"}.Sanitize() + `
+	return `SELECT command_id,session_id,before_version::text,after_version::text FROM ` + pgx.Identifier{schema, table}.Sanitize() + `
  WHERE tenant_id=$1 AND user_id BETWEEN $2 AND $2 AND source_record IS NOT NULL ORDER BY user_id,command_id LIMIT $3::integer FOR UPDATE`
 }
 

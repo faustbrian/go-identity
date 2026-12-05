@@ -124,6 +124,8 @@ func (e *RotationExecutor) ExecuteRotation(ctx context.Context, request session.
 // source/successor, deadline and transport intent. It never reserves or replays
 // effects, renews authentication, or reveals a bearer. Known commitment survives
 // an ancillary evidence error, but no session payload is manufactured on error.
+// Disposed snapshots permit only the original receipt, never Session metadata;
+// intact retained rotations preserve the existing historical Session result.
 func (e *RotationExecutor) RecoverRotation(ctx context.Context, request session.RotationRequest) (session.RotationExecution, error) {
 	if ctx == nil || e == nil || e.owned == nil {
 		return session.RotationExecution{}, session.ErrInvalidInput
@@ -138,7 +140,7 @@ func (e *RotationExecutor) RecoverRotation(ctx context.Context, request session.
 	bounded, stop := context.WithTimeout(ctx, e.owned.maximumDuration)
 	defer stop()
 	receipt, err := e.owned.coordinator.RecoverFeatureCommand(bounded, q, e.rotationCaller(b))
-	return e.rotationResult(bounded, request, receipt, true, err)
+	return e.readRotationResult(bounded, request, receipt, true, err, true)
 }
 
 // RecoverRotationCommand recovers historical rotation receipts after restart
@@ -182,6 +184,10 @@ func (e *RotationExecutor) rotationCaller(b identity.CommandBinding) authorizati
 }
 
 func (e *RotationExecutor) rotationResult(ctx context.Context, request session.RotationRequest, receipt identity.CommandResult, replayed bool, cause error) (session.RotationExecution, error) {
+	return e.readRotationResult(ctx, request, receipt, replayed, cause, false)
+}
+
+func (e *RotationExecutor) readRotationResult(ctx context.Context, request session.RotationRequest, receipt identity.CommandResult, replayed bool, cause error, outcomeOnly bool) (session.RotationExecution, error) {
 	out := session.RotationExecution{Receipt: receipt, Replayed: replayed}
 	if receipt.Outcome != identity.CommitOutcomeCommitted {
 		return out, cause
@@ -216,6 +222,15 @@ func (e *RotationExecutor) rotationResult(ctx context.Context, request session.R
 	}
 	if retained.intent != digest {
 		return out, identity.ConflictError{CommandID: receipt.Binding.CommandID}
+	}
+	if retained.disposed {
+		if !retained.matchesDisposedOriginal(rotation, digest) {
+			return out, identity.ConflictError{CommandID: receipt.Binding.CommandID}
+		}
+		if !outcomeOnly {
+			return out, session.ErrUnauthenticated
+		}
+		return out, cause
 	}
 	// A self-consistent retained checksum proves integrity only relative to
 	// that payload, not identity with the original command's records.
