@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bounded removal of an admitted, unheld subject's committed
+  session-rotation snapshots. Both native indexes must be ready before
+  enabling the worker. Preserve historical outcomes and retired-token
+  family protection without turning on HTTP refresh.
+
 - Opt into bounded removal of committed session-update snapshots from an
   admitted, unheld subject. Preserve the original outcome and pending
   snapshots. Install the native concurrent index after the transactional

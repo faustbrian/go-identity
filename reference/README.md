@@ -786,6 +786,23 @@ before retrying. A legal hold preserves both snapshots without reading them.
 Disposal retains the original command outcome and does not enable HTTP,
 change rotation replay, acknowledge the session consumer or complete the cascade.
 
+For retained session-rotation snapshots, keep `Session.RotationHistory` and
+select `Session.RotationSnapshotAnonymizationHistory`. Apply the transactional
+Reference plan, then apply `StoreSet.UserAnonymizationRotationSnapshotMigrationSource()`
+with the native PostgreSQL runner in `UserAnonymizationRotationSnapshotMigrationNamespace`.
+It installs the concurrent subject and unique predecessor indexes. Upgrade
+readers before enabling irreversible disposal. Keep both history settings
+selected when disabling the worker later.
+
+Select `UserAnonymization.EnableRotationSnapshotSweep` and obtain
+`FeatureSet.UserAnonymizationRotationSnapshots()` from the initialized graph.
+Call `Sweep` with the original cascade scope and a limit of 1–32. Repeat the
+same scope for remaining work or uncertain commit. If the result is
+`awaiting-commit`, let the original command owner resolve pending history
+before retrying. Held snapshots stay intact. The original committed outcome
+and retired predecessor's family protection remain; no HTTP refresh route,
+consumer acknowledgement or terminal user state is enabled by these settings.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

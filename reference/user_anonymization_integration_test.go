@@ -43,6 +43,9 @@ func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 type referenceUserAnonymizationPolicy struct{ admin, target identity.UserID }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if dc.Request.Action == authorization.Action(session.RotateOperation().OperationID) || dc.Request.Action == authorization.Action(session.RevokeFamilyOperation().OperationID) {
+		return (referenceAnonymizationRotationSnapshotPolicy{}).Decide(ctx, dc)
+	}
 	if dc.Request.Action == "identity.session.update" || dc.Request.Action == "identity.session.update.recover" {
 		return (referenceAnonymizationUpdateSnapshotPolicy{}).Decide(ctx, dc)
 	}
@@ -129,18 +132,36 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	transport := *client
 	transport.Jar = nil
 	var updates referenceAnonymizationUpdateSnapshots
-	var prepareUpdates func(*organizationTestHuman)
+	var rotations referenceAnonymizationRotationSnapshots
+	var prepareSnapshots func(string, *organizationTestHuman)
 	if c.UserAnonymization.EnableUpdateSnapshotSweep {
 		updates = newReferenceAnonymizationUpdateSnapshots(t, c)
-		prepareUpdates = func(human *organizationTestHuman) {
+		prepareSnapshots = func(_ string, human *organizationTestHuman) {
 			updates.commit(t, ctx, f, c, human)
 		}
 	}
-	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-actor", prepareUpdates)
+	if c.UserAnonymization.EnableRotationSnapshotSweep {
+		rotations = newReferenceAnonymizationRotationSnapshots(t, c)
+		prepareSnapshots = func(profile string, human *organizationTestHuman) {
+			signed, token := referencePasswordLogin(t, ctx, f, &transport, url, origin, nil, c.PasswordSignin.Native, "synthetic-registration-password", profile+"@example.invalid")
+			if !signed.SignedIn || signed.SessionID == human.sessionID {
+				t.Fatal("rotation fixture requires a separate genuine password session from the enrollment session")
+			}
+			rotations.commit(t, ctx, f, c, human.user, signed.SessionID, token)
+		}
+	}
+	prepare := func(profile string) func(*organizationTestHuman) {
+		if prepareSnapshots == nil {
+			return nil
+		}
+		return func(human *organizationTestHuman) { prepareSnapshots(profile, human) }
+	}
+	const actorProfile, targetProfile = "anonymization-actor", "anonymization-target"
+	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, actorProfile, prepare(actorProfile))
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
-	targetCookies, targetWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-target", prepareUpdates, func(first organizationTestHuman) {
+	targetCookies, targetWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, prepare(targetProfile), func(first organizationTestHuman) {
 		if withArchive {
 			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
 		}
@@ -153,6 +174,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	policy.admin, policy.target = actor.user, target.user
 	if c.UserAnonymization.EnableUpdateSnapshotSweep {
 		updates.freeze(t, ctx, f, target.user, actor.user)
+	}
+	if c.UserAnonymization.EnableRotationSnapshotSweep {
+		rotations.freeze(t, ctx, f, target.user, actor.user)
 	}
 	var accountMembers referenceAnonymizationAccountMembers
 	if c.UserAnonymization.EnableAccountMemberSweep {
@@ -274,6 +298,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)
 	} else if worker, err := features.UserAnonymizationUpdateSnapshots(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the update-snapshot worker")
+	}
+	if c.UserAnonymization.EnableRotationSnapshotSweep {
+		proveReferenceUserAnonymizationRotationSnapshots(t, ctx, f, features, c, rotations, result)
+	} else if worker, err := features.UserAnonymizationRotationSnapshots(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the rotation-snapshot worker")
 	}
 	if c.UserAnonymization.EnableAccountMemberSweep {
 		proveReferenceUserAnonymizationAccountMembers(t, ctx, f, features, accountMembers, result)

@@ -49,6 +49,10 @@ type SessionConfiguration struct {
 	// enabling HTTP refresh. Retain it when disabling a native worker that
 	// required it; installed history is not a runtime feature flag.
 	RotationHistory bool
+	// RotationSnapshotAnonymizationHistory retains the validated disposition
+	// and native indexes. It requires RotationHistory and enables neither the
+	// cleanup worker nor HTTP refresh. Retain the history after installation.
+	RotationSnapshotAnonymizationHistory bool
 	// TransferIssuancePredecessor selects the exact installed, validated
 	// issuance purpose constraint that transfer extends. Retain it when
 	// disabling HTTP transfer; forward migration history is not a feature flag.
@@ -94,6 +98,7 @@ type sessionState struct {
 	config                      sessionpg.SignOutServiceConfig
 	readerAudience              string
 	refresh                     *sessionRefreshState
+	rotationSnapshotSchema      string
 	transferHistory             *sessionTransferHistory
 	accountSets                 *sessionpg.AccountSetExecutor
 	accountSetSchema            string
@@ -121,6 +126,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.UpdateSnapshotAnonymizationHistory && !c.Session.DeviceHistory {
 		return nil, identity.InvalidInputError{Field: "reference_session_update_snapshot_anonymization_history"}
+	}
+	if c.Session.RotationSnapshotAnonymizationHistory && !c.Session.RotationHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_rotation_snapshot_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -287,6 +295,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	if c.Session.RotationSnapshotAnonymizationHistory {
+		state.rotationSnapshotSchema = e.Repository.Schema
+	}
 	state.stateless, err = composeStatelessSession(c, reader)
 	if err != nil {
 		return nil, err

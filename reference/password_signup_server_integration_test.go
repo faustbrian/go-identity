@@ -471,6 +471,7 @@ type signupGraphExtensions struct {
 	anonymizeAccountMembers     bool
 	anonymizeLastLogin          bool
 	anonymizeUpdateSnapshots    bool
+	anonymizeRotationSnapshots  bool
 	privacyArchiveHolds         bool
 	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
@@ -1441,6 +1442,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Session.UpdateSnapshotAnonymizationHistory = true
 			c.UserAnonymization.EnableUpdateSnapshotSweep = true
 		}
+		if extensions.anonymizeRotationSnapshots {
+			c.Session.RotationHistory = true
+			c.Session.RotationSnapshotAnonymizationHistory = true
+			c.UserAnonymization.EnableRotationSnapshotSweep = true
+		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}
@@ -2340,7 +2346,7 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds {
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots {
 		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.
@@ -2361,6 +2367,9 @@ END $$`); err != nil {
 		}
 		if extensions.anonymizeUpdateSnapshots {
 			installReferenceUserAnonymizationUpdateSnapshotIndex(t, ctx, stores, features, f.pool, c.Session.Native.Execution.Repository.Schema)
+		}
+		if extensions.anonymizeRotationSnapshots {
+			installReferenceUserAnonymizationRotationSnapshotIndexes(t, ctx, stores, features, f.pool, c.Session.Native.Execution.Repository.Schema)
 		}
 	}
 	if extensions.oauthDeviceBaseInstalled {

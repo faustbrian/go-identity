@@ -43,6 +43,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableUpdateSnapshotSweep exposes bounded removal of committed update
 	// snapshots. It requires Session.UpdateSnapshotAnonymizationHistory.
 	EnableUpdateSnapshotSweep bool
+	// EnableRotationSnapshotSweep exposes bounded removal of committed
+	// rotation snapshots. It requires Session.RotationSnapshotAnonymizationHistory.
+	EnableRotationSnapshotSweep bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -94,6 +97,8 @@ type userAnonymizationState struct {
 	audience        string
 	policyID        string
 	revision        uint64
+
+	rotationSnapshots *sessionpg.AnonymizedSessionRotationSnapshotCleaner
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -119,6 +124,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableUpdateSnapshotSweep && (!c.Session.UpdateSnapshotAnonymizationHistory || !c.Session.DeviceHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_update_snapshots"}
+	}
+	if c.UserAnonymization.EnableRotationSnapshotSweep && (!c.Session.RotationSnapshotAnonymizationHistory || !c.Session.RotationHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_rotation_snapshots"}
 	}
 	return nil
 }
@@ -206,8 +214,16 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var rotationSnapshots *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	if n.EnableRotationSnapshotSweep {
+		rotationSnapshots, err = sessionpg.NewAnonymizedSessionRotationSnapshotCleaner(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
-		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin, updateSnapshots: updateSnapshots}, nil
+		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
+		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.
