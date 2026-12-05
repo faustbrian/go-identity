@@ -310,6 +310,8 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	anonymizeOrganizationSelectionSnapshots bool
+
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
 
@@ -759,7 +761,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var userAnonymizationPolicy *referenceUserAnonymizationPolicy
 	if extensions.userAnonymization {
-		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{}
+		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{organizationSelection: extensions.anonymizeOrganizationSelectionSnapshots}
 		selectedAuthorization = userAnonymizationPolicy
 	}
 	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
@@ -906,6 +908,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		field = "display_tag" // The native profile reserves the canonical name field.
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
+	var organizationSelectionConfig *reference.StoreConfiguration
 	var socialIssuer *referenceSocialOIDCIssuer
 	var refreshFixture *referenceProviderRefreshFixture
 	if extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
@@ -1078,6 +1081,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Error("unexpected shared rate degradation")
 		return nil
 	}}
+	if extensions.anonymizeOrganizationSelectionSnapshots {
+		selected := referenceOrganizationSelectionBearerConfiguration(t, c)
+		organizationSelectionConfig = &selected
+	}
 	if extensions.sessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
 	}
@@ -1446,6 +1453,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Session.RotationHistory = true
 			c.Session.RotationSnapshotAnonymizationHistory = true
 			c.UserAnonymization.EnableRotationSnapshotSweep = true
+		}
+		if extensions.anonymizeOrganizationSelectionSnapshots {
+			c.Session.OrganizationSelectionHistory = true
+			c.Session.OrganizationSelectionAnonymizationHistory = true
+			c.UserAnonymization.EnableOrganizationSelectionSweep = true
 		}
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
@@ -2299,6 +2311,10 @@ END $$`); err != nil {
 	if extensions.enforcementActivation {
 		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationRequired)
 	}
+	var selectionSnapshots *referenceAnonymizationOrganizationSelections
+	if organizationSelectionConfig != nil {
+		selectionSnapshots = prepareReferenceAnonymizationOrganizationSelections(t, ctx, *organizationSelectionConfig, deps, workerConfigs)
+	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
 	if extensions.deploymentAuthority {
 		steps := 0
@@ -2346,7 +2362,7 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots {
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots {
 		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.
@@ -2370,6 +2386,9 @@ END $$`); err != nil {
 		}
 		if extensions.anonymizeRotationSnapshots {
 			installReferenceUserAnonymizationRotationSnapshotIndexes(t, ctx, stores, features, f.pool, c.Session.Native.Execution.Repository.Schema)
+		}
+		if extensions.anonymizeOrganizationSelectionSnapshots {
+			installReferenceOrganizationSelectionSnapshotIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
 		}
 	}
 	if extensions.oauthDeviceBaseInstalled {
@@ -4427,7 +4446,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots)
 		return
 	}
 	if extensions.privacyArchiveHolds {

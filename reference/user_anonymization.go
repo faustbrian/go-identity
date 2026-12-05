@@ -46,6 +46,9 @@ type UserAnonymizationConfiguration struct {
 	// EnableRotationSnapshotSweep exposes bounded removal of committed
 	// rotation snapshots. It requires Session.RotationSnapshotAnonymizationHistory.
 	EnableRotationSnapshotSweep bool
+	// EnableOrganizationSelectionSweep exposes bounded removal of retained
+	// organization-selection snapshots without enabling organization selection.
+	EnableOrganizationSelectionSweep bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -98,7 +101,8 @@ type userAnonymizationState struct {
 	policyID        string
 	revision        uint64
 
-	rotationSnapshots *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	rotationSnapshots      *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	organizationSelections *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -127,6 +131,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableRotationSnapshotSweep && (!c.Session.RotationSnapshotAnonymizationHistory || !c.Session.RotationHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_rotation_snapshots"}
+	}
+	if c.UserAnonymization.EnableOrganizationSelectionSweep && (!c.Session.OrganizationSelectionAnonymizationHistory || !c.Session.OrganizationSelectionHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_organization_selections"}
 	}
 	return nil
 }
@@ -221,9 +228,16 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, err
 		}
 	}
+	var organizationSelections *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
+	if n.EnableOrganizationSelectionSweep {
+		organizationSelections, err = sessionpg.NewAnonymizedSessionOrganizationSelectionCleaner(d.PostgreSQL, ordinary.Execution.Repository, n.ConsumerContracts["identity/session"], n.RetentionPolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
-		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots}, nil
+		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

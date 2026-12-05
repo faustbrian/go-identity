@@ -103,7 +103,7 @@ func (referenceOrganizationPolicy) Decide(ctx context.Context, c authorization.D
 	return (referenceRegistrationPolicy{}).Decide(ctx, c)
 }
 
-func configureReferenceOrganization(t *testing.T, c *reference.StoreConfiguration, origin string) {
+func referenceOrganizationCore(t *testing.T, c reference.StoreConfiguration) *reference.OrganizationConfiguration {
 	t.Helper()
 	custody, err := organizationpg.NewOperationCustodyConfig("organization", map[string][]byte{"organization": bytes.Repeat([]byte{141}, 32)})
 	if err != nil {
@@ -118,13 +118,19 @@ func configureReferenceOrganization(t *testing.T, c *reference.StoreConfiguratio
 		id, err := identity.NewSubjectID()
 		return organization.ID(id), err
 	}
-	c.Organization = &reference.OrganizationConfiguration{Core: organization.Config{MaximumDuration: 4 * time.Second, PolicyID: "organization", PolicyVersion: 9, MaximumMembers: 100, MaximumPerUser: 100, MaximumPerTenant: 1000, ValidateCanonicalID: func(ctx context.Context, id organization.ID) error {
+	return &reference.OrganizationConfiguration{Core: organization.Config{MaximumDuration: 4 * time.Second, PolicyID: "organization", PolicyVersion: 9, MaximumMembers: 100, MaximumPerUser: 100, MaximumPerTenant: 1000, ValidateCanonicalID: func(ctx context.Context, id organization.ID) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		_, err := identity.ParseSubjectID(string(id))
 		return err
 	}}, Repository: organizationpg.Config{MaximumDuration: time.Second}, Counters: counters, Custody: custody, ConfigurationID: "reference-organization-v1", SelectOrganizationID: selectID}
+}
+
+func configureReferenceOrganization(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	c.Organization = referenceOrganizationCore(t, *c)
+	selectID := c.Organization.SelectOrganizationID
 	// Keep the original registration provider/policy unchanged. Invitations
 	// explicitly select a retained second profile with their required dedupe.
 	policy := c.Delivery.Enqueue.Policies[1]

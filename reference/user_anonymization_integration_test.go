@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,9 +41,15 @@ func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 	}, true)
 }
 
-type referenceUserAnonymizationPolicy struct{ admin, target identity.UserID }
+type referenceUserAnonymizationPolicy struct {
+	admin, target         identity.UserID
+	organizationSelection bool
+}
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if p.organizationSelection && strings.HasPrefix(string(dc.Request.Action), "identity.organization.") {
+		return (referenceOrganizationPolicy{}).Decide(ctx, dc)
+	}
 	if dc.Request.Action == authorization.Action(session.RotateOperation().OperationID) || dc.Request.Action == authorization.Action(session.RevokeFamilyOperation().OperationID) {
 		return (referenceAnonymizationRotationSnapshotPolicy{}).Decide(ctx, dc)
 	}
@@ -119,7 +126,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -150,6 +157,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			rotations.commit(t, ctx, f, c, human.user, signed.SessionID, token)
 		}
 	}
+	if selections != nil {
+		prepareSnapshots = func(profile string, human *organizationTestHuman) {
+			selections.commit(t, ctx, origin, profile, human.user)
+		}
+	}
 	prepare := func(profile string) func(*organizationTestHuman) {
 		if prepareSnapshots == nil {
 			return nil
@@ -177,6 +189,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	if c.UserAnonymization.EnableRotationSnapshotSweep {
 		rotations.freeze(t, ctx, f, target.user, actor.user)
+	}
+	if selections != nil {
+		selections.freeze(t, ctx, f, target.user, actor.user)
 	}
 	var accountMembers referenceAnonymizationAccountMembers
 	if c.UserAnonymization.EnableAccountMemberSweep {
@@ -293,6 +308,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if selections != nil {
+		selections.prove(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationOrganizationSelections(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the organization-selection worker")
 	}
 	if c.UserAnonymization.EnableUpdateSnapshotSweep {
 		proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)

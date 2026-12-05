@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bounded removal of committed organization-selection snapshots for
+  an admitted, unheld subject. Install the separate disposition and native
+  index history before enabling the worker. Organization workflows and HTTP
+  routes remain independently selected.
+
 - Opt into bounded removal of an admitted, unheld subject's committed
   session-rotation snapshots. Both native indexes must be ready before
   enabling the worker. Preserve historical outcomes and retired-token

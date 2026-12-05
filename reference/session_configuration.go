@@ -74,6 +74,10 @@ type SessionConfiguration struct {
 	// OrganizationSelectionHistory retains the session-owned selection history
 	// after the native organization selection feature is disabled.
 	OrganizationSelectionHistory bool
+	// OrganizationSelectionAnonymizationHistory retains the disposition and
+	// native index for OrganizationSelectionHistory. It does not enable active
+	// organization selection, anonymization cleanup or HTTP routes.
+	OrganizationSelectionAnonymizationHistory bool
 	// AccountSets enables the native ordinary-password account-set service.
 	// It requires AccountSetHistory and does not expose any HTTP route.
 	AccountSets *SessionAccountSetConfiguration
@@ -87,6 +91,8 @@ type SessionConfiguration struct {
 }
 
 type sessionState struct {
+	organizationSelectionAnonymization bool
+
 	reader                      *session.SessionService
 	cache                       *sessionCacheState
 	cookieCompanion             *sessionhttp.GetCookieCacheConfig
@@ -129,6 +135,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.RotationSnapshotAnonymizationHistory && !c.Session.RotationHistory {
 		return nil, identity.InvalidInputError{Field: "reference_session_rotation_snapshot_anonymization_history"}
+	}
+	if c.Session.OrganizationSelectionAnonymizationHistory && !c.Session.OrganizationSelectionHistory {
+		return nil, identity.InvalidInputError{Field: "reference_session_organization_selection_anonymization_history"}
 	}
 	n, o := c.Session.Native, c.OTP
 	e := n.Execution
@@ -315,6 +324,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if c.Session.OrganizationSelectionHistory || organizationPassword != nil {
 		state.organizationSelectionSchema = e.Repository.Schema
+		state.organizationSelectionAnonymization = c.Session.OrganizationSelectionAnonymizationHistory
 	}
 	if c.Session.LastLoginMethodHistory {
 		state.lastLoginHistorySchema = e.Repository.Schema

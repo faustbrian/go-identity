@@ -803,6 +803,23 @@ before retrying. Held snapshots stay intact. The original committed outcome
 and retired predecessor's family protection remain; no HTTP refresh route,
 consumer acknowledgement or terminal user state is enabled by these settings.
 
+For retained organization-selection snapshots, select
+`Session.OrganizationSelectionHistory` and
+`Session.OrganizationSelectionAnonymizationHistory`. Apply the transactional
+Reference plan, then run `StoreSet.UserAnonymizationOrganizationSelectionMigrationSource()`
+with the native PostgreSQL runner in
+`UserAnonymizationOrganizationSelectionMigrationNamespace`. Keep both history
+settings selected when disabling cleanup later.
+
+Select `UserAnonymization.EnableOrganizationSelectionSweep`, obtain
+`FeatureSet.UserAnonymizationOrganizationSelections()` from the initialized
+graph, and call `Sweep` with the original cascade scope and a limit of 1–32.
+Retry the same scope after remaining work or uncertain commit. If original
+commands are still pending, let their owner resolve them before retrying.
+Held snapshots remain intact. Disposal preserves the original command outcome
+and digests, changes no membership or live session, and enables no organization
+workflow, route, consumer acknowledgement or terminal state.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and
