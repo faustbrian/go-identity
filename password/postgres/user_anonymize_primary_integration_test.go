@@ -22,6 +22,10 @@ func testUserAnonymizePrimaryAdmission(t *testing.T, ctx context.Context, source
 	if err != nil || admission.primary.custody == nil {
 		t.Fatal("genuine original administrative proof did not prepare", err)
 	}
+	digest, err := admission.CustodyDigest()
+	if err != nil || digest == ([32]byte{}) {
+		t.Fatal("genuine original administrative proof did not retain its custody digest", err)
+	}
 	session, err := admission.Original()
 	if err != nil {
 		t.Fatal("retain original administrator session", err)
@@ -56,6 +60,10 @@ func testUserAnonymizePrimaryAdmission(t *testing.T, ctx context.Context, source
 	repeatedDeadline, err := repeated.Deadline()
 	if err != nil || !repeatedDeadline.Equal(deadline) {
 		t.Fatal("repeated preparation renewed freshness", err)
+	}
+	repeatedDigest, err := repeated.CustodyDigest()
+	if err != nil || repeatedDigest != digest {
+		t.Fatal("repeated preparation changed the exact original signed-record digest", err)
 	}
 	for name, change := range map[string]func(*UserAnonymizePrimaryRequest){
 		"wrong proof session":  func(r *UserAnonymizePrimaryRequest) { r.Proof.SessionVersion++ },

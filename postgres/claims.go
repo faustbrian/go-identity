@@ -30,6 +30,7 @@ type claimRequest struct {
 	purpose               string
 	canonical, safeFields []byte
 	authentication        *authenticatedCommand
+	userAnonymizeCustody  [32]byte
 	// Only the owned typed codec populates source. Replays must regenerate its
 	// secret digests under the stored key, not the newest issuance key.
 	source *identity.Command
@@ -103,14 +104,18 @@ FROM identity.identity_command_id_claims WHERE command_id=$1 FOR UPDATE`, id).Sc
 		if err != nil {
 			return claimInvalid, err
 		}
-		canonical = prepared.canonical
 		if q.authentication != nil {
 			prepared, err = bindAuthenticationClaim(prepared, q.authentication, key)
 			if err != nil {
 				return claimConflict, err
 			}
-			canonical = prepared.canonical
+		} else if q.userAnonymizeCustody != ([32]byte{}) {
+			prepared, err = bindUserAnonymizeClaim(prepared, q.userAnonymizeCustody, key)
+			if err != nil {
+				return claimConflict, err
+			}
 		}
+		canonical = prepared.canonical
 	}
 	expected := claimFingerprint(key, canonical)
 	if !hmac.Equal(fingerprint, expected[:]) {
@@ -135,6 +140,9 @@ WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3)`, id, string(q.tenant), q.p
 }
 
 func validClaim(q claimRequest, keys claimKeys) bool {
+	if q.userAnonymizeCustody != ([32]byte{}) && (q.authentication != nil || q.source == nil || !isUserAnonymize(*q.source) || q.purpose != identity.UserAnonymizeOperation) {
+		return false
+	}
 	if _, err := identity.ParseCommandID(string(q.commandID)); err != nil {
 		return false
 	}

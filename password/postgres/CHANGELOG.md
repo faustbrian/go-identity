@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose a stable correlation digest of the original committed anonymization
+  proof for native command custody, without renewing or exporting the proof.
 - Prepare opaque original password-proof custody for the exact administrative
   anonymization command without consuming it or extending its freshness.
 - Add a forward-only migration that admits only the new anonymization purpose
