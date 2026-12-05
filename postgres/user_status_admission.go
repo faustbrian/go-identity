@@ -40,7 +40,11 @@ func (w Work) RequireActiveUserStatus(ctx context.Context, owner FeatureExecutio
 	if expected.User.Validate(b.TenantID) != nil || expected.User.TenantID != b.TenantID || expected.User.ID != b.UserID || expected.User.Status != identity.StatusActive || expected.AuthorityVersion == 0 {
 		return w.fail(ctx, invalidWork())
 	}
-	rows, err := w.Query(ctx, `SELECT status,authority_version::text FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(b.TenantID), string(b.UserID))
+	return w.requireLockedActiveUserStatus(ctx, b.TenantID, b.UserID, expected.AuthorityVersion)
+}
+
+func (w Work) requireLockedActiveUserStatus(ctx context.Context, tenant identity.TenantID, user identity.UserID, expectedVersion uint64) error {
+	rows, err := w.Query(ctx, `SELECT status,authority_version::text FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(tenant), string(user))
 	if err != nil {
 		return w.fail(ctx, err)
 	}
@@ -65,7 +69,7 @@ func (w Work) RequireActiveUserStatus(ctx context.Context, owner FeatureExecutio
 	if err != nil || version == 0 || strconv.FormatUint(version, 10) != raw {
 		return w.fail(ctx, identity.UnavailableError{})
 	}
-	if status != string(identity.StatusActive) || version != expected.AuthorityVersion {
+	if status != string(identity.StatusActive) || expectedVersion != 0 && version != expectedVersion {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
 	if err := ctx.Err(); err != nil {

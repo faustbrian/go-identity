@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the active recipient of the native SSO recovery browser issuance in
+  the original anonymous command's transaction. Keep historical recovery
+  independent of recipient status.
+
 - Verify exact committed SSO recovery-session provenance inside the admitted
   session consumer's transaction. Keep unsettled or held history intact;
   this does not return a credential, current authority or receipt payload.
