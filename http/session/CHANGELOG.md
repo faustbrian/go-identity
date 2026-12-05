@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Offer opt-in keyed HTTPS user anonymization using the original administrator
+  cookie, stored CSRF and shared administrator quota. Passwords are ephemeral;
+  only original committed pending admission is returned, with exact decimal
+  version strings and no cleanup-completion claim.
+
 - Offer independently selected HTTPS archive hold placement and release with
   original-cookie CSRF, an exact request key and shared administrator quota.
   Return only the original committed command, hold version and audit receipt.
