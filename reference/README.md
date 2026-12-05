@@ -712,6 +712,14 @@ current versions; application code does not query the schema. If the result is
 uncertain, use `Recover` with the original binding and a currently authorized
 administrator cookie and CSRF token. Recovery does not need the old proof.
 
+For request-key retries, use `RequestKeyed` with the same tenant, target,
+reason and idempotency key each time. The first attempt borrows the current
+administrator's password and trusted network/device facts and does not return
+the bound proof. A matching retry checks current administrator access and
+returns the original receipt without another password verification. If the
+native command has not yet started, a new attempt still needs the password.
+Only the selected owner chooses retention and observes legal hold.
+
 A successful request denies the target's local authority and opens a pending
 cascade. It does not erase held records or report cleanup complete. This
 selection does not register an HTTP route.

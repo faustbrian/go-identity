@@ -67,14 +67,15 @@ func (AdminUserAnonymizeSession) MarshalText() ([]byte, error) {
 type UserAnonymizationService struct{ state *storeState }
 
 type userAnonymizationState struct {
-	native   *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
-	verifier *passwordpg.CookieVerificationWorkflow
-	sessions *session.SessionService
-	clock    clock.Clock
-	csrf     session.CSRFKey
-	audience string
-	policyID string
-	revision uint64
+	coordinator *kernel.Coordinator
+	native      *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
+	verifier    *passwordpg.CookieVerificationWorkflow
+	sessions    *session.SessionService
+	clock       clock.Clock
+	csrf        session.CSRFKey
+	audience    string
+	policyID    string
+	revision    uint64
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -120,7 +121,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
-	coordinator, err := kernel.NewCoordinator(d.PostgreSQL, registry, config)
+	coordinator, err := kernel.NewCoordinatorWithRequestKeys(d.PostgreSQL, registry, config, c.OTP.RequestKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +145,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
-	return &userAnonymizationState{native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+	return &userAnonymizationState{coordinator: coordinator, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion}, nil
 }
 
@@ -200,9 +201,13 @@ func (s *UserAnonymizationService) VerifyPassword(ctx context.Context, command i
 	if err := n.authenticate(ctx, spec.Binding, AdminUserAnonymizeSession{Cookie: input.Request.Session, CSRF: input.CSRFToken}); err != nil {
 		return password.VerificationResult{}, err
 	}
-	input.Request.TenantID = spec.Binding.TenantID
+	return n.verifyBoundPassword(ctx, command, spec.Binding, input)
+}
+
+func (n *userAnonymizationState) verifyBoundPassword(ctx context.Context, command identity.Command, binding identity.CommandBinding, input password.CookieVerificationRequest) (password.VerificationResult, error) {
+	input.Request.TenantID = binding.TenantID
 	input.Request.Target = password.VerificationTarget{Purpose: "identity.password.verify", Action: identity.UserAnonymizeOperation, Audience: n.audience}
-	input.Request.Caller = n.caller(spec.Binding)
+	input.Request.Caller = n.caller(binding)
 	return n.verifier.VerifyUserAnonymize(ctx, input, command)
 }
 

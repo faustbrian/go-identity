@@ -7,14 +7,15 @@ import (
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -44,9 +45,18 @@ func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc author
 	}
 	r := dc.Request
 	decision := authorization.Decision{Outcome: authorization.Deny, Revision: dc.PolicyRevision}
-	if dc.PolicyRevision == 9 && p.admin != "" && p.target != "" && r.Tenant == otpTenant && r.Subject.Kind == authorization.SubjectUser &&
-		r.Subject.ID == authorization.SubjectID(p.admin) && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(p.target) {
-		decision.Outcome = authorization.Allow
+	if dc.PolicyRevision != 9 || p.admin == "" || p.target == "" || r.Tenant != otpTenant || r.Subject.Kind != authorization.SubjectUser || r.Subject.ID != authorization.SubjectID(p.admin) {
+		return decision, nil
+	}
+	switch r.Resource.Type {
+	case "identity.user":
+		if r.Resource.ID == authorization.ResourceID(p.target) {
+			decision.Outcome = authorization.Allow
+		}
+	case "identity.request-admission":
+		if r.Resource.ID == authorization.ResourceID(identity.UserAnonymizeOperation) {
+			decision.Outcome = authorization.Allow
+		}
 	}
 	return decision, nil
 }
@@ -132,11 +142,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)); err != nil {
 		t.Fatal("set independent legal hold for the enrolled target fixture", err)
 	}
-	id, err := identity.NewCommandID()
+	preparedID, err := identity.NewCommandID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := reference.AdminUserAnonymizeIntent{CommandID: id, TenantID: otpTenant, TargetID: target.user, Reason: "retention-expired", CorrelationID: string(id)}
+	input := reference.AdminUserAnonymizeIntent{CommandID: preparedID, TenantID: otpTenant, TargetID: target.user, Reason: "retention-expired", CorrelationID: string(preparedID)}
 	if rejected, err := owner.Prepare(ctx, input, other); err == nil || rejected != (identity.Command{}) {
 		t.Fatal("target session received an administrator's typed intent", err)
 	}
@@ -150,12 +160,12 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal(err)
 	}
 	defer secret.Destroy()
-	verified, err := owner.VerifyPassword(ctx, command, password.CookieVerificationRequest{Request: password.VerificationRequest{
-		Session: admin.Cookie, Password: secret, Network: "127.0.0.1", Device: "reference-anonymization",
-	}, CSRFToken: admin.CSRF})
-	if err != nil || verified.Outcome != identity.CommitOutcomeCommitted {
-		t.Fatal("original administrator password proof did not commit", err)
+	requestKey, err := identity.NewIdempotencyKey([]byte("reference-user-anonymization"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	request := reference.AdminUserAnonymizeKeyRequest{IdempotencyKey: requestKey, TenantID: otpTenant, TargetID: target.user, Reason: input.Reason,
+		Password: secret, Network: "127.0.0.1", Device: "reference-anonymization"}
 	type authorityVersions struct{ authorization, factor, passkey uint64 }
 	read := func(user identity.UserID) authorityVersions {
 		t.Helper()
@@ -173,32 +183,52 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if before.authorization == 0 || before.factor == 0 || before.passkey == 0 {
 		t.Fatal("the target lacks an independently enrolled authority dimension")
 	}
-	result, err := owner.Request(ctx, command, admin, verified.Proof)
-	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || !result.UserAnonymize.LegalHold {
-		t.Fatal("native request did not commit a held pending receipt", err)
+	var issuedBefore int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_password.reauthentication_records p
+JOIN identity.commands c USING(tenant_id,purpose,command_id)
+WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, string(actor.user)).Scan(&issuedBefore); err != nil {
+		t.Fatal("observe the administrator's committed password proofs before keyed request", err)
+	}
+	result, err := owner.RequestKeyed(ctx, request, admin)
+	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || !result.UserAnonymize.LegalHold {
+		t.Fatal("keyed native request did not commit a held pending receipt for the exact administrator and target", err)
 	}
 	if read(target.user) != (authorityVersions{before.authorization + 1, before.factor + 1, before.passkey + 1}) || read(actor.user) != actorBefore {
 		t.Fatal("native anonymization did not advance exactly the target's authority")
 	}
-	if denied, err := owner.Recover(ctx, spec.Binding, other); err == nil || denied.UserAnonymize != nil {
-		t.Fatal("the target can observe the administrator's original receipt")
+	retry := request
+	retry.Password = primitive.Secret{}
+	original, err := owner.RequestKeyed(ctx, retry, admin)
+	if err != nil || !reflect.DeepEqual(original, result) {
+		t.Fatal("same keyed request did not recover the exact receipt without a password", err)
 	}
-	original, err := owner.Recover(ctx, spec.Binding, admin)
-	if err != nil || original.AuditEventID != result.AuditEventID || original.UserAnonymize == nil || *original.UserAnonymize != *result.UserAnonymize {
-		t.Fatal("current administrator could not recover the exact receipt without old proof", err)
+	changed := retry
+	changed.Reason = "privacy-requested"
+	if denied, err := owner.RequestKeyed(ctx, changed, admin); err == nil || denied.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("same key with a changed reason did not reject the changed intent", err)
+	} else if _, ok := errors.AsType[identity.ConflictError](err); !ok {
+		t.Fatal("same key with a changed reason did not return a conflict", err)
 	}
+	if denied, err := owner.RequestKeyed(ctx, retry, other); err == nil || denied.UserAnonymize != nil {
+		t.Fatal("a different account can recover the administrator's keyed receipt")
+	}
+	if read(target.user) != (authorityVersions{before.authorization + 1, before.factor + 1, before.passkey + 1}) || read(actor.user) != actorBefore {
+		t.Fatal("keyed recovery or conflict repeated a target or administrator authority effect")
+	}
+	id := result.Binding.CommandID
 	key, err := base64.RawURLEncoding.Strict().DecodeString(string(id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var consumed, events, audited, pending, owners int
+	var consumed, events, audited, pending, owners, issued int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT
  (SELECT count(*) FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND user_id=$2 AND consumed_command_id=$3 AND consumed_purpose='identity.user.anonymize'),
  (SELECT count(*) FROM public.outbox_messages WHERE topic='identity.anonymization_requested.v1' AND metadata->>'identity.command_id'=$4 AND convert_from(payload,'UTF8')::jsonb->>'cascade_id'=$5 AND convert_from(payload,'UTF8')::jsonb->>'cascade_generation'='1'),
  (SELECT count(*) FROM audit.identity_command_bindings WHERE command_id=$3 AND event_id=$6),
  (SELECT count(*) FROM identity.users WHERE tenant_id=$1 AND user_id=$7 AND status='suspended' AND privacy_disposition='anonymization-pending' AND legal_hold),
- (SELECT count(*) FROM identity.user_anonymize_consumers WHERE tenant_id=$1 AND cascade_id=$5 AND generation=1)`,
-		otpTenant, string(actor.user), key, string(id), string(result.UserAnonymize.CascadeID), result.AuditEventID, string(target.user)).Scan(&consumed, &events, &audited, &pending, &owners); err != nil || consumed != 1 || events != 1 || audited != 1 || pending != 1 || owners != 28 {
-		t.Fatal("the committed request did not retain the exact proof, audit, event, account fence and owner set", err, consumed, events, audited, pending, owners)
+ (SELECT count(*) FROM identity.user_anonymize_consumers WHERE tenant_id=$1 AND cascade_id=$5 AND generation=1),
+ (SELECT count(*) FROM identity_password.reauthentication_records p JOIN identity.commands c USING(tenant_id,purpose,command_id) WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed')`,
+		otpTenant, string(actor.user), key, string(id), string(result.UserAnonymize.CascadeID), result.AuditEventID, string(target.user)).Scan(&consumed, &events, &audited, &pending, &owners, &issued); err != nil || consumed != 1 || events != 1 || audited != 1 || pending != 1 || owners != 28 || issued != issuedBefore+1 {
+		t.Fatal("the keyed request and retries did not retain exactly one new proof issuance, consumption, audit, event, account fence and owner set", err, consumed, events, audited, pending, owners, issued-issuedBefore)
 	}
 }

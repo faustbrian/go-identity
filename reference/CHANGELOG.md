@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer keyed direct-Go anonymization admission. A matching authenticated
+  retry recovers the original pending receipt without issuing another proof.
+
 - Add opt-in native administrative anonymization admission. Its direct-Go
   service issues intent-bound password proof and returns a recoverable pending
   cascade after revoking the target's local authority. It does not expose an
