@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a typed password phase for the reserved anonymization transaction.
+  The phase borrows the original claim and primary locks; it cannot start or
+  commit anonymization independently.
 - Stage account denial, target epoch advances and the exact pending
   anonymization cascade in one PostgreSQL statement. The public writer
   remains disabled pending the complete proof and authority transaction.
