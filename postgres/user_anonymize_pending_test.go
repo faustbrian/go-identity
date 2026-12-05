@@ -8,6 +8,30 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+func TestUserAnonymizeCommitMatchesOnlyOriginalPendingEffect(t *testing.T) {
+	spec := anonymizeCodecSpec()
+	result := anonymizeCodecResult(spec)
+	stored := *result.UserAnonymize
+	state := &workState{binding: spec.Binding, userAnonymize: &stored}
+	w := Work{state: state}
+	if matchesDomainResult(w, result) {
+		t.Fatal("pending effect alone cannot commit without original proof and authority changes")
+	}
+	state.anonymizePasswordConsumed = true
+	if matchesDomainResult(w, result) {
+		t.Fatal("pending effect cannot commit without all target authority changes")
+	}
+	state.anonymizeAuthDone = true
+	if !matchesDomainResult(w, result) {
+		t.Fatal("native commit rejected its original pending receipt after all required effects")
+	}
+	changed := anonymizeCodecResult(spec)
+	changed.UserAnonymize.LegalHold = !stored.LegalHold
+	if matchesDomainResult(w, changed) {
+		t.Fatal("native commit allowed a replacement pending receipt")
+	}
+}
+
 func TestUserAnonymizePendingCannotStageUnownedEffect(t *testing.T) {
 	ctx := context.Background()
 	command, err := identity.NewUserAnonymizeCommand(anonymizationProofIntent())

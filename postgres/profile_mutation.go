@@ -206,6 +206,11 @@ func matchesDomainResult(w Work, result identity.CommandResult) bool {
 		owned := w.state.globalAuthorityAdvance
 		return owned != nil && result.Binding == w.state.binding && result.GlobalAuthorityAdvance != nil && *result.GlobalAuthorityAdvance == *owned
 	}
+	if w.state.binding.OperationID == identity.UserAnonymizeOperation {
+		owned := w.state.userAnonymize
+		return w.state.anonymizePasswordConsumed && w.state.anonymizeAuthDone && owned != nil &&
+			result.Binding == w.state.binding && result.UserAnonymize != nil && *result.UserAnonymize == *owned
+	}
 	if owned := w.state.directoryUserImport; owned != nil {
 		return result.Binding == w.state.binding && result.Binding.OperationID == identity.DirectoryUserImportOperation &&
 			result.User == owned.user && result.ExpectedVersion == owned.expectedVersion &&

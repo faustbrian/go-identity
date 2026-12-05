@@ -40,6 +40,7 @@ type workState struct {
 	directoryUserImport       *directoryUserImportEffect
 	globalAuthorityAdvance    *identity.GlobalAuthorityAdvanceReceipt
 	userAnonymize             *identity.UserAnonymizeReceipt
+	anonymizeDeadline         time.Time
 	anonymizePasswordInvoking bool
 	anonymizePasswordConsumed bool
 	anonymizeAuthInvoking     bool

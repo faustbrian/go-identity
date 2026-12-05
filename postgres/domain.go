@@ -591,6 +591,12 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.finalizeAccountUnlink(w); err != nil {
 		return err
 	}
+	if plan.binding.OperationID == identity.UserAnonymizeOperation {
+		// Audit, outbox and the terminal journal record can outlast an earlier
+		// positive timestamp. Check the original deadline while all writes are
+		// still provisional; Commit carries the original context bound through.
+		return requireUserAnonymizeFresh(w.state.ctx, w)
+	}
 	return nil
 }
 

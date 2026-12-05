@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in administrative anonymization admission and original receipt
+  recovery. The native coordinator commits one-use password proof, target
+  authority changes, pending generation, protected audit and outbox together.
+  Cleanup remains pending; this does not add a route or erase held records.
 - Stage the exact target's `identity-self` authorization advance and lend
   original transaction scope to selected MFA and passkey authority owners.
 - Add a typed password phase for the reserved anonymization transaction.
