@@ -125,7 +125,7 @@ func buildMigrationPlan(snapshots []migrationSnapshot, ids []ModuleID) (Migratio
 		localCurrent := make(map[ModuleID]uint64, len(snapshot.statuses))
 		for owner, status := range snapshot.statuses {
 			localCurrent[owner] = status.CurrentVersion
-			if h.nativeOnly && selected[owner] && status.CurrentVersion < status.RequiredVersion {
+			if h.nativeOnly && !h.nativeAfterReference && selected[owner] && status.CurrentVersion < status.RequiredVersion {
 				return MigrationPlan{}, identity.ConflictError{}
 			}
 		}
@@ -216,6 +216,9 @@ func migrationSourceDigest(h migrationHistory) [32]byte {
 	d := newMigrationDigest("source")
 	d.string(h.namespace)
 	d.string(h.preflight)
+	if h.nativeAfterReference {
+		d.string("native-after-reference-v1")
+	}
 	d.number(uint64(len(h.history)))
 	for _, m := range h.history {
 		d.number(uint64(m.Version()))

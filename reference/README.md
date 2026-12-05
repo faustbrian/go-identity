@@ -688,6 +688,34 @@ record the pair's proxy cleanup. Retry the original selector after any
 ambiguous outcome. The provider cascade remains pending and there is no HTTP
 operator route or claim about external revocation.
 
+## Request user anonymization
+
+Select `StoreConfiguration.UserAnonymization` with the exact 28 consumer
+contracts from `identity.UserAnonymizeConsumers()`, the administrative policy
+ID, password proof audience and maximum age, retention policy version, and
+maximum cleanup duration. Use the same `identity-self` authority namespace
+for password signup and the authenticated session profile. Select native
+password verification with a matching `identity.user.anonymize` target,
+password/TOTP sessions, MFA enrollment, and the native Passkey adapter.
+
+Apply the selected transactional Reference plan first. Then apply
+`StoreSet.UserAnonymizationPasskeyMigrationSource()` using the native PostgreSQL
+migrations runner in `UserAnonymizationPasskeyMigrationNamespace`; its index
+is built concurrently outside a transaction. The selected graph will not
+initialize if either migration phase is missing or incompatible.
+
+Obtain `FeatureSet.UserAnonymization()` from the initialized graph. Call
+`Prepare` with a new command ID, the target tenant/user, reason, and the current
+administrator's password/TOTP cookie and CSRF token. Keep the returned command
+unchanged through `VerifyPassword` and `Request`. The service reads the target's
+current versions; application code does not query the schema. If the result is
+uncertain, use `Recover` with the original binding and a currently authorized
+administrator cookie and CSRF token. Recovery does not need the old proof.
+
+A successful request denies the target's local authority and opens a pending
+cascade. It does not erase held records or report cleanup complete. This
+selection does not register an HTTP route.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

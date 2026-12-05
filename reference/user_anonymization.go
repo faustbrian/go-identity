@@ -1,0 +1,280 @@
+package reference
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/password"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	passkeypg "github.com/faustbrian/go-passkey/postgres"
+	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+)
+
+// UserAnonymizationConfiguration supplies policy selection and the exact durable
+// cleanup manifest. The graph supplies real password, MFA, passkey, authorization,
+// audit and outbox owners. Selecting it never completes or runs any cleanup.
+type UserAnonymizationConfiguration struct {
+	PolicyID               string
+	Audience               string
+	ProofMaximumAge        time.Duration
+	RetentionPolicyVersion uint64
+	MaximumCascadeDuration time.Duration
+	ConsumerContracts      map[string]kernel.StatusConsumerContract
+}
+
+// AdminUserAnonymizeSession carries the administrator's current ordinary cookie
+// and its synchronizer. Neither the cookie nor CSRF token is serializable.
+type AdminUserAnonymizeSession struct {
+	Cookie authentication.BearerCredential
+	CSRF   session.CSRFToken
+}
+
+// AdminUserAnonymizeIntent identifies one original command. The service derives
+// the administrator and preconditions from current primary authority.
+type AdminUserAnonymizeIntent struct {
+	CommandID     identity.CommandID
+	TenantID      identity.TenantID
+	TargetID      identity.UserID
+	Reason        identity.PolicyReason
+	CorrelationID string
+}
+
+func (AdminUserAnonymizeSession) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("reference.AdminUserAnonymizeSession(redacted)"))
+}
+
+func (AdminUserAnonymizeSession) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+func (AdminUserAnonymizeSession) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// UserAnonymizationService borrows a selected, initialized Reference graph. It
+// is a direct-Go backend service, not an administrative route or worker.
+type UserAnonymizationService struct{ state *storeState }
+
+type userAnonymizationState struct {
+	native   *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
+	verifier *passwordpg.CookieVerificationWorkflow
+	sessions *session.SessionService
+	clock    clock.Clock
+	csrf     session.CSRFKey
+	audience string
+	policyID string
+	revision uint64
+}
+
+func validateUserAnonymizationSelection(c StoreConfiguration) error {
+	if c.UserAnonymization == nil {
+		return nil
+	}
+	if c.UserAnonymization.PolicyID == "" || c.PasswordVerification == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil || c.PasswordSignin.Native.Transport != password.CookieSignin ||
+		c.OTP == nil || c.OTP.Store.UserPolicyNamespace != "identity-self" || c.MFAEnrollment == nil || c.Passkey == nil || c.Passkey.Standalone != nil ||
+		c.OAuthWorkload != nil || c.ProviderDiscovery != nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization"}
+	}
+	return nil
+}
+
+func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState) (*userAnonymizationState, error) {
+	n := c.UserAnonymization
+	if n == nil {
+		return nil, nil
+	}
+	if verification == nil || verification.native == nil || verification.cookie == nil {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization"}
+	}
+	primary, err := passwordpg.NewUserAnonymizePrimarySource(verification.native, passwordpg.UserAnonymizePrimaryConfig{
+		Audience: n.Audience, MaximumAge: n.ProofMaximumAge, CSRFKeys: c.PasswordVerification.CSRFKeys,
+	})
+	if err != nil {
+		return nil, err
+	}
+	config := c.PasswordVerification.Native.Coordinator
+	repo, err := kernel.NewRepository(d.PostgreSQL, kernel.Config{MaximumDuration: config.MaximumDuration})
+	if err != nil {
+		return nil, err
+	}
+	audit, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		return nil, err
+	}
+	outbox, err := lifecyclepg.NewContributor()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repo, audit, outbox})
+	if err != nil {
+		return nil, err
+	}
+	coordinator, err := kernel.NewCoordinator(d.PostgreSQL, registry, config)
+	if err != nil {
+		return nil, err
+	}
+	native, err := kernel.NewUserAnonymizeService(coordinator, repo, kernel.UserAnonymizeServiceConfig[passwordpg.UserAnonymizePrimaryRequest]{
+		RetentionPolicyVersion: n.RetentionPolicyVersion, MaximumCascadeDuration: n.MaximumCascadeDuration, ConsumerContracts: n.ConsumerContracts,
+		PreparePassword: func(ctx context.Context, command identity.Command, req passwordpg.UserAnonymizePrimaryRequest) (kernel.UserAnonymizePasswordAdmission, error) {
+			return primary.Prepare(ctx, command, req)
+		},
+		AdvanceFactor: mfapg.AdvanceUserAnonymizeFactor, AdvancePasskey: passkeypg.AdvanceUserAnonymizePasskey,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ordinary := c.Session.Native
+	validation := ordinary.Validation
+	validation.Clock = ordinary.Execution.Clock
+	login := c.PasswordSignin.Native
+	sessions, err := sessionpg.NewMFAPasswordSessionService(d.PostgreSQL, sessionpg.SessionServiceConfig{
+		Repository: ordinary.Execution.Repository, Profile: login.Profile, Validation: validation,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &userAnonymizationState{native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion}, nil
+}
+
+// UserAnonymization returns the explicitly selected native admin handle.
+func (f FeatureSet) UserAnonymization() (*UserAnonymizationService, error) {
+	if f.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	if f.state.closed || f.state.features == nil || !f.state.features.composed || f.state.features.userAnonymization == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return &UserAnonymizationService{state: f.state}, nil
+}
+
+// Prepare reads the exact target versions after authenticating the current
+// administrator's cookie/synchronizer and checking current policy. It neither
+// reserves a command nor unlocks mutation. Retain the returned command for
+// VerifyPassword and Request; recovery uses its original binding.
+func (s *UserAnonymizationService) Prepare(ctx context.Context, input AdminUserAnonymizeIntent, current AdminUserAnonymizeSession) (identity.Command, error) {
+	ctx, done, n, err := s.enter(ctx, input.TenantID)
+	if err != nil {
+		return identity.Command{}, err
+	}
+	defer done()
+	_, actor, err := authenticateAdminPasswordTOTPCookie(ctx, n.sessions, n.clock, n.csrf, input.TenantID, current.Cookie, current.CSRF)
+	if err != nil {
+		return identity.Command{}, err
+	}
+	binding := identity.CommandBinding{CommandID: input.CommandID, TenantID: input.TenantID, UserID: input.TargetID, ActorID: identity.ActorID(actor),
+		ActorKind: authorization.SubjectUser, OperationID: identity.UserAnonymizeOperation, SchemaID: identity.UserAnonymizeSchema, SchemaVersion: 1,
+		PolicyID: n.policyID, PolicyVersion: n.revision, CorrelationID: input.CorrelationID}
+	return n.native.Prepare(ctx, binding, input.Reason, n.caller(binding))
+}
+
+// VerifyPassword issues a fresh proof for this exact typed command. The service
+// derives purpose, action, audience and caller; no request context grants itself
+// administrative scope. Reuse the exact original command for Request.
+func (s *UserAnonymizationService) VerifyPassword(ctx context.Context, command identity.Command, input password.CookieVerificationRequest) (password.VerificationResult, error) {
+	spec, ok := command.UserAnonymize()
+	if !ok {
+		return password.VerificationResult{}, identity.InvalidInputError{Field: "user_anonymize"}
+	}
+	ctx, done, n, err := s.enter(ctx, spec.Binding.TenantID)
+	if err != nil {
+		return password.VerificationResult{}, err
+	}
+	defer done()
+	if spec.Binding.PolicyID != n.policyID {
+		return password.VerificationResult{}, identity.ForbiddenError{}
+	}
+	if err := n.authenticate(ctx, spec.Binding, AdminUserAnonymizeSession{Cookie: input.Request.Session, CSRF: input.CSRFToken}); err != nil {
+		return password.VerificationResult{}, err
+	}
+	input.Request.TenantID = spec.Binding.TenantID
+	input.Request.Target = password.VerificationTarget{Purpose: "identity.password.verify", Action: identity.UserAnonymizeOperation, Audience: n.audience}
+	input.Request.Caller = n.caller(spec.Binding)
+	return n.verifier.VerifyUserAnonymize(ctx, input, command)
+}
+
+// Request atomically denies target authority and opens pending cleanup. It
+// accepts only the native password proof for the exact typed command.
+func (s *UserAnonymizationService) Request(ctx context.Context, command identity.Command, original AdminUserAnonymizeSession, proof auth.ReauthenticationProof) (identity.CommandResult, error) {
+	spec, ok := command.UserAnonymize()
+	if !ok {
+		return identity.CommandResult{}, identity.InvalidInputError{Field: "user_anonymize"}
+	}
+	ctx, done, n, err := s.enter(ctx, spec.Binding.TenantID)
+	if err != nil {
+		return identity.CommandResult{}, err
+	}
+	defer done()
+	if spec.Binding.PolicyID != n.policyID {
+		return identity.CommandResult{}, identity.ForbiddenError{}
+	}
+	if err := n.authenticate(ctx, spec.Binding, original); err != nil {
+		return identity.CommandResult{}, err
+	}
+	return n.native.Request(ctx, command, passwordpg.UserAnonymizePrimaryRequest{
+		Session: original.Cookie, Proof: proof, Caller: n.caller(spec.Binding), CSRFToken: original.CSRF,
+	})
+}
+
+// Recover reauthenticates the current administrator cookie and checks current
+// policy before disclosing the exact original pending receipt. It takes no
+// password proof and never starts or replays a mutation.
+func (s *UserAnonymizationService) Recover(ctx context.Context, binding identity.CommandBinding, current AdminUserAnonymizeSession) (identity.CommandResult, error) {
+	ctx, done, n, err := s.enter(ctx, binding.TenantID)
+	if err != nil {
+		return identity.CommandResult{}, err
+	}
+	defer done()
+	if err := n.authenticate(ctx, binding, current); err != nil {
+		return identity.CommandResult{}, err
+	}
+	return n.native.Recover(ctx, binding, n.caller(binding))
+}
+
+func (n *userAnonymizationState) authenticate(ctx context.Context, binding identity.CommandBinding, current AdminUserAnonymizeSession) error {
+	_, actor, err := authenticateAdminPasswordTOTPCookie(ctx, n.sessions, n.clock, n.csrf, binding.TenantID, current.Cookie, current.CSRF)
+	if err != nil {
+		return err
+	}
+	if identity.ActorID(actor) != binding.ActorID {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+func (s *UserAnonymizationService) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationState, error) {
+	if s == nil || s.state == nil {
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	w, done, err := (composedPasswordReset{state: s.state}).enter(ctx, tenant)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	n := s.state.features.userAnonymization
+	if n == nil {
+		done()
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	return w, done, n, nil
+}
+
+func (n *userAnonymizationState) caller(b identity.CommandBinding) authorization.DecisionContext {
+	return authorization.DecisionContext{PolicyRevision: authorization.Revision(n.revision), Request: authorization.Request{
+		Tenant: authorization.TenantID(b.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(b.ActorID)},
+		Action: identity.UserAnonymizeOperation, Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)},
+		Environment: authorization.Environment{Time: n.clock.Now().UTC()},
+	}}
+}

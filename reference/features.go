@@ -183,6 +183,7 @@ type featureState struct {
 	verificationTOTP             *magicLinkTOTPService
 	session                      *sessionState
 	passwordVerification         *passwordVerificationState
+	userAnonymization            *userAnonymizationState
 	email                        *emailState
 	mfaEnrollment                *mfaEnrollmentState
 	mfaOTPEnrollment             *mfaOTPEnrollmentState
@@ -262,6 +263,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateAdminSessionRevokeAllSelection(c); err != nil {
+		return err
+	}
+	if err := validateUserAnonymizationSelection(c); err != nil {
 		return err
 	}
 	if err := validateImpersonationSelection(c); err != nil {
@@ -716,6 +720,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		migrationConfig.preauthIssue = true
 	}
 	passwordVerificationOwner, err := composePasswordVerification(c, d, evaluator)
+	if err != nil {
+		return err
+	}
+	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner)
 	if err != nil {
 		return err
 	}
@@ -1357,6 +1365,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminSessionRevoke = adminSessionRevoke
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
 	s.features.passwordVerification = passwordVerificationOwner
+	s.features.userAnonymization = userAnonymization
 	s.features.anonymous = anonymousOwner
 	s.features.httpAnonymous = httpAnonymous
 	s.features.email = emailOwner
@@ -1554,6 +1563,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if s.features.userAnonymization != nil {
+		if err := (StoreSet{state: s}).requireUserAnonymizationMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.globalAuthorityAdvance != nil {
 		if err := (StoreSet{state: s}).checkGlobalAuthorityAdvanceStartup(w); err != nil {
 			return err

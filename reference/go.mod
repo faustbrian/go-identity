@@ -15,7 +15,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261204065715-af2fc185bde8
+	github.com/faustbrian/go-identity v0.0.0-20261204223147-3e23f60d3308
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
@@ -46,7 +46,7 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261204121231-633213d99d6b
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261204121710-c70be0396b39
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204082436-fcba7c1a10cd
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261205015411-4ab89d119e65
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261130021044-8a62cfb5d973
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261204114509-5b9f8790f30b
@@ -55,9 +55,9 @@ require (
 	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261204222402-fc60d2ce4b7b
 	github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84
-	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261204185756-54470990db3b
+	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261205015742-752969c1c502
 	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261204183602-393f84d8ad84
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261205014247-fcbdc6ef6c08
 	github.com/faustbrian/go-identity/risk v0.0.0-20261204183602-393f84d8ad84
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09
@@ -80,7 +80,7 @@ require (
 	github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261204173217-5f1ef9741a5a
 	github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932
-	github.com/faustbrian/go-passkey/postgres v0.0.0-20261204084621-55785e2c23da
+	github.com/faustbrian/go-passkey/postgres v0.0.0-20261205011502-6297e47f9cf3
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-rate-limit/v2 v2.1.0

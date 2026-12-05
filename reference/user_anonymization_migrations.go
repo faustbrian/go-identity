@@ -1,0 +1,115 @@
+package reference
+
+import (
+	"context"
+	"slices"
+
+	identity "github.com/faustbrian/go-identity"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	passkeypg "github.com/faustbrian/go-passkey/postgres"
+)
+
+// UserAnonymizationPasskeyMigrationNamespace is the stable ledger namespace
+// for the required nontransactional passkey index.
+const UserAnonymizationPasskeyMigrationNamespace = "identity_passkey_user_anonymization"
+
+const userAnonymizationPasskeyMigrationVersion = 4
+
+func userAnonymizationPasskeyMigrationSource() migrations.Source {
+	return passkeypg.UserAnonymizeAuthorityMigrationSource{Version: userAnonymizationPasskeyMigrationVersion}
+}
+
+// UserAnonymizationPasskeyMigrationSource exposes the native Passkey index
+// after explicit feature selection. Apply Reference's transactional plan first,
+// then use the native PostgreSQL migrations runner in the published namespace.
+// The concurrent index must not be added to a transactional command batch.
+func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	if s.state.closed || s.state.features == nil || s.state.features.userAnonymization == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return userAnonymizationPasskeyMigrationSource(), nil
+}
+
+func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
+	modules := []ModuleID{"identity/postgres", "identity/password/postgres", "passkey/postgres"}
+	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
+	if err != nil {
+		return err
+	}
+	if len(checked.Statuses) != len(modules) {
+		return identity.UnavailableError{}
+	}
+	for _, status := range checked.Statuses {
+		if status.Compatibility != MigrationCompatible {
+			return identity.UnavailableError{}
+		}
+	}
+	return nil
+}
+
+func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if f := s.state.features; f == nil || f.userAnonymization == nil {
+		return catalog, nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_user_anonymization_migrations"}
+	if len(catalog) == 0 {
+		return nil, invalid
+	}
+	base := slices.Clone(catalog[0].history)
+	var passwords []migrations.Migration
+	var privacy, passkey bool
+	for _, h := range catalog {
+		if h.namespace == "identity_privacy_archive" {
+			base = append(base, h.history...)
+			privacy = true
+		}
+		passkey = passkey || h.namespace == "identity_passkey"
+		for _, step := range h.history {
+			if h.owners[step.Version()] == "identity/password/postgres" {
+				passwords = append(passwords, step)
+			}
+		}
+	}
+	if !privacy || !passkey || len(passwords) == 0 {
+		return nil, invalid
+	}
+	const fence, cutoff = 3600, 3602
+	guard := kernel.UserAnonymizeFenceMigrationSource{Base: fixedMigrationSource(base), Version: fence, ValidationVersion: fence + 1}
+	flow, err := (kernel.UserAnonymizeCascadeMigrationSource{Base: guard, Version: cutoff}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const passwordFirst = 60
+	proof, err := (passwordpg.UserAnonymizeConsumptionMigrationSource{Base: fixedMigrationSource(passwords),
+		AddVersion: passwordFirst, ValidateVersion: passwordFirst + 1, CutoverVersion: passwordFirst + 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	index, err := userAnonymizationPasskeyMigrationSource().Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	appendOwned := func(namespace string, owner ModuleID, steps []migrations.Migration, guards ...migrationGuard) {
+		h := migrationHistory{namespace: namespace, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)), guards: guards}
+		for _, step := range steps {
+			h.owners[step.Version()] = owner
+		}
+		catalog = append(catalog, h)
+	}
+	appendOwned("identity_user_anonymization", "identity/postgres", flow[len(base):],
+		migrationGuard{version: fence, schema: "identity", constraints: []string{"users.identity_users_privacy_active_requires_idle"}},
+		migrationGuard{version: cutoff, schema: "identity", tables: []string{"user_anonymize_cascades", "user_anonymize_consumers"}})
+	appendOwned("identity_password_user_anonymization", "identity/password/postgres", proof[len(passwords):],
+		migrationGuard{version: passwordFirst + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: identity.UserAnonymizeOperation})
+	catalog = append(catalog, migrationHistory{namespace: UserAnonymizationPasskeyMigrationNamespace,
+		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationPasskeyMigrationVersion: "passkey/postgres"}, nativeOnly: true, nativeAfterReference: true,
+		guards: []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}})
+	return catalog, nil
+}

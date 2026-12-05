@@ -8,7 +8,8 @@ import (
 )
 
 func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if f := s.state.features; f == nil || !f.archiveHoldHistory {
+	f := s.state.features
+	if f == nil || !f.archiveHoldHistory && f.userAnonymization == nil {
 		return catalog, nil
 	}
 	// Archive tables are a permanent optional suffix. The existing shared
@@ -16,6 +17,17 @@ func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalo
 	const first = 3500
 	base := fixedMigrationSource(catalog[0].history)
 	var source migrations.Source = kernel.PrivacyExportMigrationSource{Base: base, Version: first}
+	if !f.archiveHoldHistory {
+		// Anonymization needs the same durable privacy fence, not export jobs
+		// or object workers. Preserve the existing namespace and prefix bytes.
+		full, err := source.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return append(catalog, migrationHistory{namespace: "identity_privacy_archive", history: full[len(base):],
+			owners: map[migrations.Version]ModuleID{first: "identity/postgres"},
+			guards: []migrationGuard{{version: first, schema: "identity", columns: []string{"users.privacy_epoch", "users.privacy_disposition"}}}}), nil
+	}
 	source = kernel.PrivacyExportJobMigrationSource{Base: source, Version: first + 1}
 	source = kernel.PrivacyExportWorkerMigrationSource{Base: source, Version: first + 2, ValidationVersion: first + 3}
 	source = kernel.PrivacyExportObjectMigrationSource{Base: source, Version: first + 4}

@@ -345,6 +345,8 @@ type StoreConfiguration struct {
 	Session *SessionConfiguration
 	// PasswordVerification selects native reauthentication/proof recovery, not HTTP.
 	PasswordVerification *PasswordVerificationConfiguration
+	// UserAnonymization selects native admission and recovery; it exposes no HTTP routes.
+	UserAnonymization *UserAnonymizationConfiguration
 	// Email selects native management and/or address queries without HTTP.
 	Email *EmailConfiguration
 	// HTTPEmailAddresses independently selects safe address reads, not mutations.

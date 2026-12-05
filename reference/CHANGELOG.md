@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in native administrative anonymization admission. Its direct-Go
+  service issues intent-bound password proof and returns a recoverable pending
+  cascade after revoking the target's local authority. It does not expose an
+  HTTP route or report cleanup complete.
+
 - Honor the saved locale when `Email.OTPChange.UseStoredLocale` is selected,
   without changing prior-address notices or original send retries.
 

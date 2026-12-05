@@ -465,6 +465,7 @@ type signupGraphExtensions struct {
 	organizationBindings        bool
 	organizationTeamBindings    bool
 	userStatusAdministration    bool
+	userAnonymization           bool
 	privacyArchiveHolds         bool
 	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
@@ -704,6 +705,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		resetRiskVersion = 9
 	}
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !extensions.mfaOTPRemoval && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
+	if extensions.userAnonymization {
+		c.OTP.Store.UserPolicyNamespace = "identity-self"
+		c.OTP.Signin.Profile.PolicyNamespace = "identity-self"
+		c.PasswordSignin.Native.Profile.PolicyNamespace = "identity-self"
+	}
 	selectedReset := c.PasswordReset
 	selectedResetHTTP := c.HTTPPasswordReset
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
@@ -744,6 +750,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.userStatusAdministration {
 		userStatusPolicy = &referenceUserStatusAdministrationPolicy{}
 		selectedAuthorization = userStatusPolicy
+	}
+	var userAnonymizationPolicy *referenceUserAnonymizationPolicy
+	if extensions.userAnonymization {
+		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{}
+		selectedAuthorization = userAnonymizationPolicy
 	}
 	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
 	if extensions.privacyArchiveHolds {
@@ -1401,6 +1412,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceUserStatusHTTP(t, &c, origin)
 		}
 	}
+	if extensions.userAnonymization {
+		configureReferenceUserAnonymization(&c)
+	}
 	if extensions.privacyArchiveHolds {
 		configureReferencePrivacyArchiveHoldAdministration(t, &c)
 		if extensions.privacyArchiveHoldHTTP {
@@ -1762,9 +1776,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			invalid = *passkeyUpgrade
 		}
 		invalid.Passkey = nil
-		// Isolate common-session selection rather than the separately selected
-		// HTTP owner's earlier prerequisite validation.
+		// Isolate common-session selection from the separately selected owners
+		// that also reject a graph without native passkeys.
 		invalid.HTTPPasskey = nil
+		invalid.UserAnonymization = nil
 		if extensions.passkeyTOTP && extensions.passkeyHTTP {
 			invalid.HTTPMFA = nil
 		}
@@ -2304,6 +2319,9 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if extensions.userAnonymization {
+		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
 	if extensions.oauthDeviceBaseInstalled {
 		proveReferenceCapabilityNativeSuffix(t, ctx, stores, f.pool)
@@ -4356,6 +4374,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		} else {
 			proveReferenceUserStatusAdministration(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		}
+		return
+	}
+	if extensions.userAnonymization {
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.privacyArchiveHolds {

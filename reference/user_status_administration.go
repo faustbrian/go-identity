@@ -309,7 +309,11 @@ func userStatusRequestIntent(req AdminUserStatusRequest, statusPolicy uint64) (i
 }
 
 func (n *userStatusAdministrationState) authenticate(ctx context.Context, req AdminUserStatusRequest) (session.GetResult, identity.UserID, error) {
-	token, err := session.ParseToken(req.Bearer.Token())
+	return authenticateAdminPasswordTOTPCookie(ctx, n.sessions, n.clock, n.csrf, req.TenantID, req.Bearer, req.CSRF)
+}
+
+func authenticateAdminPasswordTOTPCookie(ctx context.Context, sessions *session.SessionService, clock clock.Clock, key session.CSRFKey, tenant identity.TenantID, cookie authentication.BearerCredential, csrf session.CSRFToken) (session.GetResult, identity.UserID, error) {
+	token, err := session.ParseToken(cookie.Token())
 	if err != nil {
 		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
@@ -317,19 +321,19 @@ func (n *userStatusAdministrationState) authenticate(ctx context.Context, req Ad
 	if err != nil {
 		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
-	observation, err := n.sessions.Get(ctx, session.GetRequest{TenantID: req.TenantID, Credential: credential})
+	observation, err := sessions.Get(ctx, session.GetRequest{TenantID: tenant, Credential: credential})
 	if err != nil {
 		return session.GetResult{}, "", err
 	}
-	if err := checkAdminStatusFreshness(observation, n.clock.Now()); err != nil {
+	if err := checkAdminStatusFreshness(observation, clock.Now()); err != nil {
 		return session.GetResult{}, "", err
 	}
 	spec, err := observation.Session.Bindings()
-	if err != nil || spec.TenantID != req.TenantID {
+	if err != nil || spec.TenantID != tenant {
 		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
 	stored := session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}
-	if observation.Session.CSRFState().Check(stored, req.CSRF, n.csrf) != nil {
+	if observation.Session.CSRFState().Check(stored, csrf, key) != nil {
 		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
 	return observation, spec.UserID, nil

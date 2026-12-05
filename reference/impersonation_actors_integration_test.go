@@ -28,11 +28,14 @@ import (
 
 // Each administrator gets an independent factor and ordinary session through
 // the real registration, verification and authentication owners.
-func referenceImpersonationAdmin(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile string) ([]*http.Cookie, string) {
+func referenceImpersonationAdmin(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile string, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
+	if len(afterRegistration) == 1 {
+		afterRegistration[0](approver)
+	}
 
 	post := func(path string, body any, cookies []*http.Cookie, csrf, key, variant string) (*http.Response, []byte) {
 		t.Helper()
