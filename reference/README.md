@@ -761,6 +761,15 @@ remain; surviving account sets keep their other members and advance their
 version. No account-switching service or HTTP route is enabled by these
 settings. A drained membership sweep does not complete anonymization.
 
+For last-login preferences, retain `Session.LastLoginMethodHistory` and apply
+the transactional Reference plan. Select `UserAnonymization.EnableLastLoginMethodSweep`
+without enabling tracking. From the initialized graph obtain
+`FeatureSet.UserAnonymizationLastLoginMethods()` and call `Sweep` with the
+original cascade scope and a limit of 1–32. Repeat the same scope for
+remaining work or an uncertain commit. Under hold nothing is read from the
+preference table. A drained result covers preference rows only, not the
+whole session consumer or cascade.
+
 ## User status administration
 
 Select `HTTPAdminSessionList` with the native password/TOTP graph and

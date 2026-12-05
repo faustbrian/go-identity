@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into bounded deletion of last-login preferences under an admitted
+  anonymization cascade without activating preference tracking or HTTP.
+
 - Opt into bounded account-set membership removal from the Reference
   anonymization worker without enabling account switching. The native
   concurrent index is installed separately from transactional migrations.

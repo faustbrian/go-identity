@@ -23,7 +23,7 @@ func TestReferencePostgresUserAnonymizationArchiveErasure(t *testing.T) {
 	}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
-		userAnonymization: true, userAnonymizationPayloads: true, anonymizeAccountMembers: true, privacyArchiveHolds: true, privacyArchiveErasure: true,
+		userAnonymization: true, userAnonymizationPayloads: true, anonymizeAccountMembers: true, anonymizeLastLogin: true, privacyArchiveHolds: true, privacyArchiveErasure: true,
 	}, true)
 }
 

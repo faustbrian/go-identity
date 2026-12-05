@@ -144,6 +144,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if c.UserAnonymization.EnableAccountMemberSweep {
 		accountMembers = prepareReferenceUserAnonymizationAccountMembers(t, ctx, f, c, origin, target.user, actor.user)
 	}
+	var lastLogin referenceAnonymizationLastLoginMethods
+	if c.UserAnonymization.EnableLastLoginMethodSweep {
+		lastLogin = prepareReferenceUserAnonymizationLastLoginMethods(t, ctx, f, c, target.user, actor.user)
+	}
 	credentials := func(cookies []*http.Cookie, wire string) reference.AdminUserAnonymizeSession {
 		t.Helper()
 		csrf, err := session.ParseCSRFToken(wire)
@@ -261,5 +265,10 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceUserAnonymizationPayloads(t, ctx, f, features, c, result)
 	} else if worker, err := features.UserAnonymizationSessionPayloads(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the session payload worker")
+	}
+	if c.UserAnonymization.EnableLastLoginMethodSweep {
+		proveReferenceUserAnonymizationLastLoginMethods(t, ctx, f, features, lastLogin, result)
+	} else if worker, err := features.UserAnonymizationLastLoginMethods(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the last-login-method worker")
 	}
 }
