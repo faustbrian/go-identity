@@ -59,6 +59,10 @@ func (AdminUserAnonymizeKeyRequest) LogValue() slog.Value {
 // admission only. On unknown outcome, retry the same key and intent; absence
 // is observed at one primary read and never proves historical rollback.
 func (s *UserAnonymizationService) RequestKeyed(ctx context.Context, input AdminUserAnonymizeKeyRequest, current AdminUserAnonymizeSession) (identity.CommandResult, error) {
+	return s.requestKeyed(ctx, input, current, nil)
+}
+
+func (s *UserAnonymizationService) requestKeyed(ctx context.Context, input AdminUserAnonymizeKeyRequest, current AdminUserAnonymizeSession, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
 	work, done, n, err := s.enter(ctx, input.TenantID)
 	if err != nil {
 		return identity.CommandResult{}, err
@@ -79,6 +83,17 @@ func (s *UserAnonymizationService) RequestKeyed(ctx context.Context, input Admin
 	work, cancel := context.WithTimeout(work, deadline.Sub(n.clock.Now()))
 	defer cancel()
 	caller := n.caller(identity.CommandBinding{TenantID: input.TenantID, UserID: input.TargetID, ActorID: identity.ActorID(actor)})
+	if admit != nil {
+		if err := n.authorizeKeyedAnonymizationTransport(work, caller); err != nil {
+			return identity.CommandResult{}, err
+		}
+		if err := checkAdminStatusFreshness(observation, n.clock.Now()); err != nil {
+			return identity.CommandResult{}, err
+		}
+		if err := admit(work, actor); err != nil {
+			return identity.CommandResult{}, err
+		}
+	}
 	command, err := n.native.ResolveUserAnonymizeKey(work, kernel.UserAnonymizeKeyRequest{
 		IdempotencyKey: input.IdempotencyKey, UserID: input.TargetID, Reason: input.Reason, PolicyID: n.policyID,
 	}, caller)

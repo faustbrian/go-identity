@@ -34,6 +34,12 @@ func TestReferencePostgresUserAnonymization(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, userAnonymizationHTTP: true,
+	}, true)
+}
+
 type referenceUserAnonymizationPolicy struct{ admin, target identity.UserID }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
@@ -160,7 +166,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal(err)
 	}
 	defer secret.Destroy()
-	requestKey, err := identity.NewIdempotencyKey([]byte("reference-user-anonymization"))
+	requestKey, err := identity.NewIdempotencyKey([]byte(referenceAnonymizationKey))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +195,7 @@ JOIN identity.commands c USING(tenant_id,purpose,command_id)
 WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, string(actor.user)).Scan(&issuedBefore); err != nil {
 		t.Fatal("observe the administrator's committed password proofs before keyed request", err)
 	}
-	result, err := owner.RequestKeyed(ctx, request, admin)
+	result, err := referenceAnonymizationRequest(t, ctx, c, owner, request, admin, &transport, url, origin, actorCookies, actorWire)
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || !result.UserAnonymize.LegalHold {
 		t.Fatal("keyed native request did not commit a held pending receipt for the exact administrator and target", err)
 	}

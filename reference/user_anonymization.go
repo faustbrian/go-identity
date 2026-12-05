@@ -68,6 +68,8 @@ type UserAnonymizationService struct{ state *storeState }
 
 type userAnonymizationState struct {
 	coordinator *kernel.Coordinator
+	authorizer  authorization.Service
+	http        *userAnonymizationHTTPState
 	native      *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
 	verifier    *passwordpg.CookieVerificationWorkflow
 	sessions    *session.SessionService
@@ -79,6 +81,9 @@ type userAnonymizationState struct {
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
+	if h := c.HTTPUserAnonymization; h != nil && (c.UserAnonymization == nil || c.HTTPRate == nil || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
+		return identity.InvalidInputError{Field: "reference_http_user_anonymization"}
+	}
 	if c.UserAnonymization == nil {
 		return nil
 	}
@@ -145,7 +150,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
-	return &userAnonymizationState{coordinator: coordinator, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion}, nil
 }
 

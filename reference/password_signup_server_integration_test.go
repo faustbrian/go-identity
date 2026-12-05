@@ -466,6 +466,7 @@ type signupGraphExtensions struct {
 	organizationTeamBindings    bool
 	userStatusAdministration    bool
 	userAnonymization           bool
+	userAnonymizationHTTP       bool
 	privacyArchiveHolds         bool
 	privacyArchiveHoldHTTP      bool
 	privacyArchiveErasure       bool
@@ -1414,6 +1415,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
+		if extensions.userAnonymizationHTTP {
+			configureReferenceUserAnonymizationHTTP(t, &c, origin)
+		}
 	}
 	if extensions.privacyArchiveHolds {
 		configureReferencePrivacyArchiveHoldAdministration(t, &c)
@@ -1780,6 +1784,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// that also reject a graph without native passkeys.
 		invalid.HTTPPasskey = nil
 		invalid.UserAnonymization = nil
+		invalid.HTTPUserAnonymization = nil
 		if extensions.passkeyTOTP && extensions.passkeyHTTP {
 			invalid.HTTPMFA = nil
 		}
@@ -2992,6 +2997,7 @@ END $$`); err != nil {
 	}{
 		{"identity.admin.user-ban", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Ban},
 		{"identity.admin.user-unban", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Unban},
+		{"identity.user.anonymize", c.HTTPUserAnonymization != nil},
 	} {
 		if operation.selected {
 			wantOperations++

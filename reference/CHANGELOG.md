@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into administrative anonymization admission on HTTPS. The route uses
+  the native keyed command, original cookie/CSRF and shared admin quota; its
+  response records pending cleanup, never erasure or terminal completion.
+
 - Offer keyed direct-Go anonymization admission. A matching authenticated
   retry recovers the original pending receipt without issuing another proof.
 

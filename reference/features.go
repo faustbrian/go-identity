@@ -935,6 +935,17 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			archiveHoldHTTP.close()
 		}
 	}()
+	if archiveHoldHTTP != nil {
+		adminCandidates = append(adminCandidates, archiveHoldHTTP.admin)
+	}
+	if err := composeUserAnonymizationHTTP(c, userAnonymization, s.httpRate, adminCandidates); err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			userAnonymization.closeHTTP()
+		}
+	}()
 	managedUsers, err := s.composeManagedSCIMUsers(c, d, sessionOwner, organizationOwner, managedSCIMCreate, scimBulk)
 	if err != nil {
 		return err

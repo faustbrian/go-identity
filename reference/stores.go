@@ -96,6 +96,9 @@ type StoreConfiguration struct {
 	// HTTPUserStatusAdministration independently mounts selected status routes.
 	// Omission keeps the direct Go selection and does not expose HTTP writes.
 	HTTPUserStatusAdministration *HTTPUserStatusAdministrationConfiguration
+	// HTTPUserAnonymization separately opts into the keyed admission route.
+	// The native selection alone mounts no HTTP operation.
+	HTTPUserAnonymization *HTTPUserAnonymizationConfiguration
 	// HTTPAdminSessionList opts into the same-tenant administrative read only.
 	HTTPAdminSessionList *HTTPAdminSessionListConfiguration
 	// HTTPAdminSessionRevoke opts into revoking one exact authorized session.
@@ -842,6 +845,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
+		state.features.userAnonymization.closeHTTP()
 		state.features.archiveHoldHTTP.close()
 		state.features.auditExportHTTP.close()
 		state.features.auditSearchHTTP.close()

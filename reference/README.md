@@ -721,8 +721,17 @@ native command has not yet started, a new attempt still needs the password.
 Only the selected owner chooses retention and observes legal hold.
 
 A successful request denies the target's local authority and opens a pending
-cascade. It does not erase held records or report cleanup complete. This
+cascade. It does not erase held records or report cleanup complete. Native
 selection does not register an HTTP route.
+
+Select `HTTPUserAnonymization`, `HTTPRate`, and the existing pre-auth browser-device policy to expose
+`POST /v1/user/anonymize`. Send the current administrator's ordinary cookie,
+`Origin`, `X-CSRF-Token` and one `Idempotency-Key` header. The bounded JSON body
+contains `userID`, a registered `reason`, and `password` on the first attempt.
+Send the signed browser-device cookie on password attempts. A committed retry
+may omit the password and device cookie. The backend verifies and consumes the
+bound proof internally. The response includes the pending cascade and the
+recorded retention and hold versions; clients cannot choose those decisions.
 
 ## User status administration
 
