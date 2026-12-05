@@ -281,4 +281,7 @@ func testNativeSessionUpdate(t *testing.T, ctx context.Context, pool *database.P
 			t.Fatal("foreign recovery disclosed", e)
 		}
 	})
+	t.Run("disposed update historical recovery", func(t *testing.T) {
+		testDisposedSessionUpdateRecovery(t, ctx, pool, execution, reader, issue)
+	})
 }

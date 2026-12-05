@@ -149,16 +149,30 @@ func installNativeCapabilityFixture(t *testing.T, ctx context.Context, pool *dat
 	if err != nil || len(history) == 0 {
 		t.Fatal("load shared native capability history", err)
 	}
+	var outsideTransaction []string
 	for _, name := range history {
 		raw, err := fs.ReadFile(capabilitypg.Migrations(), name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.Exec(ctx, strings.Split(string(raw), "-- +migrations Down")[0]); err != nil {
+		up, _, _ := strings.Cut(string(raw), "-- +migrations Down")
+		if strings.HasPrefix(up, "-- +migrations NoTransaction\n") {
+			outsideTransaction = append(outsideTransaction, up)
+			continue
+		}
+		if len(outsideTransaction) != 0 {
+			t.Fatal("native-only capability suffix must follow the transactional prefix", name)
+		}
+		if _, err := tx.Exec(ctx, up); err != nil {
 			t.Fatal("install existing capability owner", name, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+	for _, up := range outsideTransaction {
+		if _, err := pool.Raw().Exec(ctx, up); err != nil {
+			t.Fatal("install existing native-only capability suffix", err)
+		}
 	}
 }

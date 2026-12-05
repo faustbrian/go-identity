@@ -212,6 +212,9 @@ func (s *CookieLabelCommand) recover(ctx context.Context, req CookieLabelCommand
 		if err != nil {
 			return session.CookieUpdateResult{}, err
 		}
+		if retained.disposed {
+			return session.CookieUpdateResult{}, session.ErrUnauthenticated
+		}
 		source, sourceErr := retained.source.Bindings()
 		current, currentErr := original.Session.Bindings()
 		if sourceErr != nil || currentErr != nil {

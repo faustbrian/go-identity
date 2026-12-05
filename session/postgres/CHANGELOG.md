@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Remove retained session-update snapshot pairs in bounded batches for an
+  admitted, unheld subject. Original committed updates remain recoverable as
+  outcomes only; pending commands keep their snapshots. Deploy readers that
+  support the disposition before opting in to the worker, and install its
+  forward subject-index and validated disposition migrations. Rotation
+  evidence, session acknowledgement, and terminal status are unchanged.
+
 - Sweep bounded last-login consent and observations before terminal
   anonymization. Preserve held preferences and other subjects; do not
   acknowledge the session consumer or change the account status.

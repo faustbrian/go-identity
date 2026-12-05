@@ -152,7 +152,7 @@ func (e *UpdateExecutor) RecoverUpdate(ctx context.Context, request session.Upda
 	}
 	// Verify exact retained intent as well as the safe receipt scope. Historical
 	// evidence failure cannot erase commitment or imply a new live session.
-	_, check := e.updateResult(bounded, request, result, true, nil)
+	_, check := e.readUpdateResult(bounded, request, result, true, nil, true)
 	if check != nil {
 		return result, check
 	}
@@ -188,6 +188,10 @@ func (e *UpdateExecutor) updateCaller(b identity.CommandBinding) authorization.D
 }
 
 func (e *UpdateExecutor) updateResult(ctx context.Context, request session.UpdateCommandRequest, receipt identity.CommandResult, replayed bool, cause error) (session.UpdateExecution, error) {
+	return e.readUpdateResult(ctx, request, receipt, replayed, cause, false)
+}
+
+func (e *UpdateExecutor) readUpdateResult(ctx context.Context, request session.UpdateCommandRequest, receipt identity.CommandResult, replayed bool, cause error, outcomeOnly bool) (session.UpdateExecution, error) {
 	out := session.UpdateExecution{Receipt: receipt, Replayed: replayed}
 	if receipt.Outcome != identity.CommitOutcomeCommitted {
 		return out, cause
@@ -221,15 +225,29 @@ func (e *UpdateExecutor) updateResult(ctx context.Context, request session.Updat
 		return out, err
 	}
 	labelHash := sha256.Sum256([]byte(u.DeviceLabel))
+	if retained.intent != digest || retained.label != labelHash {
+		return out, identity.ConflictError{CommandID: receipt.Binding.CommandID}
+	}
+	if retained.disposed {
+		source, _, sourceErr := encodeRecord(u.Source)
+		successor, _, successorErr := encodeRecord(u.Successor)
+		if sourceErr != nil || successorErr != nil || retained.family != before.FamilyID || sha256.Sum256(source) != retained.sourceHash || sha256.Sum256(successor) != retained.successorHash {
+			return out, identity.ConflictError{CommandID: receipt.Binding.CommandID}
+		}
+		if !outcomeOnly {
+			return out, session.ErrUnauthenticated
+		}
+		return out, cause
+	}
 	es, _, _ := encodeRecord(u.Source)
 	en, _, _ := encodeRecord(u.Successor)
 	as, _, _ := encodeRecord(retained.source)
 	an, _, _ := encodeRecord(retained.successor)
-	if retained.intent != digest || retained.label != labelHash || !bytes.Equal(es, as) || !bytes.Equal(en, an) {
+	if !bytes.Equal(es, as) || !bytes.Equal(en, an) {
 		return out, identity.ConflictError{CommandID: receipt.Binding.CommandID}
 	}
 	// Never let an ancillary error carry apparent successful display metadata.
-	if cause == nil {
+	if cause == nil && !outcomeOnly {
 		out.Session, out.DeviceLabel = retained.successor, u.DeviceLabel
 	}
 	return out, cause

@@ -183,7 +183,9 @@ func testNativeExpiryCleanup(t *testing.T, ctx context.Context, pool *database.P
 		}
 	})
 	for _, mode := range []string{"denied policy", "audit rollback", "ambiguous commit"} {
+		ran := false
 		t.Run("cleanup "+mode, func(t *testing.T) {
+			ran = true
 			target, _ := expired(t)
 			cfg := config
 			switch mode {
@@ -243,7 +245,10 @@ func testNativeExpiryCleanup(t *testing.T, ctx context.Context, pool *database.P
 			}
 		})
 		// Fresh commands intentionally drain failed batches only after the
-		// rejection trigger has been removed and the exact old outcome recorded.
+		// selected subtest ran, removed its trigger and recorded the old outcome.
+		if !ran {
+			continue
+		}
 		if got, err := service.CleanupExpired(ctx, command(t, 2)); err != nil || got.Deleted != 1 {
 			t.Fatal("failed batch left an unclassified backlog", err)
 		}
