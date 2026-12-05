@@ -14,6 +14,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/session"
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
@@ -77,18 +78,36 @@ func anonymizeFixture(t *testing.T) (*anonymizeNative, *anonymizeRate, sessionht
 	n := &anonymizeNative{admissions: 1, actor: "authenticated-admin"}
 	r := &anonymizeRate{configured: true}
 	return n, r, sessionhttp.AdminUserAnonymizeConfig{Network: base.Network, TrustedOrigins: base.TrustedOrigins,
-		OriginalCookieName: base.OriginalCookieName, MaximumDuration: time.Second, Native: n, Rate: r}
+		OriginalCookieName: base.OriginalCookieName, MaximumDuration: time.Second, Native: n, Rate: r,
+		Device: browserDeviceHTTPConfig(t), Now: func() time.Time { return time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC) }}
+}
+
+func anonymizeDevice(t *testing.T, c sessionhttp.AdminUserAnonymizeConfig) (*http.Cookie, string) {
+	t.Helper()
+	codec, err := session.NewBrowserDeviceCodec(c.Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := codec.Issue(t.Context(), c.Now(), "tenant-a", "https://tenant.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := http.ParseSetCookie(device.CookieHeader())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cookie, device.DeviceID()
 }
 
 func anonymizeHandler(t *testing.T, c sessionhttp.AdminUserAnonymizeConfig) (http.Handler, identityhttp.OpenAPIDocument) {
 	t.Helper()
 	f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("construct administrator anonymization feature", err)
 	}
 	h, doc, err := identityhttp.NewDocumentedHandler(context.Background(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{f}})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("construct documented administrator anonymization handler", err)
 	}
 	return h, doc
 }
@@ -106,10 +125,17 @@ func TestAdminUserAnonymizeCommittedPendingProjectionAndPasswordLifetime(t *test
 			n, rate, c := anonymizeFixture(t)
 			h, doc := anonymizeHandler(t, c)
 			body := anonymizeBody
+			var deviceCookie *http.Cookie
+			var deviceID string
 			if withPassword {
 				body = `{"userID":"target-user","reason":"retention-expired","password":"SYNTHETIC-CANDIDATE"}`
+				deviceCookie, deviceID = anonymizeDevice(t, c)
 			}
-			w := serveAdminStatus(t, h, anonymizeRequest(body))
+			r := anonymizeRequest(body)
+			if deviceCookie != nil {
+				r.AddCookie(deviceCookie)
+			}
+			w := serveAdminStatus(t, h, r)
 			if w.Code != 200 || n.calls != 1 || rate.calls != 1 {
 				t.Fatalf("status=%d native=%d rate=%d body=%s", w.Code, n.calls, rate.calls, w.Body.String())
 			}
@@ -122,6 +148,12 @@ func TestAdminUserAnonymizeCommittedPendingProjectionAndPasswordLifetime(t *test
 			}
 			if rate.actor != n.actor || !rate.facts.Valid() || rate.facts.TenantID() != "tenant-a" {
 				t.Fatal("quota lost native authenticated actor or mapped network")
+			}
+			if n.input.Device != deviceID {
+				t.Fatal("native request lost original signed device correlation")
+			}
+			if deviceCookie != nil && (n.input.Device == deviceCookie.Value || strings.Contains(w.Body.String(), deviceCookie.Value) || strings.Contains(w.Body.String(), deviceID)) {
+				t.Fatal("device custody was not resolved or leaked into the response")
 			}
 			if withPassword && n.passwordLength != len("SYNTHETIC-CANDIDATE") || !withPassword && n.passwordLength != 0 || n.input.Password.Len() != 0 {
 				t.Fatal("password was not borrowed only for the synchronous native call")
@@ -144,6 +176,23 @@ func TestAdminUserAnonymizeCommittedPendingProjectionAndPasswordLifetime(t *test
 				t.Fatal("invalid OpenAPI document")
 			}
 			wire := document["paths"].(map[string]any)["/v1/user/anonymize"].(map[string]any)["post"].(map[string]any)
+			deviceParameter := false
+			for _, parameter := range wire["parameters"].([]any) {
+				p := parameter.(map[string]any)
+				if p["name"] == "__Host-identity_device" && p["in"] == "cookie" && p["required"] == false {
+					if p["schema"] != nil {
+						t.Fatal("device cookie uses nonportable direct parameter schema")
+					}
+					schema := p["content"].(map[string]any)["text/plain"].(map[string]any)["schema"].(map[string]any)
+					if schema["minLength"] != float64(114) || schema["maxLength"] != float64(114) {
+						t.Fatal("device cookie lost exact wire length")
+					}
+					deviceParameter = true
+				}
+			}
+			if !deviceParameter {
+				t.Fatal("wire omits conditionally required browser-device cookie")
+			}
 			request := wire["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 			requestProperties := request["properties"].(map[string]any)
 			if request["additionalProperties"] != false || len(requestProperties) != 3 || len(request["required"].([]any)) != 2 || requestProperties["password"].(map[string]any)["writeOnly"] != true {
@@ -165,6 +214,20 @@ func TestAdminUserAnonymizeCommittedPendingProjectionAndPasswordLifetime(t *test
 				}
 			}
 		})
+	}
+}
+
+func TestAdminUserAnonymizePasswordRequiresOriginalBrowserDevice(t *testing.T) {
+	n, rate, c := anonymizeFixture(t)
+	h, _ := anonymizeHandler(t, c)
+	w := serveAdminStatus(t, h, anonymizeRequest(`{"userID":"target-user","reason":"retention-expired","password":"SYNTHETIC-CANDIDATE"}`))
+	if w.Code != 400 || n.calls != 0 || rate.calls != 0 {
+		t.Fatal("password verification admitted without original browser-device custody")
+	}
+	// An equal committed retry carries no password or device credential.
+	w = serveAdminStatus(t, h, anonymizeRequest(anonymizeBody))
+	if w.Code != 200 || n.calls != 1 || rate.calls != 1 || n.input.Device != "" {
+		t.Fatal("passwordless keyed retry acquired a device requirement")
 	}
 }
 
@@ -385,10 +448,13 @@ func TestAdminUserAnonymizeInputRedactionAndInvalidConfiguration(t *testing.T) {
 		t.Fatal("credential input permits implicit formatting")
 	}
 	for name, change := range map[string]func(*sessionhttp.AdminUserAnonymizeConfig){
-		"native":   func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Native = (*anonymizeNative)(nil) },
-		"rate":     func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Rate = &anonymizeRate{} },
-		"duration": func(c *sessionhttp.AdminUserAnonymizeConfig) { c.MaximumDuration = 0 },
-		"cookie":   func(c *sessionhttp.AdminUserAnonymizeConfig) { c.OriginalCookieName = "__Host-identity-account-slot-1" },
+		"native":           func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Native = (*anonymizeNative)(nil) },
+		"rate":             func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Rate = &anonymizeRate{} },
+		"duration":         func(c *sessionhttp.AdminUserAnonymizeConfig) { c.MaximumDuration = 0 },
+		"cookie":           func(c *sessionhttp.AdminUserAnonymizeConfig) { c.OriginalCookieName = "__Host-identity-account-slot-1" },
+		"device":           func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Device = session.BrowserDeviceConfig{} },
+		"clock":            func(c *sessionhttp.AdminUserAnonymizeConfig) { c.Now = nil },
+		"device collision": func(c *sessionhttp.AdminUserAnonymizeConfig) { c.OriginalCookieName = "__Host-identity_device" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, c := anonymizeFixture(t)

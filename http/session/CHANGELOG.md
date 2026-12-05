@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resolve original signed browser-device correlation for administrator
+  anonymization password verification. Passwordless keyed retries need no
+  device cookie; the endpoint never issues or renews device custody.
+
 - Offer opt-in keyed HTTPS user anonymization using the original administrator
   cookie, stored CSRF and shared administrator quota. Passwords are ephemeral;
   only original committed pending admission is returned, with exact decimal

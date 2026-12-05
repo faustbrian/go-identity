@@ -23,6 +23,8 @@ const adminUserAnonymizePath = "/v1/user/anonymize"
 // AdminUserAnonymizeInput borrows original ordinary-session custody and exact
 // keyed intent for one synchronous native call. TenantID and Network come only
 // from trusted network resolution; UserID selects the target, never the actor.
+// Device is resolved signed browser correlation only when Password is present;
+// it is neither the original device cookie nor authentication authority.
 // Password copies share ownership and are destroyed when the native call ends.
 // Native policy owns whether an initial password is required; retries may omit
 // it. Do not retain, log or persist the input or its credential-bearing copies.
@@ -35,6 +37,7 @@ type AdminUserAnonymizeInput struct {
 	Reason         identity.PolicyReason
 	Password       primitive.Secret
 	Network        string
+	Device         string
 }
 
 // Format withholds original credentials and private intent.
@@ -72,10 +75,12 @@ type AdminUserAnonymizeRate interface {
 }
 
 // AdminUserAnonymizeConfig selects the detached original-cookie transport.
-// Network and origins are copied immutable policies. Borrowed concurrent Native
-// and Rate owners must outlive requests. MaximumDuration is 1ms..30s and never
-// extends an inbound deadline. Only the original ordinary __Host- cookie may
-// supply custody, not an impersonation or account-set credential.
+// Network, origins and browser-device policy are copied immutable policies.
+// Borrowed concurrent Native, Rate and prompt concurrency-safe Now must outlive
+// requests. Device and Now are required; the signed device is acquired only for
+// password-bearing attempts, never issued or renewed. MaximumDuration is
+// 1ms..30s and never extends an inbound deadline. Only the original ordinary
+// __Host- cookie may supply custody, not an impersonation or account-set grant.
 type AdminUserAnonymizeConfig struct {
 	Network            identityhttp.NetworkConfig
 	TrustedOrigins     []identityhttp.Origin
@@ -83,6 +88,8 @@ type AdminUserAnonymizeConfig struct {
 	Native             AdminUserAnonymizeService
 	Rate               AdminUserAnonymizeRate
 	MaximumDuration    time.Duration
+	Device             session.BrowserDeviceConfig
+	Now                func() time.Time
 }
 
 // NewAdminUserAnonymizeFeature constructs only the canonical identity-owned
@@ -91,15 +98,21 @@ type AdminUserAnonymizeConfig struct {
 // and one Idempotency-Key are required. Strict bounded JSON accepts only userID,
 // reason and optional password. No response issues cookies or discloses proofs,
 // credentials, target identity, audit internals or client-supplied policy.
+// Password-bearing requests additionally require the original signed device
+// cookie bound to the exact mapped tenant/origin and configured clock.
 func NewAdminUserAnonymizeFeature(c AdminUserAnonymizeConfig) (identityhttp.Feature, error) {
 	name := c.OriginalCookieName
-	if adminStatusMissing(c.Native) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
+	if adminStatusMissing(c.Native) || adminStatusMissing(c.Rate) || !c.Rate.Configured() || c.Now == nil ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(name) <= len("__Host-") || len(name) > 128 || !strings.HasPrefix(name, "__Host-") ||
-		name == accountSetBrowserCookieName || strings.HasPrefix(name, "__Host-identity-account-slot-") ||
+		name == accountSetBrowserCookieName || name == "__Host-identity_device" || strings.HasPrefix(name, "__Host-identity-account-slot-") ||
 		name == "__Host-identity_impersonation" || name == "__Host-identity_impersonation_csrf" ||
 		(&http.Cookie{Name: name, Value: "x", Path: "/", Secure: true}).Valid() != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	devices, err := session.NewBrowserDeviceCodec(c.Device)
+	if err != nil {
+		return identityhttp.Feature{}, err
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
@@ -117,7 +130,7 @@ func NewAdminUserAnonymizeFeature(c AdminUserAnonymizeConfig) (identityhttp.Feat
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	h := adminUserAnonymizeHandler{network: network, decoder: decoder, origin: origin, csrf: csrf, cookie: name, native: c.Native, rate: c.Rate, duration: c.MaximumDuration}
+	h := adminUserAnonymizeHandler{network: network, decoder: decoder, origin: origin, csrf: csrf, cookie: name, native: c.Native, rate: c.Rate, duration: c.MaximumDuration, devices: devices, now: c.Now}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "identity", OperationID: identity.UserAnonymizeOperation, Handler: h,
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096,
@@ -138,6 +151,8 @@ type adminUserAnonymizeHandler struct {
 	native   AdminUserAnonymizeService
 	rate     AdminUserAnonymizeRate
 	duration time.Duration
+	devices  *session.BrowserDeviceCodec
+	now      func() time.Time
 }
 
 type adminUserAnonymizeResponse struct {
@@ -373,6 +388,15 @@ func (h adminUserAnonymizeHandler) decode(r *http.Request) (AdminUserAnonymizeIn
 		if !adminStatusValue(raw, &password) || len(password) == 0 || len(password) > 1<<20 {
 			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
 		}
+		deviceCookie, _, err := h.decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
+		if err != nil {
+			return AdminUserAnonymizeInput{}, empty, err
+		}
+		device, err := h.devices.Resolve(r.Context(), h.now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())
+		if err != nil {
+			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
+		}
+		input.Device = device.DeviceID()
 		bytes := []byte(password)
 		input.Password, err = primitive.NewSecret(bytes)
 		clear(bytes)
