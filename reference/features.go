@@ -1705,6 +1705,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	var cacheCleanup *userAnonymizationSessionCacheState
 	var cacheWorker *sessionpg.AnonymizedSessionCacheInvalidator
 	var cacheCompletion *sessionpg.AnonymizedSessionCacheCompletion
+	var cacheApplication *kernel.UserAnonymizeSessionCacheApplication
 	if n := s.features.userAnonymization; n != nil && n.sessionCacheCleanup != nil {
 		cacheCleanup = n.sessionCacheCleanup
 		cacheWorker, err = sessionpg.NewAnonymizedSessionCacheInvalidator(s.pool, cacheCleanup.repository, cacheCleanup.contract, cacheCleanup.retention, cache)
@@ -1714,6 +1715,16 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 		if cacheCleanup.signing != nil {
 			cacheCompletion, err = sessionpg.NewAnonymizedSessionCacheCompletion(cacheWorker, *cacheCleanup.signing)
+			if err != nil {
+				cache.Close()
+				return err
+			}
+		}
+		if cacheCleanup.applyToOwner {
+			cacheApplication, err = kernel.NewUserAnonymizeSessionCacheApplication(s.pool, kernel.UserAnonymizeSessionCacheApplicationConfig{
+				ConsumerContract: cacheCleanup.contract, RetentionPolicyVersion: cacheCleanup.retention,
+				MaximumDuration: cacheCleanup.repository.MaximumDuration, Completion: cacheCompletion,
+			})
 			if err != nil {
 				cache.Close()
 				return err
@@ -1737,6 +1748,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if cacheCleanup != nil {
 		cacheCleanup.worker = cacheWorker
 		cacheCleanup.completion = cacheCompletion
+		cacheCleanup.application = cacheApplication
 	}
 	s.features.ready = true
 	s.mu.Unlock()

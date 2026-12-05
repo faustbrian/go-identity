@@ -65,6 +65,10 @@ type UserAnonymizationConfiguration struct {
 	// SessionCacheAcknowledgement separately selects durable signed evidence
 	// after the enabled cache invalidator has confirmed all exact targets.
 	SessionCacheAcknowledgement *sessionpg.SessionCacheAnonymizationCompletionConfiguration
+	// EnableSessionCacheOwnerApplication lets trusted dispatch record the signed
+	// Valkey acknowledgement with the identity owner. It requires the selected
+	// cache acknowledgement and does not finalize the account.
+	EnableSessionCacheOwnerApplication bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -168,6 +172,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.SessionCacheAcknowledgement != nil && !c.UserAnonymization.EnableSessionCacheInvalidation {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache_acknowledgement"}
+	}
+	if c.UserAnonymization.EnableSessionCacheOwnerApplication && c.UserAnonymization.SessionCacheAcknowledgement == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache_application"}
 	}
 	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
@@ -311,6 +318,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		if err != nil {
 			return nil, err
 		}
+		cacheCleanup.applyToOwner = n.EnableSessionCacheOwnerApplication
 	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,

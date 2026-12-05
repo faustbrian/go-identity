@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately opt into recording the original signed Valkey acknowledgement
+  with the identity owner. The explicit Go apply and status operations reuse
+  the owner history without contacting Valkey or finalizing the account.
+
 - Separately select signed evidence after the live Valkey invalidation worker
   confirms the original generation. The explicit Go acknowledgement does not
   apply the receipt to the identity owner or finalize the account.

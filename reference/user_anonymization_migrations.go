@@ -107,7 +107,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
-	if n.sessionApplication != nil {
+	if n.sessionApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
 		present, err := sessionApplicationStorageGuard().exists(ctx, s.state)
 		if err != nil {
 			return checkFailure(ctx, err)
@@ -133,6 +133,17 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 				return checkFailure(ctx, err)
 			}
 			if !present {
+				return identity.UnavailableError{}
+			}
+		}
+		if cache.applyToOwner {
+			var validated bool
+			if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
+ WHERE conrelid=to_regclass('identity.user_anonymize_consumer_applications') AND contype='c' AND convalidated
+ AND conname='user_anonymize_consumer_applications_supported_owner')`).Scan(&validated); err != nil {
+				return checkFailure(ctx, err)
+			}
+			if !validated {
 				return identity.UnavailableError{}
 			}
 		}
@@ -197,21 +208,36 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	catalog = append(catalog, migrationHistory{namespace: UserAnonymizationPasskeyMigrationNamespace,
 		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationPasskeyMigrationVersion: "passkey/postgres"}, nativeOnly: true, nativeAfterReference: true,
 		guards: []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}})
-	if n := s.state.features.userAnonymization; n.sessionCompletion != nil {
+	n := s.state.features.userAnonymization
+	if n.sessionCompletion != nil {
 		steps, err := n.sessionCompletionMigration(ctx)
 		if err != nil {
 			return nil, err
 		}
 		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
-		if n.sessionApplication != nil {
-			applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
+	}
+	cache := n.sessionCacheCleanup
+	cacheApplication := cache != nil && cache.applyToOwner
+	if n.sessionApplication != nil || cacheApplication {
+		applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
+		if cacheApplication {
+			// Keep the established session-only history readable when the cache
+			// application is disabled after its optional migration has run.
+			const expand, validate = 1, 2
+			extra, err := (kernel.UserAnonymizeCacheApplicationMigrationSource{Version: expand, ValidationVersion: validate}).Load(ctx)
 			if err != nil {
 				return nil, err
 			}
-			appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
+			appendOwned("identity_user_anonymization_cache_application", "identity/postgres", extra,
+				migrationGuard{version: expand, schema: "identity",
+					constraints: []string{"user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"}})
 		}
 	}
-	if cache := s.state.features.userAnonymization.sessionCacheCleanup; cache != nil {
+	if cache != nil {
 		const owner ModuleID = "identity/session/postgres"
 		schema := cache.repository.Schema
 		steps, err := (sessionpg.UserAnonymizeCacheInvalidationMigrationSource{Schema: schema, Version: 1}).Load(ctx)

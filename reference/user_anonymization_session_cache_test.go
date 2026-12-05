@@ -15,6 +15,12 @@ func TestUserAnonymizationSessionCacheAcknowledgementRequiresWorker(t *testing.T
 	if got, err := worker.AcknowledgementStatus(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got.Valid() {
 		t.Fatal("an absent worker cannot disclose retained evidence")
 	}
+	if got, err := worker.ApplyToOwner(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("an absent worker cannot apply cache evidence")
+	}
+	if got, err := worker.ApplicationStatus(t.Context(), kernel.UserAnonymizeCascadeScope{}); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("an absent worker cannot disclose an owner application")
+	}
 }
 
 func TestUserAnonymizationSessionCacheInvalidationIsOptIn(t *testing.T) {

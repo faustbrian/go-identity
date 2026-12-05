@@ -4,6 +4,7 @@ package reference_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -34,6 +35,7 @@ func configureReferenceSessionCacheAcknowledgement(t *testing.T, c *reference.St
 	c.UserAnonymization.SessionCacheAcknowledgement = &sessionpg.SessionCacheAnonymizationCompletionConfiguration{
 		CurrentKeyVersion: 5, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{5: key},
 	}
+	c.UserAnonymization.EnableSessionCacheOwnerApplication = true
 }
 
 func installReferenceSessionAnonymizationCacheIndex(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet, schema string) {
@@ -62,24 +64,38 @@ func installReferenceSessionAnonymizationCacheIndex(t *testing.T, ctx context.Co
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("apply the supported concurrent target index", err)
 	}
-	for _, entry := range [][2]string{
-		{"INDEX", "session_issuances_subject_order"}, {"TABLE", "user_anonymize_cache_progress"}, {"TABLE", "user_anonymize_cache_acknowledgements"},
+	for _, entry := range []struct{ kind, schema, name string }{
+		{"INDEX", schema, "session_issuances_subject_order"}, {"TABLE", schema, "user_anonymize_cache_progress"},
+		{"TABLE", schema, "user_anonymize_cache_acknowledgements"}, {"TABLE", "identity", "user_anonymize_consumer_applications"},
 	} {
 		func() {
-			name := pgx.Identifier{schema, entry[1]}.Sanitize()
-			displaced := pgx.Identifier{schema, "displaced_cache_anonymization_storage"}.Sanitize()
-			if _, err := f.pool.Raw().Exec(ctx, "ALTER "+entry[0]+" "+name+" RENAME TO displaced_cache_anonymization_storage"); err != nil {
+			name := pgx.Identifier{entry.schema, entry.name}.Sanitize()
+			displaced := pgx.Identifier{entry.schema, "displaced_cache_anonymization_storage"}.Sanitize()
+			if _, err := f.pool.Raw().Exec(ctx, "ALTER "+entry.kind+" "+name+" RENAME TO displaced_cache_anonymization_storage"); err != nil {
 				t.Fatal("displace the selected disposable cache storage", err)
 			}
 			defer func() {
-				if _, err := f.pool.Raw().Exec(ctx, "ALTER "+entry[0]+" "+displaced+" RENAME TO "+pgx.Identifier{entry[1]}.Sanitize()); err != nil {
+				if _, err := f.pool.Raw().Exec(ctx, "ALTER "+entry.kind+" "+displaced+" RENAME TO "+pgx.Identifier{entry.name}.Sanitize()); err != nil {
 					t.Error("restore the disposable cache storage", err)
 				}
 			}()
 			if err := features.Initialize(ctx); err == nil {
-				t.Fatal("applied ledgers must not mask missing physical cache storage", entry[1])
+				t.Fatal("applied ledgers must not mask missing physical cache storage", entry.name)
 			}
 		}()
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.user_anonymize_consumer_applications
+ RENAME CONSTRAINT user_anonymize_consumer_applications_supported_owner TO displaced_cache_application_owner`); err != nil {
+		t.Fatal("displace the selected disposable owner constraint", err)
+	}
+	defer func() {
+		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.user_anonymize_consumer_applications
+ RENAME CONSTRAINT displaced_cache_application_owner TO user_anonymize_consumer_applications_supported_owner`); err != nil {
+			t.Error("restore the disposable owner constraint", err)
+		}
+	}()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("startup must require the installed Valkey owner constraint, not just the application table")
 	}
 }
 
@@ -149,6 +165,9 @@ func (p *referenceSessionCacheProof) proveAnonymizationInvalidation(t *testing.T
 	if got, err := worker.Acknowledge(ctx, scope); err != nil || got.State != sessionpg.SessionCacheAnonymizationRemaining || got.Acknowledgement.Valid() {
 		t.Fatal("the graph must not acknowledge a cache with no completed effects", err)
 	}
+	if got, err := worker.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeSessionApplicationAbsent) || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("admission alone must not record a Valkey application", err)
+	}
 	var progress sessionpg.SessionCacheInvalidationProgress
 	for range 16 {
 		after, err := worker.Invalidate(ctx, scope, 1)
@@ -177,6 +196,9 @@ func (p *referenceSessionCacheProof) proveAnonymizationInvalidation(t *testing.T
 	if got, err := sessions.Get(ctx, actor); err != nil || !got.Authenticated || p.reads.Load() != before {
 		t.Fatal("invalidating the target must not discard the administrator's warm session", err)
 	}
+	if got, err := worker.ApplyToOwner(ctx, scope); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("exhaustion without a signed acknowledgement must not apply", err)
+	}
 	settled, err := worker.Acknowledge(ctx, scope)
 	if err != nil || settled.State != sessionpg.SessionCacheAnonymizationApplied || !settled.Acknowledgement.Valid() {
 		t.Fatal("real exhausted Valkey invalidation should admit the separate signed checkpoint", err)
@@ -188,5 +210,18 @@ func (p *referenceSessionCacheProof) proveAnonymizationInvalidation(t *testing.T
 	}
 	if got, err := worker.AcknowledgementStatus(ctx, scope); err != nil || got.Record() != proof {
 		t.Fatal("status must return the original live Valkey acknowledgement", err)
+	}
+	if got, err := worker.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeSessionApplicationAbsent) || got != (kernel.AppliedUserAnonymizeSession{}) {
+		t.Fatal("signing must not implicitly apply the acknowledgement", err)
+	}
+	applied, err := worker.ApplyToOwner(ctx, scope)
+	if err != nil || applied.AppliedAt.IsZero() || applied.AcknowledgementDigest != proof.Digest || applied.EvidenceKeyVersion != proof.EvidenceKeyVersion {
+		t.Fatal("the native identity owner must retain the exact signed Valkey acknowledgement", err)
+	}
+	if got, err := worker.ApplyToOwner(ctx, scope); err != nil || got != applied {
+		t.Fatal("an explicit owner retry must return the original application", err)
+	}
+	if got, err := worker.ApplicationStatus(ctx, scope); err != nil || got != applied {
+		t.Fatal("owner status must return the exact original Valkey application", err)
 	}
 }

@@ -16,13 +16,15 @@ import (
 const UserAnonymizationSessionCacheMigrationNamespace = "identity_session_cache_anonymization_targets"
 
 type userAnonymizationSessionCacheState struct {
-	repository sessionpg.Config
-	contract   kernel.StatusConsumerContract
-	retention  uint64
-	targets    *sessionpg.AnonymizedSessionCacheTargetReader
-	worker     *sessionpg.AnonymizedSessionCacheInvalidator
-	signing    *sessionpg.SessionCacheAnonymizationCompletionConfiguration
-	completion *sessionpg.AnonymizedSessionCacheCompletion
+	repository   sessionpg.Config
+	contract     kernel.StatusConsumerContract
+	retention    uint64
+	targets      *sessionpg.AnonymizedSessionCacheTargetReader
+	worker       *sessionpg.AnonymizedSessionCacheInvalidator
+	signing      *sessionpg.SessionCacheAnonymizationCompletionConfiguration
+	completion   *sessionpg.AnonymizedSessionCacheCompletion
+	applyToOwner bool
+	application  *kernel.UserAnonymizeSessionCacheApplication
 }
 
 func newUserAnonymizationSessionCacheState(pool *database.Pool, config sessionpg.Config, contract kernel.StatusConsumerContract, retention uint64, signing *sessionpg.SessionCacheAnonymizationCompletionConfiguration) (*userAnonymizationSessionCacheState, error) {
@@ -60,7 +62,7 @@ func (s StoreSet) UserAnonymizationSessionCacheMigrationSource() (migrations.Sou
 }
 
 // UserAnonymizationSessionCacheWorker borrows the graph's ordinary Valkey
-// cache. It never applies a receipt to the owner or finalizes the user.
+// cache. Owner application is distinct and opt-in. It never finalizes the user.
 type UserAnonymizationSessionCacheWorker struct{ service UserAnonymizationService }
 
 // UserAnonymizationSessionCacheInvalidation returns the explicitly selected Go
@@ -126,6 +128,34 @@ func (w *UserAnonymizationSessionCacheWorker) AcknowledgementStatus(ctx context.
 		return identity.LifecycleAcknowledgementV1{}, identity.UnavailableError{}
 	}
 	return cache.completion.Status(ctx, scope)
+}
+
+// ApplyToOwner explicitly records the signed Valkey acknowledgement for the
+// trusted admitted scope. It neither contacts Valkey nor completes the account.
+func (w *UserAnonymizationSessionCacheWorker) ApplyToOwner(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeSession, error) {
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeSession{}, err
+	}
+	defer done()
+	if cache.application == nil {
+		return kernel.AppliedUserAnonymizeSession{}, identity.UnavailableError{}
+	}
+	return cache.application.Apply(ctx, scope)
+}
+
+// ApplicationStatus reads only the original Valkey owner application when
+// separately selected. It does not reapply the acknowledgement.
+func (w *UserAnonymizationSessionCacheWorker) ApplicationStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeSession, error) {
+	ctx, done, cache, err := w.enter(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeSession{}, err
+	}
+	defer done()
+	if cache.application == nil {
+		return kernel.AppliedUserAnonymizeSession{}, identity.UnavailableError{}
+	}
+	return cache.application.Status(ctx, scope)
 }
 
 func (w *UserAnonymizationSessionCacheWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationSessionCacheState, error) {
