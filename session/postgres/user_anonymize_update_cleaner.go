@@ -215,9 +215,13 @@ func requireUpdateSnapshotSweepStorage(ctx context.Context, reader snapshotSweep
 }
 
 func requireSnapshotSweepStorage(ctx context.Context, reader snapshotSweepStorageReader, schema, table, index, constraint string) error {
+	return requireScopedSnapshotSweepStorage(ctx, reader, schema, table, index, constraint, "(source_record IS NOT NULL)", false)
+}
+
+func requireScopedSnapshotSweepStorage(ctx context.Context, reader snapshotSweepStorageReader, schema, table, index, constraint, predicate string, collatedID bool) error {
 	var ready bool
 	if err := reader.QueryRow(ctx, snapshotSweepStorageSQL, pgx.Identifier{schema, index}.Sanitize(),
-		pgx.Identifier{schema, table}.Sanitize(), constraint).Scan(&ready); err != nil || ctx.Err() != nil {
+		pgx.Identifier{schema, table}.Sanitize(), constraint, predicate, collatedID).Scan(&ready); err != nil || ctx.Err() != nil {
 		return readError(ctx, err)
 	}
 	if !ready {
@@ -236,8 +240,9 @@ const snapshotSweepStorageSQL = `SELECT EXISTS (
  AND i.indkey[0]=1 AND i.indkey[1]=4 AND i.indkey[2]=2
  AND i.indoption[0]=0 AND i.indoption[1]=0 AND i.indoption[2]=0
  AND i.indcollation[0]='pg_catalog."C"'::pg_catalog.regcollation
- AND i.indcollation[1]='pg_catalog."C"'::pg_catalog.regcollation AND i.indcollation[2]=0
- AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)='(source_record IS NOT NULL)'
+ AND i.indcollation[1]='pg_catalog."C"'::pg_catalog.regcollation
+ AND i.indcollation[2]=(CASE WHEN $5::boolean THEN 'pg_catalog."C"'::pg_catalog.regcollation::oid ELSE 0::oid END)
+ AND pg_catalog.pg_get_expr(i.indpred,i.indrelid)=$4::text
  AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint d WHERE d.conrelid=i.indrelid
  AND d.conname=$3 AND d.contype='c' AND d.convalidated)
 )`

@@ -137,8 +137,10 @@ func InsertSSORecoverySession[R SessionRows](ctx context.Context, q PreAuthWrite
 // active state, an expiry check or authority to use/consume recovery. It samples
 // no clock and does not renew any original time, acquire a lock or read ordinary
 // sessions. The native consumer must independently fence all live authority.
-// Missing scope is Forbidden; corruption/storage is Unavailable; malformed
-// configuration/IDs are InvalidInput. Cancellation/deadline remain classified.
+// Missing scope is Forbidden. Disposed payloads and corrupt/unavailable storage
+// return Unavailable so participant recovery cannot mistake disposal for an
+// effect that never committed. Invalid input, cancellation and deadline remain
+// classified.
 func ReadSSORecoverySession[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.CommandID) (session.SSORecoverySession, error) {
 	if ctx == nil || nilSessionHandle(q) || !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !scopeID(string(tenant)) {
 		return session.SSORecoverySession{}, identity.InvalidInputError{Field: "session_sso_recovery"}
@@ -167,7 +169,8 @@ func ReadSSORecoverySession[R SessionRows](ctx context.Context, q SessionQueryer
 		}
 		return session.SSORecoverySession{}, identity.ForbiddenError{}
 	}
-	var storedTenant, storedID, organization, recipient, consume, preauth, capability, origin, audience, policy string
+	var storedTenant, storedID, organization, recipient, consume, preauth, capability, audience, policy string
+	var origin *string
 	var issued, expires, preauthExpires, capabilityExpires string
 	var digestVersion int64
 	var digest, payload []byte
@@ -181,6 +184,9 @@ func ReadSSORecoverySession[R SessionRows](ctx context.Context, q SessionQueryer
 	if err := rows.Err(); err != nil || bounded.Err() != nil {
 		return session.SSORecoverySession{}, readError(bounded, err)
 	}
+	if origin == nil || payload == nil {
+		return session.SSORecoverySession{}, identity.UnavailableError{}
+	}
 	record, err := decodeSSORecoverySession(payload)
 	if err != nil {
 		return session.SSORecoverySession{}, identity.UnavailableError{}
@@ -190,7 +196,7 @@ func ReadSSORecoverySession[R SessionRows](ctx context.Context, q SessionQueryer
 		return session.SSORecoverySession{}, identity.UnavailableError{}
 	}
 	if organization != s.OrganizationID || recipient != string(s.RecipientID) || consume != string(s.ConsumeCommandID) ||
-		preauth != string(s.PreAuthID) || capability != s.CapabilityID || origin != s.Origin || audience != s.Audience ||
+		preauth != string(s.PreAuthID) || capability != s.CapabilityID || *origin != s.Origin || audience != s.Audience ||
 		policy != strconv.FormatUint(s.PolicyVersion, 10) {
 		return session.SSORecoverySession{}, identity.UnavailableError{}
 	}

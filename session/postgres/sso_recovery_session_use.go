@@ -76,10 +76,11 @@ func UseSSORecoverySession[R SessionRows](ctx context.Context, w SSORecoverySess
 // CheckSSORecoverySessionUse returns the original use time only when the exact
 // immutable session and actual coordinator command match the retained marker.
 // It is read-only historical evidence, not authentication, a fresh expiry check,
-// permission or proof the owning command committed. It deliberately remains
-// readable after original expiry. The caller must recover through the original
-// coordinator and use its own protected Work/final authority checks; this check
-// must never enable another Apply. It samples no clock and takes no lock.
+// permission or proof the owning command committed. Intact evidence remains
+// readable after original expiry. Disposed payloads cannot serve this original
+// comparison; use the original coordinator receipt for recovery. The caller
+// must use its protected Work and final authority checks; this check never
+// enables another Apply. It samples no clock and takes no lock.
 // Missing, unused, unequal or differently owned records return Forbidden;
 // corruption/storage returns Unavailable and invalid arguments InvalidInput.
 func CheckSSORecoverySessionUse[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, expected session.SSORecoverySession, useCommand identity.CommandID) (time.Time, error) {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Remove eligible committed SSO recovery-only payloads and browser origins in
+  bounded batches. Preserve original receipts, unique claims and use markers;
+  held or unresolved history remains intact. Install the selected disposition
+  and concurrent recipient index first. This does not erase browser pre-auth
+  or acknowledge the session consumer.
+
 - Remove retained organization-selection snapshots in bounded batches for an
   admitted, unheld subject. Preserve the committed outcome and original
   digests; pending and held history remain intact. Install the validated
