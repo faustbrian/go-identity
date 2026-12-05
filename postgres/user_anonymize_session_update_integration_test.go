@@ -88,9 +88,13 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 		s.Binding.CommandID = selectionID
 		s.Binding.TenantID, s.Binding.UserID, s.Binding.ActorID = spec.Binding.TenantID, spec.Binding.UserID, identity.ActorID(spec.Binding.UserID)
 	})
+	recovery, recoveryMatch, recoveryHistory := anonymizeSSORecoveryHistory(t, func(b *identity.CommandBinding) {
+		b.TenantID, b.UserID = spec.Binding.TenantID, spec.Binding.UserID
+	})
 	key, _ := base64.RawURLEncoding.DecodeString(string(binding.CommandID))
 	rotationKey, _ := base64.RawURLEncoding.DecodeString(string(rotationID))
 	selectionKey, _ := base64.RawURLEncoding.DecodeString(string(selectionID))
+	recoveryKey, _ := base64.RawURLEncoding.DecodeString(string(recovery.CommandID))
 	const installHistory = `WITH claimed AS (
  INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  VALUES($1,$2,$3,$4,1,$5) RETURNING command_id,tenant_id,purpose)
@@ -108,6 +112,10 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if _, err := setup.Exec(ctx, installHistory, selectionKey, selectionHistory.tenant, selectionHistory.purpose,
 		selectionHistory.fingerprint, selectionHistory.scope, *selectionHistory.until, selectionHistory.plan, selectionHistory.result); err != nil {
 		t.Fatal("persist canonical terminal organization selection in kernel history only", err)
+	}
+	if _, err := setup.Exec(ctx, installHistory, recoveryKey, recoveryHistory.tenant, recoveryHistory.purpose,
+		recoveryHistory.fingerprint, recoveryHistory.scope, *recoveryHistory.until, recoveryHistory.plan, recoveryHistory.result); err != nil {
+		t.Fatal("persist canonical terminal SSO consume in kernel history only", err)
 	}
 	if err := setup.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -139,6 +147,10 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	}
 	if got, err := heldSelection.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("held subject acquired original organization selection binding", err)
+	}
+	heldRecovery, err := LockUserAnonymizeSSORecoverySessions(ctx, borrow, scope, selection)
+	if err != nil || !heldRecovery.Held() || heldRecovery.RequireCommittedConsume(ctx, recoveryMatch) == nil {
+		t.Fatal("current primary hold allowed original recovery-session custody", err)
 	}
 	if err := borrow.Rollback(ctx); err != nil {
 		t.Fatal(err)
@@ -181,6 +193,18 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if got, err := selectionWork.CommittedSelection(ctx, rotationID, rotation.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("organization selection reader accepted rotation history", err)
 	}
+	recoveryWork, err := LockUserAnonymizeSSORecoverySessions(origin, borrow, scope, selection)
+	if err != nil || recoveryWork.Held() {
+		t.Fatal("released exact consumer could not borrow SSO recovery history", err)
+	}
+	if err := recoveryWork.RequireCommittedConsume(ctx, recoveryMatch); err != nil {
+		t.Fatal("the native transaction lost exact expired committed SSO custody", err)
+	}
+	sibling := recoveryMatch
+	sibling.ConsumeCommandID = selectionID
+	if err := recoveryWork.RequireCommittedConsume(ctx, sibling); err == nil {
+		t.Fatal("recovery-session reader accepted organization selection history")
+	}
 	for _, variant := range []struct {
 		name string
 		edit func(*UserAnonymizeCascadeScope, *UserAnonymizeConsumerSelection)
@@ -201,6 +225,9 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 			}
 			if got, err := LockUserAnonymizeOrganizationSelections(ctx, borrow, other, pin); err == nil || got != (UserAnonymizeOrganizationSelectionWork{}) {
 				t.Fatal("unadmitted cascade or contract obtained organization selection custody", err)
+			}
+			if got, err := LockUserAnonymizeSSORecoverySessions(ctx, borrow, other, pin); err == nil || got != (UserAnonymizeSSORecoverySessionWork{}) {
+				t.Fatal("unadmitted cascade or contract obtained SSO recovery custody", err)
 			}
 		})
 	}
@@ -223,6 +250,12 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	if got, err := selectionWork.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); !errors.As(err, &pending) || pending.CommandID != selectionID || got != (identity.CommandBinding{}) {
 		t.Fatal("pending organization selection was not retained as unresolved", err)
 	}
+	if _, err := borrow.Exec(ctx, `UPDATE identity.commands SET state='pending',result_version=NULL,terminal_class=NULL,result=NULL,terminal_at=NULL WHERE command_id=$1`, recoveryKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoveryWork.RequireCommittedConsume(ctx, recoveryMatch); !errors.As(err, &pending) || pending.CommandID != recovery.CommandID {
+		t.Fatal("pending original SSO consume did not remain unresolved", err)
+	}
 	if err := borrow.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -234,5 +267,8 @@ func TestUserAnonymizeSessionUpdateBorrowedPrimaryHistoryIntegration(t *testing.
 	}
 	if got, err := selectionWork.CommittedSelection(ctx, selectionID, activeSelection.RecordID, 4, 5); err == nil || got != (identity.CommandBinding{}) {
 		t.Fatal("ended native transaction retained organization selection custody", err)
+	}
+	if err := recoveryWork.RequireCommittedConsume(ctx, recoveryMatch); err == nil {
+		t.Fatal("ended native transaction retained SSO recovery custody")
 	}
 }

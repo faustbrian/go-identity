@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify exact committed SSO recovery-session provenance inside the admitted
+  session consumer's transaction. Keep unsettled or held history intact;
+  this does not return a credential, current authority or receipt payload.
+
 - Verify the original committed organization selection for an admitted unheld
   session subject inside the caller's native transaction. This preserves the
   original command binding and grants no power to recover or erase history.
