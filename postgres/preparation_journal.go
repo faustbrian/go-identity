@@ -87,6 +87,12 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 	erasureProfile := expectedProfile <= 4 && oauthRPInitiationClaim(q) || preparedLink || preparedUnlink || preparedRefresh ||
 		expectedProfile == 4 && (oneTapStartClaim(q) || oneTapCallbackClaim(q) || oauthProxyForwardClaim(q) || oauthProxyStartClaim(q) || ssoEnterpriseStartClaim(q) || ssoEnterpriseCallbackClaim(q) || ssoEnterpriseGrantRefreshClaim(q) || ssoSAMLLogoutRelayIssueClaim(q))
 	erasedOutput := erasureProfile && (state == "committed" || state == "aborted") && started != nil && output == nil && provenance == nil
+	if q.purpose == signupOutputPurpose && state == "committed" && expectedProfile <= 4 && profile != nil && *profile == expectedProfile && plan != nil && started != nil && output == nil && provenance == nil {
+		erasedOutput, err = hasErasedSignupOutput(ctx, tx, q.tenant, id)
+		if err != nil {
+			return preparationReservation{}, err
+		}
+	}
 	if profile == nil || *profile != expectedProfile || plan != nil && output == nil && !deniedBeforeGeneration && !erasedOutput || !postgresExactTime(until) {
 		return preparationReservation{}, identity.ConflictError{}
 	}

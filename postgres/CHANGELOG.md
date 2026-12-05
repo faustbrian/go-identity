@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage disposal of the admitted subject's original committed signup output
+  without clearing the separately retained request input, receipt or effect.
+  Install replay-aware binaries before the optional migration is used. A
+  current hold retains the output; this is not password-wide acknowledgement.
+
 - Return the original command ID and frozen manifest version already verified
   by the anonymization consumer lock. They identify evidence recorded only
   within the existing borrowed transaction and grant no additional authority.
