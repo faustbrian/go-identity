@@ -57,7 +57,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261205015742-752969c1c502
 	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261205020802-e68be5956964
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261205025723-c860ccc8b35a
 	github.com/faustbrian/go-identity/risk v0.0.0-20261204183602-393f84d8ad84
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09

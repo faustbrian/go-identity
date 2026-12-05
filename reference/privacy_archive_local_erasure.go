@@ -97,13 +97,17 @@ func (s *PrivacyArchiveErasureService) ApplyExportErasure(ctx context.Context, r
 		return identity.ExportErasureResult{}, err
 	}
 	defer done()
-	if err := owner.storage.requireRelease(work, req.TenantID, req.SubjectID, req.LegalHoldVersion); err != nil {
-		if ctxErr := work.Err(); ctxErr != nil {
+	return owner.applyExportErasure(work, req)
+}
+
+func (s *privacyArchiveErasureState) applyExportErasure(ctx context.Context, req identity.ExportErasureRequest) (identity.ExportErasureResult, error) {
+	if err := s.storage.requireRelease(ctx, req.TenantID, req.SubjectID, req.LegalHoldVersion); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
 			return identity.ExportErasureResult{}, ctxErr
 		}
-		return owner.native.ExportErasureStatus(work, req)
+		return s.native.ExportErasureStatus(ctx, req)
 	}
-	return owner.native.ApplyExportErasure(work, req)
+	return s.native.ApplyExportErasure(ctx, req)
 }
 
 // ExportErasureStatus returns the exact retained operation's primary state

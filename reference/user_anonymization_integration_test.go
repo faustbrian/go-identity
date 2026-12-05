@@ -127,7 +127,12 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	transport.Jar = nil
 	actorCookies, actorWire := referenceImpersonationAdmin(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-actor")
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
+	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
+	var archive referenceLocalErasureArchive
 	targetCookies, targetWire := referenceImpersonationAdmin(t, ctx, &transport, url, origin, features, workers, messages, "anonymization-target", func(first organizationTestHuman) {
+		if withArchive {
+			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
+		}
 		// Register the key while its password-only enrollment profile is
 		// applicable. The same user then enrolls TOTP and signs in with it.
 		proveReferencePasskey(t, ctx, features, c, first.user, first.cookies, first.csrf, true, nil,
@@ -145,8 +150,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	admin := credentials(actorCookies, actorWire)
 	other := credentials(targetCookies, targetWire)
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)); err != nil {
-		t.Fatal("set independent legal hold for the enrolled target fixture", err)
+	if !withArchive {
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)); err != nil {
+			t.Fatal("set independent legal hold for the enrolled target fixture", err)
+		}
 	}
 	preparedID, err := identity.NewCommandID()
 	if err != nil {
@@ -158,8 +165,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	command, err := owner.Prepare(ctx, input, admin)
 	spec, ok := command.UserAnonymize()
-	if err != nil || !ok || spec.Binding.ActorID != identity.ActorID(actor.user) || spec.Binding.UserID != target.user || spec.ExpectedLegalHoldVersion < 2 {
-		t.Fatal("public preparation did not return the exact original administrator and held target", err)
+	if err != nil || !ok || spec.Binding.ActorID != identity.ActorID(actor.user) || spec.Binding.UserID != target.user ||
+		withArchive && spec.ExpectedLegalHoldVersion != 1 || !withArchive && spec.ExpectedLegalHoldVersion < 2 {
+		t.Fatal("public preparation did not return the exact administrator, target and hold version", err)
 	}
 	secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
 	if err != nil {
@@ -196,8 +204,8 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		t.Fatal("observe the administrator's committed password proofs before keyed request", err)
 	}
 	result, err := referenceAnonymizationRequest(t, ctx, c, owner, request, admin, &transport, url, origin, actorCookies, actorWire)
-	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || !result.UserAnonymize.LegalHold {
-		t.Fatal("keyed native request did not commit a held pending receipt for the exact administrator and target", err)
+	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || result.UserAnonymize.LegalHold == withArchive {
+		t.Fatal("keyed native request did not commit the exact administrator, target and hold disposition", err)
 	}
 	if read(target.user) != (authorityVersions{before.authorization + 1, before.factor + 1, before.passkey + 1}) || read(actor.user) != actorBefore {
 		t.Fatal("native anonymization did not advance exactly the target's authority")
@@ -231,10 +239,13 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
  (SELECT count(*) FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND user_id=$2 AND consumed_command_id=$3 AND consumed_purpose='identity.user.anonymize'),
  (SELECT count(*) FROM public.outbox_messages WHERE topic='identity.anonymization_requested.v1' AND metadata->>'identity.command_id'=$4 AND convert_from(payload,'UTF8')::jsonb->>'cascade_id'=$5 AND convert_from(payload,'UTF8')::jsonb->>'cascade_generation'='1'),
  (SELECT count(*) FROM audit.identity_command_bindings WHERE command_id=$3 AND event_id=$6),
- (SELECT count(*) FROM identity.users WHERE tenant_id=$1 AND user_id=$7 AND status='suspended' AND privacy_disposition='anonymization-pending' AND legal_hold),
+ (SELECT count(*) FROM identity.users WHERE tenant_id=$1 AND user_id=$7 AND status='suspended' AND privacy_disposition='anonymization-pending' AND legal_hold=$8),
  (SELECT count(*) FROM identity.user_anonymize_consumers WHERE tenant_id=$1 AND cascade_id=$5 AND generation=1),
  (SELECT count(*) FROM identity_password.reauthentication_records p JOIN identity.commands c USING(tenant_id,purpose,command_id) WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed')`,
-		otpTenant, string(actor.user), key, string(id), string(result.UserAnonymize.CascadeID), result.AuditEventID, string(target.user)).Scan(&consumed, &events, &audited, &pending, &owners, &issued); err != nil || consumed != 1 || events != 1 || audited != 1 || pending != 1 || owners != 28 || issued != issuedBefore+1 {
+		otpTenant, string(actor.user), key, string(id), string(result.UserAnonymize.CascadeID), result.AuditEventID, string(target.user), !withArchive).Scan(&consumed, &events, &audited, &pending, &owners, &issued); err != nil || consumed != 1 || events != 1 || audited != 1 || pending != 1 || owners != 28 || issued != issuedBefore+1 {
 		t.Fatal("the keyed request and retries did not retain exactly one new proof issuance, consumption, audit, event, account fence and owner set", err, consumed, events, audited, pending, owners, issued-issuedBefore)
+	}
+	if withArchive {
+		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
 	}
 }

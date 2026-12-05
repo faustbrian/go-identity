@@ -760,7 +760,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
 	if extensions.privacyArchiveHolds {
 		privacyArchiveHoldPolicy = &referencePrivacyArchiveHoldAdministrationPolicy{}
-		selectedAuthorization = privacyArchiveHoldPolicy
+		// The combined archive-erasure witness starts with a never-held
+		// subject and exercises the actual anonymization administrator.
+		if !extensions.userAnonymization {
+			selectedAuthorization = privacyArchiveHoldPolicy
+		}
 	}
 	if extensions.oauthDevice {
 		selectedAuthorization = referenceDevicePolicy{}

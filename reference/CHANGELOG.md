@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Drive scheduled exports from an admitted anonymization through the selected
+  local archive worker. Preserve hold and operation custody and reconcile
+  unknown outcomes without resending the erasure. No route or terminal
+  anonymization status is added.
+
 - Opt into administrative anonymization admission on HTTPS. The route uses
   the native keyed command, original cookie/CSRF and shared admin quota; its
   response records pending cleanup, never erasure or terminal completion.

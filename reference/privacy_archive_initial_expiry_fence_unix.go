@@ -9,8 +9,8 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// initializeInitialUnheld is only for the composed service's exact primary
-// proof of a pending, expired archive with unheld version 1 and no attempt.
+// initializeInitialUnheld requires the composed service's exact primary proof
+// of a pending erasure with unheld version 1 and no prior attempt.
 // It cannot recover lost later hold history or grant an erasure effect.
 func (s *localPrivacyArchiveErasureStorage) initializeInitialUnheld(ctx context.Context, tenant identity.TenantID, subject identity.UserID) error {
 	if s == nil || s.archives == nil || s.archives.syncDirectory == nil {
