@@ -279,6 +279,7 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			if !committed {
 				return
 			}
+			proveUserAnonymizeConsumerLock(t, ctx, pool, result, contracts["identity/session"])
 			allow = false
 			var forbidden identity.ForbiddenError
 			if got, err := restarted.Recover(ctx, spec.Binding, caller); !errors.As(err, &forbidden) || got.UserAnonymize != nil {

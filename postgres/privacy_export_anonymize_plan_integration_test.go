@@ -19,7 +19,9 @@ func verifyAnonymizedExportPlans(t *testing.T, ctx context.Context, conn *pgx.Co
  SELECT decode(lpad(to_hex(n),32,'0'),'hex'),'tenant-hot','identity.user.anonymize',decode(repeat('01',32),'hex'),1,decode('01','hex')
  FROM generate_series(1,2000) n RETURNING command_id,tenant_id,purpose
 ), commands AS (
- INSERT INTO identity.commands(command_id,tenant_id,purpose) SELECT command_id,tenant_id,purpose FROM claims
+ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,
+ heartbeat_at,created_at,updated_at,result_version,terminal_class,result,terminal_at)
+ SELECT command_id,tenant_id,purpose,'committed',1,1,command_id,now(),now(),now(),now(),1,'committed',decode('01','hex'),now() FROM claims
  RETURNING command_id,tenant_id,purpose
 )
 INSERT INTO identity.user_anonymize_cascades
@@ -29,7 +31,12 @@ INSERT INTO identity.user_anonymize_cascades
  SELECT tenant_id,lpad(n,22,'C'),1,'user-'||n,command_id,purpose,'identity-lifecycle-consumers-v1',decode(repeat('02',32),'hex'),
  1,2,1,2,513,514,false,1,1,lpad(n,64,'d'),'identity.anonymization_requested.v1',1,now(),now()+interval '1 hour','pending'
  FROM commands CROSS JOIN LATERAL (SELECT (('x'||right(encode(command_id,'hex'),8))::bit(32)::int)::text AS n) numbered;
-ANALYZE identity.user_anonymize_cascades;`
+INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,ordinal,consumer_id,contract_version,contract_fingerprint)
+ SELECT tenant_id,cascade_id,generation,n,CASE WHEN n=0 THEN 'identity/session' ELSE 'example/owner-'||n END,
+ 1,decode(repeat('03',32),'hex') FROM identity.user_anonymize_cascades CROSS JOIN generate_series(0,27) n;
+ANALYZE identity.user_anonymize_cascades;
+ANALYZE identity.user_anonymize_consumers;
+ANALYZE identity.commands;`
 	if _, err := conn.Exec(ctx, cohort); err != nil {
 		t.Fatal("seed indexed cascade corpus", err)
 	}
@@ -40,6 +47,9 @@ ANALYZE identity.user_anonymize_cascades;`
 	}{
 		{"exact cascade", lockAnonymizedExportCutSQL, "user_anonymize_cascades_pkey", []any{"tenant-hot", strings.Repeat("C", 21) + "1", "1"}, 1},
 		{"other generation", lockAnonymizedExportCutSQL, "user_anonymize_cascades_pkey", []any{"tenant-hot", strings.Repeat("C", 21) + "1", "2"}, 0},
+		{"exact consumer", lockUserAnonymizeConsumerSQL, "user_anonymize_consumers_pkey", []any{"tenant-hot", strings.Repeat("C", 21) + "1", "1", "identity/session", "1"}, 1},
+		{"missing consumer", lockUserAnonymizeConsumerSQL, "user_anonymize_consumers_pkey", []any{"tenant-hot", strings.Repeat("C", 21) + "1", "1", "identity/email", "1"}, 0},
+		{"different retention revision", lockUserAnonymizeConsumerSQL, "user_anonymize_consumers_pkey", []any{"tenant-hot", strings.Repeat("C", 21) + "1", "1", "identity/session", "2"}, 0},
 		{"dense history", readAnonymizedExportPageSQL, "privacy_export_jobs_tenant_id_user_id_privacy_epoch_key", []any{"tenant-hot", "user-1", "0", "514", 9}, 9},
 		{"dense later cursor", readAnonymizedExportPageSQL, "privacy_export_jobs_tenant_id_user_id_privacy_epoch_key", []any{"tenant-hot", "user-1", "512", "514", 9}, 1},
 		{"sparse history", readAnonymizedExportPageSQL, "privacy_export_jobs_tenant_id_user_id_privacy_epoch_key", []any{"tenant-1", "user-16001", "0", "514", 9}, 1},

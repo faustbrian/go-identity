@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Lock an admitted anonymization generation, its selected consumer contract,
+  and the current primary hold in the native consumer's transaction. The
+  lookup preserves the original committed trigger and grants no cleanup or
+  settlement by itself.
+
 - Read all original scheduled export-object erasure requests covered by an
   exact pending anonymization. A bounded primary check supports initializing
   only the local never-held fence, without granting deletion or claiming
