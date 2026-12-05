@@ -94,7 +94,7 @@ require (
 	github.com/faustbrian/go-sso/postgres v0.0.0-20261130112522-4ddcc8db21ba
 	github.com/faustbrian/go-sso/saml v0.0.0-20261130012707-b851ca25b0c2
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261126134407-a906b32ea083
-	github.com/faustbrian/go-transactional-outbox/v2 v2.1.1
+	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261128045753-8003cc30c990
 	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261128045753-8003cc30c990
 	github.com/jackc/pgx/v5 v5.13.0
