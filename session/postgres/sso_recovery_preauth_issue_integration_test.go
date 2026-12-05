@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
@@ -197,5 +198,56 @@ func testOwnedSSORecoveryPreAuthIssue(t *testing.T, ctx context.Context, pool *d
 	}
 	if historic, err := restartedIssuer.Recover(ctx, command); err != nil || historic.CommitOutcome != identity.CommitOutcomeCommitted || !historic.Replayed || historic.Flow != (session.PreAuthTransaction{}) {
 		t.Fatal("recipient restriction changed the original outcome-only recovery", err)
+	}
+	steps, err := (UserAnonymizeSSOPreAuthDispositionMigrationSource{Schema: config.Repository.Schema, Version: 181, ValidationVersion: 182}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// This receipt-reader test models the final durable shape in its own
+	// fixture; it does not exercise or authorize the production cleanup writer.
+	cascade, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := original.Transaction.Binding
+	digestRecord, err := preAuthIssueRecordDigest(command.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := ssoRecoveryPreAuthProfileDigest(issued.Intent.TenantID, issued.ID, issued.Intent, digestRecord)
+	tag, err := pool.Raw().Exec(ctx, `UPDATE session_store.preauth_transactions
+ SET record=NULL,disposal_cascade_id=$1,disposal_generation=1,disposal_record_sha256=$2,disposal_profile_sha256=$3
+ WHERE tenant_id=$4 AND flow_id=$5`, string(cascade), digestRecord[:], profile[:], string(issued.Intent.TenantID), string(issued.ID))
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("write only the fixture's committed SSO browser disposition", err)
+	}
+	if prior, err := ReadSSORecoveryPreAuth(ctx, pool.Raw(), config.Repository, issued.Intent.TenantID, issued.ID); err == nil || prior != (session.PreAuthTransaction{}) {
+		t.Fatal("the browser payload must remain unavailable after disposal")
+	}
+	if historic, err := restartedIssuer.Recover(ctx, command); err != nil || !reflect.DeepEqual(historic, replay) {
+		t.Fatal("exact disposed issuance must preserve its original historical outcome", err)
+	}
+	otherOrigin := config
+	otherOrigin.Origin = "https://other-identity.test"
+	otherExecutor, err := NewSSORecoveryPreAuthIssueExecutor(pool, otherOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := identity.RecoveryQuery{CommandID: id, TenantID: issued.Intent.TenantID, AnonymousFlowID: string(issued.ID), RecordID: string(issued.ID), ActorID: config.ActorID, ActorKind: authorization.SubjectServiceAccount, OperationID: session.PreAuthIssueOperation().OperationID}
+	if historic, err := otherExecutor.RecoverPreAuthIssue(ctx, query); err == nil || historic.Binding.CommandID != "" {
+		t.Fatal("disposition must not remove historical browser-profile equality")
 	}
 }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -268,8 +269,9 @@ func unknownPreAuthIssue(b identity.CommandBinding) identity.CommandResult {
 // or renew state, reserve a missing command or infer noncommit from flow absence.
 // Restart scope must retain tenant, flow, actor, operation and record exactly.
 // Live pending retains its lease; expired pending uses frozen native evidence.
-// Explicit SSO recovery additionally requires its original retained scoped flow;
-// the ordinary executor's outcome-only retirement behavior is unchanged.
+// Explicit SSO recovery requires its original scoped flow, or verified
+// disposition of that exact committed issue. The ordinary executor's
+// outcome-only retirement behavior is unchanged.
 func (e *PreAuthIssueExecutor) RecoverPreAuthIssue(ctx context.Context, q identity.RecoveryQuery) (identity.CommandResult, error) {
 	if ctx == nil || e == nil || e.owned == nil || e.owned.coordinator == nil || e.owned.native == nil || e.owned.native.preAuthIssue == nil {
 		return identity.CommandResult{}, session.ErrInvalidInput
@@ -289,6 +291,10 @@ func (e *PreAuthIssueExecutor) RecoverPreAuthIssue(ctx context.Context, q identi
 		config := Config{Schema: strings.Trim(native.schema, "\""), MaximumDuration: native.maximumDuration}
 		record, err := ReadSSORecoveryPreAuth(bounded, native.pool.Raw(), config, q.TenantID, identity.PreAuthTransactionID(q.AnonymousFlowID))
 		if err != nil {
+			var unavailable identity.UnavailableError
+			if errors.As(err, &unavailable) {
+				return e.recoverDisposedSSOPreAuthIssue(bounded, q, b)
+			}
 			return identity.CommandResult{}, err
 		}
 		if !p.matches(b, record) {

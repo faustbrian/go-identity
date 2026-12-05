@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Remove eligible SSO recovery browser data in bounded anonymization batches,
+  including unredeemed flows. Apply the validated disposition, recipient
+  projection and concurrent index first. Preserve current holds, unresolved
+  issues, original issue and redemption outcomes, and one-use history. This
+  does not acknowledge the session consumer or enable any routes.
+
 - Require a current active recipient before storing an SSO recovery browser
   flow. Ordinary browser flows and historical receipt recovery are unchanged.
 
