@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage erasure of generated output from one committed email password reset
+  against its exact admitted cascade. A live hold retains the output and
+  proof-free original recovery remains available after disposition. Install
+  the additive reset-output history after signup and change output history.
+
 - Stage erasure of one committed password-change request input against its
   exact admitted cascade. Preserve original command recovery and shared SCIM
   disposition while ending initiating-key replay after erasure.
