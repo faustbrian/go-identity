@@ -325,6 +325,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordChangeOutputs          bool
 	anonymizePasswordChangeInputs           bool
 	anonymizePasswordResetCompletionOutputs bool
+	anonymizePasswordResetRequestOutputs    bool
 	anonymizePhoneResetCompletionOutputs    bool
 	anonymizeSignupOutput                   bool
 	anonymizePasswordMaterial               bool
@@ -1051,13 +1052,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs {
+	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Request.RequestKeys.Policy = c.OTP.RequestKeys.Policy
 		c.PasswordReset.Native.AuthorizationNamespace = c.OTP.Store.UserPolicyNamespace
-		if (extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs) && c.PasswordReset.Native.CollectReset == nil {
+		if (extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs) && c.PasswordReset.Native.CollectReset == nil {
 			// These profiles always compose the real completion owner.
 			var expectedScreeningCalls int32
 			if extensions.anonymizePasswordResetCompletionOutputs {
@@ -1467,6 +1468,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
+		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
 		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
@@ -2489,8 +2491,11 @@ END $$`); err != nil {
 	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery || extensions.anonymizeQueuedMagicLinkDelivery {
 		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
-	if extensions.anonymizeQueuedResetDelivery {
+	if extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetRequestOutputs {
 		installReferenceResetDeliveryAnonymizationIndex(t, ctx, f, stores, features)
+	}
+	if extensions.anonymizePasswordResetRequestOutputs {
+		installReferenceResetRequestOutputHistory(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeQueuedMagicLinkDelivery {
 		installReferenceMagicLinkDeliveryAnonymizationIndex(t, ctx, f, stores, features)

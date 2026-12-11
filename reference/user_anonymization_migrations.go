@@ -50,7 +50,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.queuedDelivery != nil {
 		modules = append(modules, "identity/delivery/postgres")
 	}
-	if n.resetDeliveryEnabled || n.magicLinkDeliveryEnabled {
+	if n.resetOriginHistorySelected() || n.magicLinkDeliveryEnabled {
 		modules = append(modules, "capability/postgres/identity")
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
@@ -166,7 +166,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
-	if n.resetDeliveryEnabled {
+	if n.resetOriginHistorySelected() {
 		if err := s.requireUserAnonymizationResetDeliveryStorage(ctx); err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
-	if n.passwordChangeOutputHistory || n.passwordResetOutputHistory || n.phoneResetOutputHistory {
+	if n.passwordChangeOutputHistory || n.passwordResetOutputHistory || n.phoneResetOutputHistory || n.resetRequestOutputHistory {
 		if err := s.requireUserAnonymizationPasswordChangeOutputStorage(ctx); err != nil {
 			return err
 		}
@@ -198,6 +198,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	}
 	if n.phoneResetOutputHistory {
 		if err := s.requireUserAnonymizationPasswordResetOutputStorage(ctx, true); err != nil {
+			return err
+		}
+	}
+	if n.resetRequestOutputHistory {
+		if err := s.requireUserAnonymizationPasswordResetRequestOutputStorage(ctx); err != nil {
 			return err
 		}
 	}

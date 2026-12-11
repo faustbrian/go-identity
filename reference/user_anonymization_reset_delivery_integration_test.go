@@ -32,6 +32,13 @@ func TestReferencePostgresUserAnonymizationResetDelivery(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresUserAnonymizationPasswordResetRequestOutputs(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizeQueuedResetDelivery: true, anonymizePasswordResetRequestOutputs: true,
+	}, true)
+}
+
 func configureReferenceResetDeliveryAnonymization(c *reference.StoreConfiguration) {
 	configureReferenceQueuedDeliveryAnonymization(c)
 	c.UserAnonymization.QueuedDelivery.EnableEmailReset = true
@@ -62,6 +69,34 @@ func installReferenceResetDeliveryAnonymizationIndex(t *testing.T, ctx context.C
 	}
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("apply the native password-reset delivery origin index", err)
+	}
+}
+
+func installReferenceResetRequestOutputHistory(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) {
+	t.Helper()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("selected reset request output worker initialized after only installing the index")
+	}
+	source, err := stores.UserAnonymizationPasswordResetRequestOutputMigrationSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := stdlib.OpenDBFromPool(f.pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namespace, err := backend.ForNamespace(reference.UserAnonymizationPasswordResetRequestOutputMigrationNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("install the native reset request output guard after its real predecessors and index", err)
 	}
 }
 
@@ -226,6 +261,20 @@ func proveReferenceUserAnonymizationResetDelivery(t *testing.T, ctx context.Cont
 	recovered, err := owner.RequestKeyed(ctx, privacyRequest, admin)
 	if err != nil || !reflect.DeepEqual(recovered, admitted) || retainedEvidence() != originalEvidence {
 		t.Fatal("reset cleanup rewrote original request, receipt, grant or pending privacy evidence", err)
+	}
+	if c.UserAnonymization.EnablePasswordResetRequestOutputSweep {
+		proveReferenceResetRequestOutputSweep(t, ctx, f, features, scope, accepted.CommandID)
+		if again, err := reset.ResetRequest(ctx, request); err != nil || again != accepted {
+			t.Fatal("output disposal lost exact original keyed reset acknowledgement", err)
+		}
+		query := identity.RecoveryQuery{
+			TenantID: request.TenantID, CommandID: accepted.CommandID, AnonymousFlowID: string(request.CommandID),
+			ActorID: identity.ActorID(request.Caller.Request.Subject.ID), ActorKind: request.Caller.Request.Subject.Kind,
+			OperationID: "identity.password.reset-request",
+		}
+		if result, err := reset.RecoverResetRequest(ctx, query, request.Caller); err != nil || result != accepted || retiredEvidence() != beforeRetry {
+			t.Fatal("output disposal lost original proof-free recovery or changed retired delivery", err)
+		}
 	}
 	select {
 	case <-messages:

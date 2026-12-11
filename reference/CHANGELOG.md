@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded disposal of generated email reset-request output. Retain the
+  original receipt, replay, grant and separate delivery owner under the live
+  privacy hold, without enabling a job or HTTP route.
+
 - Opt into bounded disposal of generated output from committed native phone
   password resets. Preserve original authorized recovery and the pending
   account state without selecting email cleanup or a phone HTTP route.

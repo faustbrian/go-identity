@@ -11,7 +11,7 @@ import (
 )
 
 // UserAnonymizationResetDeliveryIndexNamespace is the separate Capability
-// migration namespace for the native reset delivery origin index.
+// migration namespace for the shared native email reset origin index.
 const UserAnonymizationResetDeliveryIndexNamespace = capabilitypg.PasswordResetDeliveryIndexMigrationNamespace
 
 // EraseQueuedEmailReset retires one window of queued native email reset
@@ -39,8 +39,9 @@ func resetDeliveryAnonymizationIndexSource() (migrations.Source, error) {
 }
 
 // UserAnonymizationResetDeliveryMigrationSource returns the explicitly selected
-// concurrent Capability index source. Apply the Reference transactional plan
-// first, then run this source in UserAnonymizationResetDeliveryIndexNamespace.
+// concurrent Capability index source selected by queued email reset cleanup or
+// reset request output history. Apply the Reference transactional plan first,
+// then run this source in UserAnonymizationResetDeliveryIndexNamespace.
 func (s StoreSet) UserAnonymizationResetDeliveryMigrationSource() (migrations.Source, error) {
 	if s.state == nil {
 		return nil, identity.UnavailableError{}
@@ -48,14 +49,14 @@ func (s StoreSet) UserAnonymizationResetDeliveryMigrationSource() (migrations.So
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
 	f := s.state.features
-	if s.state.closed || f == nil || f.userAnonymization == nil || !f.userAnonymization.resetDeliveryEnabled {
+	if s.state.closed || f == nil || f.userAnonymization == nil || !f.userAnonymization.resetOriginHistorySelected() {
 		return nil, identity.UnavailableError{}
 	}
 	return resetDeliveryAnonymizationIndexSource()
 }
 
 func (s StoreSet) userAnonymizationResetDeliveryMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if !s.state.features.userAnonymization.resetDeliveryEnabled {
+	if !s.state.features.userAnonymization.resetOriginHistorySelected() {
 		return catalog, nil
 	}
 	source, err := resetDeliveryAnonymizationIndexSource()

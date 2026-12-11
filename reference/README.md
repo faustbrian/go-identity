@@ -982,6 +982,26 @@ erased output is not reconstructed by an initiating retry. Use the native
 `RecoverResetComplete` path with authorized proof-free recovery. This worker
 does not acknowledge the password consumer, finalize the account, or add routes.
 
+To dispose only of generated email reset-request output, keep the native
+`PasswordReset` feature configured and select
+`UserAnonymization.EnablePasswordResetRequestOutputSweep`. Apply the Reference
+transactional plan, install the shared Capability index using
+`StoreSet.UserAnonymizationResetDeliveryMigrationSource()`, then install
+`StoreSet.UserAnonymizationPasswordResetRequestOutputMigrationSource()` with the
+native runner in `UserAnonymizationPasswordResetRequestOutputMigrationNamespace`.
+The transactional plan retains the phone output guard as a storage predecessor
+without enabling phone dispatch or installing its origin index. The existing
+Capability index is reused if already installed for queued reset delivery.
+
+Get `FeatureSet.UserAnonymizationPasswordResetRequestOutputs()` and sweep the
+original admitted scope in pages of 1–16 origins. Start with an empty cursor and
+continue with `NextAfter` while `More` is true. On a hold or error, the page
+does not advance; after an uncertain commit, retry the same scope and original
+cursor. Original keyed replay, authorized recovery, and separate grant and
+delivery custody are preserved. For a history-only rollout, use
+`UserAnonymization.RetainPasswordResetRequestOutputSweepHistory`. Neither
+selection enables an HTTP route, a job, or an account or consumer completion.
+
 For native phone resets, independently select
 `UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep`. Apply the
 Reference transactional plan before running
