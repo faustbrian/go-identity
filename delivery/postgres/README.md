@@ -18,6 +18,14 @@ Restoration does not decrypt, rerender, regenerate, enqueue or authorize. It
 preserves the original ciphertext, effect IDs, recipient fences and expiry;
 expired custody cannot be staged. The owned workflow still performs current
 authorization and commits all effects through the original coordinator Work.
+
+For a real user-bound send, the original account must exist on that primary
+when Work commits. The delivery owner checks the account's privacy state
+under its original transaction lock. Pending anonymization, pending deletion,
+and terminal accounts cannot acquire new payload custody. This does not
+rediscover recipients: notices can still use the original previous-address
+selection. Anonymous-flow sends, no-op effects without payload, and
+historical recovery do not acquire a new user-delivery admission.
 Checkpoint records are bounded to 1 MiB including metadata, so a preparation
 that fits the staging ciphertext limit can still exceed the checkpoint limit.
 Retain their original signing keys and immutable provider profiles until the

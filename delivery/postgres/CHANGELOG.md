@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Serialize new user-bound payload admission with the owning account's
+  privacy transition. Preserve anonymous and no-op custody, and keep
+  historical recovery independent of new admission.
+
 - Use supported secret-envelope v2 services for encrypted delivery custody.
   Service constructors now accept `/v2` types; encrypted record/key formats
   remain unchanged and arbitrary provider diagnostics stay contained.

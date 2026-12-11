@@ -33,7 +33,7 @@ func TestPublicContributorOriginalCoordinatorComposition(t *testing.T) {
 	// Reserve the roles once in this disposable cluster, never in a shared one.
 	ctx, rolePool := emptyIntentDatabase(t)
 	reserveIntentAuditRoles(t, ctx, rolePool)
-	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile"} {
+	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile", "native-privacy-anonymization-pending", "native-privacy-deletion-pending", "native-privacy-replay"} {
 		t.Run(mode, func(t *testing.T) { testPublicComposition(t, mode) })
 	}
 }
@@ -942,6 +942,9 @@ func testPublicComposition(t *testing.T, mode string) {
 			t.Fatal("denied caller allocated original command", err)
 		}
 		permit = true
+		if _, err := pool.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, string(b.TenantID), string(b.UserID)); err != nil {
+			t.Fatal(err)
+		}
 		first, err := executor.AdmitKeyed(ctx, b, scope, []IntentInput{input}, policies, keyed, "synthetic-request-key")
 		if err != nil || first.Outcome != identity.CommitOutcomeCommitted {
 			t.Fatal("owned enqueue did not commit", err)
@@ -1003,9 +1006,6 @@ func testPublicComposition(t *testing.T, mode string) {
 		}
 		permit = true
 		requireAdmissionScope = false
-		if _, err := pool.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, string(b.TenantID), string(b.UserID)); err != nil {
-			t.Fatal(err)
-		}
 		if _, err := pool.Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES($1,$2,'recipient-email','email',$3,true,true,1,2,1,statement_timestamp())`, string(b.TenantID), string(b.UserID), input.Recipient.Address); err != nil {
 			t.Fatal(err)
 		}
@@ -1094,6 +1094,33 @@ func testPublicComposition(t *testing.T, mode string) {
 			t.Fatal("blocked owner admitted recipient", err)
 		}
 		return
+	}
+	preexistingUsers := 0
+	if native && !input.NoOpEquivalent {
+		if _, err := pool.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, string(b.TenantID), string(b.UserID)); err != nil {
+			t.Fatal(err)
+		}
+		preexistingUsers = 1
+	}
+	privacyPending := mode == "native-privacy-anonymization-pending" || mode == "native-privacy-deletion-pending"
+	if privacyPending || mode == "native-privacy-replay" {
+		// The pinned baseline adapter also supports a kernel without the
+		// optional privacy migration; these cases use its installed row shape.
+		if _, err := pool.Exec(ctx, `ALTER TABLE identity.users ADD COLUMN privacy_disposition text COLLATE "C" NOT NULL DEFAULT 'idle'
+ CHECK(privacy_disposition IN ('idle','anonymization-pending','deletion-pending'))`); err != nil {
+			t.Fatal("install the optional privacy fixture column", err)
+		}
+	}
+	setPrivacyPending := func(disposition string) {
+		t.Helper()
+		result, err := pool.Exec(ctx, `UPDATE identity.users SET status='suspended',version=version+1,privacy_disposition=$3
+ WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(b.UserID), disposition)
+		if err != nil || result.RowsAffected() != 1 {
+			t.Fatal("advance the fixture account privacy lifecycle", err)
+		}
+	}
+	if privacyPending {
+		setPrivacyPending(strings.TrimPrefix(mode, "native-privacy-"))
 	}
 	deliveryPlan, err := prepared.Plan()
 	if err != nil {
@@ -1215,7 +1242,7 @@ func testPublicComposition(t *testing.T, mode string) {
 		}
 	}
 	receipt, err := coordinator.Commit(work, provisional)
-	if mode == "delivery-failure" || mode == "native-failure" || mode == "native-missing" {
+	if mode == "delivery-failure" || mode == "native-failure" || mode == "native-missing" || privacyPending {
 		if err == nil || receipt.Outcome == identity.CommitOutcomeCommitted {
 			t.Fatal("denied delivery became committed")
 		}
@@ -1230,7 +1257,7 @@ func testPublicComposition(t *testing.T, mode string) {
 			}
 		}
 		queryErr := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM outbox_messages),(SELECT count(*) FROM audit.identity_command_bindings)`).Scan(&users, &intents, &effects, &audits)
-		if queryErr != nil || users != 0 || intents != 0 || effects != 0 || audits != wantAudits {
+		if queryErr != nil || users != preexistingUsers || intents != 0 || effects != 0 || audits != wantAudits {
 			t.Fatal("delivery failure retained an original mutation prefix", queryErr, users, intents, effects, audits)
 		}
 		if native {
@@ -1246,9 +1273,9 @@ func testPublicComposition(t *testing.T, mode string) {
 		t.Fatal("owned original composition did not commit", err)
 	}
 	var users, intents, effects, audits int
-	wantUsers := 1
-	if native {
-		wantUsers = 0
+	wantUsers := preexistingUsers
+	if !native {
+		wantUsers++
 	}
 	if pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM outbox_messages),(SELECT count(*) FROM audit.identity_command_bindings)`).Scan(&users, &intents, &effects, &audits) != nil || users != wantUsers || intents != 1 || effects != 2 || audits != 1 {
 		t.Fatal("original committed owners disagree", users, intents, effects, audits)
@@ -1259,9 +1286,17 @@ func testPublicComposition(t *testing.T, mode string) {
 			t.Fatal("no-op retained sendable custody")
 		}
 	}
+	if mode == "native-privacy-replay" {
+		setPrivacyPending("anonymization-pending")
+	}
 	_, repeat, err := coordinator.ReserveCommand(ctx, b, command, plan)
 	if err != nil || repeat.Outcome != identity.CommitOutcomeCommitted || repeat.AuditEventID != receipt.AuditEventID {
 		t.Fatal("original replay did not return retained receipt")
+	}
+	if mode == "native-privacy-replay" {
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM outbox_messages)`).Scan(&intents, &effects); err != nil || intents != 1 || effects != 2 {
+			t.Fatal("historical replay must not record a new pending delivery", err)
+		}
 	}
 	if err := contributor.Stage(ctx, work, prepared); err == nil {
 		t.Fatal("closed original Work survived")

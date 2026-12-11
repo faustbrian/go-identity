@@ -259,6 +259,11 @@ func (s *intentStore) persistWork(ctx context.Context, w identitypostgres.Work, 
 	if err != nil {
 		return err
 	}
+	if requiresUserDeliveryAccount(b, intents) {
+		if err := requireUserDeliveryAccount(ctx, w, b); err != nil {
+			return err
+		}
+	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
