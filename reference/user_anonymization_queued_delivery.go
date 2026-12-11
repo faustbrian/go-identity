@@ -35,6 +35,9 @@ type UserAnonymizationQueuedDeliveryConfig struct {
 	// EnableEmailReset selects native queued email/password-reset erasure and
 	// requires the separate Capability reset delivery origin index.
 	EnableEmailReset bool
+	// EnableMagicLink selects queued existing-account magic-link erasure and
+	// requires the separate Capability magic-link delivery origin index.
+	EnableMagicLink bool
 }
 
 func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database.Pool, crypto *envelope.Service, max time.Duration) (*deliverypg.UserAnonymizePayloadCleaner, error) {
@@ -50,6 +53,9 @@ func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database
 	}
 	if n.QueuedDelivery.EnableEmailReset && (c.PasswordReset == nil || c.PasswordReset.Native.Request == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_reset_delivery"}
+	}
+	if n.QueuedDelivery.EnableMagicLink && c.MagicLink == nil {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_magic_link_delivery"}
 	}
 	custody, err := deliverypg.NewContributor(c.Delivery.Enqueue.Custody, crypto)
 	if err != nil {

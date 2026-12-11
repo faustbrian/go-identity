@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into queued existing-account magic-link erasure with the native Go
+  worker and a separate Capability origin index. Preserve original grants,
+  receipts, and messages whose existing-account ownership cannot be proved.
+
 - Opt into queued email/password-reset delivery erasure with the native Go
   worker and separate Capability origin index. Preserve original reset
   acknowledgements and grants; existing graphs need no new migration.

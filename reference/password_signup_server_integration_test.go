@@ -318,6 +318,7 @@ type signupGraphExtensions struct {
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
 	anonymizeQueuedResetDelivery            bool
+	anonymizeQueuedMagicLinkDelivery        bool
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
@@ -1450,6 +1451,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceSignupDeliveryAnonymization(&c)
 		} else if extensions.anonymizeQueuedResetDelivery {
 			configureReferenceResetDeliveryAnonymization(&c)
+		} else if extensions.anonymizeQueuedMagicLinkDelivery {
+			configureReferenceQueuedDeliveryAnonymization(&c)
+			c.UserAnonymization.QueuedDelivery.EnableMagicLink = true
 		} else if extensions.anonymizeQueuedDelivery {
 			configureReferenceQueuedDeliveryAnonymization(&c)
 		}
@@ -2419,11 +2423,14 @@ END $$`); err != nil {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
 	}
-	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery {
+	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery || extensions.anonymizeQueuedMagicLinkDelivery {
 		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeQueuedResetDelivery {
 		installReferenceResetDeliveryAnonymizationIndex(t, ctx, f, stores, features)
+	}
+	if extensions.anonymizeQueuedMagicLinkDelivery {
+		installReferenceMagicLinkDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeExpiredDelivery {
 		installReferenceExpiredDeliveryAnonymizationIndex(t, ctx, f, stores, features)
@@ -3527,6 +3534,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				targets[0].name = "session_issuances_purpose_v8"
 			}
 		}
+		if extensions.anonymizeQueuedMagicLinkDelivery && c.Passkey != nil && c.Passkey.TOTP != nil {
+			// Administrator admission selects passkey MFA on top of the original
+			// magic-link session history. Check the installed final constraints.
+			targets[0].name = "session_issuances_purpose_passkey_v1"
+			targets[1].name = "session_credential_continuation_passkey_mfa_v1"
+			targets[2].name = "session_record_binding_passkey_mfa_v1"
+		}
 		for _, target := range targets {
 			if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE session_store."+target.table+" RENAME CONSTRAINT "+target.name+" TO magic_fixture_missing"); err != nil {
 				t.Fatal(err)
@@ -4507,6 +4521,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
+		if extensions.anonymizeQueuedMagicLinkDelivery {
+			proveReferenceUserAnonymizationMagicLinkDelivery(t, ctx, f, features, workers, userAnonymizationPolicy, client, network.URL, origin, messages)
+			return
+		}
 		if extensions.anonymizeQueuedResetDelivery {
 			proveReferenceUserAnonymizationResetDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
 			return

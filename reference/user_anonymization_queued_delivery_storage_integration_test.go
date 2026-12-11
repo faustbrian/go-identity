@@ -21,6 +21,11 @@ func ProveExpiredDeliveryStorageReadiness(t *testing.T, ctx context.Context, poo
 	proveDeliveryStorageReadiness(t, ctx, pool, userAnonymizationExpiredDeliveryStorageSQL)
 }
 
+func ProveMagicLinkDeliveryStorageReadiness(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	proveDeliveryStorageReadiness(t, ctx, pool, userAnonymizationMagicLinkDeliveryStorageSQL)
+}
+
 func proveDeliveryStorageReadiness(t *testing.T, ctx context.Context, pool *pgxpool.Pool, query string) {
 	t.Helper()
 	var samples []time.Duration

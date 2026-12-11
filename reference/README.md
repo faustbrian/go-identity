@@ -892,6 +892,18 @@ with `NextAfter` while `More` is true. Holds and errors do not advance the
 cursor. The reset request and issued grant stay intact; no HTTP route,
 provider action or delivery acknowledgement is added.
 
+To retire queued existing-account magic-link messages, select
+`UserAnonymization.QueuedDelivery.EnableMagicLink` with the native magic-link
+request profile. Apply the Reference migration plan first, then apply
+`StoreSet.UserAnonymizationMagicLinkDeliveryMigrationSource()` with the native
+runner in `UserAnonymizationMagicLinkDeliveryIndexNamespace`. Trusted Go
+dispatch calls `EraseQueuedMagicLink` for the admitted scope, with an empty
+initial cursor and a limit of 1–16 origins. Continue with `NextAfter` while
+`More` is true. Holds and errors do not advance the cursor. Messages counted
+as `Unclassified` are left untouched, as are prospective signups and
+in-flight deliveries. This does not acknowledge the delivery consumer or
+finalize the account, even after the last page.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate
