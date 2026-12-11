@@ -254,7 +254,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	}
 	var public magiclink.RequestService = service
 	workerHistoryInstalled := false
-	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled"} {
+	run := func(mode string) {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "mfa-enabled" {
 				selected := config
@@ -266,10 +266,12 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				public = native
 				defer func() { public = service }()
 			}
-			if _, e := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, requestTestTenant, requestTestUser); e != nil {
-				t.Fatal(e)
+			if mode != "queued-delivery-erasure" {
+				if _, e := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, requestTestTenant, requestTestUser); e != nil {
+					t.Fatal(e)
+				}
 			}
-			if mode != "missing-factor" {
+			if mode != "missing-factor" && mode != "queued-delivery-erasure" {
 				active := 0
 				if mode == "enrolled-factor" || mode == "mfa-enabled" {
 					active = 1
@@ -308,6 +310,10 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			key, _ := identity.NewIdempotencyKey([]byte("magic-request-" + mode))
 			caller := authorization.DecisionContext{PolicyRevision: 3, CorrelationID: string(id), Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.magic-link.request", Subject: authorization.Subject{ID: "ingress", Kind: authorization.SubjectServiceAccount}}}
 			r := magiclink.RequestRequest{TenantID: requestTestTenant, CommandID: id, Email: "person@example.test", Intent: magiclink.SignInOnly, Callback: "https://app.test/login", IdempotencyKey: key, PreAuthID: flowID, Cookie: cookie, Caller: caller, Origin: "https://app.test", Network: "192.0.2.1", Device: "fixture"}
+			if mode == "queued-delivery-erasure" {
+				testUserAnonymizeQueuedMagicLinkDeliveryErasure(t, ctx, service, r)
+				return
+			}
 			if mode == "locales" {
 				testNativeMagicLinkRequestLocales(t, ctx, pool, config, keys, crypto, r, workerHistoryInstalled)
 				workerHistoryInstalled = true
@@ -764,9 +770,13 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			}
 		})
 	}
+	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled"} {
+		run(mode)
+	}
 	t.Run("prospective-native-preparation", func(t *testing.T) {
 		exerciseProspectiveRequestGeneration(t, ctx, pool, config, keys, flowKey, normalization)
 	})
+	run("queued-delivery-erasure")
 }
 
 func mustCommandBytes(t *testing.T, id identity.CommandID) []byte {

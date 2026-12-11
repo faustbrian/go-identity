@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify queued delivery erasure for a real held and later unheld existing
+  recipient against the published Capability and delivery adapters. Cleanup
+  does not send another message or alter the original request receipt.
+
 - Record the selected existing or prospective recipient class in final
   issuance-bearing magic-link plans. No-issuance plans and encrypted
   preparation stay unchanged. Deploy compatible kernel readers first.
