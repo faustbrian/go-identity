@@ -54,3 +54,50 @@ func TestUserAnonymizationPasswordResetCompletionOutputSelection(t *testing.T) {
 		t.Fatal("selecting both origin indexes changed either independently installed history", err)
 	}
 }
+
+func TestUserAnonymizationPhoneResetCompletionOutputSelection(t *testing.T) {
+	ctx := t.Context()
+	var unavailable identity.UnavailableError
+	var worker *UserAnonymizationPhoneResetCompletionOutputWorker
+	if got, err := worker.Sweep(ctx, kernel.UserAnonymizeCascadeScope{}, "", 1); got != (UserAnonymizationPasswordResetCompletionOutputSweepResult{}) || !errors.As(err, &unavailable) {
+		t.Fatal("nil phone worker did not fail closed")
+	}
+	selected := &userAnonymizationState{passwordResetOutputHistory: true}
+	stores := StoreSet{state: &storeState{features: &featureState{composed: true, userAnonymization: selected}}}
+	features := FeatureSet{state: stores.state}
+	if source, err := stores.UserAnonymizationPhoneResetCompletionOutputMigrationSource(); source != nil || !errors.As(err, &unavailable) {
+		t.Fatal("email-only history selected phone disposal storage")
+	}
+	email, err := stores.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, nil)
+	if err != nil || len(email) != 2 || len(email[0].history) != 6 {
+		t.Fatal("read unchanged email output history", err)
+	}
+	selected.passwordResetOutputHistory = false
+	selected.phoneResetOutputHistory = true
+	if w, err := features.UserAnonymizationPhoneResetCompletionOutputs(); w != nil || !errors.As(err, &unavailable) {
+		t.Fatal("retaining phone history enabled disposal")
+	}
+	if source, err := stores.UserAnonymizationPasswordResetCompletionOutputMigrationSource(); source != nil || !errors.As(err, &unavailable) {
+		t.Fatal("phone-only history selected the email origin index")
+	}
+	source, err := stores.UserAnonymizationPhoneResetCompletionOutputMigrationSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := source.Load(ctx)
+	if err != nil || len(index) != 1 || index[0].TransactionMode() != migrations.TransactionModeNone {
+		t.Fatal("expected only the selected concurrent phone index", err)
+	}
+	phone, err := stores.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, nil)
+	if err != nil || len(phone) != 2 || len(phone[0].history) != 8 || !slices.Equal(phone[0].history[:6], email[0].history) ||
+		phone[1].namespace != UserAnonymizationPhoneResetCompletionOutputIndexNamespace || !phone[1].nativeOnly || !phone[1].nativeAfterReference ||
+		!slices.Equal(phone[1].history, index) {
+		t.Fatal("phone-only selection changed retained output bytes or pulled in the separate email index", err)
+	}
+	selected.passwordResetOutputHistory = true
+	combined, err := stores.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, nil)
+	if err != nil || len(combined) != 3 || !slices.Equal(combined[0].history, phone[0].history) ||
+		!slices.Equal(combined[1].history, email[1].history) || !slices.Equal(combined[2].history, phone[1].history) {
+		t.Fatal("combined selection changed one of the independently installed histories", err)
+	}
+}

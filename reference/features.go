@@ -620,6 +620,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if phonePasswordResetOwner != nil {
 		migrationConfig.resetSchema = c.PasswordSignin.Native.Session.Schema
 		migrationConfig.preauthIssue = true
+	} else if c.UserAnonymization.phoneResetOutputHistorySelected() {
+		// A retained cleanup profile needs the original storage, not a live
+		// phone issuer or a browser route.
+		migrationConfig.resetSchema = c.PasswordSignin.Native.Session.Schema
 	}
 	httpPhonePasswordReset, err := composePhonePasswordResetHTTP(c, phonePasswordResetOwner, httpPreAuth, s.httpRate)
 	if err != nil {

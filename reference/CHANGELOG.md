@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded disposal of generated output from committed native phone
+  password resets. Preserve original authorized recovery and the pending
+  account state without selecting email cleanup or a phone HTTP route.
+
 - Opt into bounded disposal of generated output from committed email password
   resets. Preserve proof-free recovery of the original receipt and keep other
   password workers and the account's pending state unchanged.

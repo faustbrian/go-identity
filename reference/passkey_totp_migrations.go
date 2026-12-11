@@ -24,7 +24,7 @@ func (s StoreSet) passkeyTOTPMigrationCatalog(ctx context.Context, catalog []mig
 		}
 		verification = verification || h.namespace == "identity_verification_mfa"
 		username = username || h.namespace == "identity_username_mfa"
-		phone = phone || h.namespace == "identity_phone_mfa"
+		phone = phone || h.namespace == "identity_phone_mfa_continuation"
 		for _, guard := range h.guards {
 			if guard.schema != p.schema {
 				continue

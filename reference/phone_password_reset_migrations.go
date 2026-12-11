@@ -16,7 +16,8 @@ import (
 // later independent feature cannot insert history behind an applied version.
 // No SQL or predecessor checksums are copied or rewritten here.
 func (s StoreSet) phonePasswordResetMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.phonePasswordReset == nil {
+	f := s.state.features
+	if f == nil || f.phonePasswordReset == nil && (f.userAnonymization == nil || !f.userAnonymization.phoneResetOutputHistory) {
 		return catalog, nil
 	}
 	if ctx == nil || len(catalog) == 0 {

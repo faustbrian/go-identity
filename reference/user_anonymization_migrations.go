@@ -186,13 +186,18 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
-	if n.passwordChangeOutputHistory || n.passwordResetOutputHistory {
+	if n.passwordChangeOutputHistory || n.passwordResetOutputHistory || n.phoneResetOutputHistory {
 		if err := s.requireUserAnonymizationPasswordChangeOutputStorage(ctx); err != nil {
 			return err
 		}
 	}
 	if n.passwordResetOutputHistory {
-		if err := s.requireUserAnonymizationPasswordResetOutputStorage(ctx); err != nil {
+		if err := s.requireUserAnonymizationPasswordResetOutputStorage(ctx, false); err != nil {
+			return err
+		}
+	}
+	if n.phoneResetOutputHistory {
+		if err := s.requireUserAnonymizationPasswordResetOutputStorage(ctx, true); err != nil {
 			return err
 		}
 	}

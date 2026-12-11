@@ -55,17 +55,22 @@ func userAnonymizationPasswordResetOutputIndexCatalog(ctx context.Context, catal
 	}), nil
 }
 
-func (s StoreSet) requireUserAnonymizationPasswordResetOutputStorage(ctx context.Context) error {
+func (s StoreSet) requireUserAnonymizationPasswordResetOutputStorage(ctx context.Context, phone bool) error {
+	index := "identity_password.replacements_user_anonymize_reset_completion_origins"
+	if phone {
+		index = "identity_password.replacements_user_anonymize_phone_reset_completion_origins"
+	}
 	var ready bool
 	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
  WHERE c.conrelid=pg_catalog.to_regclass('identity.commands') AND c.convalidated
- AND c.conname='identity_password_reset_output_disposition_shape')
+ AND c.conname='identity_password_reset_output_disposition_shape'
+ AND (NOT $1::boolean OR position('identity.phone.password-reset-complete' in pg_catalog.pg_get_constraintdef(c.oid))>0))
 AND (SELECT count(*)=2 FROM pg_catalog.pg_trigger t
  WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands') AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')
  AND t.tgname IN ('identity_password_reset_output_disposition_insert','identity_password_reset_output_disposition_update'))
 AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i
- WHERE i.indexrelid=pg_catalog.to_regclass('identity_password.replacements_user_anonymize_reset_completion_origins')
- AND i.indrelid=pg_catalog.to_regclass('identity_password.replacements') AND i.indisvalid AND i.indisready AND i.indislive)`).Scan(&ready); err != nil {
+ WHERE i.indexrelid=pg_catalog.to_regclass($2)
+ AND i.indrelid=pg_catalog.to_regclass('identity_password.replacements') AND i.indisvalid AND i.indisready AND i.indislive)`, phone, index).Scan(&ready); err != nil {
 		return checkFailure(ctx, err)
 	}
 	if !ready {

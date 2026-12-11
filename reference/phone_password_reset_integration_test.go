@@ -38,11 +38,16 @@ import (
 
 const referencePhoneResetPassword = "synthetic-phone-reset-password"
 
-type referencePhonePasswordResetPolicy struct{}
+type referencePhonePasswordResetPolicy struct {
+	anonymization *referenceUserAnonymizationPolicy
+}
 
-func (referencePhonePasswordResetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+func (p referencePhonePasswordResetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
+	}
+	if p.anonymization != nil && c.Request.Action == identity.UserAnonymizeOperation {
+		return p.anonymization.Decide(ctx, c)
 	}
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Resource.Type == "identity.user" {
 		switch c.Request.Action {
@@ -60,6 +65,14 @@ func TestReferencePostgresPhonePasswordResetHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPOnly: true, phonePasswordReset: true, mfaEnrollment: true}, true)
 }
 
+func TestReferencePostgresUserAnonymizationPhoneResetCompletionOutputs(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true,
+		phonePasswordReset: true, mfaEnrollment: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizePhoneResetCompletionOutputs: true, anonymizePendingStatus: true,
+	}, true)
+}
+
 func TestReferencePostgresPhonePasswordResetCommitRecoveryHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPOnly: true, phonePasswordReset: true, mfaEnrollment: true, completionCommitFault: true}, true)
 }
@@ -70,7 +83,7 @@ func TestReferencePostgresPhonePasswordResetRollbackHTTPS(t *testing.T) {
 
 // All domain owners, counters, grant issuance and delivery are real. Only the
 // declared external carrier/HIBP/sender boundaries are controlled observations.
-func configureReferencePhonePasswordReset(t *testing.T, c *reference.StoreConfiguration, origin string) *atomic.Int32 {
+func configureReferencePhonePasswordReset(t *testing.T, c *reference.StoreConfiguration, origin string) (*atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	if c.Phone == nil || c.DurableAdmission == nil || c.PasswordSignin == nil || c.PasswordSignup == nil {
 		t.Fatal("phone reset requires preceding actual configured owners")
@@ -94,7 +107,8 @@ func configureReferencePhonePasswordReset(t *testing.T, c *reference.StoreConfig
 	}
 	screening := c.PasswordSignup.Native.Screening
 	screening.Policy, screening.Now = policy, nil
-	screening.Collect, _ = registrationScreening(t, policy, "identity.phone.password-reset-complete")
+	screen, completionCalls := registrationScreening(t, policy, "identity.phone.password-reset-complete")
+	screening.Collect = screen
 	carrierConfig := risk.CarrierEvaluatorConfig{Enabled: true, PolicyVersion: 9, Lifetime: 20 * time.Second, Clock: func() time.Time { return time.Now().UTC() }, Timeout: time.Second}
 	for _, kind := range []risk.CarrierKind{risk.SIMSwap, risk.NumberRecycling, risk.Carrier} {
 		carrierConfig.Sources = append(carrierConfig.Sources, risk.CarrierSource{Kind: kind, Version: "reference-external-v1", Timeout: time.Second, Read: func(_ context.Context, r risk.CarrierRequest) (risk.CarrierObservation, error) {
@@ -134,7 +148,7 @@ func configureReferencePhonePasswordReset(t *testing.T, c *reference.StoreConfig
 		delivery.Template{ID: "phone-reset-code", Version: 1, Channel: delivery.ChannelSMS, Locale: "en", Body: "Phone reset code: {{.code}}", ContentType: "text/plain", RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}}, MaxRenderedBytes: 128},
 		delivery.Template{ID: "phone-reset-link", Version: 1, Channel: delivery.ChannelSMS, Locale: "en", Body: "Phone reset link: {{.link}}", ContentType: "text/plain", RequiredVariables: []string{"link"}, VariableSchema: []delivery.VariableSchema{{Name: "link", Kind: "url", Sensitive: true}}, AllowedOrigins: []string{origin}, MaxRenderedBytes: 4096})
 	c.HTTPPhonePasswordReset = &reference.HTTPPhonePasswordResetConfiguration{ActorID: pre.ActorID, PolicyRevision: 9}
-	return calls
+	return calls, completionCalls
 }
 
 func proveReferencePhoneResetMixedSchemaRejected(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies, retained *reference.PasswordResetConfiguration) {
@@ -403,7 +417,9 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 		t.Fatal(err)
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.phone.password-reset-complete", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(binding.UserID)}}}
-	history, err := owner.RecoverPasswordResetComplete(ctx, identity.RecoveryQuery{CommandID: completed, TenantID: otpTenant, UserID: binding.UserID, RecordID: credentialID, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.phone.password-reset-complete"}, caller)
+	query := identity.RecoveryQuery{CommandID: completed, TenantID: otpTenant, UserID: binding.UserID, RecordID: credentialID, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.phone.password-reset-complete"}
+	recoveryCaller := caller.Clone()
+	history, err := owner.RecoverPasswordResetComplete(ctx, query, recoveryCaller)
 	if err != nil || history.Outcome != identity.CommitOutcomeCommitted || history.CredentialVersion != 2 || !history.SessionsRevoked {
 		t.Fatal("native original reset history unavailable", err)
 	}
@@ -475,10 +491,34 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 	// login is the ordinary committed consumer, not another transport fault.
 	f.completionFault = nil
 	proveReferencePhoneTOTP(t, ctx, f, features, origin, factor, secret)
+	if consumer := f.phoneResetConsumer; consumer.anonymizationPolicy != nil {
+		sweep, err := features.UserAnonymizationPhoneResetCompletionOutputs()
+		if err != nil {
+			t.Fatal("selected phone reset output worker unavailable", err)
+		}
+		before := consumer.screeningCalls.Load()
+		if before != 1 {
+			t.Fatal("original phone reset did not run exactly one provider evaluation")
+		}
+		replayAfterErasure := func(t *testing.T) {
+			t.Helper()
+			r, wire := call("/v1/phone/password-reset-complete", body, "", browser)
+			var replaced phonehttp.PasswordResetResponse
+			if r.StatusCode < 400 || json.Unmarshal(wire, &replaced) != nil || replaced.Completed || replaced.CommitOutcome == "committed" || len(r.Cookies()) != 0 {
+				t.Fatal("initiating retry regenerated usable phone reset output")
+			}
+			if consumer.screeningCalls.Load() != before {
+				t.Fatal("initiating retry reran phone completion screening")
+			}
+		}
+		proveReferencePhoneResetOutputErasure(t, ctx, f, features, consumer.workers, consumer.anonymizationPolicy, client, base, origin, consumer.messages, history, query, recoveryCaller, replayAfterErasure, sweep.Sweep)
+	}
 	*f.phoneResetCompleted = true
 }
 
 type phoneResetConsumer struct {
-	workers  reference.WorkerSet
-	messages <-chan string
+	workers             reference.WorkerSet
+	messages            <-chan string
+	anonymizationPolicy *referenceUserAnonymizationPolicy
+	screeningCalls      *atomic.Int32
 }

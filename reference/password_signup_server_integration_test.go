@@ -325,6 +325,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordChangeOutputs          bool
 	anonymizePasswordChangeInputs           bool
 	anonymizePasswordResetCompletionOutputs bool
+	anonymizePhoneResetCompletionOutputs    bool
 	anonymizeSignupOutput                   bool
 	anonymizePasswordMaterial               bool
 
@@ -855,7 +856,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referencePhoneSigninPolicy{}
 	}
 	if extensions.phonePasswordReset {
-		selectedAuthorization = referencePhonePasswordResetPolicy{}
+		policy := referencePhonePasswordResetPolicy{}
+		if extensions.anonymizePhoneResetCompletionOutputs {
+			policy.anonymization = userAnonymizationPolicy
+		}
+		selectedAuthorization = policy
 	}
 	if extensions.verificationSignin == "totp-original-expiry" {
 		f.verificationMFAOriginalExpiry = &verificationMFAOriginalExpiryPolicy{pool: f.pool}
@@ -1315,6 +1320,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passkeyTOTP {
 		configureReferencePasskeyTOTP(t, &c)
+		if extensions.anonymizePhoneResetCompletionOutputs {
+			c.Passkey.SessionPredecessor = "session_issuances_purpose_phone_password_v1"
+		}
 		if extensions.passkeyTOTPManagement {
 			c.Passkey.SessionManagement = &reference.PasskeySessionManagementConfiguration{Transport: session.CredentialCookie, TOTP: true}
 			if c.HTTPPasskey != nil {
@@ -1459,6 +1467,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
+		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
 		}
@@ -1668,8 +1677,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
 	}
+	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
-		calls = configureReferencePhonePasswordReset(t, &c, origin)
+		calls, phoneResetScreeningCalls = configureReferencePhonePasswordReset(t, &c, origin)
 	}
 	if extensions.phoneRemoval != "" {
 		calls = configureReferencePhoneRemoval(t, &c, extensions.phoneRemoval)
@@ -1879,7 +1889,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected := c
 		phoneChangeUpgrade, c.PhoneChange = &selected, nil
 	}
-	if extensions.phonePasswordReset && !extensions.phoneResetRollback && !extensions.completionCommitFault {
+	if extensions.phonePasswordReset && !extensions.phoneResetRollback && !extensions.completionCommitFault && !extensions.anonymizePhoneResetCompletionOutputs {
 		proveReferencePhoneResetMixedSchemaRejected(t, c, deps, selectedReset)
 	}
 	if extensions.passkeySessionHTTP {
@@ -2311,6 +2321,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phonePasswordReset {
 		f.phoneResetConsumer = &phoneResetConsumer{workers: workers, messages: messages}
+		if extensions.anonymizePhoneResetCompletionOutputs {
+			f.phoneResetConsumer.anonymizationPolicy = userAnonymizationPolicy
+			f.phoneResetConsumer.screeningCalls = phoneResetScreeningCalls
+		}
 	}
 	features, err := reference.ComposeFeatures(stores, providers, workers)
 	if err != nil {
@@ -2461,6 +2475,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordResetCompletionOutputs {
 		installReferenceUserAnonymizationPasswordResetCompletionOriginIndex(t, ctx, stores, features, f.pool)
+	}
+	if extensions.anonymizePhoneResetCompletionOutputs {
+		installReferencePasswordAnonymizationOriginIndex(t, ctx, features, f.pool, stores.UserAnonymizationPhoneResetCompletionOutputMigrationSource, reference.UserAnonymizationPhoneResetCompletionOutputIndexNamespace)
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
@@ -4569,7 +4586,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		return
 	}
-	if extensions.userAnonymization {
+	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
 		if extensions.anonymizePasswordResetCompletionOutputs {
 			proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
 			return
@@ -4942,7 +4959,7 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	}
 	login, loginCookies = issue("password")
 	var policyAuthorities int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM authorization_subject_authorities WHERE tenant_id=$1 AND policy_namespace='users'`, otpTenant).Scan(&policyAuthorities); err != nil || policyAuthorities != 1 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM authorization_subject_authorities WHERE tenant_id=$1 AND policy_namespace=$2`, otpTenant, f.config.PasswordSignin.Native.Profile.PolicyNamespace).Scan(&policyAuthorities); err != nil || policyAuthorities != 1 {
 		t.Fatal("new registration has no native authorization authority for signin", policyAuthorities, err)
 	}
 	loginBody["flowID"] = string(login.FlowID)

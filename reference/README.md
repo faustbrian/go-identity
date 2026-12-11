@@ -982,6 +982,22 @@ erased output is not reconstructed by an initiating retry. Use the native
 `RecoverResetComplete` path with authorized proof-free recovery. This worker
 does not acknowledge the password consumer, finalize the account, or add routes.
 
+For native phone resets, independently select
+`UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep`. Apply the
+Reference transactional plan before running
+`StoreSet.UserAnonymizationPhoneResetCompletionOutputMigrationSource()` in
+`UserAnonymizationPhoneResetCompletionOutputIndexNamespace`. This profile
+shares the transactional reset-output history but does not select the email
+origin index or email worker. Use
+`UserAnonymization.RetainPhonePasswordResetCompletionOutputSweepHistory` to
+keep the phone history without dispatch.
+
+Get `FeatureSet.UserAnonymizationPhoneResetCompletionOutputs()` and call `Sweep`
+for the exact admitted cascade, with the same bounded paging and retry rules.
+The original authorized `PhonePasswordReset.RecoverPasswordResetComplete`
+result survives output removal. The sweep does not activate phone reset
+routes, acknowledge the password consumer or finalize the account.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the

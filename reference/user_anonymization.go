@@ -111,6 +111,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordResetCompletionOutputSweepHistory keeps the optional reset
 	// output schema and native origin index without selecting dispatch.
 	RetainPasswordResetCompletionOutputSweepHistory bool
+	// EnablePhonePasswordResetCompletionOutputSweep selects only trusted Go
+	// disposal of generated output from committed native phone resets.
+	EnablePhonePasswordResetCompletionOutputSweep bool
+	// RetainPhonePasswordResetCompletionOutputSweepHistory preserves the
+	// phone disposal schema and origin index without selecting dispatch.
+	RetainPhonePasswordResetCompletionOutputSweepHistory bool
 	// EnableSignupOutputErasure selects trusted Go disposal of the original
 	// keyed password-signup output. It does not expose a route or start jobs.
 	EnableSignupOutputErasure bool
@@ -205,11 +211,17 @@ type userAnonymizationState struct {
 	passwordChangeInputs          *passwordpg.Repository
 	passwordResetOutputHistory    bool
 	passwordResetOutputs          *passwordpg.Repository
+	phoneResetOutputHistory       bool
+	phoneResetOutputs             *passwordpg.Repository
 	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory           bool
 	signupOutputEnabled           bool
 	passwordMaterialHistory       passwordMaterialHistoryMode
 	passwordMaterial              *passwordpg.Repository
+}
+
+func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
+	return c != nil && (c.EnablePhonePasswordResetCompletionOutputSweep || c.RetainPhonePasswordResetCompletionOutputSweepHistory)
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -229,6 +241,12 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 		c.OTP == nil || c.OTP.Store.UserPolicyNamespace != "identity-self" || c.MFAEnrollment == nil || c.Passkey == nil || c.Passkey.Standalone != nil ||
 		c.OAuthWorkload != nil || c.ProviderDiscovery != nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization"}
+	}
+	if c.UserAnonymization.phoneResetOutputHistorySelected() {
+		schema := c.PasswordSignin.Native.Session.Schema
+		if schema == "" || schema != c.Session.Native.Execution.Repository.Schema || c.PasswordReset != nil && schema != c.PasswordReset.Native.Session.Schema {
+			return identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_output"}
+		}
 	}
 	if c.UserAnonymization.EnableSessionPayloadSweep && (!c.Session.RotationHistory || c.Session.Native.Execution.Repository.Schema != c.PasswordSignin.Native.Session.Schema) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_session_payloads"}
@@ -465,6 +483,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_output"}
 		}
 	}
+	var phoneResetOutputs *passwordpg.Repository
+	if n.EnablePhonePasswordResetCompletionOutputSweep {
+		phoneResetOutputs = verification.proofs
+		if phoneResetOutputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_output"}
+		}
+	}
 	var material *passwordpg.Repository
 	if n.EnablePasswordMaterialErasure {
 		material = verification.proofs
@@ -486,9 +511,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeInputs:        passwordChangeInputs,
 		passwordResetOutputHistory:  n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
 		passwordResetOutputs:        passwordResetOutputs,
-		signupOutputHistory:         n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
-		signupOutputEnabled:         n.EnableSignupOutputErasure,
-		passwordMaterialHistory:     n.passwordMaterialHistoryMode(), passwordMaterial: material,
+		phoneResetOutputHistory:     n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
+		signupOutputHistory:     n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
+		signupOutputEnabled:     n.EnableSignupOutputErasure,
+		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
 		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil
