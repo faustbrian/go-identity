@@ -31,17 +31,17 @@ func (UserAnonymizePayloadConfig) Format(s fmt.State, _ rune) {
 	_, _ = fmt.Fprint(s, "postgres.UserAnonymizePayloadConfig(redacted)")
 }
 
-// UserAnonymizePayloadResult reports only the committed queued user-profile
-// tranche. It is not a consumer acknowledgement. A false QueuedRemaining says
-// nothing about submitted, uncertain or anonymous-origin custody.
+// UserAnonymizePayloadResult reports only the committed effects of the invoked
+// queued operation. QueuedRemaining means that operation has more eligible
+// work; a false value is not a consumer acknowledgement or proof of closure.
 type UserAnonymizePayloadResult struct {
 	Erased          int
 	QueuedRemaining bool
 	Held            bool
 }
 
-// UserAnonymizePayloadCleaner erases selected user-profile delivery payloads in
-// trusted anonymization work. It borrows the primary and retained digest keys;
+// UserAnonymizePayloadCleaner erases scoped delivery payloads in trusted
+// anonymization work. It borrows the primary and retained digest keys;
 // it owns no providers, background work or credentials' authoritative state.
 type UserAnonymizePayloadCleaner struct {
 	pool      *pgxpool.Pool
@@ -96,10 +96,23 @@ type anonymizePayloadBatchResult struct {
 }
 
 func (s *UserAnonymizePayloadCleaner) erasePayloadBatch(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, limit int, plan anonymizePayloadBatchPlan) (anonymizePayloadBatchResult, error) {
-	var zero anonymizePayloadBatchResult
 	// Each row can temporarily carry a half-megabyte authenticated envelope;
 	// keep the locked transport bounded, including the single look-ahead row.
-	if ctx == nil || s == nil || s.pool == nil || s.custody == nil || limit < 1 || limit > 16 {
+	if limit < 1 || limit > 16 {
+		return anonymizePayloadBatchResult{}, delivery.ErrInvalidInput
+	}
+	selectLocked := func(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) ([]payloadBinding, bool, error) {
+		return s.lockedUserPayloads(ctx, tx, scope, int32(limit), plan)
+	}
+	return s.eraseAdmittedPayloads(ctx, scope, selectLocked, plan.erase)
+}
+
+func (s *UserAnonymizePayloadCleaner) eraseAdmittedPayloads(ctx context.Context, scope kernel.UserAnonymizeCascadeScope,
+	selectLocked func(context.Context, pgx.Tx, kernel.UserAnonymizeCascadeScope) ([]payloadBinding, bool, error),
+	erase func(context.Context, pgx.Tx, payloadBinding) error,
+) (anonymizePayloadBatchResult, error) {
+	var zero anonymizePayloadBatchResult
+	if ctx == nil || s == nil || s.pool == nil || s.custody == nil {
 		return zero, delivery.ErrInvalidInput
 	}
 	w, stop := context.WithTimeout(ctx, s.timeout)
@@ -118,12 +131,12 @@ func (s *UserAnonymizePayloadCleaner) erasePayloadBatch(ctx context.Context, sco
 		return anonymizePayloadBatchResult{held: true}, nil
 	}
 
-	batch, more, err := s.lockedUserPayloads(w, tx, scope, int32(limit), plan)
+	batch, more, err := selectLocked(w, tx, scope)
 	if err != nil || len(batch) == 0 {
 		return zero, err
 	}
 	for _, binding := range batch {
-		if err := plan.erase(w, tx, binding); err != nil {
+		if err := erase(w, tx, binding); err != nil {
 			return zero, err
 		}
 	}

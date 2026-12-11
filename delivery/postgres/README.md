@@ -303,6 +303,15 @@ uncertain outcomes. It does not erase anonymous-origin preparation custody
 or issue a delivery-consumer acknowledgement. An empty queue tranche is
 not proof that account anonymization is finished.
 
+After installing native password registration storage, trusted dispatch may
+also call `EraseQueuedSignup` for the same admitted account. This retires only
+the original queued email verification message of a committed native
+email/password signup. It identifies that message through the original
+registration and command, not the mailbox or anonymous flow label. No separate
+index migration is required. Holds preserve the payload; erasure stops retries
+without invalidating original signup retry or recovery. It does not touch
+in-flight delivery, other signup origins, or the signup preparation itself.
+
 To erase expired ciphertext still held by submitted or unknown deliveries,
 append `UserAnonymizeExpiredPayloadMigrationSource` with the native runner
 after installing the original-account projection. Trusted dispatch can then call

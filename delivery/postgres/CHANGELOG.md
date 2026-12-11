@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase the original queued verification message for an admitted, unheld
+  account created by native email/password signup. Stop retries and preserve
+  the original registration, replay, and provider history.
+
 - Erase expired in-flight message ciphertext for a genuinely admitted,
   unheld account anonymization after installing the separate expiry index.
   Preserve submitted or unknown provider outcomes, attempt generations,
