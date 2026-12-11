@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deny new account-bound delivery payloads once account anonymization or
+  deletion is pending. Anonymous flows and original delivery receipt
+  recovery are unchanged.
+
 - Separately select identity-owner recording of the original locale
   acknowledgement. It can record proved absence, never missing or partial
   work, and does not finalize the account.
