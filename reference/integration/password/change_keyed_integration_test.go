@@ -31,7 +31,7 @@ import (
 // original keyed result across process reconstruction and a revoked source.
 // Changed complete input must conflict before provider/hash/counter work. This
 // is local real crypto/SQL, not HIBP interoperability or final release evidence.
-func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *database.Pool, source *passworddb.ReauthenticationService, sourceConfig passworddb.ReauthenticationConfig, policy passworddb.PasswordChangeConfig, request passworddb.PasswordChangeRequest, currentPassword primitive.Secret, calls *atomic.Int64) (passworddb.PasswordChangeResult, primitive.Secret) {
+func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *database.Pool, source *passworddb.ReauthenticationService, sourceConfig passworddb.ReauthenticationConfig, policy passworddb.PasswordChangeConfig, request passworddb.PasswordChangeRequest, currentPassword primitive.Secret, calls *atomic.Int64) (passworddb.PasswordChangeResult, primitive.Secret, func(*testing.T)) {
 	t.Helper()
 	base := kernel.CredentialReplacementMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 11}, Version: 12}
 	var history migrations.Source = kernel.RequestKeyMigrationSource{Base: base, Version: 13}
@@ -282,7 +282,10 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	// Bearer strict revoke-all has now revoked the original cookie source. Exact
 	// committed replay still returns only its original receipt, never authority.
 	cookieReplay()
-	return result, request.Password
+	proveOutputErasure := func(t *testing.T) {
+		testNativePasswordChangeOutputErasure(t, ctx, pool, restarted, request, key, query, result, calls)
+	}
+	return result, request.Password, proveOutputErasure
 }
 
 // Rotate the primary synchronizer after original admission but before mutation.

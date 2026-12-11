@@ -495,7 +495,7 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	if e != nil {
 		t.Fatal(e)
 	}
-	lastResult, finalPassword := testNativeKeyedPasswordChange(t, ctx, pool, source, sourceConfig, config, last, secondSecret, &calls)
+	lastResult, finalPassword, proveOutputErasure := testNativeKeyedPasswordChange(t, ctx, pool, source, sourceConfig, config, last, secondSecret, &calls)
 	defer finalPassword.Destroy()
 	if lastResult.Outcome != identity.CommitOutcomeCommitted || lastResult.CredentialVersion != 11 {
 		t.Fatal("default strict password change failed", e)
@@ -522,4 +522,7 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	if repeated.Load() {
 		t.Fatal("provider collection repeated within one attempt")
 	}
+	// Assert the native bearer revocation before synthetic privacy admission,
+	// which would independently deny the unchanged bearer.
+	t.Run("committed-output-erasure", proveOutputErasure)
 }
