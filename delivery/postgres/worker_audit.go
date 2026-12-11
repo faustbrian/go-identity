@@ -59,12 +59,16 @@ func (s *attemptStore) stageCleanupAudit(ctx context.Context, tx pgx.Tx, tenant 
 }
 
 func (s *attemptStore) stageWorkerAudit(ctx context.Context, tx pgx.Tx, b payloadBinding, transition identity.DeliverySecurityTransition) error {
-	if s.audit == nil {
+	return s.audit.stage(ctx, tx, s.deployment, b, transition)
+}
+
+func (a *workerAudit) stage(ctx context.Context, tx pgx.Tx, deployment string, b payloadBinding, transition identity.DeliverySecurityTransition) error {
+	if a == nil {
 		return nil
 	}
 	var version string
 	var now time.Time
-	if err := tx.QueryRow(ctx, `SELECT status_version::text,clock_timestamp() FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3`, s.deployment, string(b.Command.TenantID), b.Intent.EffectID).Scan(&version, &now); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status_version::text,clock_timestamp() FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3`, deployment, string(b.Command.TenantID), b.Intent.EffectID).Scan(&version, &now); err != nil {
 		return delivery.ErrUnavailable
 	}
 	after, err := strconv.ParseUint(version, 10, 64)
@@ -77,8 +81,8 @@ func (s *attemptStore) stageWorkerAudit(ctx context.Context, tx pgx.Tx, b payloa
 	}
 	record, err := builder.BuildDelivery(ctx, identity.DeliverySecurityEventInput{
 		Transition: transition, OccurredAt: now.UTC(), TenantID: b.Command.TenantID,
-		IntentID: b.Intent.EffectID, CommandID: b.Command.CommandID, WorkerActorID: s.audit.actor,
-		CorrelationID: s.audit.correlation, PolicyID: s.audit.policy, PolicyVersion: s.audit.policyVersion,
+		IntentID: b.Intent.EffectID, CommandID: b.Command.CommandID, WorkerActorID: a.actor,
+		CorrelationID: a.correlation, PolicyID: a.policy, PolicyVersion: a.policyVersion,
 		ProviderVersion: b.Intent.ProviderConfigVersion, BeforeVersion: after - 1, AfterVersion: after,
 	})
 	if err != nil {

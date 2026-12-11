@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Erase bounded queued user-profile payloads for a genuinely admitted,
+  unheld account anonymization. Use the original authenticated account
+  binding, retain uncertain provider outcomes and receipts, and record
+  protected audit in the same transaction. Install both opt-in migrations
+  before using the cleaner.
+
 - Serialize new user-bound payload admission with the owning account's
   privacy transition. Preserve anonymous and no-op custody, and keep
   historical recovery independent of new admission.

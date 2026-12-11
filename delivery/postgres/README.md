@@ -280,6 +280,29 @@ version is not authority or a freshness guarantee: effective expiry and lease
 classification can change without an intent update. This query is the owned
 precondition seam for cancellation, not a cancellation endpoint.
 
+## Queued payload erasure for account anonymization
+
+Install the native pending account-cascade, delivery state/attempt and
+protected audit migrations, then append both
+`UserAnonymizePayloadMigrationSource` versions after installed history. Apply
+the second, concurrent phase outside a transaction. Operator recovery must
+distinguish a valid index from an interrupted build before retrying.
+
+Construct `NewUserAnonymizePayloadCleaner` with the same primary, the delivery
+contributor with all retained digest keys, the frozen `identity/delivery`
+contract and retention revision, and trusted worker audit attribution.
+Trusted dispatch calls `EraseQueued` with the originally admitted account
+cascade and a batch of at most 16. A legal hold preserves all included payloads.
+Otherwise each queued effect loses its encrypted payload and retry schedule
+in the same transaction that records the protected local cancellation or
+expiry. The original command and binding stay immutable; on an unknown
+commit, retry the same admitted scope rather than creating another command.
+
+This method does not contact a provider or change already submitted or
+uncertain outcomes. It does not erase anonymous-origin preparation custody
+or issue a delivery-consumer acknowledgement. An empty queue tranche is
+not proof that account anonymization is finished.
+
 ## Custody and security
 
 Select `EnqueueConfig.Cancellation=true` with `StateTracking=true` and install
