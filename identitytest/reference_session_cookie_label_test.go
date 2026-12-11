@@ -67,11 +67,9 @@ func TestReferenceSessionCookieLabelLoopback(t *testing.T) {
 	}
 	readCurrent := func() (referenceSessionProjection, uint64) {
 		t.Helper()
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, fixture.origin.String()+"/v1/session/get", nil)
-		if err != nil {
-			t.Fatal("cannot construct original Reference session read")
-		}
-		response, err := browser.Do(request)
+		response, err := identitytest.IdentitytestSessionGet(t, ctx, identitytest.SessionGetRequest{
+			Client: &browser, Origin: fixture.origin.String(), Session: &adopted,
+		})
 		if err != nil || response == nil {
 			t.Fatal("original Reference session read did not return a response")
 		}
@@ -159,6 +157,18 @@ func TestReferenceSessionCookieLabelLoopback(t *testing.T) {
 		Client: &browser, Origin: fixture.origin.String(), CSRF: clearProof, CookiePolicy: fixture.policy,
 	}); err != nil {
 		t.Fatal("current clear proof did not safely sign out the original Reference session")
+	}
+	// The adopted fixture still has the original credential, so this observes
+	// native revocation rather than merely testing a browser with no cookie.
+	revoked, err := identitytest.IdentitytestSessionGet(t, ctx, identitytest.SessionGetRequest{
+		Client: &browser, Origin: fixture.origin.String(), Session: &adopted,
+	})
+	var denied referenceSessionProjection
+	if err != nil || revoked == nil || readReferenceConsumerJSON(revoked, &denied) != nil ||
+		!verified(revoked, http.MethodGet, "/v1/session/get") || revoked.StatusCode != http.StatusOK ||
+		denied.Authenticated || denied.Principal != nil || denied.Session != nil ||
+		len(revoked.Header.Values("X-Session-Version")) != 0 || len(revoked.Header.Values("X-CSRF-Token")) != 0 {
+		t.Fatal("revoked original cookie retained native session authentication or metadata")
 	}
 	t.Log("identitytest session cookie label verified")
 }

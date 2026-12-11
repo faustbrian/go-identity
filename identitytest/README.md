@@ -86,7 +86,13 @@ Use the copied client for the authenticated public request. A new call gets an
 independent jar for the exact HTTPS origin, including its port. The helper
 preserves the original cookie policy and expiry, does not expose credentials in
 diagnostic formatting, and invalidates the fixture and its jars at test cleanup.
-That cleanup does not sign out on the server. Pass the copied client, exact
+For a native session read, call `IdentitytestSessionGet` with the verified TLS
+client, exact origin and adopted session fixture. It sends a bodyless request
+using only the original cookie and returns the native response unread. Assert
+authentication and any selected enrichment on that response; a successful HTTP
+request does not itself establish that the session is active.
+
+Fixture cleanup does not sign out on the server. Pass the copied client, exact
 HTTPS origin, original response's `X-CSRF-Token` and cookie policy to
 `IdentitytestSessionSignout`. It confirms the committed native signout and
 exact deletion cookie. If it returns an error, the server may already have

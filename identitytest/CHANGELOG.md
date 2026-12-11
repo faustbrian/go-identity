@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read the native session over verified Reference HTTPS using its adopted
+  original cookie. Return the response unread, including any selected display
+  enrichment, without changing browser cookies.
+
 - Submit the native self-email removal command over verified Reference HTTPS
   using its original reauthentication proof, two address versions and request
   key. Return the native response unread; a pending receipt is not erasure.
