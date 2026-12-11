@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keep the original managed SCIM standalone User PATCH connection scope,
+  preparation profile and policy revision with its immutable request mapping.
+  Install the forward provenance history before selecting the writer or
+  historical reader. Legacy rows remain unknown; only the existing protected
+  disposition owner can read and authenticate the original preparation.
+
 - Bind a native SCIM connection settlement command to its reserved terminal
   event and original cascade. The binding does not authorize or change
   native connection state.

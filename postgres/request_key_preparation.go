@@ -65,6 +65,7 @@ type requestKeyPreparation struct {
 	binding                                      RequestKeyPreparationBinding
 	canonicalLookup                              *[32]byte
 	canonicalAlias                               *[32]byte
+	scimProvenance                               *SCIMStandalonePatchPreparationProvenance
 }
 
 // ResolvePreparedRequestKey retains original native code-free ciphertext in
@@ -81,10 +82,14 @@ type requestKeyPreparation struct {
 // binding/bytes; retry the same key/intent. Earlier deadlines win, callbacks and
 // diagnostics are redacted, and the pool remains caller-owned.
 func (c *Coordinator) ResolvePreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor) (RequestKeyPreparationBinding, []byte, error) {
+	return c.resolvePreparedRequestKey(ctx, scope, key, intent, caller, feature, owner, nil)
+}
+
+func (c *Coordinator) resolvePreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor, scimProvenance *SCIMStandalonePatchPreparationProvenance) (RequestKeyPreparationBinding, []byte, error) {
 	if err := c.validateRequestPreparation(scope, feature, owner); err != nil {
 		return RequestKeyPreparationBinding{}, nil, err
 	}
-	p := &requestKeyPreparation{owner: owner, feature: feature, identity: requestPreparationIdentity(feature)}
+	p := &requestKeyPreparation{owner: owner, feature: feature, identity: requestPreparationIdentity(feature), scimProvenance: scimProvenance}
 	_, err := c.resolveRequestKey(ctx, scope, key, intent, caller, p)
 	clear(p.ciphertext)
 	if err != nil {

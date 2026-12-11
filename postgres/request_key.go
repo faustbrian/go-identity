@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -176,6 +177,8 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 		}
 	}
 	args := []any{c.requestKeys.Namespace, string(scope.TenantID), string(scope.ActorID), string(scope.ActorKind), scope.Method, scope.RouteID, lookup[:]}
+	var storedOrganization, storedProvider, storedConnection, storedPolicy string
+	var storedProfile []byte
 	read := func() (RequestKeyAdmission, []byte, []byte, error) {
 		var raw, digest, safe []byte
 		var version int64
@@ -184,6 +187,11 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 		if preparation != nil {
 			query += `,request_preparation_identity,request_preparation_ciphertext`
 			values = append(values, &preparation.storedIdentity, &preparation.storedCiphertext)
+			if preparation.scimProvenance != nil {
+				query += `,COALESCE(scim_preparation_organization_id::text,''),COALESCE(scim_preparation_provider_id::text,''),
+ COALESCE(scim_preparation_connection_id::text,''),scim_preparation_profile,COALESCE(scim_preparation_policy_version::text,'')`
+				values = append(values, &storedOrganization, &storedProvider, &storedConnection, &storedProfile, &storedPolicy)
+			}
 		}
 		query += ` FROM identity.request_key_mappings WHERE namespace=$1 AND tenant_id=$2 AND actor_id=$3 AND actor_kind=$4 AND method=$5 AND route_id=$6 AND key_digest=$7`
 		err := tx.QueryRow(w, query, args...).Scan(values...)
@@ -240,6 +248,13 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 			query += `,request_preparation_identity,request_preparation_ciphertext`
 			selection += `,$12,$13`
 			insert = append(insert, preparation.identity[:], preparation.ciphertext)
+			if provenance := preparation.scimProvenance; provenance != nil {
+				query += `,scim_preparation_organization_id,scim_preparation_provider_id,scim_preparation_connection_id,
+ scim_preparation_profile,scim_preparation_policy_version`
+				selection += `,$14,$15,$16,$17,$18::text::numeric`
+				insert = append(insert, string(provenance.Scope.OrganizationID), provenance.Scope.ProviderID, string(provenance.Scope.ConnectionID),
+					provenance.Profile[:], strconv.FormatUint(c.requestKeys.Policy.PolicyVersion, 10))
+			}
 		}
 		query += `)` + selection + ` WHERE NOT EXISTS(SELECT 1 FROM identity.identity_command_id_claims WHERE command_id=$8)
  ON CONFLICT(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest) DO NOTHING`
@@ -269,6 +284,13 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 	}
 	if preparation != nil {
 		if !hmac.Equal(preparation.storedIdentity, preparation.identity[:]) || len(preparation.storedCiphertext) == 0 || len(preparation.storedCiphertext) > maximumPreparationCiphertext {
+			return RequestKeyAdmission{}, identity.ConflictError{}
+		}
+		legacy := storedOrganization == "" && storedProvider == "" && storedConnection == "" && len(storedProfile) == 0 && storedPolicy == ""
+		if provenance := preparation.scimProvenance; provenance != nil && !legacy &&
+			(storedOrganization != string(provenance.Scope.OrganizationID) || storedProvider != provenance.Scope.ProviderID ||
+				storedConnection != string(provenance.Scope.ConnectionID) || !bytes.Equal(storedProfile, provenance.Profile[:]) ||
+				storedPolicy != strconv.FormatUint(c.requestKeys.Policy.PolicyVersion, 10)) {
 			return RequestKeyAdmission{}, identity.ConflictError{}
 		}
 		preparation.binding = c.requestPreparationBinding(scope, admission, preparation.feature, expected)

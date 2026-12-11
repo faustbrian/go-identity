@@ -72,10 +72,14 @@ func (w Work) RequireSCIMDeletionUnstartedBulkChild(ctx context.Context, owner F
 }
 
 func matchesSCIMDeletionBulkCommandID(fields []identity.FeatureField, name string, id identity.CommandID) bool {
+	return matchesSCIMDeletionText(fields, name, string(id))
+}
+
+func matchesSCIMDeletionText(fields []identity.FeatureField, name, text string) bool {
 	found := false
 	for _, field := range fields {
 		if field.Name == name {
-			if found || field.Value.Kind != identity.FeatureText || field.Value.Text != string(id) {
+			if found || field.Value.Kind != identity.FeatureText || field.Value.Text != text {
 				return false
 			}
 			found = true
