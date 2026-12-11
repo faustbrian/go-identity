@@ -322,8 +322,9 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
-	magicLinkLocale *referenceMagicLinkLocaleJourney
-	resetCaptcha    *referenceResetCaptchaJourney
+	magicLinkLocale  *referenceMagicLinkLocaleJourney
+	magicLinkToolkit *referenceMagicLinkToolkitFixture
+	resetCaptcha     *referenceResetCaptchaJourney
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	enforcementAdminAdmission      bool
@@ -1599,6 +1600,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if toolkit := extensions.magicLinkToolkit; toolkit != nil {
+		toolkit.origin, toolkit.fallback = origin, deps.DeliverySender
+		deps.DeliverySender = toolkit
+	}
 	if localized := extensions.magicLinkLocale; localized != nil {
 		deps.DeliverySender = referenceMagicLinkLocaleSender{
 			endpoint:  c.MagicLink.Request.Delivery.Endpoint,
@@ -3214,6 +3219,9 @@ END $$`); err != nil {
 			(*phoneChangeHandler.Load()).ServeHTTP(w, r)
 		})
 	}
+	if toolkit := extensions.magicLinkToolkit; toolkit != nil {
+		network.Config.Handler = toolkit.observe(network.Config.Handler)
+	}
 	network.StartTLS()
 	client := network.Client()
 	var transferSource, transferTarget referenceTransferTLSEndpoint
@@ -4692,6 +4700,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin)
 	}
 	if magic {
+		if toolkit := extensions.magicLinkToolkit; toolkit != nil {
+			toolkit.prove(t, ctx, f, network, workers)
+			return
+		}
 		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale)
 	}
 }

@@ -428,6 +428,38 @@ and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
 integration harness. The fixture obtains real browser sessions over HTTPS; the
 Reference test does not import this module.
 
+## Drive a real magic-link sign-in
+
+Use a fresh verified recipient in an isolated Reference fixture with magic-link
+request and consume enabled. Adopt its private mailbox with
+`NewVerificationMailCapture`. Supply the exact configured delivery endpoint
+and callback URL, two distinct command IDs, and a request key:
+
+```go
+response, err := identitytest.IdentitytestMagicLinkLogin(t, ctx, identitytest.MagicLinkLoginRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Recipient: address,
+    CallbackURL: referenceOrigin + "/magic/complete",
+    DeliveryEndpointURL: referenceOrigin + "/magic", RequestKey: requestKey,
+    RequestCommandID: issueCommand, ConsumeCommandID: consumeCommand,
+    Capture: mailbox,
+})
+if err != nil {
+    t.Fatal("magic-link dialog failed")
+}
+defer response.Body.Close()
+// Assert the native result before adopting the original session cookie.
+```
+
+The helper selects existing-account sign-in and the plain Reference fragment
+link template. It rejects a pre-existing or ambiguous live delivery, does
+not visit the link or follow redirects, and does not retry or consume another
+flow. Native authorization retains ownership of account and browser binding.
+
+To run the native external proof, build this module with `go test -c -race`,
+set `IDENTITYTEST_REFERENCE_MAGICLINK_BINARY` to the binary's absolute path,
+and select `TestReferencePostgresMagicLinkToolkit` in the Reference PostgreSQL
+integration harness.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

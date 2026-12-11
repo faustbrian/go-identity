@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive existing-account magic-link sign-in over public HTTPS using the
+  original browser flow and the link from a private Reference mailbox.
+  Return the original native consume response unread.
+
 - Preserve an optional password sign-in remember choice across preauth and
   sign-in. Omission keeps the native default and existing request shape.
 
