@@ -73,6 +73,9 @@ type UserAnonymizationConfiguration struct {
 	// RetainLocalePreferenceHistory selects the locale anonymization migrations
 	// without enabling its worker. Ordinary locale history must also be selected.
 	RetainLocalePreferenceHistory bool
+	// RetainLocaleOwnerApplicationHistory selects the owner's application
+	// migrations without enabling locale recording or any cache worker.
+	RetainLocaleOwnerApplicationHistory bool
 	// LocalePreferences selects the trusted native locale cleanup worker and
 	// its history. It adds no routes or automatic dispatch.
 	LocalePreferences *UserAnonymizationLocalePreferenceConfig
@@ -128,16 +131,18 @@ type userAnonymizationState struct {
 	policyID        string
 	revision        uint64
 
-	rotationSnapshots       *sessionpg.AnonymizedSessionRotationSnapshotCleaner
-	organizationSelections  *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
-	ssoRecoverySessions     *sessionpg.AnonymizedSSORecoverySessionCleaner
-	ssoPreAuth              *sessionpg.AnonymizedSSOPreAuthCleaner
-	sessionCompletion       *sessionpg.AnonymizedSessionCompletion
-	sessionCompletionSchema string
-	sessionApplication      *kernel.UserAnonymizeSessionApplication
-	sessionCacheCleanup     *userAnonymizationSessionCacheState
-	localePreferenceHistory bool
-	localePreferences       *i18npg.UserAnonymizePreferenceContributor
+	rotationSnapshots             *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	organizationSelections        *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
+	ssoRecoverySessions           *sessionpg.AnonymizedSSORecoverySessionCleaner
+	ssoPreAuth                    *sessionpg.AnonymizedSSOPreAuthCleaner
+	sessionCompletion             *sessionpg.AnonymizedSessionCompletion
+	sessionCompletionSchema       string
+	sessionApplication            *kernel.UserAnonymizeSessionApplication
+	sessionCacheCleanup           *userAnonymizationSessionCacheState
+	localePreferenceHistory       bool
+	localePreferences             *i18npg.UserAnonymizePreferenceContributor
+	localeOwnerApplicationHistory bool
+	localeApplication             *kernel.UserAnonymizeLocaleApplication
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -334,6 +339,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		cacheCleanup.applyToOwner = n.EnableSessionCacheOwnerApplication
 	}
 	var localePreferences *i18npg.UserAnonymizePreferenceContributor
+	var localeApplication *kernel.UserAnonymizeLocaleApplication
 	if keys := n.LocalePreferences; keys != nil {
 		localePreferences, err = i18npg.NewUserAnonymizePreferenceContributor(d.PostgreSQL, i18npg.UserAnonymizePreferenceConfig{
 			MaximumDuration: min(config.MaximumDuration, 5*time.Second), ConsumerContract: n.ConsumerContracts["identity/i18n"],
@@ -342,12 +348,22 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		if err != nil {
 			return nil, err
 		}
+		if keys.EnableOwnerApplication {
+			localeApplication, err = kernel.NewUserAnonymizeLocaleApplication(d.PostgreSQL, kernel.UserAnonymizeLocaleApplicationConfig{
+				ConsumerContract: n.ConsumerContracts["identity/i18n"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+				MaximumDuration: config.MaximumDuration, Completion: localePreferences,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
-		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences}, nil
+		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
+		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

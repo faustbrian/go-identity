@@ -21,10 +21,17 @@ import (
 )
 
 func TestReferencePostgresUserAnonymizationLocale(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
-		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
-		userAnonymization: true, localePreferences: true, anonymizeLocalePreferences: true,
-	}, true)
+	for _, profile := range []struct {
+		name   string
+		absent bool
+	}{{"retained-history", false}, {"proved-absence", true}} {
+		t.Run(profile.name, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+				postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+				userAnonymization: true, localePreferences: true, anonymizeLocalePreferences: true, anonymizeAbsentLocalePreference: profile.absent,
+			}, true)
+		})
+	}
 }
 
 const referenceLocaleAnonymizationKeyVersion = 7
@@ -36,8 +43,9 @@ func configureReferenceLocaleAnonymization(t *testing.T, c *reference.StoreConfi
 		t.Fatal(err)
 	}
 	c.UserAnonymization.LocalePreferences = &reference.UserAnonymizationLocalePreferenceConfig{
-		CurrentKeyVersion: referenceLocaleAnonymizationKeyVersion,
-		RetainedKeys:      map[uint32]identity.LifecycleAcknowledgementEvidenceKey{referenceLocaleAnonymizationKeyVersion: key},
+		CurrentKeyVersion:      referenceLocaleAnonymizationKeyVersion,
+		RetainedKeys:           map[uint32]identity.LifecycleAcknowledgementEvidenceKey{referenceLocaleAnonymizationKeyVersion: key},
+		EnableOwnerApplication: true,
 	}
 }
 
@@ -77,6 +85,23 @@ func installReferenceLocaleAnonymizationIndex(t *testing.T, ctx context.Context,
 	}()
 	if err := features.Initialize(ctx); err == nil {
 		t.Fatal("a ledger entry without the physical locale index must not enable cleanup")
+	}
+}
+
+func proveReferenceLocaleApplicationNeedsPhysicalConstraint(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet) {
+	t.Helper()
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.user_anonymize_consumer_applications RENAME CONSTRAINT
+ user_anonymize_consumer_applications_supported_owner TO displaced_locale_application_owner`); err != nil {
+		t.Fatal("displace the owner's constraint in the disposable fixture", err)
+	}
+	defer func() {
+		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.user_anonymize_consumer_applications RENAME CONSTRAINT
+ displaced_locale_application_owner TO user_anonymize_consumer_applications_supported_owner`); err != nil {
+			t.Error("restore the disposable owner constraint", err)
+		}
+	}()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("applied history cannot stand in for the physical locale application allowance")
 	}
 }
 
@@ -135,7 +160,7 @@ func proveReferenceLocaleDoesNotUseMFASession(t *testing.T, ctx context.Context,
 	}
 }
 
-func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, key identity.LifecycleAcknowledgementEvidenceKey) {
+func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, key identity.LifecycleAcknowledgementEvidenceKey, absent bool) {
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
@@ -149,9 +174,27 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	if got, err := worker.AcknowledgementStatus(ctx, scope); !errors.Is(err, i18npg.ErrPreferenceAnonymizationCheckpointAbsent) || got.Valid() {
 		t.Fatal("held target must not have durable locale evidence", err)
 	}
+	assertUnapplied := func() {
+		t.Helper()
+		if got, err := worker.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeLocaleApplicationAbsent) || got != (kernel.AppliedUserAnonymizeLocale{}) {
+			t.Fatal("locale application must not be recorded implicitly or before exact evidence", err)
+		}
+	}
+	assertCannotApply := func() {
+		t.Helper()
+		if got, err := worker.ApplyToOwner(ctx, scope); err == nil || got != (kernel.AppliedUserAnonymizeLocale{}) {
+			t.Fatal("missing or partial work must not apply", err)
+		}
+		assertUnapplied()
+	}
+	assertCannotApply()
+	wantHistory := 2
+	if absent {
+		wantHistory = 0
+	}
 	var before int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_i18n.preference_updates
- WHERE tenant_id=$1 AND subject_id=$2 AND locale IS NOT NULL AND NOT erased`, string(scope.TenantID), string(scope.UserID)).Scan(&before); err != nil || before != 2 {
+ WHERE tenant_id=$1 AND subject_id=$2 AND locale IS NOT NULL AND NOT erased`, string(scope.TenantID), string(scope.UserID)).Scan(&before); err != nil || before != wantHistory {
 		t.Fatal("hold changed the target's retained preference history", err)
 	}
 	tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
@@ -159,12 +202,25 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("release only the disposable target's fixture hold", err)
 	}
+	if absent {
+		assertCannotApply()
+		result, err := worker.Contribute(ctx, scope, 1)
+		record := result.Acknowledgement.Record()
+		if err != nil || result.State != i18npg.PreferenceAnonymizationNotApplicable || record.Status != identity.LifecycleAcknowledgementNotApplicable ||
+			record.CheckpointVersion != 1 || record.MutationVersion != 1 {
+			t.Fatal("only the native contributor can prove actual absence for the original account", err)
+		}
+		assertUnapplied()
+		proveReferenceLocaleOwnerApplication(t, ctx, f, features, scope, record)
+		return
+	}
 	if got, err := worker.Contribute(ctx, scope, 1); err != nil || got.State != i18npg.PreferenceAnonymizationPending || got.Held || got.Acknowledgement.Valid() {
 		t.Fatal("one of two historical updates must be partial with no acknowledgement", err)
 	}
 	if got, err := worker.AcknowledgementStatus(ctx, scope); !errors.Is(err, i18npg.ErrPreferenceAnonymizationCheckpointAbsent) || got.Valid() {
 		t.Fatal("partial cleanup must not have durable final evidence", err)
 	}
+	assertCannotApply()
 	final, err := worker.Contribute(ctx, scope, 1)
 	if err != nil || final.State != i18npg.PreferenceAnonymizationApplied || !final.Acknowledgement.Valid() {
 		t.Fatal("final page did not return the store's native acknowledgement", err)
@@ -209,11 +265,64 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	if err != nil || !bytes.Equal(wire, durable) {
 		t.Fatal("exact retry did not return the original wire receipt", err)
 	}
+	assertUnapplied()
+	proveReferenceLocaleOwnerApplication(t, ctx, f, features, scope, record)
 	scope.Generation++
 	if got, err := reopened.AcknowledgementStatus(ctx, scope); err == nil || got.Valid() {
 		t.Fatal("another generation recovered this target's native evidence")
 	}
 	if got, err := l.store.SetPreference(ctx, l.changes[0]); err == nil || got.Locale != "" {
 		t.Fatal("original user-session retry disclosed or recreated erased locale", err)
+	}
+}
+
+func proveReferenceLocaleOwnerApplication(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, scope kernel.UserAnonymizeCascadeScope, record identity.LifecycleAcknowledgementRecordV1) {
+	t.Helper()
+	worker, err := features.UserAnonymizationLocalePreferences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := scope
+	other.Generation++
+	if got, err := worker.ApplyToOwner(ctx, other); err == nil || got != (kernel.AppliedUserAnonymizeLocale{}) {
+		t.Fatal("wrong generation must not borrow a completed locale receipt", err)
+	}
+	type outcome struct {
+		value kernel.AppliedUserAnonymizeLocale
+		err   error
+	}
+	calls := make(chan outcome, 2)
+	for range 2 {
+		go func() {
+			value, err := worker.ApplyToOwner(ctx, scope)
+			calls <- outcome{value, err}
+		}()
+	}
+	a, b := <-calls, <-calls
+	if a.err != nil || b.err != nil || a.value != b.value || a.value.AppliedAt.IsZero() ||
+		a.value.AcknowledgementDigest != record.Digest || a.value.EvidenceKeyVersion != record.EvidenceKeyVersion {
+		t.Fatal("concurrent delivery must apply the original receipt only once", a.err, b.err)
+	}
+	reopened, err := features.UserAnonymizationLocalePreferences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, err := reopened.ApplicationStatus(ctx, scope); err != nil || value != a.value {
+		t.Fatal("owner status must recover the same application", err)
+	}
+	if value, err := reopened.ApplicationStatus(ctx, other); !errors.Is(err, kernel.ErrUserAnonymizeLocaleApplicationAbsent) || value != (kernel.AppliedUserAnonymizeLocale{}) {
+		t.Fatal("another generation must not recover this application", err)
+	}
+	var applications int
+	var pending bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications a
+  WHERE a.tenant_id=c.tenant_id AND a.cascade_id=c.cascade_id AND a.generation=c.generation AND a.consumer_id='identity/i18n'),
+ c.state='pending' AND u.privacy_disposition='anonymization-pending'
+ FROM identity.user_anonymize_cascades c
+ JOIN identity.users u ON (u.tenant_id,u.user_id)=(c.tenant_id,c.user_id)
+ WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.user_id=$3 AND c.generation=1`,
+		string(scope.TenantID), string(scope.CascadeID), string(scope.UserID)).Scan(&applications, &pending); err != nil || applications != 1 || !pending {
+		t.Fatal("one recorded locale application must leave the account pending", err)
 	}
 }

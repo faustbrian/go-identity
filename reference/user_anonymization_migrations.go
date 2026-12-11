@@ -110,7 +110,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
-	if n.sessionApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
+	if n.sessionApplication != nil || n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
 		present, err := sessionApplicationStorageGuard().exists(ctx, s.state)
 		if err != nil {
 			return checkFailure(ctx, err)
@@ -139,20 +139,28 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 				return identity.UnavailableError{}
 			}
 		}
-		if cache.applyToOwner {
-			var validated bool
-			if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
- WHERE conrelid=to_regclass('identity.user_anonymize_consumer_applications') AND contype='c' AND convalidated
- AND conname='user_anonymize_consumer_applications_supported_owner')`).Scan(&validated); err != nil {
-				return checkFailure(ctx, err)
-			}
-			if !validated {
-				return identity.UnavailableError{}
-			}
+	}
+	if n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
+		if err := s.requireUserAnonymizationApplicationConstraint(ctx, n.localeApplication != nil); err != nil {
+			return err
 		}
 	}
 	if n.localePreferences != nil {
 		return s.requireUserAnonymizationLocalePreferenceStorage(ctx)
+	}
+	return nil
+}
+
+func (s StoreSet) requireUserAnonymizationApplicationConstraint(ctx context.Context, requireLocale bool) error {
+	var validated bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
+ WHERE conrelid=to_regclass('identity.user_anonymize_consumer_applications') AND contype='c' AND convalidated
+ AND conname='user_anonymize_consumer_applications_supported_owner'
+ AND (NOT $1::boolean OR position('identity/i18n' in pg_catalog.pg_get_constraintdef(oid))>0))`, requireLocale).Scan(&validated); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !validated {
+		return identity.UnavailableError{}
 	}
 	return nil
 }
@@ -224,13 +232,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	}
 	cache := n.sessionCacheCleanup
 	cacheApplication := cache != nil && cache.applyToOwner
-	if n.sessionApplication != nil || cacheApplication {
+	if n.sessionApplication != nil || cacheApplication || n.localeOwnerApplicationHistory {
 		applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
 		if err != nil {
 			return nil, err
 		}
 		appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
-		if cacheApplication {
+		if cacheApplication || n.localeOwnerApplicationHistory {
 			// Keep the established session-only history readable when the cache
 			// application is disabled after its optional migration has run.
 			const expand, validate = 1, 2
@@ -240,6 +248,18 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			}
 			appendOwned("identity_user_anonymization_cache_application", "identity/postgres", extra,
 				migrationGuard{version: expand, schema: "identity",
+					constraints: []string{"user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"}})
+		}
+		if n.localeOwnerApplicationHistory {
+			// Cache schema precedes locale in every installation so both
+			// histories have the same SQL and preserve already-applied rows.
+			const expand, validate = 1, 2
+			extra, err := (kernel.UserAnonymizeLocaleApplicationMigrationSource{Version: expand, ValidationVersion: validate}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			appendOwned("identity_user_anonymization_locale_application", "identity/postgres", extra,
+				migrationGuard{version: expand, schema: "identity", constraintValue: "identity/i18n",
 					constraints: []string{"user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"}})
 		}
 	}

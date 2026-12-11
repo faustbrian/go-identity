@@ -21,6 +21,9 @@ const UserAnonymizationLocalePreferenceIndexNamespace = "identity_i18n_user_anon
 type UserAnonymizationLocalePreferenceConfig struct {
 	CurrentKeyVersion uint32
 	RetainedKeys      map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	// EnableOwnerApplication selects separate recording of the original
+	// native receipt. Contribute never records it implicitly.
+	EnableOwnerApplication bool
 }
 
 // UserAnonymizationLocalePreferenceWorker borrows the initialized primary
@@ -63,6 +66,43 @@ func (w *UserAnonymizationLocalePreferenceWorker) AcknowledgementStatus(ctx cont
 	}
 	defer done()
 	return native.Status(call, scope)
+}
+
+// ApplyToOwner records the original signed receipt for this exact scope.
+// The owner borrows the native receipt store within its own transaction;
+// this call neither erases additional data nor finalizes the account.
+func (w *UserAnonymizationLocalePreferenceWorker) ApplyToOwner(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeLocale, error) {
+	call, done, application, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeLocale{}, err
+	}
+	defer done()
+	return application.Apply(call, scope)
+}
+
+// ApplicationStatus reads the retained owner record without reapplying it.
+func (w *UserAnonymizationLocalePreferenceWorker) ApplicationStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeLocale, error) {
+	call, done, application, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeLocale{}, err
+	}
+	defer done()
+	return application.Status(call, scope)
+}
+
+func (w *UserAnonymizationLocalePreferenceWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeLocaleApplication, error) {
+	if w == nil {
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	call, done, state, err := w.service.enter(ctx, tenant)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if state.localeApplication == nil {
+		done()
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	return call, done, state.localeApplication, nil
 }
 
 func (w *UserAnonymizationLocalePreferenceWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *i18npg.UserAnonymizePreferenceContributor, error) {

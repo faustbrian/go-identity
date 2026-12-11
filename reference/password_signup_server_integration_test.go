@@ -315,6 +315,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
+	anonymizeAbsentLocalePreference         bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
@@ -2402,6 +2403,7 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeLocalePreferences {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
+		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
 	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)
@@ -4487,7 +4489,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			selected.Organization = enforcementOrganization
 			recoverySessions = prepareReferenceAnonymizationSSORecovery(selected, deps)
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference)
 		return
 	}
 	if extensions.privacyArchiveHolds {

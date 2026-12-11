@@ -2948,9 +2948,18 @@ Trusted dispatch calls `FeatureSet.UserAnonymizationLocalePreferences()`,
 then `Contribute` with the exact admitted cascade scope and a bounded batch
 size. Legal holds and unfinished batches produce no acknowledgement.
 `AcknowledgementStatus` retrieves the store's original signed receipt;
-keep its key version available for historical reads. This is native locale
-evidence only: it neither applies the receipt to the identity owner nor
-finalizes the account, and starts no HTTP routes or background jobs.
+keep its key version available for historical reads. These calls do not
+apply the receipt or finalize the account.
+
+To record locale closure with the identity owner, also select
+`UserAnonymization.LocalePreferences.EnableOwnerApplication`. Apply the
+Reference plan for `identity/postgres` before using `ApplyToOwner` and
+`ApplicationStatus`. The cache application schema is a predecessor, but
+does not enable Valkey or a cache worker. Select
+`UserAnonymization.RetainLocaleOwnerApplicationHistory` to install or keep
+that history without enabling locale application. Recording accepts only
+the native store's original completion or proved absence. It does not
+start background jobs, add HTTP routes, or terminalize the account.
 
 To use the saved language in the existing self email-address lookup, call
 `RegisterEmailAddressGetDenial` on that registry before composing the graph,

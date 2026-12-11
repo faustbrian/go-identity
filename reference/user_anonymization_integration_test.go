@@ -126,7 +126,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -184,7 +184,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		if withArchive {
 			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
 		}
-		if c.UserAnonymization.LocalePreferences != nil {
+		if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 			locale = prepareReferenceLocaleAnonymization(t, ctx, features, first)
 		}
 		// Register the key while its password-only enrollment profile is
@@ -193,7 +193,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
-	if c.UserAnonymization.LocalePreferences != nil {
+	if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 		proveReferenceLocaleDoesNotUseMFASession(t, ctx, features, target, locale.changes[1])
 	}
 	policy.admin, policy.target = actor.user, target.user
@@ -333,7 +333,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
-		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion])
+		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion], localeAbsent)
 	} else if worker, err := features.UserAnonymizationLocalePreferences(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the locale worker")
 	}

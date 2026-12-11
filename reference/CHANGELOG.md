@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately select identity-owner recording of the original locale
+  acknowledgement. It can record proved absence, never missing or partial
+  work, and does not finalize the account.
+
 - Opt into the locale store's bounded account-anonymization contributor.
   The explicit Go worker returns only the native durable acknowledgement.
   It adds no routes, background work, or account finalization.
