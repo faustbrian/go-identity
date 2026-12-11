@@ -105,6 +105,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeInputSweepHistory keeps the shared request-key and
 	// origin-index histories without enabling dispatch.
 	RetainPasswordChangeInputSweepHistory bool
+	// EnablePasswordResetCompletionOutputSweep selects trusted Go disposal of
+	// generated output from committed email resets. It adds no route or job.
+	EnablePasswordResetCompletionOutputSweep bool
+	// RetainPasswordResetCompletionOutputSweepHistory keeps the optional reset
+	// output schema and native origin index without selecting dispatch.
+	RetainPasswordResetCompletionOutputSweepHistory bool
 	// EnableSignupOutputErasure selects trusted Go disposal of the original
 	// keyed password-signup output. It does not expose a route or start jobs.
 	EnableSignupOutputErasure bool
@@ -197,6 +203,8 @@ type userAnonymizationState struct {
 	passwordChangeOutputs         *passwordpg.Repository
 	passwordChangeInputHistory    bool
 	passwordChangeInputs          *passwordpg.Repository
+	passwordResetOutputHistory    bool
+	passwordResetOutputs          *passwordpg.Repository
 	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory           bool
 	signupOutputEnabled           bool
@@ -450,6 +458,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_input"}
 		}
 	}
+	var passwordResetOutputs *passwordpg.Repository
+	if n.EnablePasswordResetCompletionOutputSweep {
+		passwordResetOutputs = verification.proofs
+		if passwordResetOutputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_output"}
+		}
+	}
 	var material *passwordpg.Repository
 	if n.EnablePasswordMaterialErasure {
 		material = verification.proofs
@@ -469,6 +484,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeOutputHistory: n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory,
 		passwordChangeInputHistory:  n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
 		passwordChangeInputs:        passwordChangeInputs,
+		passwordResetOutputHistory:  n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
+		passwordResetOutputs:        passwordResetOutputs,
 		signupOutputHistory:         n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:         n.EnableSignupOutputErasure,
 		passwordMaterialHistory:     n.passwordMaterialHistoryMode(), passwordMaterial: material,

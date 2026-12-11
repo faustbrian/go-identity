@@ -47,7 +47,7 @@ func (s StoreSet) UserAnonymizationPasswordChangeOutputMigrationSource() (migrat
 
 func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.userAnonymization
-	if !n.signupOutputHistory && !n.passwordChangeOutputHistory {
+	if !n.signupOutputHistory && !n.passwordChangeOutputHistory && !n.passwordResetOutputHistory {
 		return catalog, nil
 	}
 	signup, err := (kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
@@ -61,7 +61,7 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 		guards: []migrationGuard{{version: 1, schema: "identity", columns: []string{"commands.signup_output_erased_cascade_id", "commands.signup_output_erased_generation"},
 			constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}}},
 	}
-	if !n.passwordChangeOutputHistory {
+	if !n.passwordChangeOutputHistory && !n.passwordResetOutputHistory {
 		return append(catalog, output), nil
 	}
 	change, err := (kernel.UserAnonymizePasswordChangeOutputMigrationSource{Version: 3, ValidationVersion: 4}).Load(ctx)
@@ -72,7 +72,28 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 	output.owners[3], output.owners[4] = owner, owner
 	output.guards = append(output.guards, migrationGuard{version: 3, schema: "identity", columns: []string{"commands.password_change_output_erased_cascade_id", "commands.password_change_output_erased_generation"},
 		constraints: []string{"commands.identity_password_change_output_disposition_shape"}, functions: []string{"guard_password_change_output_disposition"}})
-	return s.userAnonymizationPasswordChangeOriginMigrationCatalog(ctx, append(catalog, output))
+	if n.passwordResetOutputHistory {
+		reset, err := (kernel.UserAnonymizePasswordResetCompletionOutputMigrationSource{Version: 5, ValidationVersion: 6}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		output.history = append(output.history, reset...)
+		output.owners[5], output.owners[6] = owner, owner
+		output.guards = append(output.guards, migrationGuard{version: 5, schema: "identity", columns: []string{
+			"commands.password_reset_output_erased_cascade_id", "commands.password_reset_output_erased_generation",
+		}, constraints: []string{"commands.identity_password_reset_output_disposition_shape"}, functions: []string{"guard_password_reset_output_disposition"}})
+	}
+	catalog = append(catalog, output)
+	if n.passwordChangeOutputHistory {
+		catalog, err = s.userAnonymizationPasswordChangeOriginMigrationCatalog(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if n.passwordResetOutputHistory {
+		return userAnonymizationPasswordResetOutputIndexCatalog(ctx, catalog)
+	}
+	return catalog, nil
 }
 
 func (s StoreSet) userAnonymizationPasswordChangeOriginMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

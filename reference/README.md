@@ -964,6 +964,24 @@ original change but preserves the immutable mapping, generated output,
 credential and authorized code-free recovery. Retain installed migrations
 without dispatch using `UserAnonymization.RetainPasswordChangeInputSweepHistory`.
 
+To dispose only of generated email-reset completion output, select
+`UserAnonymization.EnablePasswordResetCompletionOutputSweep`. Apply the
+Reference transactional output history, then run
+`StoreSet.UserAnonymizationPasswordResetCompletionOutputMigrationSource()`
+in `UserAnonymizationPasswordResetCompletionOutputIndexNamespace` using the
+native concurrent runner. The transactional plan preserves the signup/change
+output guard history; the separate password-change index and workers are not
+selected. Retain the installed reset history without dispatch using
+`UserAnonymization.RetainPasswordResetCompletionOutputSweepHistory`.
+
+Get `FeatureSet.UserAnonymizationPasswordResetCompletionOutputs()` and call
+`Sweep` with the exact admitted scope and a page limit of 1–16 origins. Start
+with an empty cursor and continue with `NextAfter` while `More` is true. Holds,
+errors and uncertain commits return no cursor; retry the original page. An
+erased output is not reconstructed by an initiating retry. Use the native
+`RecoverResetComplete` path with authorized proof-free recovery. This worker
+does not acknowledge the password consumer, finalize the account, or add routes.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the

@@ -58,17 +58,18 @@ func (w *UserAnonymizationPasswordChangeOutputWorker) Sweep(ctx context.Context,
 	if w == nil {
 		return UserAnonymizationPasswordChangeOutputSweepResult{}, identity.UnavailableError{}
 	}
-	return w.service.sweepPasswordChangeOrigins(ctx, scope, after, limit, passwordChangeOutputSweep)
+	return w.service.sweepPasswordOrigins(ctx, scope, after, limit, passwordChangeOutputSweep)
 }
 
-type passwordChangeSweepKind string
+type passwordSweepKind string
 
 const (
-	passwordChangeOutputSweep passwordChangeSweepKind = "password_change_output_sweep"
-	passwordChangeInputSweep  passwordChangeSweepKind = "password_change_input_sweep"
+	passwordChangeOutputSweep passwordSweepKind = "password_change_output_sweep"
+	passwordChangeInputSweep  passwordSweepKind = "password_change_input_sweep"
+	passwordResetOutputSweep  passwordSweepKind = "password_reset_completion_output_sweep"
 )
 
-func (service UserAnonymizationService) sweepPasswordChangeOrigins(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int, kind passwordChangeSweepKind) (UserAnonymizationPasswordChangeOutputSweepResult, error) {
+func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int, kind passwordSweepKind) (UserAnonymizationPasswordChangeOutputSweepResult, error) {
 	var zero UserAnonymizationPasswordChangeOutputSweepResult
 	if limit < 1 || limit > 16 {
 		return zero, identity.InvalidInputError{Field: string(kind) + "_limit"}
@@ -89,6 +90,8 @@ func (service UserAnonymizationService) sweepPasswordChangeOrigins(ctx context.C
 		origins = s.passwordChangeOutputs
 	case passwordChangeInputSweep:
 		origins = s.passwordChangeInputs
+	case passwordResetOutputSweep:
+		origins = s.passwordResetOutputs
 	}
 	if origins == nil {
 		return zero, identity.UnavailableError{}
@@ -106,8 +109,7 @@ func (service UserAnonymizationService) sweepPasswordChangeOrigins(ctx context.C
 	}()
 
 	selected := s.passwordSelection
-	page, err := origins.ListUserAnonymizePasswordChangeOrigins(call, tx, scope, selected,
-		passwordpg.UserAnonymizePasswordChangeOriginPage{After: after, Limit: limit})
+	page, err := readPasswordSweepOrigins(call, tx, origins, scope, selected, after, limit, kind)
 	if err != nil {
 		return zero, err
 	}
@@ -119,7 +121,7 @@ func (service UserAnonymizationService) sweepPasswordChangeOrigins(ctx context.C
 	}
 	result := UserAnonymizationPasswordChangeOutputSweepResult{NextAfter: page.NextCursor, More: page.HasMore}
 	for _, command := range page.Commands {
-		outcome, err := stagePasswordChangeSweep(call, tx, scope, command, selected, kind)
+		outcome, err := stagePasswordSweep(call, tx, scope, command, selected, kind)
 		if err != nil {
 			return zero, err
 		}
@@ -145,6 +147,16 @@ func (service UserAnonymizationService) sweepPasswordChangeOrigins(ctx context.C
 	return result, nil
 }
 
+func readPasswordSweepOrigins(ctx context.Context, tx pgx.Tx, origins *passwordpg.Repository, scope kernel.UserAnonymizeCascadeScope, selection passwordpg.UserAnonymizeMaterialSelection, after identity.CommandID, limit int, kind passwordSweepKind) (passwordpg.UserAnonymizePasswordChangeOrigins, error) {
+	if kind == passwordResetOutputSweep {
+		page, err := origins.ListUserAnonymizePasswordResetCompletionOrigins(ctx, tx, scope, selection,
+			passwordpg.UserAnonymizePasswordResetCompletionOriginPage{After: after, Limit: limit})
+		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
+	}
+	return origins.ListUserAnonymizePasswordChangeOrigins(ctx, tx, scope, selection,
+		passwordpg.UserAnonymizePasswordChangeOriginPage{After: after, Limit: limit})
+}
+
 type passwordChangeStage uint8
 
 const (
@@ -153,7 +165,7 @@ const (
 	passwordChangeStageHeld
 )
 
-func stagePasswordChangeSweep(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, command identity.CommandID, selected passwordpg.UserAnonymizeMaterialSelection, kind passwordChangeSweepKind) (passwordChangeStage, error) {
+func stagePasswordSweep(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, command identity.CommandID, selected passwordpg.UserAnonymizeMaterialSelection, kind passwordSweepKind) (passwordChangeStage, error) {
 	switch kind {
 	case passwordChangeInputSweep:
 		result, err := kernel.StageUserAnonymizePasswordChangeInputErasure(ctx, tx, scope, command, kernel.UserAnonymizePasswordChangeInputSelection(selected))
@@ -179,6 +191,19 @@ func stagePasswordChangeSweep(ctx context.Context, tx pgx.Tx, scope kernel.UserA
 		case kernel.UserAnonymizePasswordChangeOutputAbsent:
 			return passwordChangeStageAbsent, nil
 		case kernel.UserAnonymizePasswordChangeOutputHeld:
+			return passwordChangeStageHeld, nil
+		}
+	case passwordResetOutputSweep:
+		result, err := kernel.StageUserAnonymizePasswordResetCompletionOutputErasure(ctx, tx, scope, command, kernel.UserAnonymizePasswordResetCompletionOutputSelection(selected))
+		if err != nil {
+			return 0, err
+		}
+		switch result.Status {
+		case kernel.UserAnonymizePasswordResetCompletionOutputStaged:
+			return passwordChangeStageDisposed, nil
+		case kernel.UserAnonymizePasswordResetCompletionOutputAbsent:
+			return passwordChangeStageAbsent, nil
+		case kernel.UserAnonymizePasswordResetCompletionOutputHeld:
 			return passwordChangeStageHeld, nil
 		}
 	}

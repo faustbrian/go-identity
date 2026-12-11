@@ -142,12 +142,22 @@ func prepareReferenceAnonymizationPasswordChangeOutput(t *testing.T, ctx context
 
 func installReferenceUserAnonymizationPasswordChangeOriginIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, features reference.FeatureSet, pool *database.Pool, input bool) {
 	t.Helper()
-	if err := features.Initialize(ctx); err == nil {
-		t.Fatal("selected password-change worker initialized without its concurrent subject index")
-	}
 	index := stores.UserAnonymizationPasswordChangeOutputMigrationSource
 	if input {
 		index = stores.UserAnonymizationPasswordChangeInputMigrationSource
+	}
+	installReferencePasswordAnonymizationOriginIndex(t, ctx, features, pool, index, reference.UserAnonymizationPasswordChangeOutputIndexNamespace)
+}
+
+func installReferenceUserAnonymizationPasswordResetCompletionOriginIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, features reference.FeatureSet, pool *database.Pool) {
+	t.Helper()
+	installReferencePasswordAnonymizationOriginIndex(t, ctx, features, pool, stores.UserAnonymizationPasswordResetCompletionOutputMigrationSource, reference.UserAnonymizationPasswordResetCompletionOutputIndexNamespace)
+}
+
+func installReferencePasswordAnonymizationOriginIndex(t *testing.T, ctx context.Context, features reference.FeatureSet, pool *database.Pool, index func() (migrations.Source, error), namespace string) {
+	t.Helper()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("selected password worker initialized without its concurrent subject index")
 	}
 	source, err := index()
 	if err != nil {
@@ -155,7 +165,7 @@ func installReferenceUserAnonymizationPasswordChangeOriginIndex(t *testing.T, ct
 	}
 	history, err := source.Load(ctx)
 	if err != nil || len(history) != 1 || history[0].TransactionMode() != migrations.TransactionModeNone {
-		t.Fatal("password-change subject index entered transactional history", err)
+		t.Fatal("password origin index entered transactional history", err)
 	}
 	db := stdlib.OpenDBFromPool(pool.Raw())
 	defer db.Close()
@@ -163,7 +173,7 @@ func installReferenceUserAnonymizationPasswordChangeOriginIndex(t *testing.T, ct
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err = backend.ForNamespace(reference.UserAnonymizationPasswordChangeOutputIndexNamespace)
+	backend, err = backend.ForNamespace(namespace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +182,7 @@ func installReferenceUserAnonymizationPasswordChangeOriginIndex(t *testing.T, ct
 		t.Fatal(err)
 	}
 	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("install the real concurrent password-change subject index", err)
+		t.Fatal("install the real concurrent password origin index", err)
 	}
 }
 

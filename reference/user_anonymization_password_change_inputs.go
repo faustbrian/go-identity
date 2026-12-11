@@ -55,6 +55,6 @@ func (w *UserAnonymizationPasswordChangeInputWorker) Sweep(ctx context.Context, 
 	if w == nil {
 		return UserAnonymizationPasswordChangeInputSweepResult{}, identity.UnavailableError{}
 	}
-	result, err := w.service.sweepPasswordChangeOrigins(ctx, scope, after, limit, passwordChangeInputSweep)
+	result, err := w.service.sweepPasswordOrigins(ctx, scope, after, limit, passwordChangeInputSweep)
 	return UserAnonymizationPasswordChangeInputSweepResult(result), err
 }

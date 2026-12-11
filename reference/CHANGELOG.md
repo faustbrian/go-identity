@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded disposal of generated output from committed email password
+  resets. Preserve proof-free recovery of the original receipt and keep other
+  password workers and the account's pending state unchanged.
+
 - Opt into bounded disposal of committed keyed password-change input. Share
   the native origin index without enabling output disposal, and preserve
   authorized original-command recovery after keyed replay ends.

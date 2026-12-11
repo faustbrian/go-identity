@@ -324,6 +324,7 @@ type signupGraphExtensions struct {
 	anonymizeAbsentLocalePreference         bool
 	anonymizePasswordChangeOutputs          bool
 	anonymizePasswordChangeInputs           bool
+	anonymizePasswordResetCompletionOutputs bool
 	anonymizeSignupOutput                   bool
 	anonymizePasswordMaterial               bool
 
@@ -1045,15 +1046,19 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery {
+	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Request.RequestKeys.Policy = c.OTP.RequestKeys.Policy
 		c.PasswordReset.Native.AuthorizationNamespace = c.OTP.Store.UserPolicyNamespace
-		if (extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery) && c.PasswordReset.Native.CollectReset == nil {
-			// The request-only journey still composes the real completion owner.
-			c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, 0)
+		if (extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs) && c.PasswordReset.Native.CollectReset == nil {
+			// These profiles always compose the real completion owner.
+			var expectedScreeningCalls int32
+			if extensions.anonymizePasswordResetCompletionOutputs {
+				expectedScreeningCalls = 1
+			}
+			c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, expectedScreeningCalls)
 		}
 		if f.factorRemovalResetHTTP || extensions.resetCaptcha != nil {
 			c.HTTPPasswordReset = selectedResetHTTP
@@ -1453,6 +1458,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
+		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
 		}
@@ -2452,6 +2458,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 		installReferenceUserAnonymizationPasswordChangeOriginIndex(t, ctx, stores, features, f.pool, extensions.anonymizePasswordChangeInputs)
+	}
+	if extensions.anonymizePasswordResetCompletionOutputs {
+		installReferenceUserAnonymizationPasswordResetCompletionOriginIndex(t, ctx, stores, features, f.pool)
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
@@ -4561,6 +4570,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
+		if extensions.anonymizePasswordResetCompletionOutputs {
+			proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			return
+		}
 		if extensions.anonymizeQueuedMagicLinkDelivery {
 			proveReferenceUserAnonymizationMagicLinkDelivery(t, ctx, f, features, workers, userAnonymizationPolicy, client, network.URL, origin, messages)
 			return
