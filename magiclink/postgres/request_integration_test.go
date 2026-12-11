@@ -376,6 +376,11 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			if e != nil || !out.Accepted || out.Validate() != nil {
 				t.Fatal("public request", e)
 			}
+			wantRecipientClass := kernel.MagicLinkRecipientClassUnspecified
+			if mode == "commit" || mode == "mfa-enabled" {
+				wantRecipientClass = kernel.MagicLinkRecipientClassExisting
+			}
+			assertPersistedMagicLinkRecipientClass(t, ctx, pool, r.TenantID, out.CommandID, wantRecipientClass)
 			again, e := public.Request(ctx, r)
 			if e != nil || again != out {
 				t.Fatal("retry changed original request", e)
@@ -771,6 +776,29 @@ func mustCommandBytes(t *testing.T, id identity.CommandID) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func assertPersistedMagicLinkRecipientClass(t *testing.T, ctx context.Context, pool *database.Pool, tenant identity.TenantID, command identity.CommandID, want kernel.MagicLinkRecipientClass) {
+	t.Helper()
+	var plan []byte
+	defer func() { clear(plan) }()
+	if err := pool.Raw().QueryRow(ctx, `SELECT command_plan FROM identity.commands WHERE tenant_id=$1 AND command_id=$2 AND purpose=$3 AND state='committed'`, string(tenant), mustCommandBytes(t, command), requestOperation().OperationID).Scan(&plan); err != nil || len(plan) == 0 {
+		t.Fatal("original committed magic-link request plan unavailable")
+	}
+	// The kernel codec owns canonical CBOR; this fixture checks its exact
+	// persisted text key (26 bytes) and unsigned class, without exposing the plan.
+	key := []byte("\x78\x1amagic_link_recipient_class")
+	count := bytes.Count(plan, key)
+	if want == kernel.MagicLinkRecipientClassUnspecified {
+		if count != 0 {
+			t.Fatal("neutral request persisted a magic-link recipient class")
+		}
+		return
+	}
+	marker := append(key, byte(want))
+	if count != 1 || bytes.Count(plan, marker) != 1 {
+		t.Fatal("original committed plan did not persist the actual magic-link recipient class exactly once")
+	}
 }
 
 func captureMagicLinkDelivery(t *testing.T, ctx context.Context, pool *database.Pool, c RequestConfig, crypto *envelope.Service, historyInstalled ...bool) capability.Proof {

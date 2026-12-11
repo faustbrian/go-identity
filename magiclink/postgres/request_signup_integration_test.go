@@ -122,6 +122,11 @@ func exerciseProspectiveRequestGeneration(t *testing.T, ctx context.Context, poo
 			if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
 				t.Fatal("native prospective request", err)
 			}
+			wantRecipientClass := kernel.MagicLinkRecipientClassUnspecified
+			if available {
+				wantRecipientClass = kernel.MagicLinkRecipientClassProspective
+			}
+			assertPersistedMagicLinkRecipientClass(t, ctx, pool, r.TenantID, id, wantRecipientClass)
 			replayed, err := coordinator.ExecutePreparedFeature(ctx, original, plan)
 			if err != nil || replayed.Outcome != identity.CommitOutcomeCommitted {
 				t.Fatal("native prospective request replay regenerated or changed outcome", err)

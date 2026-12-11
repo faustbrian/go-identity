@@ -85,6 +85,12 @@ func (p *requestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error
 		if e != nil {
 			return kernel.CommandPlan{}, e
 		}
+		// Record the actual branch in the final plan, not in preparation custody
+		// or in the caller's public signup intent.
+		issue.MagicLinkRecipientClass = kernel.MagicLinkRecipientClassExisting
+		if p.execution.selected.prospective != nil {
+			issue.MagicLinkRecipientClass = kernel.MagicLinkRecipientClassProspective
+		}
 		message, e := p.execution.delivery.Plan()
 		if e != nil {
 			return kernel.CommandPlan{}, e

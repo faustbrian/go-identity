@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Record the selected existing or prospective recipient class in final
+  issuance-bearing magic-link plans. No-issuance plans and encrypted
+  preparation stay unchanged. Deploy compatible kernel readers first.
+
 - Opt into canonical request-selected email locales through the existing
   renderer and encrypted delivery owner. Bind the effective chain in keyed
   request intent: identical retries retain the original result, while changed
