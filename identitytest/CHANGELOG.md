@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read personal API-key metadata and revoke the exact observed version over
+  Reference HTTPS using the current owner bearer and original request key.
+
 - Read the invited recipient's public inbox and submit the original native
   acceptance command with its privately captured invitation token.
 

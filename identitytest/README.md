@@ -433,6 +433,15 @@ and selecting `TestReferencePostgresAPIKeyHTTPS/fresh` under the Reference
 PostgreSQL integration harness. Authentication remains owned by Reference;
 the test-only child gets one fixture bearer through a private input pipe.
 
+To revoke a personal key, use `IdentitytestAPIKeyGet` with the original owner
+bearer and key ID. Read the current version from the native response, then pass
+that exact version and an original request key to `IdentitytestAPIKeyRevoke`.
+Read again to observe the retained `revoked` metadata. Both helpers return
+the original HTTP responses unread; neither logs, issues, or verifies a raw API
+key. An intentional revoke retry uses the same key ID, version, and request key.
+Enable `IDENTITYTEST_REFERENCE_APIKEY_REVOCATION=1` alongside the existing
+external binary selection to exercise this journey in the same fixture.
+
 ## List a test user's session devices
 
 Select self-device inventory on the disposable Reference HTTPS runtime and

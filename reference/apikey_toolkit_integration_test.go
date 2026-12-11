@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+// Select the additional exact-key metadata route only for this native fixture.
+func referenceAPIKeyToolkitRevocation() bool {
+	return os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_BINARY") != "" && os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_REVOCATION") == "1"
+}
+
 // Test-only subprocess bridge; Reference does not import identitytest.
 func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, server *httptest.Server, bearer string) {
 	t.Helper()
@@ -27,7 +32,11 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 		t.Fatal("invalid external API-key consumer selection")
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	wire, err := json.Marshal(struct{ Origin, Certificate, Bearer string }{server.URL, string(certificate), bearer})
+	revocation := referenceAPIKeyToolkitRevocation()
+	wire, err := json.Marshal(struct {
+		Origin, Certificate, Bearer string
+		Revocation                  bool
+	}{server.URL, string(certificate), bearer, revocation})
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 {
 		t.Fatal("invalid isolated API-key fixture envelope")
@@ -41,6 +50,12 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 	defer clear(output)
 	if err != nil || !bytes.Contains(output, []byte("identitytest API-key issue and reveal-once replay verified")) {
 		t.Fatal("isolated external API-key create/replay consumer failed")
+	}
+	if revocation {
+		if !bytes.Contains(output, []byte("identitytest API-key revocation and terminal metadata verified")) {
+			t.Fatal("isolated external API-key revocation consumer failed")
+		}
+		t.Log("external verified HTTPS consumer revoked the issued key and read its terminal metadata")
 	}
 	t.Log("external verified HTTPS consumer issued the native API key once and recovered its original command without another disclosure")
 }
