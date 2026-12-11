@@ -10,6 +10,20 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+// MagicLinkRecipientClass records the actual recipient branch of a native
+// magic-link request, independently of the caller's requested intent.
+type MagicLinkRecipientClass uint8
+
+const (
+	// MagicLinkRecipientClassUnspecified preserves historical plans that did not
+	// record the actual recipient branch.
+	MagicLinkRecipientClassUnspecified MagicLinkRecipientClass = iota
+	// MagicLinkRecipientClassExisting records a verified existing recipient.
+	MagicLinkRecipientClassExisting
+	// MagicLinkRecipientClassProspective records an unused prospective recipient.
+	MagicLinkRecipientClassProspective
+)
+
 // CapabilityIssuancePlan declares 1..16 original-command one-use issuance
 // effects. Grants contain only immutable signed-envelope/replay metadata, not
 // bearer bytes or authority. Their purposes select future protected operations,
@@ -29,11 +43,13 @@ type CapabilityIssuancePlan struct {
 	// exclusive with RegistrationUserID and permits one reset-complete grant.
 	// Metadata alone grants no selection, factor or issuance authority.
 	ResetRecipientUserID identity.UserID
-	// MagicLinkRecipientUserID selects an existing verified-email recipient only
-	// under the anonymous magic-link request profile. It is mutually exclusive
-	// with both password targets. Staging requires the same invocation's primary
-	// recipient fence; this metadata grants neither authentication nor issuance.
+	// MagicLinkRecipientUserID selects the verified or prospective recipient of
+	// an anonymous magic-link request. It is mutually exclusive with both
+	// password targets and requires the same invocation's primary recipient fence.
 	MagicLinkRecipientUserID identity.UserID
+	// MagicLinkRecipientClass, when specified, must match that original fence.
+	// It grants no authority; the zero value keeps the historical encoding.
+	MagicLinkRecipientClass MagicLinkRecipientClass
 	// MFAContinuationUserID selects only the subject of the closed anonymous
 	// magic-link challenge profile, after provisional primary consumption in
 	// the same native Apply invocation. It cannot be combined with other targets
@@ -61,6 +77,10 @@ func validCapabilityIssuancePlan(p *CapabilityIssuancePlan) bool {
 		return false
 	}
 	if p.MagicLinkRecipientUserID != "" && (p.RegistrationUserID != "" || p.ResetRecipientUserID != "" || (identity.User{ID: p.MagicLinkRecipientUserID, TenantID: "validation", Status: identity.StatusActive, Version: 1}).Validate("validation") != nil) {
+		return false
+	}
+	if p.MagicLinkRecipientClass != MagicLinkRecipientClassUnspecified &&
+		(p.MagicLinkRecipientUserID == "" || p.MagicLinkRecipientClass > MagicLinkRecipientClassProspective) {
 		return false
 	}
 	if p.MFAContinuationUserID != "" && (p.RegistrationUserID != "" || p.ResetRecipientUserID != "" || p.MagicLinkRecipientUserID != "" || (identity.User{ID: p.MFAContinuationUserID, TenantID: "validation", Status: identity.StatusActive, Version: 1}).Validate("validation") != nil) {
@@ -191,6 +211,9 @@ func encodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, p Command
 	if p.CapabilityIssuance.MagicLinkRecipientUserID != "" {
 		fields["magic_link_recipient_user_id"] = cborText(string(p.CapabilityIssuance.MagicLinkRecipientUserID))
 	}
+	if p.CapabilityIssuance.MagicLinkRecipientClass != MagicLinkRecipientClassUnspecified {
+		fields["magic_link_recipient_class"] = cborUint(uint64(p.CapabilityIssuance.MagicLinkRecipientClass))
+	}
 	if p.CapabilityIssuance.MFAContinuationUserID != "" {
 		fields["mfa_continuation_user_id"] = cborText(string(p.CapabilityIssuance.MFAContinuationUserID))
 	}
@@ -225,7 +248,7 @@ func decodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, data []by
 	r.consume(cborUint(1))
 	r.key("issuance")
 	fieldCount, fieldsOK := r.head(5)
-	if !fieldsOK || fieldCount != 2 && fieldCount != 3 {
+	if !fieldsOK || fieldCount < 2 || fieldCount > 4 {
 		return fail()
 	}
 	r.key("grants")
@@ -254,7 +277,13 @@ func decodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, data []by
 	}
 	r.key("contributor")
 	p.Contributor = readFeaturePlanContributor(&r)
-	if fieldCount == 3 {
+	switch fieldCount {
+	case 4:
+		r.key("magic_link_recipient_class")
+		p.MagicLinkRecipientClass = MagicLinkRecipientClass(r.number(uint64(MagicLinkRecipientClassProspective)))
+		r.key("magic_link_recipient_user_id")
+		p.MagicLinkRecipientUserID = identity.UserID(r.string(128))
+	case 3:
 		switch r.string(64) {
 		case "registration_user_id":
 			p.RegistrationUserID = identity.UserID(r.string(128))

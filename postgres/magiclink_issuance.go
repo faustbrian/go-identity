@@ -46,6 +46,14 @@ func magicLinkIssuanceSubject(s *workState, p CommandPlan, payload capability.Pa
 	if s == nil || s.magicLinkRecipient == nil || p.CapabilityIssuance == nil || !validMagicLinkRecipientIssuance(s.binding, p) || p.CapabilityIssuance.MagicLinkRecipientUserID == "" || !sameParticipant(s.featureInvocation, s.magicLinkRecipient.owner) {
 		return "", invalidWork()
 	}
+	actualClass := MagicLinkRecipientClassExisting
+	if s.magicLinkRecipient.prospective != nil {
+		actualClass = MagicLinkRecipientClassProspective
+	}
+	declaredClass := p.CapabilityIssuance.MagicLinkRecipientClass
+	if declaredClass != MagicLinkRecipientClassUnspecified && declaredClass != actualClass {
+		return "", invalidWork()
+	}
 	if intent := s.magicLinkRecipient.prospective; intent != nil {
 		digest, err := MagicLinkRegistrationDigest(*intent)
 		user := intent.Creation.Binding.UserID

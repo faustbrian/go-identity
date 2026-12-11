@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept a durable magic-link recipient class only when it matches the native
+  issuance fence. Existing histories remain readable and encode unchanged.
+  Upgrade journal readers before native requests begin writing the marker.
+
 - Record the original locale anonymization acknowledgement in the identity
   owner's existing application history. This does not erase preferences,
   issue another acknowledgement, or finalize the account.
