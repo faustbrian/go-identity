@@ -872,6 +872,17 @@ ciphertext, not uncertain provider outcomes or anonymous-origin custody.
 It adds no HTTP routes and does not acknowledge the delivery consumer or
 finalize the account.
 
+To erase expired in-flight message ciphertext, also select
+`UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
+Reference plan, install the separate
+`StoreSet.UserAnonymizationExpiredDeliveryMigrationSource()` with the native
+runner in `UserAnonymizationExpiredDeliveryIndexNamespace`. Existing
+queued-only deployments do not need this index. Trusted dispatch calls
+`EraseExpiredUncertain` on the same worker with the original scope. The
+operation does not erase live payloads or settle a submitted or unknown
+provider outcome. Keep `UserAnonymization.RetainExpiredDeliveryHistory`
+selected to retain the schema after disabling the operation.
+
 After selecting all eight cleanup workers and their histories, set
 `UserAnonymization.SessionCompletion` with the current and retained evidence
 keys. Apply the Reference migration plan and the required native indexes,

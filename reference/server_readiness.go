@@ -114,6 +114,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := stores.requireUserAnonymizationQueuedDeliveryStorage(bounded); err != nil {
 			return deny("schema_unavailable")
 		}
+		if owner.expiredDeliveryEnabled {
+			if err := stores.requireUserAnonymizationExpiredDeliveryStorage(bounded); err != nil {
+				return deny("schema_unavailable")
+			}
+		}
 	}
 	if owner := state.features.oauthWorkload; owner != nil {
 		if err := owner.check(bounded); err != nil {

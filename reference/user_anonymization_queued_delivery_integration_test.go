@@ -106,6 +106,11 @@ func (p referenceQueuedDeliveryPolicy) Decide(ctx context.Context, dc authorizat
 
 func prepareReferenceQueuedDeliveryAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman) referenceQueuedDeliveryAnonymization {
 	t.Helper()
+	return enqueueReferenceQueuedDeliveryAnonymization(t, ctx, f, features, c, target, time.Now().UTC().Truncate(time.Microsecond).Add(10*time.Minute))
+}
+
+func enqueueReferenceQueuedDeliveryAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, expiresAt time.Time) referenceQueuedDeliveryAnonymization {
+	t.Helper()
 	if worker, err := features.UserAnonymizationQueuedDelivery(); err != nil || worker == nil {
 		t.Fatal("selected initialized Reference delivery cleanup is unavailable", err)
 	}
@@ -150,7 +155,7 @@ func prepareReferenceQueuedDeliveryAnonymization(t *testing.T, ctx context.Conte
 		Message: delivery.Message{Purpose: "security-notice", Channel: delivery.ChannelEmail,
 			TemplateID: "otp-code", TemplateVersion: 1, LocaleChain: []string{"en"},
 			Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", CodeValue: "synthetic-retained-notice", Sensitive: true}}},
-		IdempotencyKey: "reference-queued-delivery-erasure", ExpiresAt: time.Now().UTC().Truncate(time.Microsecond).Add(10 * time.Minute),
+		IdempotencyKey: "reference-queued-delivery-erasure", ExpiresAt: expiresAt,
 	}
 	queued, err := owner.Enqueue(ctx, request)
 	if err != nil || queued.State != delivery.CommitCommitted || !queued.Queued || queued.NoOpEquivalent || queued.IntentID == "" {
@@ -185,6 +190,9 @@ func (q referenceQueuedDeliveryAnonymization) prove(t *testing.T, ctx context.Co
 	worker, err := features.UserAnonymizationQueuedDelivery()
 	if err != nil {
 		t.Fatal("initialized Reference queued delivery worker", err)
+	}
+	if expired, err := worker.EraseExpiredUncertain(ctx, scope, 1); err == nil || expired.Erased != 0 {
+		t.Fatal("the queued-only worker enabled expiry erasure", err)
 	}
 	admissionKey, err := base64.RawURLEncoding.Strict().DecodeString(string(admitted.Binding.CommandID))
 	if err != nil {

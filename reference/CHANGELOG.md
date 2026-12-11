@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately select erasure of expired in-flight delivery ciphertext.
+  Install the native expiry index; existing queued-only installations keep
+  their startup contract. Preserve provider outcomes, cursors and receipts.
+
 - Opt into the native worker that erases queued user-profile delivery
   for an admitted, unheld account anonymization. Install its separate
   concurrent index before enabling the worker; no route, provider

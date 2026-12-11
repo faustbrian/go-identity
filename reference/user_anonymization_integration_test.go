@@ -194,7 +194,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
 	var queuedDelivery referenceQueuedDeliveryAnonymization
-	if c.UserAnonymization.QueuedDelivery != nil {
+	var expiredDelivery referenceExpiredDeliveryAnonymization
+	expirySelected := c.UserAnonymization.QueuedDelivery != nil && c.UserAnonymization.QueuedDelivery.EnableExpiredUncertain
+	if expirySelected {
+		expiredDelivery = prepareReferenceExpiredDeliveryAnonymization(t, ctx, f, features, c, target)
+	} else if c.UserAnonymization.QueuedDelivery != nil {
 		queuedDelivery = prepareReferenceQueuedDeliveryAnonymization(t, ctx, f, features, c, target)
 	}
 	if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
@@ -380,7 +384,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationLastLoginMethods(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the last-login-method worker")
 	}
-	if c.UserAnonymization.QueuedDelivery != nil {
+	if expirySelected {
+		expiredDelivery.prove(t, ctx, f, features, result)
+	} else if c.UserAnonymization.QueuedDelivery != nil {
 		queuedDelivery.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the queued delivery worker")

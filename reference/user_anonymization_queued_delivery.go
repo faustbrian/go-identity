@@ -26,6 +26,9 @@ type UserAnonymizationQueuedDeliveryConfig struct {
 	AuditCorrelationID string
 	AuditPolicyID      string
 	AuditPolicyVersion uint64
+	// EnableExpiredUncertain requires the separate native expiry index and
+	// exposes due-only erasure without changing the existing queued operation.
+	EnableExpiredUncertain bool
 }
 
 func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database.Pool, crypto *envelope.Service, max time.Duration) (*deliverypg.UserAnonymizePayloadCleaner, error) {

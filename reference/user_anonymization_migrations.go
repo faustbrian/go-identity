@@ -154,7 +154,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.queuedDelivery != nil {
-		return s.requireUserAnonymizationQueuedDeliveryStorage(ctx)
+		if err := s.requireUserAnonymizationQueuedDeliveryStorage(ctx); err != nil {
+			return err
+		}
+	}
+	if n.expiredDeliveryEnabled {
+		return s.requireUserAnonymizationExpiredDeliveryStorage(ctx)
 	}
 	return nil
 }
@@ -298,5 +303,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationQueuedDeliveryMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationQueuedDeliveryMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationExpiredDeliveryMigrationCatalog(ctx, catalog)
 }

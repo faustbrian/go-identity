@@ -84,6 +84,9 @@ type UserAnonymizationConfiguration struct {
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.
 	RetainQueuedDeliveryHistory bool
+	// RetainExpiredDeliveryHistory keeps the native expiry index and its
+	// predecessor histories selected without enabling expiry erasure.
+	RetainExpiredDeliveryHistory bool
 	// QueuedDelivery selects bounded native erasure for trusted dispatch.
 	// It adds no routes, background work or delivery acknowledgement.
 	QueuedDelivery *UserAnonymizationQueuedDeliveryConfig
@@ -153,6 +156,8 @@ type userAnonymizationState struct {
 	localeApplication             *kernel.UserAnonymizeLocaleApplication
 	queuedDeliveryHistory         bool
 	queuedDelivery                *deliverypg.UserAnonymizePayloadCleaner
+	expiredDeliveryHistory        bool
+	expiredDeliveryEnabled        bool
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -204,7 +209,7 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 		c.LocalePreferences == nil && !c.RetainLocalePreferenceHistory {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_locale_preferences"}
 	}
-	if (c.UserAnonymization.QueuedDelivery != nil || c.UserAnonymization.RetainQueuedDeliveryHistory) &&
+	if (c.UserAnonymization.QueuedDelivery != nil || c.UserAnonymization.RetainQueuedDeliveryHistory || c.UserAnonymization.RetainExpiredDeliveryHistory) &&
 		(c.Delivery == nil || !c.Delivery.Enqueue.StateTracking) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_queued_delivery"}
 	}
@@ -376,13 +381,16 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	expiredDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableExpiredUncertain
+	expiredDeliveryHistory := n.RetainExpiredDeliveryHistory || expiredDelivery
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
-		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil, queuedDelivery: queuedDelivery}, nil
+		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
+		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.
