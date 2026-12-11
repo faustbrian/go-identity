@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind a native SCIM connection settlement command to its reserved terminal
+  event and original cascade. The binding does not authorize or change
+  native connection state.
+
 - Stage erasure of generated output from one committed phone password reset
   against its exact admitted cascade. Preserve original recovery custody and
   keep the email reset route separate. Select the forward phone-output history
