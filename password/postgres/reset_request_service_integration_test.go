@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"testing"
 	"time"
 
@@ -381,5 +382,17 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 	}
 	t.Run("native reset request CAPTCHA", func(t *testing.T) {
 		testNativeResetRequestCaptcha(t, ctx, service, keys, canonical)
+	})
+	t.Run("native queued email reset delivery erasure", func(t *testing.T) {
+		// Like the original issuance fixture, install the exact producer SQL
+		// directly. Capability verifies the independent migration ledger.
+		wire, err := fs.ReadFile(issuerpg.PasswordResetDeliveryIndexMigrations(), "001_password_reset_delivery_origins.sql")
+		if err != nil {
+			t.Fatal("load the opt-in reset delivery origin index", err)
+		}
+		if _, err := previous.pool.Raw().Exec(ctx, string(wire)); err != nil {
+			t.Fatal("install the opt-in reset delivery origin index", err)
+		}
+		testUserAnonymizeResetDeliveryErasure(t, ctx, service, r)
 	})
 }
