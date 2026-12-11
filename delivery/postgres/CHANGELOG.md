@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Erase queued native magic-link delivery for admitted, unheld existing
+  accounts after installing the separate Capability magic-link origin index.
+  Preserve prospective and ambiguous historical messages, and report the
+  latter separately instead of claiming delivery cleanup has completed.
+
 - Erase queued native email/password-reset delivery in bounded pages for an
   admitted, unheld account. Install the separate Capability reset-origin index;
   original reset outcomes, grants and provider evidence remain intact.
