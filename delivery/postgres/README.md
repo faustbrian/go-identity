@@ -303,6 +303,16 @@ uncertain outcomes. It does not erase anonymous-origin preparation custody
 or issue a delivery-consumer acknowledgement. An empty queue tranche is
 not proof that account anonymization is finished.
 
+To erase expired ciphertext still held by submitted or unknown deliveries,
+append `UserAnonymizeExpiredPayloadMigrationSource` with the native runner
+after installing the original-account projection. Trusted dispatch can then call
+`EraseExpiredUncertain` with the same admitted scope and a batch of 1–16.
+A hold or unexpired message is left unchanged. This method removes only due
+message ciphertext and key custody; the provider outcome, attempt generation
+and encrypted reconciliation cursor remain available for ordinary settlement.
+`DueRemaining` reports more work due when the batch was selected, not that
+the delivery consumer or account is closed.
+
 ## Custody and security
 
 Select `EnqueueConfig.Cancellation=true` with `StateTracking=true` and install

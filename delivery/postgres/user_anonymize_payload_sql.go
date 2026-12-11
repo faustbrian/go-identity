@@ -24,18 +24,18 @@ const queuedPayloadCandidatesSQL = `SELECT effect_id,effect_index,binding_aad,en
  AND state IN ('planned','retry-wait')
  ORDER BY state,effect_id LIMIT $4::integer FOR UPDATE`
 
-func (s *UserAnonymizePayloadCleaner) queuedPayloads(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int32) ([]payloadBinding, bool, error) {
+func (s *UserAnonymizePayloadCleaner) lockedUserPayloads(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int32, plan anonymizePayloadBatchPlan) ([]payloadBinding, bool, error) {
 	// A failed concurrent build can leave the name behind without an index
 	// the planner can use. Do not select candidates in that state.
 	var ready bool
-	if err := tx.QueryRow(ctx, queuedPayloadIndexReadySQL).Scan(&ready); err != nil {
+	if err := tx.QueryRow(ctx, plan.readySQL).Scan(&ready); err != nil {
 		return nil, false, attemptFailure(ctx, err)
 	}
 	if !ready {
 		return nil, false, delivery.ErrUnavailable
 	}
 
-	rows, err := tx.Query(ctx, queuedPayloadCandidatesSQL, s.custody.deployment, string(scope.TenantID), string(scope.UserID), limit+1)
+	rows, err := tx.Query(ctx, plan.candidatesSQL, s.custody.deployment, string(scope.TenantID), string(scope.UserID), limit+1)
 	if err != nil {
 		return nil, false, attemptFailure(ctx, err)
 	}
@@ -60,7 +60,7 @@ func (s *UserAnonymizePayloadCleaner) queuedPayloads(ctx context.Context, tx pgx
 		clear(envelope.Ciphertext)
 		// The index is not authorization. Recheck the native authenticated
 		// scope and never reinterpret a legacy effect label as account identity.
-		if err != nil || !matchesQueuedPayloadOwner(binding, s.custody.deployment, scope.TenantID, scope.UserID, effect) {
+		if err != nil || !matchesUserPayloadOwner(binding, s.custody.deployment, scope.TenantID, scope.UserID, effect) {
 			return nil, false, delivery.ErrUnavailable
 		}
 		batch = append(batch, binding)
@@ -72,7 +72,7 @@ func (s *UserAnonymizePayloadCleaner) queuedPayloads(ctx context.Context, tx pgx
 	return batch, more, nil
 }
 
-func matchesQueuedPayloadOwner(b payloadBinding, deployment string, tenant identity.TenantID, user identity.UserID, effect string) bool {
+func matchesUserPayloadOwner(b payloadBinding, deployment string, tenant identity.TenantID, user identity.UserID, effect string) bool {
 	return b.Deployment == deployment && b.Command.TenantID == tenant && b.Command.UserID == user &&
 		b.Command.AnonymousFlowID == "" && b.Intent.EffectID == effect && !b.NoOpEquivalent
 }

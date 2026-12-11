@@ -40,7 +40,7 @@ type UserAnonymizePayloadResult struct {
 	Held            bool
 }
 
-// UserAnonymizePayloadCleaner erases queued user-profile delivery payloads in
+// UserAnonymizePayloadCleaner erases selected user-profile delivery payloads in
 // trusted anonymization work. It borrows the primary and retained digest keys;
 // it owns no providers, background work or credentials' authoritative state.
 type UserAnonymizePayloadCleaner struct {
@@ -78,7 +78,25 @@ func NewUserAnonymizePayloadCleaner(pool *database.Pool, custody *Contributor, c
 // outcome. An unknown commit returns no result; repeat the same admitted scope
 // to continue without mutating retired effects. No provider is contacted.
 func (s *UserAnonymizePayloadCleaner) EraseQueued(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, limit int) (UserAnonymizePayloadResult, error) {
-	var zero UserAnonymizePayloadResult
+	result, err := s.erasePayloadBatch(ctx, scope, limit, anonymizePayloadBatchPlan{
+		readySQL: queuedPayloadIndexReadySQL, candidatesSQL: queuedPayloadCandidatesSQL, erase: s.eraseQueuedPayload,
+	})
+	return UserAnonymizePayloadResult{Erased: result.erased, QueuedRemaining: result.more, Held: result.held}, err
+}
+
+type anonymizePayloadBatchPlan struct {
+	readySQL, candidatesSQL string
+	erase                   func(context.Context, pgx.Tx, payloadBinding) error
+}
+
+type anonymizePayloadBatchResult struct {
+	erased int
+	more   bool
+	held   bool
+}
+
+func (s *UserAnonymizePayloadCleaner) erasePayloadBatch(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, limit int, plan anonymizePayloadBatchPlan) (anonymizePayloadBatchResult, error) {
+	var zero anonymizePayloadBatchResult
 	// Each row can temporarily carry a half-megabyte authenticated envelope;
 	// keep the locked transport bounded, including the single look-ahead row.
 	if ctx == nil || s == nil || s.pool == nil || s.custody == nil || limit < 1 || limit > 16 {
@@ -97,15 +115,15 @@ func (s *UserAnonymizePayloadCleaner) EraseQueued(ctx context.Context, scope ker
 		return zero, err
 	}
 	if admission.Held {
-		return UserAnonymizePayloadResult{Held: true}, nil
+		return anonymizePayloadBatchResult{held: true}, nil
 	}
 
-	batch, more, err := s.queuedPayloads(w, tx, scope, int32(limit))
+	batch, more, err := s.lockedUserPayloads(w, tx, scope, int32(limit), plan)
 	if err != nil || len(batch) == 0 {
 		return zero, err
 	}
 	for _, binding := range batch {
-		if err := s.eraseQueuedPayload(w, tx, binding); err != nil {
+		if err := plan.erase(w, tx, binding); err != nil {
 			return zero, err
 		}
 	}
@@ -115,5 +133,5 @@ func (s *UserAnonymizePayloadCleaner) EraseQueued(ctx context.Context, scope ker
 		}
 		return zero, delivery.ErrOutcomeUnknown
 	}
-	return UserAnonymizePayloadResult{Erased: len(batch), QueuedRemaining: more}, nil
+	return anonymizePayloadBatchResult{erased: len(batch), more: more}, nil
 }

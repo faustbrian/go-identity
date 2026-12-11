@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Erase expired in-flight message ciphertext for a genuinely admitted,
+  unheld account anonymization after installing the separate expiry index.
+  Preserve submitted or unknown provider outcomes, attempt generations,
+  reconciliation cursors and original receipts.
+
 - Erase bounded queued user-profile payloads for a genuinely admitted,
   unheld account anonymization. Use the original authenticated account
   binding, retain uncertain provider outcomes and receipts, and record
