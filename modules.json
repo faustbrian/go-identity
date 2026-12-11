@@ -1849,7 +1849,14 @@
           "coverage_required": true,
           "build_required": true,
           "build_tags": []
-        }
+        },
+        {"module_directory":"phone","directory":"internal/frozenphone","name":"frozenphone","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/internal/character","name":"character","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/internal/character","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/internal/regexbasedmatcher","name":"regexbasedmatcher","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/internal/regexbasedmatcher","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/internal/regexcache","name":"regexcache","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/internal/regexcache","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/internal/serialize","name":"serialize","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/internal/serialize","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/internal/stringbuilder","name":"stringbuilder","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/internal/stringbuilder","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"phone","directory":"internal/frozenphone/metadata","name":"metadata","import_path":"github.com/faustbrian/go-identity/phone/internal/frozenphone/metadata","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]}
       ],
       "purpose": "Bounded metadata-pinned phone-number policy; durable enrollment and authentication workflows in development.",
       "lifecycle": "experimental",

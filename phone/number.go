@@ -9,8 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/nyaruka/phonenumbers/v2"
-	"github.com/nyaruka/phonenumbers/v2/metadata"
+	"github.com/faustbrian/go-identity/phone/internal/frozenphone"
 )
 
 // NumberError is a stable redacted number-policy diagnostic.
@@ -59,8 +58,7 @@ type NumberPolicySpec struct {
 
 // NumberPolicy is immutable and safe for concurrent use. Nil and zero policies
 // deny. It owns no callbacks, goroutines, services or mutable upstream numbers.
-// Applications must not replace/mutate the upstream process-global metadata;
-// its override APIs are outside this profile's supported process contract.
+// Its historical interpretation is independent of upstream process metadata.
 type NumberPolicy struct{ spec NumberPolicySpec }
 
 // Number is an immutable opaque identifier; zero is invalid. Explicit Record
@@ -90,11 +88,11 @@ type NumberRecord struct {
 
 // NewNumberPolicy validates explicit configuration without external IO.
 func NewNumberPolicy(spec NumberPolicySpec) (*NumberPolicy, error) {
-	if spec.Profile != CurrentNumberProfile() || metadata.Version != spec.Profile.MetadataVersion || spec.MaximumInputBytes < 16 || spec.MaximumInputBytes > 128 {
+	if spec.Profile != CurrentNumberProfile() || frozenphone.MetadataVersion != spec.Profile.MetadataVersion || spec.MaximumInputBytes < 16 || spec.MaximumInputBytes > 128 {
 		return nil, ErrNumberPolicy
 	}
 	if spec.AllowNational {
-		if len(spec.DefaultRegion) != 2 || spec.DefaultRegion[0] < 'A' || spec.DefaultRegion[0] > 'Z' || spec.DefaultRegion[1] < 'A' || spec.DefaultRegion[1] > 'Z' || phonenumbers.GetCountryCodeForRegion(spec.DefaultRegion) == 0 {
+		if len(spec.DefaultRegion) != 2 || spec.DefaultRegion[0] < 'A' || spec.DefaultRegion[0] > 'Z' || spec.DefaultRegion[1] < 'A' || spec.DefaultRegion[1] > 'Z' || frozenphone.GetCountryCodeForRegion(spec.DefaultRegion) == 0 {
 			return nil, ErrNumberPolicy
 		}
 	} else if spec.DefaultRegion != "" {
@@ -150,21 +148,21 @@ func (p *NumberPolicy) Canonicalize(ctx context.Context, raw string) (Number, er
 	// from the upstream parser's documented IDD/missing-plus country-code inference
 	// (phonenumberutil.go, MaybeExtractCountryCode). Never accept that inference
 	// as an identity. The temporary upstream object never escapes this call.
-	parsed, err := phonenumbers.ParseAndKeepRawInput(raw, region)
-	if err != nil || parsed.GetExtension() != "" || !phonenumbers.IsValidNumber(parsed) || phonenumbers.IsValidShortNumber(parsed) {
+	parsed, err := frozenphone.ParseAndKeepRawInput(raw, region)
+	if err != nil || parsed.GetExtension() != "" || !frozenphone.IsValidNumber(parsed) || frozenphone.IsValidShortNumber(parsed) {
 		return Number{}, ErrNumberInvalid
 	}
-	e164 := phonenumbers.Format(parsed, phonenumbers.E164)
+	e164 := frozenphone.Format(parsed, frozenphone.E164)
 	if !canonicalSyntax(e164) {
 		return Number{}, ErrNumberInvalid
 	}
 	if international {
 		// Exact fixed point also rejects upstream trunk-prefix repair, e.g. +440...
 		// The ASCII-v1 profile does not silently discard caller-supplied digits.
-		if parsed.GetCountryCodeSource() != phonenumbers.PhoneNumber_FROM_NUMBER_WITH_PLUS_SIGN || e164 != raw {
+		if parsed.GetCountryCodeSource() != frozenphone.PhoneNumber_FROM_NUMBER_WITH_PLUS_SIGN || e164 != raw {
 			return Number{}, ErrNumberInvalid
 		}
-	} else if parsed.GetCountryCodeSource() != phonenumbers.PhoneNumber_FROM_DEFAULT_COUNTRY || !phonenumbers.IsValidNumberForRegion(parsed, region) || nationalDigits(parsed) != raw {
+	} else if parsed.GetCountryCodeSource() != frozenphone.PhoneNumber_FROM_DEFAULT_COUNTRY || !frozenphone.IsValidNumberForRegion(parsed, region) || nationalDigits(parsed) != raw {
 		return Number{}, ErrNumberInvalid
 	}
 	if ctx.Err() != nil {
@@ -281,8 +279,8 @@ func canonicalSyntax(raw string) bool {
 	return true
 }
 
-func nationalDigits(number *phonenumbers.PhoneNumber) string {
-	formatted := phonenumbers.Format(number, phonenumbers.NATIONAL)
+func nationalDigits(number *frozenphone.PhoneNumber) string {
+	formatted := frozenphone.Format(number, frozenphone.NATIONAL)
 	var digits strings.Builder
 	for i := range formatted {
 		if formatted[i] >= '0' && formatted[i] <= '9' {

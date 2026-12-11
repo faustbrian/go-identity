@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the historical v9.0.40 phone profile when a consumer also
+  uses current upstream metadata. The stored profile, number comparison
+  and existing binding formats are unchanged.
+
 - Adopt authentication v3 opaque code, proof and assurance values while
   retaining v2 bearer credentials. Original proof age, phone normalization,
   authorization, recovery policy and stored formats remain unchanged.

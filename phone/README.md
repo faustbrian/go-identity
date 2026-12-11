@@ -194,23 +194,24 @@ in the owning application's privacy export/deletion policy. No record field is
 a verification fact. A valid number can be recycled or ported and is never
 ownership, verified status, SMS deliverability, risk evidence or authority.
 
-The upstream parser exposes process-global metadata override/mutation APIs.
-Applications using this profile must not call `metadata.Use` or mutate upstream
-metadata collections/maps. This module never does so or exposes upstream
-objects. The supported concurrency/profile contract assumes those globals
-retain their embedded pinned state; it cannot defend against other trusted
-in-process code deliberately replacing upstream internals.
+The historical interpreter uses its own embedded data and does not expose
+metadata override APIs. The application may also use current upstream phone
+metadata without changing this profile's stored comparisons.
 
 ## Provenance and upgrades
 
-The parser is pinned to
+The historical interpreter comes from
 [`github.com/nyaruka/phonenumbers/v2@v2.0.14`](https://github.com/nyaruka/phonenumbers/tree/v2.0.14),
 origin commit `d586aeb6aac459d04c2f2b61ab9e4d7c8a9c7d43`.
 Authenticated Go module content checksum:
 `h1:hgxmpkDTy/rvl/3yx5oPXiRHWZmkw8Tbd6WkBpavJBA=`;
 go.mod checksum: `h1:ch3CB5vKpdcQXyRLWm+ELlEdiUwagKR6pYvXgVXRiN0=`.
-Download/verify through `proxy.golang.org` and `sum.golang.org`; `go.sum` binds
-the source. No private parser, copied metadata or vendored dataset is maintained.
+Verify that input through `proxy.golang.org` and `sum.golang.org`. The library
+keeps the original parser and metadata in a private package so the Go module
+graph can select newer upstream metadata for other consumers without changing
+this profile. The historical interpreter uses its own immutable lookup data;
+the selected public dependency supplies the shared protobuf types and
+descriptor registration, not the historical parser's global metadata.
 
 The downloaded and
 [official tagged metadata/version.go](https://github.com/nyaruka/phonenumbers/blob/v2.0.14/metadata/version.go)
