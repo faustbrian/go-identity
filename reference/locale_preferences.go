@@ -47,7 +47,7 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	}
 	invalid := identity.InvalidInputError{Field: "reference_locale_preferences"}
 	p := c.PasswordSignin
-	if len(n.Fallbacks) == 0 || c.Session == nil || p == nil || p.MFA != nil || native == nil || !native.reader.Configured() {
+	if len(n.Fallbacks) == 0 || c.Session == nil || p == nil || native == nil || !native.reader.Configured() {
 		return nil, invalid
 	}
 	e := c.Session.Native.Execution
@@ -78,6 +78,8 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	}
 	validation := c.Session.Native.Validation
 	validation.Clock = e.Clock
+	// Keep the native password-only reader even when signin also offers MFA.
+	// The graph's multi-method session reader is not a locale credential source.
 	factory, err := i18npg.NewPreferenceStoreFactory(d.PostgreSQL, i18npg.PreferenceStoreConfig{
 		Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
 		PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,

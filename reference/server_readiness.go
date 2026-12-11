@@ -100,6 +100,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if !present {
 		return deny("schema_incompatible")
 	}
+	if owner := state.features.userAnonymization; owner != nil && owner.localePreferences != nil {
+		if err := stores.requireUserAnonymizationLocalePreferenceStorage(bounded); err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if owner := state.features.oauthWorkload; owner != nil {
 		if err := owner.check(bounded); err != nil {
 			return deny("native_unavailable")

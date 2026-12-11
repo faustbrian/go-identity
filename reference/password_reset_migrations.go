@@ -41,7 +41,7 @@ func resetKernelDependent(namespace string) bool {
 		return true
 	case "identity_username_kernel", "identity_username_registration", "identity_username_factors", "identity_username_password", "identity_username_session", "identity_username_actions":
 		return true
-	case "identity_social_oauth_refresh", "identity_social_unlink_revocation", "identity_session_organization_selection":
+	case "identity_social_oauth_refresh", "identity_social_unlink_revocation", "identity_session_organization_selection", userAnonymizationLocalePreferenceNamespace:
 		return true
 	default:
 		return false

@@ -44,6 +44,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil || n.ssoPreAuth != nil || n.sessionCacheCleanup != nil {
 		modules = append(modules, "identity/session/postgres")
 	}
+	if n.localePreferences != nil {
+		modules = append(modules, "identity/i18n")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -147,6 +150,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 				return identity.UnavailableError{}
 			}
 		}
+	}
+	if n.localePreferences != nil {
+		return s.requireUserAnonymizationLocalePreferenceStorage(ctx)
 	}
 	return nil
 }
@@ -260,5 +266,5 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			history: index, owners: map[migrations.Version]ModuleID{1: owner}, nativeOnly: true, nativeAfterReference: true,
 			guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_issuances_subject_order"}}}})
 	}
-	return catalog, nil
+	return s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
 }

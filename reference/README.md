@@ -2934,6 +2934,24 @@ This selection adds no HTTP routes. To turn it off without discarding the
 installed history, clear `LocalePreferences` and set
 `RetainLocalePreferenceHistory`.
 
+For admitted account anonymization, select
+`UserAnonymization.LocalePreferences` with its active and retained evidence
+keys. Keep ordinary locale preferences enabled or retain their base history.
+Apply the Reference migration plan for `identity/i18n`, then install
+`StoreSet.UserAnonymizationLocalePreferenceMigrationSource()` with the native
+PostgreSQL runner in `UserAnonymizationLocalePreferenceIndexNamespace` before
+initializing the worker. To prepare or retain this schema without enabling
+the contributor, select `UserAnonymization.RetainLocalePreferenceHistory`
+and leave its `LocalePreferences` unset.
+
+Trusted dispatch calls `FeatureSet.UserAnonymizationLocalePreferences()`,
+then `Contribute` with the exact admitted cascade scope and a bounded batch
+size. Legal holds and unfinished batches produce no acknowledgement.
+`AcknowledgementStatus` retrieves the store's original signed receipt;
+keep its key version available for historical reads. This is native locale
+evidence only: it neither applies the receipt to the identity owner nor
+finalizes the account, and starts no HTTP routes or background jobs.
+
 To use the saved language in the existing self email-address lookup, call
 `RegisterEmailAddressGetDenial` on that registry before composing the graph,
 provide a parameter-free `identity.email.address-get.denied` translation in

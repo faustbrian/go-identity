@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into the locale store's bounded account-anonymization contributor.
+  The explicit Go worker returns only the native durable acknowledgement.
+  It adds no routes, background work, or account finalization.
+
 - Separately opt into recording the original signed Valkey acknowledgement
   with the identity owner. The explicit Go apply and status operations reuse
   the owner history without contacting Valkey or finalizing the account.

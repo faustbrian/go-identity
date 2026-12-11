@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -69,6 +70,12 @@ type UserAnonymizationConfiguration struct {
 	// Valkey acknowledgement with the identity owner. It requires the selected
 	// cache acknowledgement and does not finalize the account.
 	EnableSessionCacheOwnerApplication bool
+	// RetainLocalePreferenceHistory selects the locale anonymization migrations
+	// without enabling its worker. Ordinary locale history must also be selected.
+	RetainLocalePreferenceHistory bool
+	// LocalePreferences selects the trusted native locale cleanup worker and
+	// its history. It adds no routes or automatic dispatch.
+	LocalePreferences *UserAnonymizationLocalePreferenceConfig
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -129,6 +136,8 @@ type userAnonymizationState struct {
 	sessionCompletionSchema string
 	sessionApplication      *kernel.UserAnonymizeSessionApplication
 	sessionCacheCleanup     *userAnonymizationSessionCacheState
+	localePreferenceHistory bool
+	localePreferences       *i18npg.UserAnonymizePreferenceContributor
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -175,6 +184,10 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSessionCacheOwnerApplication && c.UserAnonymization.SessionCacheAcknowledgement == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_session_cache_application"}
+	}
+	if (c.UserAnonymization.LocalePreferences != nil || c.UserAnonymization.RetainLocalePreferenceHistory) &&
+		c.LocalePreferences == nil && !c.RetainLocalePreferenceHistory {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_locale_preferences"}
 	}
 	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
@@ -320,10 +333,21 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		}
 		cacheCleanup.applyToOwner = n.EnableSessionCacheOwnerApplication
 	}
+	var localePreferences *i18npg.UserAnonymizePreferenceContributor
+	if keys := n.LocalePreferences; keys != nil {
+		localePreferences, err = i18npg.NewUserAnonymizePreferenceContributor(d.PostgreSQL, i18npg.UserAnonymizePreferenceConfig{
+			MaximumDuration: min(config.MaximumDuration, 5*time.Second), ConsumerContract: n.ConsumerContracts["identity/i18n"],
+			RetentionPolicyVersion: n.RetentionPolicyVersion, CurrentKeyVersion: keys.CurrentKeyVersion, RetainedKeys: keys.RetainedKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
-		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup}, nil
+		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
+		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

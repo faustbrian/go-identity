@@ -314,6 +314,7 @@ type signupGraphExtensions struct {
 	anonymizeSSORecoverySessions            bool
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
+	anonymizeLocalePreferences              bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
 	resetCaptcha    *referenceResetCaptchaJourney
@@ -1434,6 +1435,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
+		if extensions.anonymizeLocalePreferences {
+			configureReferenceLocaleAnonymization(t, &c)
+		}
 		if extensions.userAnonymizationPayloads {
 			c.UserAnonymization.EnableSessionPayloadSweep = true
 			c.Session.RotationHistory = true
@@ -2395,6 +2399,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
+	}
+	if extensions.anonymizeLocalePreferences {
+		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)

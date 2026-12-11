@@ -179,9 +179,13 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
+	var locale referenceLocaleAnonymization
 	targetCookies, targetWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, prepare(targetProfile), func(first organizationTestHuman) {
 		if withArchive {
 			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
+		}
+		if c.UserAnonymization.LocalePreferences != nil {
+			locale = prepareReferenceLocaleAnonymization(t, ctx, features, first)
 		}
 		// Register the key while its password-only enrollment profile is
 		// applicable. The same user then enrolls TOTP and signs in with it.
@@ -189,6 +193,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	if c.UserAnonymization.LocalePreferences != nil {
+		proveReferenceLocaleDoesNotUseMFASession(t, ctx, features, target, locale.changes[1])
+	}
 	policy.admin, policy.target = actor.user, target.user
 	if c.UserAnonymization.EnableUpdateSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		updates.freeze(t, ctx, f, target.user, actor.user)
@@ -324,6 +331,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if c.UserAnonymization.LocalePreferences != nil {
+		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion])
+	} else if worker, err := features.UserAnonymizationLocalePreferences(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the locale worker")
 	}
 	if c.UserAnonymization.SessionCompletion != nil {
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
