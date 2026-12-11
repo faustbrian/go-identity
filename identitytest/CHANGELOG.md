@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Request one native administrator session page for an explicit subject using
+  an adopted original session, without interpreting the response or expanding
+  the server's authorization.
+
 - Read the native session over verified Reference HTTPS using its adopted
   original cookie. Return the response unread, including any selected display
   enrichment, without changing browser cookies.

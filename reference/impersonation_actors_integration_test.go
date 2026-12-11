@@ -40,6 +40,11 @@ func referenceImpersonationAdminPrepared(t *testing.T, ctx context.Context, clie
 
 func referenceImpersonationAdminPreparedPassword(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
+	return referenceAdminThroughMFA(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, nil, afterRegistration...)
+}
+
+func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
@@ -184,7 +189,15 @@ func referenceImpersonationAdminPreparedPassword(t *testing.T, ctx context.Conte
 	}
 	// The enrollment step has already been consumed; the configured skew admits
 	// the next step without waiting or mutating the real factor's replay state.
-	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": activated.FactorID, "token": response.Header.Get("X-MFA-Token"), "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": origin + "/reset", "trustDevice": false}, flowCookies, "", "", "password")
+	code := passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
+	if external != nil {
+		// Only the isolated external consumer completes this native challenge.
+		external(referenceAdminSigninContinuation{Response: response, FlowCookies: flowCookies,
+			CommandID: string(command), PreAuthID: string(flow.FlowID), ChallengeID: string(challenge.ChallengeID),
+			FactorID: string(activated.FactorID), Token: response.Header.Get("X-MFA-Token"), Code: code})
+		return nil, ""
+	}
+	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": activated.FactorID, "token": response.Header.Get("X-MFA-Token"), "code": code, "callbackURL": origin + "/reset", "trustDevice": false}, flowCookies, "", "", "password")
 	var completed mfahttp.TOTPVerifyResponse
 	decodeErr = json.Unmarshal(wire, &completed)
 	clear(wire)

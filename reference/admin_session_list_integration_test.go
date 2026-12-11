@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,9 +32,11 @@ func TestReferencePostgresAdminSessionListHTTPS(t *testing.T) {
 }
 
 type referenceAdminSessionListPolicy struct {
-	actor, target identity.UserID
-	calls         atomic.Int64
+	selected atomic.Pointer[referenceAdminSessionListSelection]
+	calls    atomic.Int64
 }
+
+type referenceAdminSessionListSelection struct{ actor, target identity.UserID }
 
 func (p *referenceAdminSessionListPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if c.Request.Action != "identity.admin.session-list" {
@@ -44,7 +47,7 @@ func (p *referenceAdminSessionListPolicy) Decide(ctx context.Context, c authoriz
 		return authorization.Decision{}, err
 	}
 	r := c.Request
-	if p.actor != "" && p.target != "" && c.PolicyRevision == 9 && r.Tenant == otpTenant && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == authorization.SubjectID(p.actor) && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(p.target) {
+	if selected := p.selected.Load(); selected != nil && selected.actor != "" && selected.target != "" && c.PolicyRevision == 9 && r.Tenant == otpTenant && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == authorization.SubjectID(selected.actor) && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(selected.target) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
 	return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
@@ -84,20 +87,25 @@ func proveReferenceAdminSessionListHTTP(t *testing.T, ctx context.Context, f liv
 	}
 	transport := *client
 	transport.Jar = nil
-	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-list-administrator")
-	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
+	external := os.Getenv("IDENTITYTEST_REFERENCE_ADMIN_SESSION_INVENTORY_BINARY") != ""
+	var actorCookies []*http.Cookie
+	var actorCSRF string
+	var actor organizationTestHuman
+	if !external {
+		actorCookies, actorCSRF = referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-list-administrator")
+		actor = organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
+	}
 	otherCookies, otherCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-list-unauthorized")
 	other := organizationHumanFromSession(t, ctx, sessions, otherCookies, otherCSRF)
 	target := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "session-list-target")
 	fresh, freshToken := referencePasswordLogin(t, ctx, f, &transport, base, origin, nil, config.PasswordSignin.Native, "synthetic-registration-password", "session-list-target@example.invalid")
-	if actor.user == other.user || actor.user == target.user || other.user == target.user || !fresh.SignedIn || fresh.SessionID == target.sessionID {
+	if (!external && (actor.user == other.user || actor.user == target.user)) || other.user == target.user || !fresh.SignedIn || fresh.SessionID == target.sessionID {
 		t.Fatal("administrator list requires independent genuine actors and two target sessions")
 	}
 	freshWire, err := freshToken.Reveal()
 	if err != nil {
 		t.Fatal("second genuine target credential unavailable")
 	}
-	policy.actor, policy.target = actor.user, target.user
 	metadata := func(token session.Token) referenceAdminSessionListDevice {
 		t.Helper()
 		credential, err := session.NewCredential(session.CredentialCookie, token)
@@ -122,6 +130,26 @@ func proveReferenceAdminSessionListHTTP(t *testing.T, ctx context.Context, f liv
 	expected := map[string]referenceAdminSessionListDevice{target.sessionID: metadata(oldToken), fresh.SessionID: metadata(freshToken)}
 	orderedIDs := []string{target.sessionID, fresh.SessionID}
 	slices.Sort(orderedIDs)
+	if external {
+		// The child replaces the direct authorized consumer. A third real MFA
+		// actor in the same fixture would exhaust its existing TOTP quota.
+		calls := policy.calls.Load()
+		referenceAdminThroughMFA(t, ctx, &transport, base, origin, features, workers, messages,
+			"session-list-external-administrator", "synthetic-registration-password", nil,
+			func(challenge referenceAdminSigninContinuation) {
+				assertExternalAdminSessionInventory(t, ctx, challenge, base, target.user, other.user, orderedIDs)
+			}, func(h organizationTestHuman) {
+				if h.user == target.user || h.user == other.user {
+					t.Fatal("external administrator must be a distinct native account")
+				}
+				policy.selected.Store(&referenceAdminSessionListSelection{actor: h.user, target: target.user})
+			})
+		if policy.calls.Load() != calls+3 || metadata(oldToken) != expected[target.sessionID] || metadata(freshToken) != expected[fresh.SessionID] {
+			t.Fatal("external paging or denial changed target custody or reached the wrong policy boundary")
+		}
+		return
+	}
+	policy.selected.Store(&referenceAdminSessionListSelection{actor: actor.user, target: target.user})
 	quotaCount := func() int64 {
 		t.Helper()
 		var count int64

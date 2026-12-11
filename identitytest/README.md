@@ -499,6 +499,24 @@ and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
 integration harness. The fixture obtains real browser sessions over HTTPS; the
 Reference test does not import this module.
 
+## Read an administrator session inventory page
+
+Select the native administrator session inventory on the disposable Reference
+HTTPS runtime. Adopt the administrator's original successful MFA sign-in
+response into a `SessionFixture`, then call `IdentitytestAdminSessionInventory`
+with that fixture, the verified HTTPS client and exact origin, an explicit
+`TargetSubjectID`, and `Limit` from 1 to 100. Pass the original opaque `Cursor`
+unchanged when requesting the next page. The helper does not follow it or
+interpret the response; promptly close the native response body after checking
+the outcome. The native endpoint still owns authentication, target permission,
+and quota. Passing a nil `Session` exercises only anonymous denial.
+
+To run the external proof, build this module with `go test -c -race`, set
+`IDENTITYTEST_REFERENCE_ADMIN_SESSION_INVENTORY_BINARY` to the binary's
+absolute path, and select `TestReferencePostgresAdminSessionListHTTPS` in the
+Reference PostgreSQL integration harness. The child completes a real pending
+MFA challenge and checks native paging and denials over verified HTTPS.
+
 ## Drive a real magic-link sign-in
 
 Use a fresh verified recipient in an isolated Reference fixture with magic-link
