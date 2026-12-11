@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page retained native email reset-request origins for one admitted account
+  under its current hold. Discover candidates without reading preparation
+  output, changing grants or acknowledging lifecycle completion.
+
 - Consume the kernel's email-reset request preparation disposition. Verify
   that ordinary and CAPTCHA reset callers can recover the same original
   receipt after cleanup without requesting another grant or delivery.

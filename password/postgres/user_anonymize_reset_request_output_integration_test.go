@@ -51,7 +51,6 @@ func testNativeResetRequestOutputErasure(t *testing.T, ctx context.Context, serv
 	}
 	scope := fixture.scope
 	selection := kernel.UserAnonymizePasswordResetRequestOutputSelection(fixture.pin)
-	probeNativeResetRequestOutputPlans(t, ctx, service, scope, fixture.result.CommandID, selection)
 	originalKey, err := base64.RawURLEncoding.DecodeString(string(fixture.result.CommandID))
 	if err != nil {
 		t.Fatal("decode original reset command ID", err)
@@ -61,7 +60,6 @@ func testNativeResetRequestOutputErasure(t *testing.T, ctx context.Context, serv
 		value.commands = "" // The selected journal's output change is checked separately.
 		return value
 	}
-	originalEffects := readOutsidePreparation()
 	setHold := func(held bool) {
 		t.Helper()
 		// Match the native hold lineage: placing a new hold advances privacy;
@@ -73,6 +71,58 @@ func testNativeResetRequestOutputErasure(t *testing.T, ctx context.Context, serv
 			t.Fatal("change the exact fixture hold", err)
 		}
 	}
+	readOrigins := func(after identity.CommandID, missingIndex bool) (UserAnonymizePasswordResetRequestOrigins, error) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal("begin bounded native reset origin observation", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if missingIndex {
+			if _, err := tx.Exec(ctx, `DROP INDEX public.capability_password_reset_delivery_origins`); err != nil {
+				t.Fatal("remove origin index only in rolled-back fixture transaction", err)
+			}
+		}
+		return service.repository.ListUserAnonymizePasswordResetRequestOrigins(ctx, tx, scope, fixture.pin,
+			UserAnonymizePasswordResetRequestOriginPage{After: after, Limit: 1})
+	}
+	collectOrigins := func() map[identity.CommandID]bool {
+		t.Helper()
+		seen := map[identity.CommandID]bool{}
+		var cursor identity.CommandID
+		for i := 0; i < 32; i++ {
+			page, err := readOrigins(cursor, false)
+			if err != nil || page.Held || len(page.Commands) > 1 || (len(page.Commands) == 1 && (page.NextCursor != page.Commands[0] || page.NextCursor <= cursor)) ||
+				(len(page.Commands) == 0 && (page.NextCursor != "" || page.HasMore)) {
+				t.Fatal("native reset origin page did not preserve the exact exclusive text cursor", err)
+			}
+			if len(page.Commands) == 1 {
+				seen[page.Commands[0]] = true
+			}
+			if !page.HasMore {
+				return seen
+			}
+			cursor = page.NextCursor
+		}
+		t.Fatal("real reset origin fixture did not exhaust within its known small corpus")
+		return nil
+	}
+	setHold(true)
+	if page, err := readOrigins("", true); err != nil || !page.Held || len(page.Commands) != 0 || page.NextCursor != "" || page.HasMore {
+		t.Fatal("held discovery inspected the missing index or exposed origin progress", err)
+	}
+	setHold(false)
+	if page, err := readOrigins("", true); err == nil || page.Held || len(page.Commands) != 0 || page.NextCursor != "" || page.HasMore {
+		t.Fatal("missing origin index appeared to be empty custody", err)
+	}
+	origins := collectOrigins()
+	if !origins[fixture.result.CommandID] || !origins[captcha.commandID] || origins[fixture.neutral] {
+		t.Fatal("origin discovery lost native recipient provenance or included a neutral request")
+	}
+	// The older point-plan probe adds opaque same-subject grants. Keep the
+	// actual candidate assertions above limited to real native requests.
+	probeNativeResetRequestOutputPlans(t, ctx, service, scope, fixture.result.CommandID, selection)
+	originalEffects := readOutsidePreparation()
 	type snapshot struct {
 		profile                                   int16
 		cipher, marker, markerGeneration, history string
@@ -194,6 +244,7 @@ func testNativeResetRequestOutputErasure(t *testing.T, ctx context.Context, serv
 	if readOutsidePreparation() != originalEffects {
 		t.Fatal("disposition or replay changed delivery, grants, audit or unrelated custody")
 	}
+	probeNativeResetRequestOriginPlans(t, ctx, service, scope)
 }
 
 func testResetOutputPreservesOptionalPhoneGuard(t *testing.T, ctx context.Context, pool *pgxpool.Pool, requestHistory migrations.Source) {
