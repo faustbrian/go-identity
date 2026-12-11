@@ -4385,8 +4385,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.sessionRefresh {
+		f.config = c
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, cookies, csrf)
+			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, network.Certificate(), cookies, csrf)
 		}
 	}
 	if extensions.sessionSelfDeviceList {

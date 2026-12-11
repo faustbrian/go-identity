@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -49,7 +50,7 @@ func TestReferenceServerNativeSessionRefresh(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionRefresh: true})
 }
 
-func proveReferenceSessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, originalCookies []*http.Cookie, originalCSRF string) {
+func proveReferenceSessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, certificate *x509.Certificate, originalCookies []*http.Cookie, originalCSRF string) {
 	t.Helper()
 	owner, err := features.Sessions()
 	if err != nil || len(originalCookies) != 1 || originalCSRF == "" {
@@ -201,6 +202,12 @@ func proveReferenceSessionRefresh(t *testing.T, ctx context.Context, c reference
 	eligible, currentVersion := read(originalCookies)
 	if !eligible.Authenticated || !eligible.NeedsRefresh || currentVersion != version {
 		t.Fatal("ordinary reads changed the session or failed to expose native eligibility")
+	}
+	if assertExternalSessionCookieRefresh(t, ctx, certificate, origin, originalCookies[0], originalCSRF, eligible, version) {
+		if retired, _ := read(originalCookies); retired.Authenticated {
+			t.Fatal("original cookie still authenticated after external refresh")
+		}
+		return
 	}
 	response, result := refresh(originalCookies, originalCSRF, origin, version)
 	if response.StatusCode != http.StatusOK || result.Error != "" || result.CommitOutcome != "committed" || result.CommandID == "" || result.Version != version+1 || len(response.Cookies()) != 2 {

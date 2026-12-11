@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Refresh an ordinary cookie session over verified Reference HTTPS with the
+  original session fixture, current synchronizer and observed version. Leave
+  both successor cookies and the commit outcome in the caller's custody.
+
 - Set or clear the ordinary cookie session's device label over verified
   Reference HTTPS. For an explicit retry, preserve the original command
   input and key and use the current synchronizer. Responses remain unread.
