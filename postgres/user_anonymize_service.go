@@ -36,8 +36,9 @@ type UserAnonymizeServiceConfig[Authentication any] struct {
 	AdvancePasskey         func(context.Context, UserAnonymizeAuthorityWork) error
 }
 
-// UserAnonymizeService owns admission and original receipt recovery only. It
-// holds no open transactions and does not erase, acknowledge or close cleanup.
+// UserAnonymizeService owns admission, original receipt recovery and pending
+// status. It holds no open transactions and does not erase, acknowledge or
+// close cleanup.
 // Construct and retain it within trusted backend composition; zero is invalid.
 type UserAnonymizeService[Authentication any] struct {
 	owner        *CreationUnitOfWork

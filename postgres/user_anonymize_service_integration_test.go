@@ -111,7 +111,7 @@ func (p *anonymizeServiceLifecycleFixture) PersistLifecycle(ctx context.Context,
 }
 
 func TestUserAnonymizeServiceNativeAdmissionAndRecovery(t *testing.T) {
-	for _, mode := range []string{"held-target", "passkey-failure", "audit-failure", "outbox-failure"} {
+	for _, mode := range []string{"held-target", "pending-status", "passkey-failure", "audit-failure", "outbox-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, pool := lifecyclePositionDatabase(t)
 			base := PrivacyExportMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}
@@ -207,7 +207,7 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			}
 			service := compose(3)
 			result, requestErr := service.Request(ctx, command, struct{}{})
-			committed := mode == "held-target"
+			committed := mode == "held-target" || mode == "pending-status"
 			if prepared != 1 || proof.consumed != 1 {
 				t.Fatal("request bypassed its original password owner")
 			}
@@ -279,10 +279,12 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			if !committed {
 				return
 			}
-			proveUserAnonymizeConsumerLock(t, ctx, pool, result, contracts["identity/session"])
-			t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
-				proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
-			})
+			if mode == "held-target" {
+				proveUserAnonymizeConsumerLock(t, ctx, pool, result, contracts["identity/session"])
+				t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
+					proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
+				})
+			}
 			allow = false
 			var forbidden identity.ForbiddenError
 			if got, err := restarted.Recover(ctx, spec.Binding, caller); !errors.As(err, &forbidden) || got.UserAnonymize != nil {
@@ -353,6 +355,9 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
  AND (SELECT count(*) FROM public.identity_test_anonymize_leaves WHERE version=2)=2
  AND (SELECT consumed FROM public.identity_test_anonymize_password)`).Scan(&effects, &stableAuthority); err != nil || effects != 4 || !stableAuthority {
 				t.Fatal("recovery duplicated admission effects or changed original authority", err)
+			}
+			if mode == "pending-status" {
+				proveUserAnonymizePendingStatus(t, ctx, pool, restarted, spec.Binding, caller, result, contracts, func(v bool) { allow = v })
 			}
 		})
 	}

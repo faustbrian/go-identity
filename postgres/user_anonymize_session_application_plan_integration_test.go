@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -319,4 +320,140 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 			t.Logf("exact INSERT SQL=%s; native Go bindings=string,string,string,[]byte,int64 OIDs=%v binary format=1; EXPLAIN server_ms=%g root_shared_hit=%g root_shared_read=%g; actual INSERT client=%s; rollback-isolated transaction", owner.query, oids, plans[0].ExecutionTime, plans[0].Plan.SharedHits, plans[0].Plan.SharedReads, elapsed)
 		})
 	}
+	t.Run("pending-status", func(t *testing.T) {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rollback(tx)
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'; SET LOCAL lock_timeout='1s';
+ UPDATE identity.users u SET status='suspended',privacy_disposition='anonymization-pending',
+ version=2,authority_version=2,privacy_epoch=p.epoch
+ FROM (VALUES ('application-plan-a','subject',2),('application-plan-b','subject',6000),
+ ('application-plan-b','neighbor',6001)) p(tenant_id,user_id,epoch)
+ WHERE (u.tenant_id,u.user_id)=(p.tenant_id,p.user_id);
+ ANALYZE identity.users`); err != nil {
+			t.Fatal("align rollback-isolated current users with synthetic pending cascades", err)
+		}
+		var userColumns, userIndexes string
+		var users int
+		if err := tx.QueryRow(ctx, `SELECT
+ (SELECT string_agg(column_name||' '||COALESCE(domain_name,udt_name),', ' ORDER BY ordinal_position)
+ FROM information_schema.columns WHERE table_schema='identity' AND table_name='users'),
+ (SELECT string_agg(indexdef,'; ' ORDER BY indexname) FROM pg_indexes WHERE schemaname='identity' AND tablename='users'),
+ (SELECT count(*) FROM identity.users)`).Scan(&userColumns, &userIndexes, &users); err != nil || users != 4 {
+			t.Fatal("unexpected pending-status current-user fixture", users, err)
+		}
+		var frozen []struct {
+			ConsumerID string `json:"consumer_id"`
+		}
+		if err := json.Unmarshal([]byte(manifest), &frozen); err != nil || len(frozen) != 28 {
+			t.Fatal("decode pending-status frozen ordering", err)
+		}
+		t.Logf("pending-status exact SQL=%s; native Go bindings=string,string,string,[]byte,string,string,string,string,bool,string,int32; users=%d user_columns=%s user_indexes=%s; reused cascades=%d full_manifest_consumers=%d applications=%d dense_tenant_cascades=5940 sparse_tenant_cascades=60 frozen_manifest_size=28 limit=29", userAnonymizePendingStatusSQL, users, userColumns, userIndexes, cascades, consumers, applications)
+		t.Log("New pending-status statement, no predecessor. Default planner and native binary parameter encodings; one discarded warmup and three warm serial EXPLAIN plus actual-query samples. Exact-key cascade/consumer/application work and ordinal result ordering are checked; a sort may cover only the 28-row frozen manifest. Four current users permit a bounded small-relation scan, not evidence for a large users table. Fixture alignment is rollback-isolated and does not establish authentic admission or acknowledgements. Setup/acquisition excluded; actual-query client time includes row transfer/decoding. This measures only the incremental status read, not Recover authorization, complete Status latency, cold cache, contention, production throughput or terminal closure.")
+		for _, test := range []struct {
+			name, tenant, user, generation, epoch string
+			cascade, want, wantApplied            int
+		}{
+			{"dense-hit", "application-plan-a", "subject", "1", "2", 1, 28, 3},
+			{"sparse-hit", "application-plan-b", "subject", "1", "6000", 5999, 28, 3},
+			{"sparse-without-applications", "application-plan-b", "neighbor", "1", "6001", 6000, 28, 0},
+			{"absent-cascade", "application-plan-a", "subject", "1", "7001", 7000, 0, 0},
+			{"other-tenant", "application-plan-b", "subject", "1", "2", 1, 0, 0},
+			{"other-user", "application-plan-a", "neighbor", "1", "2", 1, 0, 0},
+			{"other-generation", "application-plan-a", "subject", "2", "2", 1, 0, 0},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				command, err := hex.DecodeString(fmt.Sprintf("%032x", test.cascade))
+				if err != nil {
+					t.Fatal(err)
+				}
+				args := []any{test.tenant, fmt.Sprintf("%021dA", test.cascade), test.generation, command,
+					test.user, "2", "2", test.epoch, false, "1", int32(29)}
+				codecs := pgtype.NewMap()
+				values, oids, formats, err := encodeWorkParameters(codecs, args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("native parameter OIDs=%v binary format=1; synthetic values omitted", oids)
+				for sample := range 4 {
+					rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx,
+						"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+userAnonymizePendingStatusSQL, values, oids, formats, nil))
+					encoded, err := pgx.CollectOneRow(rows, pgx.RowTo[[]byte])
+					var plans []scimStandaloneMappingPlan
+					if err != nil || json.Unmarshal(encoded, &plans) != nil || len(plans) != 1 {
+						t.Fatal("decode pending-status plan", err)
+					}
+					seen := make(map[string]bool)
+					var inspect func(scimStandaloneMappingPlanNode)
+					inspect = func(node scimStandaloneMappingPlanNode) {
+						if node.NodeType == "Sort" && node.ActualRows*node.ActualLoops > 28 {
+							t.Fatalf("pending-status ordering escaped the frozen manifest: %s", encoded)
+						}
+						if node.Relation != "" {
+							seen[node.Relation] = true
+							indexed := node.NodeType == "Index Scan" || node.NodeType == "Index Only Scan"
+							keyed := strings.Contains(node.IndexCond, "tenant_id") && strings.Contains(node.IndexCond, "cascade_id") && strings.Contains(node.IndexCond, "generation")
+							maximum := 28.0
+							switch node.Relation {
+							case "user_anonymize_cascades":
+								maximum = 1
+								keyed = keyed || strings.Contains(node.IndexCond, "tenant_id") && strings.Contains(node.IndexCond, "operation") && strings.Contains(node.IndexCond, "command_key")
+								exactPrivacyEpochKey := node.IndexName == "user_anonymize_cascades_tenant_id_user_id_privacy_epoch_key" &&
+									strings.Contains(node.IndexCond, "tenant_id") && strings.Contains(node.IndexCond, "user_id") && strings.Contains(node.IndexCond, "privacy_epoch")
+								keyed = keyed || exactPrivacyEpochKey
+							case "users":
+								maximum = float64(users)
+								keyed = strings.Contains(node.IndexCond, "tenant_id") && strings.Contains(node.IndexCond, "user_id")
+								if node.NodeType == "Seq Scan" {
+									indexed, keyed = true, true
+								}
+							}
+							if !indexed || !keyed || node.ActualLoops > 28 || (node.ActualRows+node.Removed)*node.ActualLoops > maximum {
+								t.Fatalf("pending-status lookup exceeded bounded point/manifest work: %s", encoded)
+							}
+						}
+						for _, child := range node.Plans {
+							inspect(child)
+						}
+					}
+					inspect(plans[0].Plan)
+					for _, relation := range []string{"users", "user_anonymize_cascades", "user_anonymize_consumers", "user_anonymize_consumer_applications"} {
+						if !seen[relation] {
+							t.Fatalf("pending-status plan omitted %s: %s", relation, encoded)
+						}
+					}
+					if plans[0].Plan.ActualRows*plans[0].Plan.ActualLoops != float64(test.want) {
+						t.Fatalf("pending-status plan returned the wrong bounded row count: %s", encoded)
+					}
+					started := time.Now()
+					rows = pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, userAnonymizePendingStatusSQL, values, oids, formats, nil))
+					result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) ([]any, error) { return row.Values() })
+					elapsed := time.Since(started)
+					if err != nil || len(result) != test.want {
+						t.Fatal("pending-status read escaped its original scope", len(result), err)
+					}
+					applied := 0
+					for ordinal, row := range result {
+						if len(row) != 16 || row[9] != int16(ordinal) || row[10] != frozen[ordinal].ConsumerID {
+							t.Fatal("pending-status read changed exact frozen key ordering")
+						}
+						if row[13] != nil {
+							applied++
+						}
+					}
+					if applied != test.wantApplied {
+						t.Fatal("pending-status read lost recorded/absent owner projections", applied)
+					}
+					if sample == 1 {
+						t.Logf("normal-planner populated pending-status plan=%s", encoded)
+					}
+					if sample > 0 {
+						t.Logf("warm_sample=%d returned=%d applied=%d server_ms=%g actual_query_client=%s root_shared_hit=%g root_shared_read=%g", sample, len(result), applied, plans[0].ExecutionTime, elapsed, plans[0].Plan.SharedHits, plans[0].Plan.SharedReads)
+					}
+				}
+			})
+		}
+	})
 }

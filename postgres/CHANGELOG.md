@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read the exact pending anonymization cascade after current administrator
+  authorization. Report frozen consumer contracts, recorded owner
+  applications, live hold and deadline without changing the original
+  receipt or implying cleanup has completed.
+
 - Read the original recipient class for a queued magic-link effect from its
   exact committed native command and retained grant. A historical signup
   request without positive classification remains unknown; the read grants no
