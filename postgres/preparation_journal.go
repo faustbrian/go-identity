@@ -93,6 +93,9 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedSignupOutputSQL, q.tenant, id)
 		case q.purpose == passwordChangeOutputPurpose && passwordChangePreparedProfile(expectedProfile):
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedPasswordChangeOutputSQL, q.tenant, id)
+		case q.purpose == passwordResetRequestOutputPurpose && q.feature != nil && passwordResetRequestOperation(*q.feature) &&
+			(expectedProfile == 2 || expectedProfile == 4):
+			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedPasswordResetRequestOutputSQL, q.tenant, id)
 		}
 		if err != nil {
 			return preparationReservation{}, err

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage erasure of generated preparation from an exact committed email reset
+  request, including the selected CAPTCHA profile. Verify the original native
+  grant and recipient before erasure. Preserve the keyed replay and scoped
+  recovery receipt, and leave the delivery and grant with their owners.
+
 - Let the protected SCIM retirement owner erase a managed standalone PATCH
   preparation that never started, when the original provenance is known.
   Permanently fence the original command ID in the same transaction. An

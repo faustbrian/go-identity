@@ -72,6 +72,8 @@ func StageUserAnonymizePhoneResetCompletionOutputErasure(ctx context.Context, tx
 
 type resetCompletionOutputDisposition struct {
 	invalidField, lockSQL, eraseSQL string
+	allowRetainedDeclaration        bool
+	validateOriginal                func(context.Context, pgx.Tx, UserAnonymizeCascadeScope, identity.CommandID, []byte) error
 }
 
 func stageUserAnonymizeResetCompletionOutputErasure(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection, disposition resetCompletionOutputDisposition) (UserAnonymizePasswordResetCompletionOutputResult, error) {
@@ -127,10 +129,15 @@ func stageUserAnonymizeResetCompletionOutputErasure(ctx context.Context, tx pgx.
 	if profile == nil && started == nil && !outputPresent && provenance == nil && erasedCascade == nil && erasedGeneration == nil {
 		return UserAnonymizePasswordResetCompletionOutputResult{Status: UserAnonymizePasswordResetCompletionOutputAbsent}, nil
 	}
-	// Email and phone reset completions use external admission, without a
-	// retained declaration. Both exact owners use journal profile 2.
-	if !planPresent || profile == nil || *profile != 2 || started == nil {
+	// Email/phone completion uses external admission (profile 2). The
+	// separately selected reset-request CAPTCHA retains its declaration (4).
+	if !planPresent || profile == nil || (*profile != 2 && !(disposition.allowRetainedDeclaration && *profile == 4)) || started == nil {
 		return zero, identity.ConflictError{}
+	}
+	if disposition.validateOriginal != nil {
+		if err := disposition.validateOriginal(call, tx, scope, commandID, key); err != nil {
+			return zero, err
+		}
 	}
 	generation := strconv.FormatUint(scope.Generation, 10)
 	if erasedCascade != nil || erasedGeneration != nil {
