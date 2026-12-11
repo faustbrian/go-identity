@@ -58,7 +58,7 @@ func (w *UserAnonymizationSignupOutputWorker) Erase(ctx context.Context, scope k
 		defer finish()
 		_ = tx.Rollback(cleanup)
 	}()
-	result, err := kernel.StageUserAnonymizeSignupOutputErasure(call, tx, scope, kernel.UserAnonymizeSignupOutputSelection(s.passwordOutputSelection))
+	result, err := kernel.StageUserAnonymizeSignupOutputErasure(call, tx, scope, kernel.UserAnonymizeSignupOutputSelection(s.passwordSelection))
 	if err != nil {
 		return zero, err
 	}

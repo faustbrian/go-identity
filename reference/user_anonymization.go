@@ -105,6 +105,16 @@ type UserAnonymizationConfiguration struct {
 	// RetainSignupOutputErasureHistory keeps the transactional signup cleanup
 	// history selected without enabling dispatch or selecting change discovery.
 	RetainSignupOutputErasureHistory bool
+	// PreparePasswordMaterialErasureHistory adds and validates erasure metadata
+	// while keeping the original NOT NULL verifier constraint. It enables no
+	// worker and must precede the separately planned cutover.
+	PreparePasswordMaterialErasureHistory bool
+	// EnablePasswordMaterialErasure selects cutover and trusted Go disposal of
+	// the current password verifier. It starts no jobs and adds no HTTP routes.
+	EnablePasswordMaterialErasure bool
+	// RetainPasswordMaterialErasureHistory keeps the cutover history after
+	// dispatch is disabled. Neither this option nor preparation enables a worker.
+	RetainPasswordMaterialErasureHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -179,9 +189,11 @@ type userAnonymizationState struct {
 	expiredDeliveryEnabled        bool
 	passwordChangeOutputHistory   bool
 	passwordChangeOutputs         *passwordpg.Repository
-	passwordOutputSelection       passwordpg.UserAnonymizeMaterialSelection
+	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory           bool
 	signupOutputEnabled           bool
+	passwordMaterialHistory       passwordMaterialHistoryMode
+	passwordMaterial              *passwordpg.Repository
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -193,6 +205,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSignupOutputErasure && c.PasswordSignup == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_signup_output"}
+	}
+	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
 	}
 	if c.UserAnonymization.PolicyID == "" || c.PasswordVerification == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil || c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		c.OTP == nil || c.OTP.Store.UserPolicyNamespace != "identity-self" || c.MFAEnrollment == nil || c.Passkey == nil || c.Passkey.Standalone != nil ||
@@ -420,6 +435,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output"}
 		}
 	}
+	var material *passwordpg.Repository
+	if n.EnablePasswordMaterialErasure {
+		material = verification.proofs
+		if material == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_material"}
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -432,7 +454,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeOutputHistory: n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory,
 		signupOutputHistory:         n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:         n.EnableSignupOutputErasure,
-		passwordChangeOutputs:       passwordChangeOutputs, passwordOutputSelection: passwordpg.UserAnonymizeMaterialSelection{
+		passwordMaterialHistory:     n.passwordMaterialHistoryMode(), passwordMaterial: material,
+		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil
 }

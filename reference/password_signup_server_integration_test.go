@@ -324,6 +324,7 @@ type signupGraphExtensions struct {
 	anonymizeAbsentLocalePreference         bool
 	anonymizePasswordChangeOutputs          bool
 	anonymizeSignupOutput                   bool
+	anonymizePasswordMaterial               bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -1448,6 +1449,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceUserAnonymization(&c)
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		c.UserAnonymization.EnableSignupOutputErasure = extensions.anonymizeSignupOutput
+		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
 		if extensions.anonymizePasswordChangeOutputs {
 			c.UserAnonymization.EnablePasswordChangeOutputSweep = true
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
@@ -2369,6 +2371,17 @@ END $$`); err != nil {
 	if organizationSelectionConfig != nil {
 		selectionSnapshots = prepareReferenceAnonymizationOrganizationSelections(t, ctx, *organizationSelectionConfig, deps, workerConfigs)
 	}
+	var materialStores reference.StoreSet
+	var materialFeatures reference.FeatureSet
+	var materialWorkers reference.WorkerSet
+	var materialConfig reference.StoreConfiguration
+	if extensions.anonymizePasswordMaterial {
+		materialConfig, materialStores, materialFeatures, materialWorkers = composeReferencePasswordMaterialCutover(t, c, deps, workerConfigs)
+		var conflict identity.ConflictError
+		if plan, err := materialStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); !errors.As(err, &conflict) || len(plan.Plan.Steps) != 0 {
+			t.Fatal("cold verifier cutover accepted a combined expansion and activation plan", err)
+		}
+	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
 	if extensions.deploymentAuthority {
 		steps := 0
@@ -2429,6 +2442,11 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.anonymizePasswordMaterial {
+		activateReferencePasswordMaterial(t, ctx, stores, features, materialStores, materialFeatures)
+		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
+		f.stores = stores
 	}
 	if extensions.anonymizePasswordChangeOutputs {
 		installReferenceUserAnonymizationPasswordChangeOutputIndex(t, ctx, stores, features, f.pool)

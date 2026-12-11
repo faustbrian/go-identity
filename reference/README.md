@@ -947,6 +947,21 @@ outputs. The original password-change receipt, prepared input, replacement
 record and credential remain intact. Exhaustion establishes neither password
 consumer acknowledgement nor account completion. No routes or jobs are added.
 
+Current password-verifier disposal has its own rollout. First select
+`UserAnonymization.PreparePasswordMaterialErasureHistory` and include
+`identity/password/postgres` in the Reference migration plan. Apply it to add and validate the
+disposition guard while retaining the original verifier constraints. Then
+clear that option, select `UserAnonymization.EnablePasswordMaterialErasure`,
+and plan and apply cutover separately. The worker cannot run before cutover.
+To disable disposal without rolling back schema, clear the enable flag and
+select `UserAnonymization.RetainPasswordMaterialErasureHistory`.
+
+Trusted Go dispatch gets `FeatureSet.UserAnonymizationPasswordMaterial()` and
+calls `Erase` with the original admitted scope. Hold preserves the verifier;
+retry the exact scope after an uncertain commit. The current credential ID
+and version, original receipts, and prepared input and output are not erased
+by this operation. It does not acknowledge the consumer or finalize the account.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

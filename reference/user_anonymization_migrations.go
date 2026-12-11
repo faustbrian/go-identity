@@ -182,7 +182,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.signupOutputHistory {
-		return s.requireUserAnonymizationSignupOutputStorage(ctx, n.signupOutputEnabled)
+		if err := s.requireUserAnonymizationSignupOutputStorage(ctx, n.signupOutputEnabled); err != nil {
+			return err
+		}
+	}
+	if n.passwordMaterialHistory != 0 {
+		return s.requireUserAnonymizationPasswordMaterialStorage(ctx, n.passwordMaterialHistory)
 	}
 	return nil
 }
@@ -342,5 +347,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationPasswordMaterialMigrationCatalog(ctx, catalog)
 }

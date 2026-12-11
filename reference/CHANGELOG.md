@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into current password-verifier disposal for an admitted account. Validate
+  the native guard before separately applying cutover, and retain structural
+  credential identity, version and original command custody.
+
 - Opt into disposal of the original committed keyed password-signup output
   using the existing transactional output history, without the password-change
   discovery index or changes to signup input, recovery, or delivery.
