@@ -24,6 +24,10 @@ func referenceAPIKeyToolkitPaging() bool {
 	return os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_BINARY") != "" && os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_PAGING") == "1"
 }
 
+func referenceAPIKeyToolkitUpdate() bool {
+	return os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_BINARY") != "" && os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_UPDATE") == "1"
+}
+
 // Test-only subprocess bridge; Reference does not import identitytest.
 func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, server *httptest.Server, bearer, user string, terminalKeys ...string) {
 	t.Helper()
@@ -37,15 +41,17 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	revocation := referenceAPIKeyToolkitRevocation()
+	update := referenceAPIKeyToolkitUpdate()
 	if !referenceAPIKeyToolkitPaging() {
 		terminalKeys = nil
 	}
 	wire, err := json.Marshal(struct {
 		Origin, Certificate, Bearer string
 		Revocation                  bool
+		Update                      bool
 		UserID                      string
 		TerminalKeys                []string
-	}{server.URL, string(certificate), bearer, revocation, user, terminalKeys})
+	}{server.URL, string(certificate), bearer, revocation, update, user, terminalKeys})
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 {
 		t.Fatal("invalid isolated API-key fixture envelope")
@@ -71,6 +77,12 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 			t.Fatal("isolated external API-key paging consumer failed")
 		}
 		t.Log("external verified HTTPS consumer paged its exact active and revoked metadata")
+	}
+	if update {
+		if !bytes.Contains(output, []byte("identitytest API-key update and original retry verified")) {
+			t.Fatal("isolated external API-key update consumer failed")
+		}
+		t.Log("external verified HTTPS consumer narrowed the original key and recovered the exact update")
 	}
 	t.Log("external verified HTTPS consumer issued the native API key once and recovered its original command without another disclosure")
 }

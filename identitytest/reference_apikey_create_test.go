@@ -28,6 +28,7 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 	var fixture struct {
 		Origin, Certificate, Bearer string
 		Revocation                  bool
+		Update                      bool
 		UserID                      string
 		TerminalKeys                []string
 	}
@@ -60,6 +61,7 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 		Secret    string             `json:"secret"`
 		Key       struct {
 			ID          string    `json:"id"`
+			Version     uint64    `json:"version"`
 			ExpiresAt   time.Time `json:"expiresAt"`
 			Permissions []string  `json:"permissions"`
 		} `json:"key"`
@@ -93,9 +95,56 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 	if len(fixture.TerminalKeys) != 0 {
 		proveReferenceAPIKeyToolkitPaging(t, ctx, client, origin.String(), fixture.Bearer, fixture.UserID, first.Key.ID, fixture.TerminalKeys)
 	}
+	if fixture.Update {
+		proveReferenceAPIKeyToolkitUpdate(t, ctx, client, origin.String(), fixture.Bearer, first.Key.ID, first.Key.Version, request.RequestKey+"-update")
+	}
 	if fixture.Revocation {
 		proveReferenceAPIKeyToolkitRevocation(t, ctx, client, origin.String(), fixture.Bearer, first.Key.ID, request.RequestKey+"-revoke")
 	}
+}
+
+func proveReferenceAPIKeyToolkitUpdate(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, keyID string, version uint64, requestKey string) {
+	t.Helper()
+	if version == 0 {
+		t.Fatal("original issuance did not supply an update version")
+	}
+	request := identitytest.APIKeyUpdateRequest{Client: client, Origin: origin, Bearer: bearer, KeyID: keyID, ExpectedVersion: version,
+		Name: "Isolated key after update", Permissions: []string{}, RequestKey: requestKey}
+	type projection struct {
+		Committed     bool
+		CommitOutcome string
+		CommandID     identity.CommandID
+		Secret        string
+		Key           struct {
+			ID, Name, Status string
+			Version          uint64
+			Permissions      []string
+		}
+	}
+	read := func(response *http.Response, err error) projection {
+		t.Helper()
+		var result projection
+		if err != nil || readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.Header.Get("Cache-Control") != "no-store" ||
+			response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 || result.Secret != "" ||
+			result.Key.ID != keyID || result.Key.Name != request.Name || result.Key.Status != "active" || result.Key.Version != version+1 || result.Key.Permissions == nil || len(result.Key.Permissions) != 0 {
+			t.Fatal("native API-key update did not retain the exact narrowed metadata without a secret")
+		}
+		return result
+	}
+	change := func() identity.CommandID {
+		t.Helper()
+		result := read(identitytest.IdentitytestAPIKeyUpdate(t, ctx, request))
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || !result.Committed || result.CommitOutcome != "committed" {
+			t.Fatal("native API-key update did not return the committed original command")
+		}
+		return result.CommandID
+	}
+	first := change()
+	if retry := change(); retry != first {
+		t.Fatal("exact native update retry did not retain the original command")
+	}
+	read(identitytest.IdentitytestAPIKeyGet(t, ctx, identitytest.APIKeyGetRequest{Client: client, Origin: origin, Bearer: bearer, KeyID: keyID}))
+	t.Log("identitytest API-key update and original retry verified")
 }
 
 func proveReferenceAPIKeyToolkitPaging(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, userID, activeID string, terminalKeys []string) {

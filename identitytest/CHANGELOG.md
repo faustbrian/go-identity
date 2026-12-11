@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Update the exact observed version of a personal API key's metadata, including
+  explicit permission removal, over verified Reference HTTPS.
+
 - Page personal API-key metadata over verified Reference HTTPS using the
   original owner bearer and the server's opaque continuation cursor.
 

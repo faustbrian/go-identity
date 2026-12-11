@@ -450,6 +450,14 @@ authorize application requests or verify raw keys. Set
 `IDENTITYTEST_REFERENCE_APIKEY_PAGING=1` with the external test binary to
 exercise bounded pages of real active and revoked metadata in Reference.
 
+Use `IdentitytestAPIKeyUpdate` to replace the label and permission set of a
+personal key at its exact observed version. An explicitly empty permissions
+slice removes every permission; nil is invalid. Supply the original owner
+bearer and one caller-owned request key. Use the same key and payload for an
+intentional retry. The response is unread, and the helper never issues new
+secret material. Set `IDENTITYTEST_REFERENCE_APIKEY_UPDATE=1` with the external
+test binary to exercise the exact-version update and original retry in Reference.
+
 ## List a test user's session devices
 
 Select self-device inventory on the disposable Reference HTTPS runtime and
