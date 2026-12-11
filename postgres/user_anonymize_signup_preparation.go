@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const signupOutputConsumer = "identity/password"
+const passwordOutputConsumer = "identity/password"
 const signupOutputPurpose = "identity.password.signup"
 
 // UserAnonymizeSignupOutputSelection pins trusted password consumer and
@@ -63,7 +63,7 @@ func StageUserAnonymizeSignupOutputErasure(ctx context.Context, tx pgx.Tx, scope
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	admission, err := LockUserAnonymizeConsumerAdmission(call, tx, scope, UserAnonymizeConsumerSelection{
-		ID: signupOutputConsumer, Contract: selection.Contract, RetentionPolicyVersion: selection.RetentionPolicyVersion,
+		ID: passwordOutputConsumer, Contract: selection.Contract, RetentionPolicyVersion: selection.RetentionPolicyVersion,
 	})
 	if err != nil {
 		return zero, err
@@ -135,13 +135,12 @@ const eraseUserAnonymizeSignupOutputSQL = `UPDATE identity.commands SET preparat
 const readErasedSignupOutputSQL = `SELECT signup_output_erased_cascade_id,signup_output_erased_generation::text
  FROM identity.commands WHERE tenant_id=$1 AND purpose='` + signupOutputPurpose + `' AND command_id=$2`
 
-// Only an explicitly dispositioned, already-terminal signup can recover
-// without its generated ciphertext. Legacy intact profiles never call this
-// optional-schema query. A missing marker (including a pre-migration schema)
-// remains a conflict, not a successful historical classification.
-func hasErasedSignupOutput(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, id []byte) (bool, error) {
+// Only an explicitly dispositioned, already-terminal password command can
+// recover without generated ciphertext. The caller selects its exact query;
+// intact profiles never need optional schema. Missing markers stay conflicts.
+func hasErasedPasswordOutput(ctx context.Context, tx pgx.Tx, query string, tenant identity.TenantID, id []byte) (bool, error) {
 	var cascade, generation *string
-	err := tx.QueryRow(ctx, readErasedSignupOutputSQL, string(tenant), id).Scan(&cascade, &generation)
+	err := tx.QueryRow(ctx, query, string(tenant), id).Scan(&cascade, &generation)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if ctx.Err() == nil && (errors.Is(err, pgx.ErrNoRows) || errors.As(err, &pgErr) && pgErr.Code == "42703") {

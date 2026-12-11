@@ -31,6 +31,23 @@ configured version and fingerprint for every `identity.UserAnonymizeConsumers`
 entry. The digest identifies the required snapshot; it does not report
 consumer health, authorizations, or completed cleanup.
 
+### Erase one committed password-change output
+
+Install `UserAnonymizePasswordChangeOutputMigrationSource` after the native
+password replacement, preparation/admission, cascade and signup-output
+disposition histories. The expansion and subsequent validation do not change
+existing rows. Upgrade all readers of keyed password-change preparations
+before enabling the erasure writer. After erasure, older readers cannot
+replay those commands; rollback must keep marker-aware readers in service.
+
+Within a bounded primary transaction, pass the admitted cascade, exact
+original password-change command ID and frozen password consumer selection to
+`StageUserAnonymizePasswordChangeOutputErasure`. A current hold leaves the
+output intact. A staged erasure becomes durable only when the caller commits;
+retry with the same scope and original command after uncertain commit. This
+operation does not discover a user's commands, erase the original prepared
+input, modify credentials or receipts, or acknowledge the password consumer.
+
 ## Protected audit export command
 
 `AuditExportRegistration` selects the exact Audit participant for one owned

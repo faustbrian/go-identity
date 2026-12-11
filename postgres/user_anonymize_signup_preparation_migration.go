@@ -92,7 +92,7 @@ BEGIN
  JOIN identity.commands o ON (o.tenant_id,o.purpose,o.command_id)=(a.tenant_id,a.operation,a.command_key)
  WHERE (b.tenant_id,b.purpose,b.command_id)=(OLD.tenant_id,OLD.purpose,OLD.command_id)
  AND a.tenant_id=OLD.tenant_id AND a.cascade_id=NEW.signup_output_erased_cascade_id AND a.generation=NEW.signup_output_erased_generation
- AND a.state='pending' AND a.manifest_version='` + userAnonymizeConsumerManifestV1 + `' AND m.consumer_id='` + signupOutputConsumer + `'
+ AND a.state='pending' AND a.manifest_version='` + userAnonymizeConsumerManifestV1 + `' AND m.consumer_id='` + passwordOutputConsumer + `'
  AND o.state='committed' AND u.privacy_disposition='anonymization-pending' AND NOT u.legal_hold
  FOR SHARE OF a,m,u;
  IF NOT FOUND THEN

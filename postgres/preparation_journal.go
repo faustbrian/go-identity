@@ -87,8 +87,13 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 	erasureProfile := expectedProfile <= 4 && oauthRPInitiationClaim(q) || preparedLink || preparedUnlink || preparedRefresh ||
 		expectedProfile == 4 && (oneTapStartClaim(q) || oneTapCallbackClaim(q) || oauthProxyForwardClaim(q) || oauthProxyStartClaim(q) || ssoEnterpriseStartClaim(q) || ssoEnterpriseCallbackClaim(q) || ssoEnterpriseGrantRefreshClaim(q) || ssoSAMLLogoutRelayIssueClaim(q))
 	erasedOutput := erasureProfile && (state == "committed" || state == "aborted") && started != nil && output == nil && provenance == nil
-	if q.purpose == signupOutputPurpose && state == "committed" && expectedProfile <= 4 && profile != nil && *profile == expectedProfile && plan != nil && started != nil && output == nil && provenance == nil {
-		erasedOutput, err = hasErasedSignupOutput(ctx, tx, q.tenant, id)
+	if state == "committed" && profile != nil && *profile == expectedProfile && plan != nil && started != nil && output == nil && provenance == nil {
+		switch {
+		case q.purpose == signupOutputPurpose && expectedProfile <= 4:
+			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedSignupOutputSQL, q.tenant, id)
+		case q.purpose == passwordChangeOutputPurpose && passwordChangePreparedProfile(expectedProfile):
+			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedPasswordChangeOutputSQL, q.tenant, id)
+		}
 		if err != nil {
 			return preparationReservation{}, err
 		}

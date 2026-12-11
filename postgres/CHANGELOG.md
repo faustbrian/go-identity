@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage erasure of one committed password-change generated output against
+  its exact admitted cascade. Preserve native keyed replay, original input
+  and receipt, and leave held accounts unchanged.
+
 - Read the exact pending anonymization cascade after current administrator
   authorization. Report frozen consumer contracts, recorded owner
   applications, live hold and deadline without changing the original

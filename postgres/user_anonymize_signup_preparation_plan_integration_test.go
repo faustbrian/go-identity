@@ -254,7 +254,7 @@ func TestUserAnonymizeSignupOutputQueriesAtScale(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer rollback(tx)
-				selection := UserAnonymizeConsumerSelection{ID: signupOutputConsumer, Contract: contracts[signupOutputConsumer], RetentionPolicyVersion: 7}
+				selection := UserAnonymizeConsumerSelection{ID: passwordOutputConsumer, Contract: contracts[passwordOutputConsumer], RetentionPolicyVersion: 7}
 				if _, err := LockUserAnonymizeConsumerAdmission(ctx, tx, UserAnonymizeCascadeScope{
 					TenantID: tenant, UserID: "user-1", CascadeID: identity.CascadeID(cascade), Generation: 1,
 				}, selection); err != nil {
@@ -302,7 +302,7 @@ func TestUserAnonymizeSignupOutputQueriesAtScale(t *testing.T) {
 					t.Fatal("decode exact retained signup marker point plan", err)
 				}
 				assertSignupOutputPointPlan(t, markerPlans[0].Plan)
-				if retained, err := hasErasedSignupOutput(ctx, tx, tenant, id); err != nil || !retained {
+				if retained, err := hasErasedPasswordOutput(ctx, tx, readErasedSignupOutputSQL, tenant, id); err != nil || !retained {
 					t.Fatal("original marker retry did not recover the staged exact disposition", err)
 				}
 				if sample == 0 {
