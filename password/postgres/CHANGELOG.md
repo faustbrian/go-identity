@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify original proof-free email-reset receipt recovery after native output
+  disposal. Initiating retries cannot recreate the erased output or repeat
+  credential and session effects.
+
 - Page original email password-reset completions for one admitted account
   using a separate concurrent index. A current hold returns no page;
   discovery does not inspect generated output or acknowledge cleanup.

@@ -430,4 +430,7 @@ func testPublicResetCompletion(t *testing.T, ctx context.Context, pool *database
 	t.Run("public reset request", func(t *testing.T) {
 		testPublicResetRequest(t, ctx, service, keys, deliveryConfig, canonical, signin, signinConfig)
 	})
+	t.Run("native reset completion output recovery", func(t *testing.T) {
+		testNativeResetCompletionOutputRecovery(t, ctx, pool, service, request, q, completed, func() int { return calls })
+	})
 }
