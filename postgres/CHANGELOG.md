@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stage erasure of generated output from one committed phone password reset
+  against its exact admitted cascade. Preserve original recovery custody and
+  keep the email reset route separate. Select the forward phone-output history
+  after email-output and native phone-reset history.
+
 - Stage erasure of generated output from one committed email password reset
   against its exact admitted cascade. A live hold retains the output and
   proof-free original recovery remains available after disposition. Install

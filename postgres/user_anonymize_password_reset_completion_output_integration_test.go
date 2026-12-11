@@ -339,6 +339,12 @@ SELECT c.tenant_id,c.cascade_id,c.generation,m.ordinality-1,m.entry->>'consumer_
 		}
 	})
 	t.Run("bounded point query and guarded update on a separate intact reset", func(t *testing.T) {
-		probeUserAnonymizePasswordResetCompletionOutputPlans(t, ctx, pool, scope, commandID(9), selection)
+		probeUserAnonymizeResetCompletionOutputPlans(t, ctx, pool, scope, commandID(9), selection, resetCompletionOutputPlanProfile{
+			purpose: passwordResetCompletionOutputPurpose, lockSQL: lockUserAnonymizePasswordResetCompletionOutputSQL,
+			eraseSQL: eraseUserAnonymizePasswordResetCompletionOutputSQL, fixtureKeyPrefix: 3,
+		})
+	})
+	t.Run("phone completion preserves other profiles and exact terminal history", func(t *testing.T) {
+		proveUserAnonymizePhoneResetCompletionOutput(t, ctx, pool, scope, selection, commandID(4), commandID(9))
 	})
 }

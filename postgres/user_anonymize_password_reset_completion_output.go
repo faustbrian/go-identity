@@ -12,6 +12,7 @@ import (
 )
 
 const passwordResetCompletionOutputPurpose = "identity.password.reset-complete"
+const phoneResetCompletionOutputPurpose = "identity.phone.password-reset-complete"
 
 // UserAnonymizePasswordResetCompletionOutputSelection pins trusted consumer and
 // retention configuration to the values frozen at the original admission.
@@ -21,14 +22,14 @@ type UserAnonymizePasswordResetCompletionOutputSelection struct {
 }
 
 // UserAnonymizePasswordResetCompletionOutputStatus describes the generated
-// output of one original email-reset command, not password or account closure.
+// output of one original password-reset command, not password or account closure.
 type UserAnonymizePasswordResetCompletionOutputStatus uint8
 
 const (
 	// UserAnonymizePasswordResetCompletionOutputStaged means this transaction
 	// recorded the disposition, or found the identical committed marker.
 	UserAnonymizePasswordResetCompletionOutputStaged UserAnonymizePasswordResetCompletionOutputStatus = iota + 1
-	// UserAnonymizePasswordResetCompletionOutputAbsent means the native email
+	// UserAnonymizePasswordResetCompletionOutputAbsent means the native
 	// reset replacement does not belong to this subject or has no preparation.
 	UserAnonymizePasswordResetCompletionOutputAbsent
 	// UserAnonymizePasswordResetCompletionOutputHeld means the current hold
@@ -50,8 +51,32 @@ type UserAnonymizePasswordResetCompletionOutputResult struct {
 // receipt remains available through separately authorized proof-free recovery;
 // initiating retries cannot reconstruct the disposed preparation.
 func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection) (UserAnonymizePasswordResetCompletionOutputResult, error) {
+	return stageUserAnonymizeResetCompletionOutputErasure(ctx, tx, scope, commandID, selection, resetCompletionOutputDisposition{
+		invalidField: "user_anonymize_password_reset_completion_output", lockSQL: lockUserAnonymizePasswordResetCompletionOutputSQL,
+		eraseSQL: eraseUserAnonymizePasswordResetCompletionOutputSQL,
+	})
+}
+
+// StageUserAnonymizePhoneResetCompletionOutputErasure disposes only the
+// password owner's generated output of one committed phone reset. It leaves
+// native phone, OTP, risk, credential and session records with their owners.
+// Install UserAnonymizePhoneResetCompletionOutputMigrationSource first. The
+// same borrowed-transaction, live-hold and exact-retry contract applies as for
+// email reset. Initiating execution cannot reconstruct disposed output.
+func StageUserAnonymizePhoneResetCompletionOutputErasure(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection) (UserAnonymizePasswordResetCompletionOutputResult, error) {
+	return stageUserAnonymizeResetCompletionOutputErasure(ctx, tx, scope, commandID, selection, resetCompletionOutputDisposition{
+		invalidField: "user_anonymize_phone_reset_completion_output", lockSQL: lockUserAnonymizePhoneResetCompletionOutputSQL,
+		eraseSQL: eraseUserAnonymizePhoneResetCompletionOutputSQL,
+	})
+}
+
+type resetCompletionOutputDisposition struct {
+	invalidField, lockSQL, eraseSQL string
+}
+
+func stageUserAnonymizeResetCompletionOutputErasure(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection, disposition resetCompletionOutputDisposition) (UserAnonymizePasswordResetCompletionOutputResult, error) {
 	var zero UserAnonymizePasswordResetCompletionOutputResult
-	invalid := identity.InvalidInputError{Field: "user_anonymize_password_reset_completion_output"}
+	invalid := identity.InvalidInputError{Field: disposition.invalidField}
 	if ctx == nil || nilQueryDependency(tx) {
 		return zero, invalid
 	}
@@ -84,7 +109,7 @@ func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context,
 	var committed, outputPresent, planPresent bool
 	var profile *int16
 	var started, provenance, erasedCascade, erasedGeneration *string
-	err = tx.QueryRow(call, lockUserAnonymizePasswordResetCompletionOutputSQL, string(scope.TenantID), key, string(scope.UserID)).Scan(
+	err = tx.QueryRow(call, disposition.lockSQL, string(scope.TenantID), key, string(scope.UserID)).Scan(
 		&committed, &outputPresent, &planPresent, &profile, &started, &provenance, &erasedCascade, &erasedGeneration,
 	)
 	if err != nil {
@@ -102,8 +127,8 @@ func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context,
 	if profile == nil && started == nil && !outputPresent && provenance == nil && erasedCascade == nil && erasedGeneration == nil {
 		return UserAnonymizePasswordResetCompletionOutputResult{Status: UserAnonymizePasswordResetCompletionOutputAbsent}, nil
 	}
-	// Email reset uses external admission, but its final plan never retains a
-	// declaration. Only journal preparation profile 2 can own this output.
+	// Email and phone reset completions use external admission, without a
+	// retained declaration. Both exact owners use journal profile 2.
 	if !planPresent || profile == nil || *profile != 2 || started == nil {
 		return zero, identity.ConflictError{}
 	}
@@ -118,7 +143,7 @@ func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context,
 	if !outputPresent || provenance == nil || *provenance != *started {
 		return zero, identity.ConflictError{}
 	}
-	update, err := tx.Exec(call, eraseUserAnonymizePasswordResetCompletionOutputSQL, string(scope.TenantID), key, string(scope.CascadeID), generation)
+	update, err := tx.Exec(call, disposition.eraseSQL, string(scope.TenantID), key, string(scope.CascadeID), generation)
 	if err != nil || call.Err() != nil {
 		return zero, readFailure(call, err)
 	}
@@ -128,16 +153,23 @@ func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context,
 	return UserAnonymizePasswordResetCompletionOutputResult{Status: UserAnonymizePasswordResetCompletionOutputStaged}, nil
 }
 
-const lockUserAnonymizePasswordResetCompletionOutputSQL = `SELECT
+const lockResetCompletionOutputPrefixSQL = `SELECT
  COALESCE(c.state='committed' AND c.terminal_class='committed',false), c.preparation_ciphertext IS NOT NULL,
  c.command_plan IS NOT NULL,c.preparation_profile,c.preparation_started_generation::text,c.preparation_ciphertext_generation::text,
  c.password_reset_output_erased_cascade_id,c.password_reset_output_erased_generation::text
  FROM identity_password.replacements r
  JOIN identity.commands c USING(tenant_id,purpose,command_id)
- WHERE r.tenant_id=$1 AND r.command_id=$2 AND r.user_id=$3 AND r.purpose='` + passwordResetCompletionOutputPurpose + `'
+ WHERE r.tenant_id=$1 AND r.command_id=$2 AND r.user_id=$3 AND r.purpose='`
+const lockResetCompletionOutputSuffixSQL = `'
  FOR UPDATE OF c FOR SHARE OF r`
 
-const eraseUserAnonymizePasswordResetCompletionOutputSQL = `UPDATE identity.commands SET preparation_ciphertext=NULL,preparation_ciphertext_generation=NULL,
+const eraseResetCompletionOutputPrefixSQL = `UPDATE identity.commands SET preparation_ciphertext=NULL,preparation_ciphertext_generation=NULL,
  password_reset_output_erased_cascade_id=$3,password_reset_output_erased_generation=$4::text::numeric
- WHERE tenant_id=$1 AND purpose='` + passwordResetCompletionOutputPurpose + `' AND command_id=$2 AND state='committed'
+ WHERE tenant_id=$1 AND purpose='`
+const eraseResetCompletionOutputSuffixSQL = `' AND command_id=$2 AND state='committed'
  AND preparation_ciphertext IS NOT NULL AND password_reset_output_erased_cascade_id IS NULL`
+
+const lockUserAnonymizePasswordResetCompletionOutputSQL = lockResetCompletionOutputPrefixSQL + passwordResetCompletionOutputPurpose + lockResetCompletionOutputSuffixSQL
+const eraseUserAnonymizePasswordResetCompletionOutputSQL = eraseResetCompletionOutputPrefixSQL + passwordResetCompletionOutputPurpose + eraseResetCompletionOutputSuffixSQL
+const lockUserAnonymizePhoneResetCompletionOutputSQL = lockResetCompletionOutputPrefixSQL + phoneResetCompletionOutputPurpose + lockResetCompletionOutputSuffixSQL
+const eraseUserAnonymizePhoneResetCompletionOutputSQL = eraseResetCompletionOutputPrefixSQL + phoneResetCompletionOutputPurpose + eraseResetCompletionOutputSuffixSQL

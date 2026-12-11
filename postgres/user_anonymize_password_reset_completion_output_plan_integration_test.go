@@ -21,7 +21,12 @@ import (
 // The native custody fixture supplies one fresh eligible reset completion after
 // its snapshot-sensitive assertions. All measured mutations roll back; only the
 // additional unrelated corpus remains in the fixture's disposable database.
-func probeUserAnonymizePasswordResetCompletionOutputPlans(t *testing.T, ctx context.Context, pool *database.Pool, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection) {
+type resetCompletionOutputPlanProfile struct {
+	purpose, lockSQL, eraseSQL string
+	fixtureKeyPrefix           byte
+}
+
+func probeUserAnonymizeResetCompletionOutputPlans(t *testing.T, ctx context.Context, pool *database.Pool, scope UserAnonymizeCascadeScope, commandID identity.CommandID, selection UserAnonymizePasswordResetCompletionOutputSelection, profile resetCompletionOutputPlanProfile) {
 	t.Helper()
 	key, err := base64.RawURLEncoding.DecodeString(string(commandID))
 	if err != nil || len(key) != 16 {
@@ -29,8 +34,8 @@ func probeUserAnonymizePasswordResetCompletionOutputPlans(t *testing.T, ctx cont
 	}
 	if _, err := pool.Raw().Exec(ctx, `WITH claims AS (
  INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
- SELECT decode('03'||lpad(to_hex(n),30,'0'),'hex'),CASE WHEN n<=3960 THEN $1 ELSE 'reset-output-plan-sparse' END,
- 'identity.password.reset-complete',decode(repeat('01',32),'hex'),1,decode('a0','hex')
+ SELECT decode(lpad(to_hex($4::integer),2,'0')||lpad(to_hex(n),30,'0'),'hex'),CASE WHEN n<=3960 THEN $1 ELSE 'reset-output-plan-sparse' END,
+ $3,decode(repeat('01',32),'hex'),1,decode('a0','hex')
  FROM generate_series(1,4000) n RETURNING command_id,tenant_id,purpose
 )
 INSERT INTO identity.commands
@@ -42,12 +47,12 @@ SELECT command_id,tenant_id,purpose,'committed',1,1,command_id,now(),now(),now()
 INSERT INTO identity_password.replacements
  (tenant_id,command_id,purpose,user_id,credential_id,before_version,after_version,binding_digest)
 SELECT CASE WHEN n<=3960 THEN $1 ELSE 'reset-output-plan-sparse' END,
- decode('03'||lpad(to_hex(n),30,'0'),'hex'),'identity.password.reset-complete',
+ decode(lpad(to_hex($4::integer),2,'0')||lpad(to_hex(n),30,'0'),'hex'),$3,
  CASE WHEN n<=3960 THEN $2 ELSE 'reset-output-plan-user' END,'plan-password',1,2,decode(repeat('03',32),'hex')
  FROM generate_series(1,4000) n;
 ANALYZE identity.commands; ANALYZE identity_password.replacements;
 ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identity.user_anonymize_consumers;`,
-		pgx.QueryExecModeSimpleProtocol, string(scope.TenantID), string(scope.UserID)); err != nil {
+		pgx.QueryExecModeSimpleProtocol, string(scope.TenantID), string(scope.UserID), profile.purpose, int32(profile.fixtureKeyPrefix)); err != nil {
 		t.Fatal("populate unrelated reset completion point-query corpus", err)
 	}
 	var engine, columns, indexes string
@@ -59,7 +64,7 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
  (SELECT string_agg(indexdef,'; ' ORDER BY schemaname,indexname) FROM pg_indexes
  WHERE (schemaname,tablename) IN (('identity','commands'),('identity_password','replacements'))),
  (SELECT count(*) FROM identity.commands),(SELECT count(*) FROM identity_password.replacements),
- (SELECT count(*) FROM identity_password.replacements WHERE get_byte(command_id,0)=3)`).
+ (SELECT count(*) FROM identity_password.replacements WHERE get_byte(command_id,0)=$1)`, int32(profile.fixtureKeyPrefix)).
 		Scan(&engine, &columns, &indexes, &commands, &replacements, &corpus); err != nil || corpus != 4000 {
 		t.Fatal("unexpected populated reset completion query corpus", corpus, err)
 	}
@@ -68,7 +73,7 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 
 	syntheticKey := func(ordinal uint64) []byte {
 		id := make([]byte, 16)
-		id[0] = 3
+		id[0] = profile.fixtureKeyPrefix
 		binary.BigEndian.PutUint64(id[8:], ordinal)
 		return id
 	}
@@ -117,10 +122,10 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("SQL=%s Go bindings=string,[]byte,string OIDs=%v binary_format=1", lockUserAnonymizePasswordResetCompletionOutputSQL, oids)
+			t.Logf("SQL=%s Go bindings=string,[]byte,string OIDs=%v binary_format=1", profile.lockSQL, oids)
 			for sample := range 4 {
 				tx := begin(t)
-				plan, explainElapsed := explain(t, tx, lockUserAnonymizePasswordResetCompletionOutputSQL, values, oids, formats, sample == 1)
+				plan, explainElapsed := explain(t, tx, profile.lockSQL, values, oids, formats, sample == 1)
 				assertPasswordResetCompletionOutputPointPlan(t, plan.Plan, true)
 				want := 0
 				if variant.matched {
@@ -130,7 +135,7 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 					t.Fatal("exact reset output read selected another command, subject or tenant")
 				}
 				started := time.Now()
-				rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, lockUserAnonymizePasswordResetCompletionOutputSQL, values, oids, formats, nil))
+				rows := pgx.RowsFromResultReader(codecs, tx.Conn().PgConn().ExecParams(ctx, profile.lockSQL, values, oids, formats, nil))
 				selected, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (bool, error) {
 					var committed, output, plan bool
 					var profile *int16
@@ -159,7 +164,7 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 		var value string
 		if err := pool.Raw().QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(c),to_jsonb(r))::text
  FROM identity.commands c JOIN identity_password.replacements r USING(tenant_id,purpose,command_id)
- WHERE c.tenant_id=$1 AND c.purpose='identity.password.reset-complete' AND c.command_id=$2`, string(scope.TenantID), key).Scan(&value); err != nil {
+ WHERE c.tenant_id=$1 AND c.purpose=$3 AND c.command_id=$2`, string(scope.TenantID), key, profile.purpose).Scan(&value); err != nil {
 			t.Fatal("snapshot original reset output before rollback-isolated updates", err)
 		}
 		return value
@@ -180,7 +185,7 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("SQL=%s Go bindings=string,[]byte,string,string OIDs=%v binary_format=1", eraseUserAnonymizePasswordResetCompletionOutputSQL, oids)
+			t.Logf("SQL=%s Go bindings=string,[]byte,string,string OIDs=%v binary_format=1", profile.eraseSQL, oids)
 			for sample := range 4 {
 				tx := begin(t)
 				admitted, err := LockUserAnonymizeConsumerAdmission(ctx, tx, scope, UserAnonymizeConsumerSelection{
@@ -192,13 +197,13 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 				if _, err := tx.Exec(ctx, `SAVEPOINT reset_output_point_trial`); err != nil {
 					t.Fatal(err)
 				}
-				plan, explainElapsed := explain(t, tx, eraseUserAnonymizePasswordResetCompletionOutputSQL, values, oids, formats, sample == 1)
+				plan, explainElapsed := explain(t, tx, profile.eraseSQL, values, oids, formats, sample == 1)
 				assertPasswordResetCompletionOutputPointPlan(t, plan.Plan, false)
 				if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT reset_output_point_trial`); err != nil {
 					t.Fatal(err)
 				}
 				started := time.Now()
-				tag, err := tx.Conn().PgConn().ExecParams(ctx, eraseUserAnonymizePasswordResetCompletionOutputSQL, values, oids, formats, nil).Close()
+				tag, err := tx.Conn().PgConn().ExecParams(ctx, profile.eraseSQL, values, oids, formats, nil).Close()
 				queryElapsed := time.Since(started)
 				if err != nil || tag.RowsAffected() != variant.changed {
 					t.Fatal("native guarded reset output update changed the wrong number of originals", tag.RowsAffected(), err)
@@ -207,8 +212,8 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 					var exact bool
 					if err := tx.QueryRow(ctx, `SELECT preparation_ciphertext IS NULL AND preparation_ciphertext_generation IS NULL
  AND password_reset_output_erased_cascade_id=$3 AND password_reset_output_erased_generation=$4::text::numeric
- FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.password.reset-complete' AND command_id=$2`,
-						variant.tenant, variant.key, string(scope.CascadeID), generation).Scan(&exact); err != nil || !exact {
+ FROM identity.commands WHERE tenant_id=$1 AND purpose=$5 AND command_id=$2`,
+						variant.tenant, variant.key, string(scope.CascadeID), generation, profile.purpose).Scan(&exact); err != nil || !exact {
 						t.Fatal("actual original reset output update lost its exact admitted marker", err)
 					}
 				}

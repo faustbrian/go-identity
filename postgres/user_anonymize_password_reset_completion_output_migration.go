@@ -43,18 +43,23 @@ const passwordResetCompletionOutputDispositionSQL = `SET LOCAL lock_timeout='2s'
 ALTER TABLE identity.commands
  ADD COLUMN password_reset_output_erased_cascade_id text COLLATE "C",
  ADD COLUMN password_reset_output_erased_generation identity.version,
- ADD CONSTRAINT identity_password_reset_output_disposition_shape CHECK (
+` + resetCompletionOutputShapeBeforePurposeSQL + `purpose='` + passwordResetCompletionOutputPurpose + `'` + resetCompletionOutputShapeAfterPurposeSQL + passwordResetCompletionOutputDispositionTriggerSQL
+
+const resetCompletionOutputShapeBeforePurposeSQL = ` ADD CONSTRAINT identity_password_reset_output_disposition_shape CHECK (
   num_nonnulls(password_reset_output_erased_cascade_id,password_reset_output_erased_generation)=0
   OR (num_nonnulls(password_reset_output_erased_cascade_id,password_reset_output_erased_generation)=2
-   AND purpose='` + passwordResetCompletionOutputPurpose + `' AND state IS NOT NULL AND state='committed'
+   AND `
+const resetCompletionOutputShapeAfterPurposeSQL = ` AND state IS NOT NULL AND state='committed'
    AND terminal_class IS NOT NULL AND terminal_class='committed'
    AND preparation_ciphertext IS NULL AND preparation_ciphertext_generation IS NULL
    AND preparation_started_generation IS NOT NULL AND command_plan IS NOT NULL
    AND preparation_profile IS NOT NULL AND preparation_profile=2)) NOT VALID;
-` + passwordResetCompletionOutputDispositionTriggerSQL
+`
 
 const passwordResetCompletionOutputDispositionTriggerSQL = `
-CREATE FUNCTION identity.guard_password_reset_output_disposition() RETURNS trigger
+CREATE FUNCTION` + resetCompletionOutputGuardBeforePurposeSQL + `OLD.purpose='` + passwordResetCompletionOutputPurpose + `'` + resetCompletionOutputGuardAfterPurposeSQL + passwordResetCompletionOutputMarkerTriggersSQL + passwordResetCompletionOutputImmutableBeforePurposeSQL + `OLD.purpose='` + passwordResetCompletionOutputPurpose + `'` + resetCompletionOutputImmutableAfterPurposeSQL
+
+const resetCompletionOutputGuardBeforePurposeSQL = ` identity.guard_password_reset_output_disposition() RETURNS trigger
  LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
@@ -68,7 +73,9 @@ BEGIN
   END IF;
   RETURN NEW;
  END IF;
- IF (OLD.purpose='` + passwordResetCompletionOutputPurpose + `' AND OLD.state='committed' AND OLD.terminal_class='committed'
+ IF (`
+
+const resetCompletionOutputGuardAfterPurposeSQL = ` AND OLD.state='committed' AND OLD.terminal_class='committed'
   AND OLD.preparation_profile=2 AND OLD.command_plan IS NOT NULL
   AND OLD.preparation_started_generation IS NOT NULL AND OLD.preparation_ciphertext IS NOT NULL
   AND OLD.preparation_ciphertext_generation=OLD.preparation_started_generation
@@ -96,7 +103,9 @@ BEGIN
  END IF;
  RETURN NEW;
 END;
-$$;
+$$;`
+
+const passwordResetCompletionOutputMarkerTriggersSQL = `
 
 CREATE TRIGGER identity_password_reset_output_disposition_insert BEFORE INSERT ON identity.commands
  FOR EACH ROW WHEN (NEW.password_reset_output_erased_cascade_id IS NOT NULL OR NEW.password_reset_output_erased_generation IS NOT NULL)
@@ -105,7 +114,9 @@ CREATE TRIGGER identity_password_reset_output_disposition_update BEFORE UPDATE O
  preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext ON identity.commands
  FOR EACH ROW WHEN (OLD.password_reset_output_erased_cascade_id IS NOT NULL OR OLD.password_reset_output_erased_generation IS NOT NULL
   OR NEW.password_reset_output_erased_cascade_id IS NOT NULL OR NEW.password_reset_output_erased_generation IS NOT NULL)
- EXECUTE FUNCTION identity.guard_password_reset_output_disposition();
+ EXECUTE FUNCTION identity.guard_password_reset_output_disposition();`
+
+const passwordResetCompletionOutputImmutableBeforePurposeSQL = `
 
 DROP TRIGGER identity_command_preparation_immutable ON identity.commands;
 CREATE TRIGGER identity_command_preparation_immutable BEFORE UPDATE OF preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext ON identity.commands
@@ -114,7 +125,9 @@ CREATE TRIGGER identity_command_preparation_immutable BEFORE UPDATE OF preparati
    AND NEW.signup_output_erased_cascade_id IS NOT NULL AND NEW.signup_output_erased_generation IS NOT NULL)
   OR (OLD.purpose='` + passwordChangeOutputPurpose + `' AND OLD.password_change_output_erased_cascade_id IS NULL
    AND NEW.password_change_output_erased_cascade_id IS NOT NULL AND NEW.password_change_output_erased_generation IS NOT NULL)
-  OR (OLD.purpose='` + passwordResetCompletionOutputPurpose + `' AND OLD.password_reset_output_erased_cascade_id IS NULL
+  OR (`
+
+const resetCompletionOutputImmutableAfterPurposeSQL = ` AND OLD.password_reset_output_erased_cascade_id IS NULL
    AND NEW.password_reset_output_erased_cascade_id IS NOT NULL AND NEW.password_reset_output_erased_generation IS NOT NULL)))
  EXECUTE FUNCTION identity.guard_command_preparation();
 `
