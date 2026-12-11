@@ -1,0 +1,71 @@
+package reference
+
+import (
+	"context"
+
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+// UserAnonymizationPasswordChangeInputIndexNamespace is the shared native
+// origin-index ledger. Input and output use the same physical index and history.
+const UserAnonymizationPasswordChangeInputIndexNamespace = UserAnonymizationPasswordChangeOutputIndexNamespace
+
+// UserAnonymizationPasswordChangeInputMigrationSource returns the selected
+// concurrent origin index for input disposal or retained input history. Apply
+// the Reference transactional plan first, then use the native PostgreSQL
+// runner in UserAnonymizationPasswordChangeInputIndexNamespace. An installed
+// index from output dispatch must not be installed under a second namespace.
+func (s StoreSet) UserAnonymizationPasswordChangeInputMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	f := s.state.features
+	if s.state.closed || f == nil || f.userAnonymization == nil || !f.userAnonymization.passwordChangeInputHistory {
+		return nil, identity.UnavailableError{}
+	}
+	return passwordChangeOutputIndexSource{}, nil
+}
+
+func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if !s.state.features.userAnonymization.passwordChangeInputHistory {
+		return catalog, nil
+	}
+	const first migrations.Version = 5200
+	base := kernel.RequestKeyPreparationMigrationSource{
+		Base: kernel.RequestKeyMigrationSource{Base: kernel.MigrationSource{}, Version: 1017}, Version: 1018,
+	}
+	shared := kernel.SCIMStandalonePreparationDispositionMigrationSource{Base: base, Version: first, ValidationVersion: first + 1}
+	full, err := (kernel.UserAnonymizePasswordChangeInputMigrationSource{Base: shared, Version: first + 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: "identity_request_preparation_disposition", history: full[len(full)-3:],
+		owners: map[migrations.Version]ModuleID{first: "identity/postgres", first + 1: "identity/postgres", first + 2: "identity/postgres"},
+		guards: []migrationGuard{
+			{version: first, schema: "identity", columns: []string{"request_key_mappings.request_preparation_erased_by"}, constraints: []string{"request_key_mappings.identity_request_preparation_disposition_shape"}},
+			{version: first + 2, schema: "identity", functions: []string{"guard_password_change_input_disposition"}},
+		},
+	}), nil
+}
+
+func (s StoreSet) requireUserAnonymizationPasswordChangeInputStorage(ctx context.Context) error {
+	var ready bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+ EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('identity.request_key_mappings')
+  AND c.contype='c' AND c.convalidated AND c.conname='identity_request_preparation_disposition_shape')
+ AND (SELECT count(*)=4 FROM pg_catalog.pg_trigger t
+  WHERE t.tgrelid=pg_catalog.to_regclass('identity.request_key_mappings') AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+  AND t.tgname IN ('request_key_mapping_immutable','request_key_mapping_preparation_insert_guard',
+  'request_key_mapping_preparation_guard','request_key_mapping_password_change_guard'))`).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
+}

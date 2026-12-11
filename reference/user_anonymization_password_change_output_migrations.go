@@ -68,15 +68,19 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 	if err != nil {
 		return nil, err
 	}
-	index, err := (passwordChangeOutputIndexSource{}).Load(ctx)
-	if err != nil {
-		return nil, err
-	}
 	output.history = append(output.history, change...)
 	output.owners[3], output.owners[4] = owner, owner
 	output.guards = append(output.guards, migrationGuard{version: 3, schema: "identity", columns: []string{"commands.password_change_output_erased_cascade_id", "commands.password_change_output_erased_generation"},
 		constraints: []string{"commands.identity_password_change_output_disposition_shape"}, functions: []string{"guard_password_change_output_disposition"}})
-	return append(catalog, output, migrationHistory{
+	return s.userAnonymizationPasswordChangeOriginMigrationCatalog(ctx, append(catalog, output))
+}
+
+func (s StoreSet) userAnonymizationPasswordChangeOriginMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	index, err := (passwordChangeOutputIndexSource{}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
 		namespace: UserAnonymizationPasswordChangeOutputIndexNamespace, history: index, nativeOnly: true, nativeAfterReference: true,
 		owners: map[migrations.Version]ModuleID{passwordChangeOutputIndexVersion: "identity/password/postgres"},
 		guards: []migrationGuard{{version: passwordChangeOutputIndexVersion, schema: "identity_password", tables: []string{"replacements_user_anonymize_change_origins"}}},
@@ -102,15 +106,24 @@ func (s StoreSet) requireUserAnonymizationSignupOutputStorage(ctx context.Contex
 	return nil
 }
 
-func (s StoreSet) requireUserAnonymizationPasswordChangeOutputStorage(ctx context.Context) error {
+func (s StoreSet) requireUserAnonymizationPasswordChangeOriginStorage(ctx context.Context) error {
 	var ready bool
 	// Only startup checks this catalog shape. The native reader also validates
 	// the exact key order and predicate each time it opens an unheld page.
-	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT
- EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_index i
   WHERE i.indexrelid=pg_catalog.to_regclass('identity_password.replacements_user_anonymize_change_origins')
-  AND i.indrelid=pg_catalog.to_regclass('identity_password.replacements') AND i.indisvalid AND i.indisready AND i.indislive)
- AND (SELECT count(*)=2 FROM pg_catalog.pg_constraint c
+  AND i.indrelid=pg_catalog.to_regclass('identity_password.replacements') AND i.indisvalid AND i.indisready AND i.indislive)`).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
+}
+
+func (s StoreSet) requireUserAnonymizationPasswordChangeOutputStorage(ctx context.Context) error {
+	var ready bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*)=2 FROM pg_catalog.pg_constraint c
   WHERE c.conrelid=pg_catalog.to_regclass('identity.commands') AND c.convalidated
   AND c.conname IN ('identity_signup_output_disposition_shape','identity_password_change_output_disposition_shape'))
  AND (SELECT count(*)=5 FROM pg_catalog.pg_trigger t

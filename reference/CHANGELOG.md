@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded disposal of committed keyed password-change input. Share
+  the native origin index without enabling output disposal, and preserve
+  authorized original-command recovery after keyed replay ends.
+
 - Opt into current password-verifier disposal for an admitted account. Validate
   the native guard before separately applying cutover, and retain structural
   credential identity, version and original command custody.

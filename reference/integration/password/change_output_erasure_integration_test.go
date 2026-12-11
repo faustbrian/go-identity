@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -167,6 +168,129 @@ func testNativePasswordChangeOutputErasure(t *testing.T, parent context.Context,
 		t.Fatal("authorized code-free native change recovery lost its original receipt or repeated preparation", err)
 	}
 	assertErased()
+	t.Run("committed-input-erasure", func(t *testing.T) {
+		testNativePasswordChangeInputErasure(t, ctx, pool, service, request, key, query, original, calls, command, scope, selection)
+	})
+}
+
+// Reuse the genuine native change and the explicitly synthetic pending admission
+// after output disposition. This proves an independent input-only transition,
+// not a password consumer worker or anonymization completion.
+func testNativePasswordChangeInputErasure(t *testing.T, ctx context.Context, pool *database.Pool, service *passworddb.KeyedPasswordChangeService, request passworddb.PasswordChangeRequest, key identity.IdempotencyKey, query identity.RecoveryQuery, original passworddb.PasswordChangeResult, calls *atomic.Int64, command []byte, scope kernel.UserAnonymizeCascadeScope, outputSelection kernel.UserAnonymizePasswordChangeOutputSelection) {
+	t.Helper()
+	base := kernel.CredentialReplacementMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 11}, Version: 12}
+	keys := kernel.RequestKeyMigrationSource{Base: base, Version: 13}
+	input := kernel.RequestKeyPreparationMigrationSource{Base: keys, Version: 14}
+	preparation := kernel.PreparationMigrationSource{Base: input, Version: 15}
+	admission := kernel.AdmissionPreparationMigrationSource{Base: preparation, Version: 16}
+	counters := kernel.CounterPreparationMigrationSource{Base: admission, Version: 17}
+	// The shared Add+Validate suffix supplies request-key schema only; no SCIM
+	// service or SCIM execution participates in this native password journey.
+	prefix := kernel.SCIMStandalonePreparationDispositionMigrationSource{Base: counters, Version: 508, ValidationVersion: 509}
+	history, err := (kernel.UserAnonymizePasswordChangeInputMigrationSource{Base: prefix, Version: 510}).Load(ctx)
+	if err != nil {
+		t.Fatal("load the published native input disposition history", err)
+	}
+	for _, migration := range history {
+		if migration.Version() < 508 {
+			continue
+		}
+		func() {
+			tx, err := pool.Raw().Begin(ctx)
+			if err != nil {
+				t.Fatal("begin separate native input schema transaction", err)
+			}
+			defer func() {
+				cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+				defer stop()
+				_ = tx.Rollback(cleanup)
+			}()
+			if _, err := tx.Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("install the published native input disposition suffix", err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal("commit the separate native input schema transaction", err)
+			}
+		}()
+	}
+	var prepared bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT request_preparation_ciphertext IS NOT NULL
+ AND octet_length(request_preparation_identity)=32 AND request_preparation_erased_by IS NULL
+ FROM identity.request_key_mappings WHERE tenant_id=$1 AND command_id=$2`,
+		string(scope.TenantID), command).Scan(&prepared); err != nil || !prepared {
+		t.Fatal("schema installation did not retain the genuine original request input")
+	}
+	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_password_change_input_custody AS `+nativePasswordChangeInputSnapshotSQL,
+		string(scope.TenantID), command, string(original.CommandID), string(scope.UserID)); err != nil {
+		t.Fatal("save database-side native input custody digests", err)
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		if _, err := pool.Raw().Exec(cleanup, `DROP TABLE public.identity_test_password_change_input_custody`); err != nil {
+			t.Error("remove disposable native input comparison digests", err)
+		}
+	}()
+	beforeCalls := calls.Load()
+	assertInputErased := func() {
+		t.Helper()
+		var retained, erased bool
+		err := pool.Raw().QueryRow(ctx, `WITH current AS (`+nativePasswordChangeInputSnapshotSQL+`)
+ SELECT current.retained=original.retained,
+ (SELECT count(*)=1 AND bool_and(m.request_preparation_ciphertext IS NULL
+ AND m.request_preparation_identity IS NOT NULL AND octet_length(m.request_preparation_identity)=32
+ AND m.request_preparation_erased_by=a.command_key)
+ FROM identity.request_key_mappings m JOIN identity.user_anonymize_cascades a
+ ON a.tenant_id=m.tenant_id AND a.user_id=m.actor_id
+ WHERE m.tenant_id=$1 AND m.command_id=$2 AND a.cascade_id=$5 AND a.generation=$6::numeric)
+ FROM current CROSS JOIN public.identity_test_password_change_input_custody original`,
+			string(scope.TenantID), command, string(original.CommandID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)).Scan(&retained, &erased)
+		if err != nil || !retained || !erased || calls.Load() != beforeCalls {
+			t.Fatal("input disposition or retry changed retained mapping, journal, replacement, material or effects")
+		}
+	}
+	selection := kernel.UserAnonymizePasswordChangeInputSelection{Contract: outputSelection.Contract, RetentionPolicyVersion: outputSelection.RetentionPolicyVersion}
+	stage := func() (kernel.UserAnonymizePasswordChangeInputResult, error) {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			return kernel.UserAnonymizePasswordChangeInputResult{}, err
+		}
+		defer func() {
+			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			_ = tx.Rollback(cleanup)
+		}()
+		result, err := kernel.StageUserAnonymizePasswordChangeInputErasure(ctx, tx, scope, original.CommandID, selection)
+		if err != nil {
+			return result, err
+		}
+		return result, tx.Commit(ctx)
+	}
+	disposed, err := stage()
+	if err != nil || disposed.Status != kernel.UserAnonymizePasswordChangeInputStaged {
+		t.Fatal("commit genuine native password-change input erasure", err)
+	}
+	assertInputErased()
+	for range 2 {
+		repeated, err := stage()
+		if err != nil || repeated != disposed {
+			t.Fatal("exact native input disposition retry lost the original marker", err)
+		}
+		assertInputErased()
+		// Change still fingerprints supplied intent, but must not restore erased
+		// input, invoke the provider, replace credentials or create a new mapping.
+		retried, err := service.Change(ctx, request, key)
+		var conflict identity.ConflictError
+		if !errors.As(err, &conflict) || retried != (passworddb.PasswordChangeResult{Outcome: identity.CommitOutcomeConflict}) || calls.Load() != beforeCalls {
+			t.Fatal("erased initiating key did not conflict before native execution")
+		}
+		assertInputErased()
+		recovered, err := service.Recover(ctx, query, request.Caller)
+		if err != nil || recovered != original || calls.Load() != beforeCalls {
+			t.Fatal("authorized native recovery lost the original receipt after input erasure")
+		}
+		assertInputErased()
+	}
 }
 
 // This setup is an explicitly synthetic pending admission, not a second native
@@ -253,4 +377,24 @@ const nativePasswordChangeOutputSnapshotSQL = `SELECT sha256(convert_to(jsonb_bu
  'audit',(SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)::text) FROM audit.identity_command_bindings a WHERE a.command_id=$2),
  'events',(SELECT jsonb_agg(to_jsonb(e) ORDER BY to_jsonb(e)::text) FROM public.identity_outbox_bindings e WHERE e.command_id=$2)
  )::text,'UTF8')) AS retained,sha256(convert_to(jsonb_build_array(j.preparation_ciphertext,j.preparation_ciphertext_generation)::text,'UTF8')) AS output
+ FROM identity.commands j WHERE j.tenant_id=$1 AND j.purpose='identity.password.change' AND j.command_id=$2`
+
+const nativePasswordChangeInputSnapshotSQL = `SELECT sha256(convert_to(jsonb_build_object(
+ 'command',to_jsonb(j),
+ 'mapping',(SELECT to_jsonb(m)-ARRAY['request_preparation_ciphertext','request_preparation_erased_by'] FROM identity.request_key_mappings m WHERE m.tenant_id=$1 AND m.command_id=$2),
+ 'mapping_count',(SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1),
+ 'command_count',(SELECT count(*) FROM identity.commands WHERE tenant_id=$1),
+ 'claim',(SELECT to_jsonb(c) FROM identity.identity_command_id_claims c WHERE c.tenant_id=$1 AND c.command_id=$2),
+ 'user',(SELECT to_jsonb(u) FROM identity.users u WHERE u.tenant_id=$1 AND u.user_id=$4),
+ 'cascades',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.cascade_id,a.generation) FROM identity.user_anonymize_cascades a WHERE a.tenant_id=$1 AND a.user_id=$4),
+ 'consumers',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.cascade_id,c.generation,c.ordinal) FROM identity.user_anonymize_consumers c JOIN identity.user_anonymize_cascades a USING(tenant_id,cascade_id,generation) WHERE a.tenant_id=$1 AND a.user_id=$4),
+ 'kernel_replacement',(SELECT to_jsonb(r) FROM identity.credential_replacements r WHERE r.tenant_id=$1 AND r.command_id=$3),
+ 'native_replacement',(SELECT to_jsonb(r) FROM identity_password.replacements r WHERE r.tenant_id=$1 AND r.command_id=$2),
+ 'material',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.credential_id) FROM identity_password.credentials p WHERE p.tenant_id=$1 AND p.user_id=$4),
+ 'references',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.credential_id) FROM identity.credential_references c WHERE c.tenant_id=$1 AND c.user_id=$4),
+ 'proof',(SELECT to_jsonb(p) FROM identity_password.reauthentication_records p WHERE p.tenant_id=$1 AND p.consumed_command_id=$2),
+ 'counters',(SELECT jsonb_agg(to_jsonb(c) ORDER BY to_jsonb(c)::text) FROM password_risk.counter_snapshots c WHERE c.command_id=$2),
+ 'audit',(SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)::text) FROM audit.identity_command_bindings a WHERE a.command_id=$2),
+ 'events',(SELECT jsonb_agg(to_jsonb(e) ORDER BY to_jsonb(e)::text) FROM public.identity_outbox_bindings e WHERE e.command_id=$2)
+ )::text,'UTF8')) AS retained
  FROM identity.commands j WHERE j.tenant_id=$1 AND j.purpose='identity.password.change' AND j.command_id=$2`

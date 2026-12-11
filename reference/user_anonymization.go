@@ -99,6 +99,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeOutputSweepHistory keeps the cleanup migrations
 	// selected after dispatch is disabled. It does not expose a worker.
 	RetainPasswordChangeOutputSweepHistory bool
+	// EnablePasswordChangeInputSweep selects trusted Go disposal of committed
+	// keyed password-change input. It starts no jobs and adds no HTTP routes.
+	EnablePasswordChangeInputSweep bool
+	// RetainPasswordChangeInputSweepHistory keeps the shared request-key and
+	// origin-index histories without enabling dispatch.
+	RetainPasswordChangeInputSweepHistory bool
 	// EnableSignupOutputErasure selects trusted Go disposal of the original
 	// keyed password-signup output. It does not expose a route or start jobs.
 	EnableSignupOutputErasure bool
@@ -189,6 +195,8 @@ type userAnonymizationState struct {
 	expiredDeliveryEnabled        bool
 	passwordChangeOutputHistory   bool
 	passwordChangeOutputs         *passwordpg.Repository
+	passwordChangeInputHistory    bool
+	passwordChangeInputs          *passwordpg.Repository
 	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory           bool
 	signupOutputEnabled           bool
@@ -435,6 +443,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output"}
 		}
 	}
+	var passwordChangeInputs *passwordpg.Repository
+	if n.EnablePasswordChangeInputSweep {
+		passwordChangeInputs = verification.proofs
+		if passwordChangeInputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_input"}
+		}
+	}
 	var material *passwordpg.Repository
 	if n.EnablePasswordMaterialErasure {
 		material = verification.proofs
@@ -452,6 +467,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
 		passwordChangeOutputHistory: n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory,
+		passwordChangeInputHistory:  n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
+		passwordChangeInputs:        passwordChangeInputs,
 		signupOutputHistory:         n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:         n.EnableSignupOutputErasure,
 		passwordMaterialHistory:     n.passwordMaterialHistoryMode(), passwordMaterial: material,

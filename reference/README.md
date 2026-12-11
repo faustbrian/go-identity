@@ -947,6 +947,23 @@ outputs. The original password-change receipt, prepared input, replacement
 record and credential remain intact. Exhaustion establishes neither password
 consumer acknowledgement nor account completion. No routes or jobs are added.
 
+To dispose only of the original prepared input, select
+`UserAnonymization.EnablePasswordChangeInputSweep`. Apply the Reference
+transactional plan for the shared request-key disposition history, then
+apply `StoreSet.UserAnonymizationPasswordChangeInputMigrationSource()` using
+the native runner in `UserAnonymizationPasswordChangeInputIndexNamespace`.
+It is the same origin index as for output disposal; an existing native index
+in that namespace is reused. Keep a single owner for the shared request-key
+schema history. This does not select a SCIM service or the output worker.
+
+Get `FeatureSet.UserAnonymizationPasswordChangeInputs()` and call `Sweep`
+with the exact admitted scope and a limit of 1–16 origins. Begin with an empty
+cursor and continue with `NextAfter` while `More` is true. Holds and errors
+do not advance it. Input disposal ends initiating-key replay for that
+original change but preserves the immutable mapping, generated output,
+credential and authorized code-free recovery. Retain installed migrations
+without dispatch using `UserAnonymization.RetainPasswordChangeInputSweepHistory`.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the

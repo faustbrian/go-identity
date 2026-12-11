@@ -323,6 +323,7 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 	anonymizePasswordChangeOutputs          bool
+	anonymizePasswordChangeInputs           bool
 	anonymizeSignupOutput                   bool
 	anonymizePasswordMaterial               bool
 
@@ -1450,8 +1451,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		c.UserAnonymization.EnableSignupOutputErasure = extensions.anonymizeSignupOutput
 		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
-		if extensions.anonymizePasswordChangeOutputs {
-			c.UserAnonymization.EnablePasswordChangeOutputSweep = true
+		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
+		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
+		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
 		}
 		if extensions.anonymizeLocalePreferences {
@@ -2448,8 +2450,8 @@ END $$`); err != nil {
 		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
 		f.stores = stores
 	}
-	if extensions.anonymizePasswordChangeOutputs {
-		installReferenceUserAnonymizationPasswordChangeOutputIndex(t, ctx, stores, features, f.pool)
+	if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
+		installReferenceUserAnonymizationPasswordChangeOriginIndex(t, ctx, stores, features, f.pool, extensions.anonymizePasswordChangeInputs)
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)

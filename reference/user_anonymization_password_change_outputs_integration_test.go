@@ -140,18 +140,22 @@ func prepareReferenceAnonymizationPasswordChangeOutput(t *testing.T, ctx context
 	return fixture
 }
 
-func installReferenceUserAnonymizationPasswordChangeOutputIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, features reference.FeatureSet, pool *database.Pool) {
+func installReferenceUserAnonymizationPasswordChangeOriginIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, features reference.FeatureSet, pool *database.Pool, input bool) {
 	t.Helper()
 	if err := features.Initialize(ctx); err == nil {
-		t.Fatal("selected password-change output worker initialized without its concurrent subject index")
+		t.Fatal("selected password-change worker initialized without its concurrent subject index")
 	}
-	source, err := stores.UserAnonymizationPasswordChangeOutputMigrationSource()
+	index := stores.UserAnonymizationPasswordChangeOutputMigrationSource
+	if input {
+		index = stores.UserAnonymizationPasswordChangeInputMigrationSource
+	}
+	source, err := index()
 	if err != nil {
 		t.Fatal(err)
 	}
 	history, err := source.Load(ctx)
 	if err != nil || len(history) != 1 || history[0].TransactionMode() != migrations.TransactionModeNone {
-		t.Fatal("password-change output subject index entered transactional history", err)
+		t.Fatal("password-change subject index entered transactional history", err)
 	}
 	db := stdlib.OpenDBFromPool(pool.Raw())
 	defer db.Close()
@@ -168,7 +172,7 @@ func installReferenceUserAnonymizationPasswordChangeOutputIndex(t *testing.T, ct
 		t.Fatal(err)
 	}
 	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("install the real concurrent password-change output subject index", err)
+		t.Fatal("install the real concurrent password-change subject index", err)
 	}
 }
 

@@ -189,11 +189,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var locale referenceLocaleAnonymization
 	var passwordOutput referenceAnonymizationPasswordChangeOutput
 	targetPassword := "synthetic-registration-password"
-	if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+	if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 		targetPassword = referenceAnonymizationChangedPassword
 	}
 	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
-		if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+		if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
 		}
 		if withArchive {
@@ -436,6 +436,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordMaterialErasure(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationPasswordMaterial(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the current-verifier worker")
+	}
+	if c.UserAnonymization.EnablePasswordChangeInputSweep {
+		proveReferencePasswordChangeInputSweep(t, ctx, f, features, passwordOutput, result)
+	} else if worker, err := features.UserAnonymizationPasswordChangeInputs(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the password-change input worker")
 	}
 }
 
