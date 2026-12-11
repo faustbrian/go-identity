@@ -47,6 +47,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.localePreferences != nil {
 		modules = append(modules, "identity/i18n")
 	}
+	if n.queuedDelivery != nil {
+		modules = append(modules, "identity/delivery/postgres")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -146,7 +149,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.localePreferences != nil {
-		return s.requireUserAnonymizationLocalePreferenceStorage(ctx)
+		if err := s.requireUserAnonymizationLocalePreferenceStorage(ctx); err != nil {
+			return err
+		}
+	}
+	if n.queuedDelivery != nil {
+		return s.requireUserAnonymizationQueuedDeliveryStorage(ctx)
 	}
 	return nil
 }
@@ -286,5 +294,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			history: index, owners: map[migrations.Version]ModuleID{1: owner}, nativeOnly: true, nativeAfterReference: true,
 			guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_issuances_subject_order"}}}})
 	}
-	return s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationQueuedDeliveryMigrationCatalog(ctx, catalog)
 }

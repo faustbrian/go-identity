@@ -723,7 +723,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner)
+	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner, crypto)
 	if err != nil {
 		return err
 	}

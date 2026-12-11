@@ -315,6 +315,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
+	anonymizeQueuedDelivery                 bool
 	anonymizeAbsentLocalePreference         bool
 
 	magicLinkLocale *referenceMagicLinkLocaleJourney
@@ -1439,6 +1440,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
 		}
+		if extensions.anonymizeQueuedDelivery {
+			configureReferenceQueuedDeliveryAnonymization(&c)
+		}
 		if extensions.userAnonymizationPayloads {
 			c.UserAnonymization.EnableSessionPayloadSweep = true
 			c.Session.RotationHistory = true
@@ -2404,6 +2408,9 @@ END $$`); err != nil {
 	if extensions.anonymizeLocalePreferences {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
+	}
+	if extensions.anonymizeQueuedDelivery {
+		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)

@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/password"
@@ -19,6 +20,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	passkeypg "github.com/faustbrian/go-passkey/postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
@@ -79,6 +81,12 @@ type UserAnonymizationConfiguration struct {
 	// LocalePreferences selects the trusted native locale cleanup worker and
 	// its history. It adds no routes or automatic dispatch.
 	LocalePreferences *UserAnonymizationLocalePreferenceConfig
+	// RetainQueuedDeliveryHistory keeps the native migrations selected
+	// without making the queued delivery worker available.
+	RetainQueuedDeliveryHistory bool
+	// QueuedDelivery selects bounded native erasure for trusted dispatch.
+	// It adds no routes, background work or delivery acknowledgement.
+	QueuedDelivery *UserAnonymizationQueuedDeliveryConfig
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -143,6 +151,8 @@ type userAnonymizationState struct {
 	localePreferences             *i18npg.UserAnonymizePreferenceContributor
 	localeOwnerApplicationHistory bool
 	localeApplication             *kernel.UserAnonymizeLocaleApplication
+	queuedDeliveryHistory         bool
+	queuedDelivery                *deliverypg.UserAnonymizePayloadCleaner
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -194,10 +204,14 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 		c.LocalePreferences == nil && !c.RetainLocalePreferenceHistory {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_locale_preferences"}
 	}
+	if (c.UserAnonymization.QueuedDelivery != nil || c.UserAnonymization.RetainQueuedDeliveryHistory) &&
+		(c.Delivery == nil || !c.Delivery.Enqueue.StateTracking) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_queued_delivery"}
+	}
 	return validateUserAnonymizationSessionCompletion(c.UserAnonymization)
 }
 
-func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState) (*userAnonymizationState, error) {
+func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, crypto *envelope.Service) (*userAnonymizationState, error) {
 	n := c.UserAnonymization
 	if n == nil {
 		return nil, nil
@@ -358,12 +372,17 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			}
 		}
 	}
+	queuedDelivery, err := composeUserAnonymizationQueuedDelivery(c, d.PostgreSQL, crypto, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
-		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication}, nil
+		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
+		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil, queuedDelivery: queuedDelivery}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

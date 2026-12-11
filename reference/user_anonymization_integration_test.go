@@ -193,6 +193,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	var queuedDelivery referenceQueuedDeliveryAnonymization
+	if c.UserAnonymization.QueuedDelivery != nil {
+		queuedDelivery = prepareReferenceQueuedDeliveryAnonymization(t, ctx, f, features, c, target)
+	}
 	if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 		proveReferenceLocaleDoesNotUseMFASession(t, ctx, features, target, locale.changes[1])
 	}
@@ -375,5 +379,10 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceUserAnonymizationLastLoginMethods(t, ctx, f, features, lastLogin, result)
 	} else if worker, err := features.UserAnonymizationLastLoginMethods(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the last-login-method worker")
+	}
+	if c.UserAnonymization.QueuedDelivery != nil {
+		queuedDelivery.prove(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the queued delivery worker")
 	}
 }

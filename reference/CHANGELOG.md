@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into the native worker that erases queued user-profile delivery
+  for an admitted, unheld account anonymization. Install its separate
+  concurrent index before enabling the worker; no route, provider
+  cancellation or account completion is added.
+
 - Deny new account-bound delivery payloads once account anonymization or
   deletion is pending. Anonymous flows and original delivery receipt
   recovery are unchanged.

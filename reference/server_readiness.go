@@ -110,6 +110,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			}
 		}
 	}
+	if owner := state.features.userAnonymization; owner != nil && owner.queuedDelivery != nil {
+		if err := stores.requireUserAnonymizationQueuedDeliveryStorage(bounded); err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if owner := state.features.oauthWorkload; owner != nil {
 		if err := owner.check(bounded); err != nil {
 			return deny("native_unavailable")

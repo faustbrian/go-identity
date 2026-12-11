@@ -853,6 +853,25 @@ Retry the same scope for remaining work or uncertain commit. This does not
 enable any SSO workflow or route, acknowledge the session consumer, or
 complete anonymization.
 
+For queued delivery to an admitted account, set
+`UserAnonymization.QueuedDelivery` with trusted worker audit attribution.
+Keep delivery state tracking enabled and retain the digest keys used by
+earlier delivery intents. Apply the Reference migration plan for
+`identity/delivery/postgres` first, then apply
+`StoreSet.UserAnonymizationQueuedDeliveryMigrationSource()` with the native
+PostgreSQL runner in `UserAnonymizationQueuedDeliveryIndexNamespace`.
+The worker cannot run until the index is installed and the graph is ready.
+To keep both histories without enabling cleanup, set
+`UserAnonymization.RetainQueuedDeliveryHistory` and leave `QueuedDelivery` nil.
+
+Trusted dispatch calls `FeatureSet.UserAnonymizationQueuedDelivery()` and
+`EraseQueued` with the original admitted scope and a batch of 1–16. Holds
+preserve the payloads. Repeat the same scope after remaining queued work
+or an unknown commit. This stops local retries and erases eligible
+ciphertext, not uncertain provider outcomes or anonymous-origin custody.
+It adds no HTTP routes and does not acknowledge the delivery consumer or
+finalize the account.
+
 After selecting all eight cleanup workers and their histories, set
 `UserAnonymization.SessionCompletion` with the current and retained evidence
 keys. Apply the Reference migration plan and the required native indexes,
