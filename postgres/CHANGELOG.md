@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read the original recipient class for a queued magic-link effect from its
+  exact committed native command and retained grant. A historical signup
+  request without positive classification remains unknown; the read grants no
+  cleanup authority and does not change the journal.
+
 - Resume pending native magic-link requests whose final plans were attached
   before recipient classification. Reuse the exact original bytes and digest
   only when the newly proposed class is the sole difference.
