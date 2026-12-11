@@ -547,10 +547,37 @@ func (c *Coordinator) freezePlanMode(ctx context.Context, tx pgx.Tx, binding ide
 			return nil, identity.UnavailableError{}
 		}
 		if !bytes.Equal(stored, encoded) {
-			return nil, identity.ConflictError{}
+			if d != claimReplay {
+				return nil, identity.ConflictError{}
+			}
+			legacy, ok := frozenLegacyMagicLinkPlan(binding, retained, p, stored)
+			if !ok {
+				return nil, identity.ConflictError{}
+			}
+			return c.registry.admitFeaturePlanMode(binding, retained, legacy, preparation)
 		}
 	}
 	return admitted, nil
+}
+
+// An upgraded magic-link writer may restore preparation captured before the
+// recipient class existed. Reuse an already attached legacy plan only if
+// omitting the new field reproduces every byte of that plan. The admitted
+// digest and class then remain those of the original, not the new proposal.
+func frozenLegacyMagicLinkPlan(binding identity.CommandBinding, fingerprint [32]byte, proposed CommandPlan, stored []byte) (CommandPlan, bool) {
+	if proposed.Feature == nil || !magicLinkRequestOperation(proposed.Feature.Operation) || proposed.CapabilityIssuance == nil ||
+		proposed.CapabilityIssuance.MagicLinkRecipientClass == MagicLinkRecipientClassUnspecified {
+		return CommandPlan{}, false
+	}
+	legacy := proposed
+	legacy.CapabilityIssuance = cloneCapabilityIssuancePlan(proposed.CapabilityIssuance)
+	legacy.CapabilityIssuance.MagicLinkRecipientClass = MagicLinkRecipientClassUnspecified
+	wire, err := encodeFeaturePlan(binding, fingerprint, legacy)
+	if err != nil || !bytes.Equal(stored, wire) {
+		return CommandPlan{}, false
+	}
+	legacy.Digest = sha256.Sum256(wire)
+	return legacy, true
 }
 
 func (c *Coordinator) failedReservation(tx pgx.Tx, binding identity.CommandBinding, result identity.CommandResult, cause error) (Reservation, identity.CommandResult, error) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resume pending native magic-link requests whose final plans were attached
+  before recipient classification. Reuse the exact original bytes and digest
+  only when the newly proposed class is the sole difference.
+
 - Accept a durable magic-link recipient class only when it matches the native
   issuance fence. Existing histories remain readable and encode unchanged.
   Upgrade journal readers before native requests begin writing the marker.
