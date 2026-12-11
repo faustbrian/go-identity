@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify native signup retry and recovery after erasure of its original
+  verification message using the published delivery cleanup adapter.
+
 - Stage erasure of the admitted target's current verifier in the owner's
   transaction. Keep the structural credential and original command history;
   a current legal hold retains material. Install the selected forward
