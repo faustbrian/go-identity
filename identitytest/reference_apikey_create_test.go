@@ -28,6 +28,8 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 	var fixture struct {
 		Origin, Certificate, Bearer string
 		Revocation                  bool
+		UserID                      string
+		TerminalKeys                []string
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
@@ -88,9 +90,53 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 		t.Fatal("same-key retry did not recover the original command without revealing the key")
 	}
 	t.Log("identitytest API-key issue and reveal-once replay verified")
+	if len(fixture.TerminalKeys) != 0 {
+		proveReferenceAPIKeyToolkitPaging(t, ctx, client, origin.String(), fixture.Bearer, fixture.UserID, first.Key.ID, fixture.TerminalKeys)
+	}
 	if fixture.Revocation {
 		proveReferenceAPIKeyToolkitRevocation(t, ctx, client, origin.String(), fixture.Bearer, first.Key.ID, request.RequestKey+"-revoke")
 	}
+}
+
+func proveReferenceAPIKeyToolkitPaging(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, userID, activeID string, terminalKeys []string) {
+	t.Helper()
+	if userID == "" {
+		t.Fatal("disposable metadata cohort has no known owner")
+	}
+	want := map[string]string{activeID: "active"}
+	for _, key := range terminalKeys {
+		if key == "" || want[key] != "" {
+			t.Fatal("invalid disposable API-key metadata cohort")
+		}
+		want[key] = "revoked"
+	}
+	request := identitytest.APIKeyListRequest{Client: client, Origin: origin, Bearer: bearer, Limit: 1}
+	cursors := make(map[string]bool, len(want))
+	for range len(want) {
+		var result struct {
+			Keys []struct {
+				ID, Status, Secret string
+				Owner              struct{ Kind, UserID, OrganizationID string }
+			}
+			NextCursor, Secret string
+		}
+		response, err := identitytest.IdentitytestAPIKeyList(t, ctx, request)
+		if err != nil || readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.Header.Get("Cache-Control") != "no-store" ||
+			response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 || len(result.Keys) != 1 || result.Secret != "" {
+			t.Fatal("native personal metadata page did not return one verified HTTPS record")
+		}
+		key := result.Keys[0]
+		if want[key.ID] == "" || key.Status != want[key.ID] || key.Secret != "" || key.Owner.Kind != "user" || key.Owner.UserID != userID || key.Owner.OrganizationID != "" {
+			t.Fatal("native metadata page lost the expected personal key or exposed non-metadata custody")
+		}
+		delete(want, key.ID)
+		if len(want) == 0 && result.NextCursor != "" || len(want) != 0 && (result.NextCursor == "" || cursors[result.NextCursor]) {
+			t.Fatal("native continuation did not advance and exhaust the bounded cohort")
+		}
+		cursors[result.NextCursor] = true
+		request.Cursor = result.NextCursor
+	}
+	t.Log("identitytest API-key personal metadata paging verified")
 }
 
 func proveReferenceAPIKeyToolkitRevocation(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, keyID, requestKey string) {

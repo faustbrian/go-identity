@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Page personal API-key metadata over verified Reference HTTPS using the
+  original owner bearer and the server's opaque continuation cursor.
+
 - Read personal API-key metadata and revoke the exact observed version over
   Reference HTTPS using the current owner bearer and original request key.
 

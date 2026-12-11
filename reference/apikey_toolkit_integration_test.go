@@ -20,8 +20,12 @@ func referenceAPIKeyToolkitRevocation() bool {
 	return os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_BINARY") != "" && os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_REVOCATION") == "1"
 }
 
+func referenceAPIKeyToolkitPaging() bool {
+	return os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_BINARY") != "" && os.Getenv("IDENTITYTEST_REFERENCE_APIKEY_PAGING") == "1"
+}
+
 // Test-only subprocess bridge; Reference does not import identitytest.
-func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, server *httptest.Server, bearer string) {
+func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, server *httptest.Server, bearer, user string, terminalKeys ...string) {
 	t.Helper()
 	const binaryEnv = "IDENTITYTEST_REFERENCE_APIKEY_BINARY"
 	binary := os.Getenv(binaryEnv)
@@ -33,10 +37,15 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	revocation := referenceAPIKeyToolkitRevocation()
+	if !referenceAPIKeyToolkitPaging() {
+		terminalKeys = nil
+	}
 	wire, err := json.Marshal(struct {
 		Origin, Certificate, Bearer string
 		Revocation                  bool
-	}{server.URL, string(certificate), bearer, revocation})
+		UserID                      string
+		TerminalKeys                []string
+	}{server.URL, string(certificate), bearer, revocation, user, terminalKeys})
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 {
 		t.Fatal("invalid isolated API-key fixture envelope")
@@ -56,6 +65,12 @@ func assertExternalAPIKeyCreateConsumer(t *testing.T, ctx context.Context, serve
 			t.Fatal("isolated external API-key revocation consumer failed")
 		}
 		t.Log("external verified HTTPS consumer revoked the issued key and read its terminal metadata")
+	}
+	if len(terminalKeys) != 0 {
+		if !bytes.Contains(output, []byte("identitytest API-key personal metadata paging verified")) {
+			t.Fatal("isolated external API-key paging consumer failed")
+		}
+		t.Log("external verified HTTPS consumer paged its exact active and revoked metadata")
 	}
 	t.Log("external verified HTTPS consumer issued the native API key once and recovered its original command without another disclosure")
 }

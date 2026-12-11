@@ -173,10 +173,16 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		t.Fatal("native bearer issuer accepted the incompatible browser signin route")
 	}
 	c.HTTPPasswordSignin = nil
-	if !metadataRead && !legacy && !oauthUserExchange && referenceAPIKeyToolkitRevocation() {
+	if !metadataRead && !legacy && !oauthUserExchange && (referenceAPIKeyToolkitRevocation() || referenceAPIKeyToolkitPaging()) {
 		httpKey := *c.HTTPAPIKey
-		httpKey.Get = true
+		httpKey.Get = referenceAPIKeyToolkitRevocation()
+		httpKey.List = referenceAPIKeyToolkitPaging()
 		c.HTTPAPIKey = &httpKey
+		if httpKey.List {
+			nativeKey := *c.APIKey
+			nativeKey.MetadataPaging = true
+			c.APIKey = &nativeKey
+		}
 	}
 	var oauthFixture *referenceOAuthUserAPIKeyExchangeFixture
 	if oauthUserExchange {
@@ -393,7 +399,7 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		t.Fatal("Reference revocation", status, revoked.Error)
 	}
 	verify(rotated.Secret, false)
-	assertExternalAPIKeyCreateConsumer(t, ctx, api, caller.Bearer.Token())
+	assertExternalAPIKeyCreateConsumer(t, ctx, api, caller.Bearer.Token(), string(user), string(created.Key.ID), string(rotated.Key.ID))
 	if metadata()[0] != before[0] || metadata()[1] != before[1] {
 		t.Fatal("API-key lifecycle changed registered identity")
 	}

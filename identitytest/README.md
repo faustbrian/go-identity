@@ -442,6 +442,14 @@ key. An intentional revoke retry uses the same key ID, version, and request key.
 Enable `IDENTITYTEST_REFERENCE_APIKEY_REVOCATION=1` alongside the existing
 external binary selection to exercise this journey in the same fixture.
 
+Use `IdentitytestAPIKeyList` with the original owner bearer and a limit of 1–200
+to read one personal metadata page. Pass the server's `nextCursor` unchanged
+in the next `APIKeyListRequest`; omit it on the first request. The helper
+returns the original response unread and does not fetch another page,
+authorize application requests or verify raw keys. Set
+`IDENTITYTEST_REFERENCE_APIKEY_PAGING=1` with the external test binary to
+exercise bounded pages of real active and revoked metadata in Reference.
+
 ## List a test user's session devices
 
 Select self-device inventory on the disposable Reference HTTPS runtime and
