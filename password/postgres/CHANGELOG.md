@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page original phone password-reset completions for one admitted account
+  using a separate concurrent index. A current hold returns no page, and the
+  result neither inspects output nor acknowledges cleanup.
+
 - Verify original proof-free email-reset receipt recovery after native output
   disposal. Initiating retries cannot recreate the erased output or repeat
   credential and session effects.
