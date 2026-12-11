@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let the protected SCIM retirement owner erase a managed standalone PATCH
+  preparation that never started, when the original provenance is known.
+  Permanently fence the original command ID in the same transaction. An
+  existing claim or unknown original profile is not treated as unstarted.
+
 - Keep the original managed SCIM standalone User PATCH connection scope,
   preparation profile and policy revision with its immutable request mapping.
   Install the forward provenance history before selecting the writer or

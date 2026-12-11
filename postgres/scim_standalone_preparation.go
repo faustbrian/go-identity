@@ -36,6 +36,7 @@ func SCIMStandalonePreparationDispositionDescriptor() ContributorDescriptor {
 type scimStandalonePreparation struct {
 	original    identity.CommandID
 	disposition identity.CommandID
+	unstarted   bool
 	erased      bool
 }
 
@@ -54,16 +55,11 @@ func (w Work) ReadSCIMStandalonePatchPreparation(ctx context.Context, owner Feat
 	if err != nil {
 		return zero, "", nil, err
 	}
-	scope := RequestKeyScope{TenantID: current.TenantID, ActorID: actor, ActorKind: authorization.SubjectServiceAccount, Method: "PATCH", RouteID: scimStandalonePatchRoute}
-	if w.state.scimStandalonePreparation != nil || !validRequestKeyScope(scope) || !validRequestKeyConfig(keys) || !standaloneSCIMPatchNamespace(keys.Namespace) {
-		return zero, "", nil, w.fail(ctx, identity.ForbiddenError{})
-	}
-	raw, _ := base64.RawURLEncoding.DecodeString(string(original))
-	registration := standaloneSCIMPatchRegistration()
-	bound, wire, err := w.readSCIMStandalonePatchMapping(ctx, scope, raw, original, keys, registration)
+	bound, wire, err := w.lockSCIMStandalonePatchPreparation(ctx, current, original, keys, actor)
 	if err != nil {
 		return zero, "", nil, err
 	}
+	raw, _ := base64.RawURLEncoding.DecodeString(string(original))
 	binding, err := w.readSCIMStandalonePatchTerminal(ctx, raw, bound)
 	if err != nil {
 		clear(wire)
@@ -72,6 +68,18 @@ func (w Work) ReadSCIMStandalonePatchPreparation(ctx context.Context, owner Feat
 	bound.PolicyVersion = binding.PolicyVersion
 	w.state.scimStandalonePreparation = &scimStandalonePreparation{original: original, disposition: current.CommandID}
 	return bound, binding.RecordID, wire, nil
+}
+
+func (w Work) lockSCIMStandalonePatchPreparation(ctx context.Context, current identity.CommandBinding,
+	original identity.CommandID, keys RequestKeyConfig, actor identity.ActorID,
+) (RequestKeyPreparationBinding, []byte, error) {
+	var zero RequestKeyPreparationBinding
+	scope := RequestKeyScope{TenantID: current.TenantID, ActorID: actor, ActorKind: authorization.SubjectServiceAccount, Method: "PATCH", RouteID: scimStandalonePatchRoute}
+	if w.state.scimStandalonePreparation != nil || !validRequestKeyScope(scope) || !validRequestKeyConfig(keys) || !standaloneSCIMPatchNamespace(keys.Namespace) {
+		return zero, nil, w.fail(ctx, identity.ForbiddenError{})
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(string(original))
+	return w.readSCIMStandalonePatchMapping(ctx, scope, raw, original, keys, standaloneSCIMPatchRegistration())
 }
 
 // EraseSCIMStandalonePatchPreparation permits only the mapping previously
@@ -91,6 +99,17 @@ func (w Work) EraseSCIMStandalonePatchPreparation(ctx context.Context, owner Fea
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(original))
 	marker, _ := base64.RawURLEncoding.DecodeString(string(current.CommandID))
+	if state.unstarted {
+		// The authoritative claim key, not the earlier absence observation,
+		// decides whether this original may ever execute. Both writes use Work.
+		n, err := w.Exec(ctx, retireSCIMStandaloneUnstartedPreparationSQL, raw, marker)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return w.fail(ctx, identity.ConflictError{})
+		}
+	}
 	n, err := w.Exec(ctx, eraseSCIMStandalonePatchMappingSQL, raw, marker, string(current.TenantID))
 	if err != nil {
 		return err

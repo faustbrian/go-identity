@@ -56,19 +56,27 @@ func (w Work) RequireSCIMDeletionUnstartedBulkChild(ctx context.Context, owner F
 	if err != nil {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
-	rows, err := w.Query(ctx, scimDeletionUnstartedBulkChildClaimSQL, id)
+	claimed, err := w.originalSCIMCommandClaimExists(ctx, id)
 	if err != nil {
 		return err
-	}
-	defer rows.Close()
-	var claimed bool
-	if !rows.Next() || rows.Scan(&claimed) != nil || rows.Next() || rows.Err() != nil {
-		return w.fail(ctx, identity.UnavailableError{})
 	}
 	if claimed {
 		return w.fail(ctx, identity.ConflictError{})
 	}
 	return nil
+}
+
+func (w Work) originalSCIMCommandClaimExists(ctx context.Context, id []byte) (bool, error) {
+	rows, err := w.Query(ctx, scimDeletionUnstartedBulkChildClaimSQL, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var claimed bool
+	if !rows.Next() || rows.Scan(&claimed) != nil || rows.Next() || rows.Err() != nil {
+		return false, w.fail(ctx, identity.UnavailableError{})
+	}
+	return claimed, nil
 }
 
 func matchesSCIMDeletionBulkCommandID(fields []identity.FeatureField, name string, id identity.CommandID) bool {

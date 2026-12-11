@@ -82,11 +82,7 @@ func (w Work) ReadSCIMStandalonePatchPreparationWithProvenance(ctx context.Conte
 	if err != nil {
 		return zero, "", nil, noProfile, err
 	}
-	spec, _ := command.Feature()
-	if !scope.valid() ||
-		!matchesSCIMDeletionText(spec.Fields, "connection-deletion.organization", string(scope.OrganizationID)) ||
-		!matchesSCIMDeletionText(spec.Fields, "connection-deletion.provider", scope.ProviderID) ||
-		!matchesSCIMDeletionText(spec.Fields, "connection-deletion.connection", string(scope.ConnectionID)) {
+	if !matchesSCIMStandalonePreparationScope(command, scope) {
 		clear(wire)
 		return zero, "", nil, noProfile, w.fail(ctx, identity.ForbiddenError{})
 	}
@@ -98,27 +94,47 @@ func (w Work) ReadSCIMStandalonePatchPreparationWithProvenance(ctx context.Conte
 	return binding, record, wire, profile, nil
 }
 
+func matchesSCIMStandalonePreparationScope(command identity.Command, scope SCIMStandalonePatchPreparationScope) bool {
+	spec, ok := command.Feature()
+	return ok && scope.valid() &&
+		matchesSCIMDeletionText(spec.Fields, "connection-deletion.organization", string(scope.OrganizationID)) &&
+		matchesSCIMDeletionText(spec.Fields, "connection-deletion.provider", scope.ProviderID) &&
+		matchesSCIMDeletionText(spec.Fields, "connection-deletion.connection", string(scope.ConnectionID))
+}
+
 func (w Work) readLockedSCIMStandalonePreparationProvenance(ctx context.Context, binding RequestKeyPreparationBinding, expected SCIMStandalonePatchPreparationScope) ([32]byte, error) {
+	profile, version, err := w.readLockedSCIMStandalonePreparationMetadata(ctx, binding, expected)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if version != 0 && version != binding.PolicyVersion {
+		return [32]byte{}, w.fail(ctx, identity.ForbiddenError{})
+	}
+	return profile, nil
+}
+
+func (w Work) readLockedSCIMStandalonePreparationMetadata(ctx context.Context, binding RequestKeyPreparationBinding, expected SCIMStandalonePatchPreparationScope) ([32]byte, uint64, error) {
 	var zero [32]byte
 	// The native terminal reader already holds this exact mapping lock. A
 	// second indexed point read keeps its legacy schema contract unchanged.
 	raw, _ := base64.RawURLEncoding.DecodeString(string(binding.Admission.CommandID))
 	rows, err := w.Query(ctx, readLockedSCIMStandalonePreparationProvenanceSQL, raw, binding.Namespace, string(binding.Scope.TenantID))
 	if err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	defer rows.Close()
 	var organization, provider, connection, policy string
 	var profile []byte
 	if !rows.Next() || rows.Scan(&organization, &provider, &connection, &profile, &policy) != nil || rows.Next() || rows.Err() != nil {
-		return zero, w.fail(ctx, identity.UnavailableError{})
+		return zero, 0, w.fail(ctx, identity.UnavailableError{})
 	}
 	if organization == "" && provider == "" && connection == "" && len(profile) == 0 && policy == "" {
-		return zero, nil
+		return zero, 0, nil
 	}
+	version, err := strconv.ParseUint(policy, 10, 64)
 	if organization != string(expected.OrganizationID) || provider != expected.ProviderID || connection != string(expected.ConnectionID) ||
-		len(profile) != 32 || [32]byte(profile) == zero || policy != strconv.FormatUint(binding.PolicyVersion, 10) {
-		return zero, w.fail(ctx, identity.ForbiddenError{})
+		len(profile) != 32 || [32]byte(profile) == zero || err != nil || version == 0 || policy != strconv.FormatUint(version, 10) {
+		return zero, 0, w.fail(ctx, identity.ForbiddenError{})
 	}
-	return [32]byte(profile), nil
+	return [32]byte(profile), version, nil
 }
