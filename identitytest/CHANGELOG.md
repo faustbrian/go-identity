@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read and page the native self-device inventory with an adopted ordinary
+  HTTPS browser session, retaining the current-device indicator and optional
+  inactive-device filter without borrowing the caller's cookie jar.
+
 - Drive public organization member removal with both original exact versions
   and native keyless replay; return the original response unread.
 

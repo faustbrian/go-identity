@@ -395,6 +395,30 @@ and selecting `TestReferencePostgresAPIKeyHTTPS/fresh` under the Reference
 PostgreSQL integration harness. Authentication remains owned by Reference;
 the test-only child gets one fixture bearer through a private input pipe.
 
+## List a test user's session devices
+
+Select self-device inventory on the disposable Reference HTTPS runtime and
+adopt the original password sign-in response into a `SessionFixture`.
+
+```go
+page, err := identitytest.IdentitytestSessionDeviceInventory(t, ctx, identitytest.SessionDeviceInventoryRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Session: &signedIn,
+    Limit: 10,
+})
+if err != nil {
+    t.Fatal("could not read the native self-device inventory")
+}
+// Assert page.Sessions; send page.NextCursor unchanged for the next page.
+```
+
+Keep `IncludeInactive` unchanged when paging. A nil session tests native
+anonymous denial; do not treat a denial as an empty page. To run the external
+consumer, build this module with `go test -c -race`, set
+`IDENTITYTEST_REFERENCE_SESSION_DEVICES_BINARY` to the binary's absolute path,
+and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
+integration harness. The fixture obtains real browser sessions over HTTPS; the
+Reference test does not import this module.
+
 ## Run the external Reference consumer
 
 The focused package tests run without a server. To also run the external

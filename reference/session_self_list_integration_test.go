@@ -7,10 +7,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -23,6 +27,37 @@ import (
 
 func TestReferencePostgresSelfSessionList(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionSelfDeviceList: true})
+}
+
+// Test-only subprocess bridge. Reference does not import identitytest.
+func assertExternalSessionDeviceInventoryConsumer(t *testing.T, ctx context.Context, server *httptest.Server) {
+	t.Helper()
+	binary := os.Getenv("IDENTITYTEST_REFERENCE_SESSION_DEVICES_BINARY")
+	if binary == "" {
+		return
+	}
+	if !filepath.IsAbs(binary) || server == nil || server.Certificate() == nil {
+		t.Fatal("invalid external session-device inventory consumer selection")
+	}
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	wire, err := json.Marshal(struct{ Origin, Certificate, Identifier, Password, CookieName string }{
+		server.URL, string(certificate), "registered@example.invalid", "synthetic-registration-password", "__Host-session",
+	})
+	defer clear(wire)
+	if err != nil || len(wire) > 16384 {
+		t.Fatal("invalid isolated session-device fixture envelope")
+	}
+	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(bounded, binary, "-test.run=^TestReferenceSessionDeviceInventoryLoopback$", "-test.count=1", "-test.v")
+	command.Env = append(os.Environ(), "IDENTITYTEST_REFERENCE_SESSION_DEVICES_STDIN=1")
+	command.Stdin = bytes.NewReader(wire)
+	output, err := command.Output()
+	defer clear(output)
+	if err != nil || !bytes.Contains(output, []byte("identitytest self-device inventory verified")) {
+		t.Fatal("isolated external session-device inventory consumer failed")
+	}
+	t.Log("external verified HTTPS consumer listed native devices with its own adopted password session")
 }
 
 func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {

@@ -4315,6 +4315,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("selected device inventory history not ready", ready.Failures)
 			}
 			proveReferenceSelfSessionList(t, ctx, client, network.URL, cookies, fresh)
+			assertExternalSessionDeviceInventoryConsumer(t, ctx, network)
 		}
 	}
 	if extensions.sessionCookieLabel {
