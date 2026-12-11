@@ -27,6 +27,22 @@ It returns opaque original custody with the original session/expiry bounds;
 preparing again cannot renew or consume the proof. Only the native mutation
 owner can recheck and consume it in the later protected transaction.
 
+### Find original password-change commands for cleanup
+
+Append `UserAnonymizePasswordChangeOriginsMigrationSource` with the complete
+selected native history as `Base`. Install the separate concurrent partial
+index before enabling unheld discovery. It indexes password changes only;
+password reset completion also writes replacement records and is not included.
+Disable discovery before removing or rebuilding the index.
+
+Call `Repository.ListUserAnonymizePasswordChangeOrigins` in a bounded primary
+transaction with the admitted scope and frozen password consumer selection.
+Pass the previous `NextCursor` unchanged while `HasMore` is true. Holds
+produce no page or progress. The IDs are original replacement candidates,
+including unkeyed or already-cleaned commands; use the exact writer to decide
+whether any generated output can be erased. This read does not acknowledge
+cleanup or close the account.
+
 ## Passkey self-deletion prerequisites
 
 Select an exact `identity.passkey.delete` target/audience in the existing

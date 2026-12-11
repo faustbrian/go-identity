@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page original password-change replacement commands for one admitted
+  account using a concurrent, purpose-filtered index. Holds return no page;
+  discovered command IDs do not assert that erasable output still exists.
+
 - Verify native signup retry and recovery after erasure of its original
   verification message using the published delivery cleanup adapter.
 
