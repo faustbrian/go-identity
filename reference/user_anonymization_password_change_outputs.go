@@ -87,7 +87,7 @@ func (w *UserAnonymizationPasswordChangeOutputWorker) Sweep(ctx context.Context,
 		_ = tx.Rollback(cleanup)
 	}()
 
-	selected := s.passwordChangeOutputSelection
+	selected := s.passwordOutputSelection
 	page, err := s.passwordChangeOutputs.ListUserAnonymizePasswordChangeOrigins(call, tx, scope, selected,
 		passwordpg.UserAnonymizePasswordChangeOriginPage{After: after, Limit: limit})
 	if err != nil {

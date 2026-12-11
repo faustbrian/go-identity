@@ -177,7 +177,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.passwordChangeOutputHistory {
-		return s.requireUserAnonymizationPasswordChangeOutputStorage(ctx)
+		if err := s.requireUserAnonymizationPasswordChangeOutputStorage(ctx); err != nil {
+			return err
+		}
+	}
+	if n.signupOutputHistory {
+		return s.requireUserAnonymizationSignupOutputStorage(ctx, n.signupOutputEnabled)
 	}
 	return nil
 }

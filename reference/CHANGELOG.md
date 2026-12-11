@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into disposal of the original committed keyed password-signup output
+  using the existing transactional output history, without the password-change
+  discovery index or changes to signup input, recovery, or delivery.
+
 - Opt into bounded, trusted Go disposal of committed keyed password-change
   output for an admitted account. Preserve the original receipt and input;
   install the dedicated concurrent origin index before dispatch.

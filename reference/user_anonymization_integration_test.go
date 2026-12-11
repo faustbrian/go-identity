@@ -427,6 +427,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the password-change output worker")
 	}
+	if c.UserAnonymization.EnableSignupOutputErasure {
+		proveReferenceSignupOutputErasure(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationSignupOutput(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the signup output worker")
+	}
 }
 
 func assertReferencePendingStatus(t *testing.T, ctx context.Context, owner *reference.UserAnonymizationService, original identity.CommandResult, admin reference.AdminUserAnonymizeSession, hold bool, applied string) {

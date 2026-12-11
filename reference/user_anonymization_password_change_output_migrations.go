@@ -46,12 +46,23 @@ func (s StoreSet) UserAnonymizationPasswordChangeOutputMigrationSource() (migrat
 }
 
 func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if !s.state.features.userAnonymization.passwordChangeOutputHistory {
+	n := s.state.features.userAnonymization
+	if !n.signupOutputHistory && !n.passwordChangeOutputHistory {
 		return catalog, nil
 	}
 	signup, err := (kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
 	if err != nil {
 		return nil, err
+	}
+	const owner ModuleID = "identity/postgres"
+	output := migrationHistory{
+		namespace: "identity_user_anonymization_password_outputs", history: signup,
+		owners: map[migrations.Version]ModuleID{1: owner, 2: owner},
+		guards: []migrationGuard{{version: 1, schema: "identity", columns: []string{"commands.signup_output_erased_cascade_id", "commands.signup_output_erased_generation"},
+			constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}}},
+	}
+	if !n.passwordChangeOutputHistory {
+		return append(catalog, output), nil
 	}
 	change, err := (kernel.UserAnonymizePasswordChangeOutputMigrationSource{Version: 3, ValidationVersion: 4}).Load(ctx)
 	if err != nil {
@@ -61,21 +72,34 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 	if err != nil {
 		return nil, err
 	}
-	const owner ModuleID = "identity/postgres"
-	return append(catalog, migrationHistory{
-		namespace: "identity_user_anonymization_password_outputs", history: append(signup, change...),
-		owners: map[migrations.Version]ModuleID{1: owner, 2: owner, 3: owner, 4: owner},
-		guards: []migrationGuard{
-			{version: 1, schema: "identity", columns: []string{"commands.signup_output_erased_cascade_id", "commands.signup_output_erased_generation"},
-				constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}},
-			{version: 3, schema: "identity", columns: []string{"commands.password_change_output_erased_cascade_id", "commands.password_change_output_erased_generation"},
-				constraints: []string{"commands.identity_password_change_output_disposition_shape"}, functions: []string{"guard_password_change_output_disposition"}},
-		},
-	}, migrationHistory{
+	output.history = append(output.history, change...)
+	output.owners[3], output.owners[4] = owner, owner
+	output.guards = append(output.guards, migrationGuard{version: 3, schema: "identity", columns: []string{"commands.password_change_output_erased_cascade_id", "commands.password_change_output_erased_generation"},
+		constraints: []string{"commands.identity_password_change_output_disposition_shape"}, functions: []string{"guard_password_change_output_disposition"}})
+	return append(catalog, output, migrationHistory{
 		namespace: UserAnonymizationPasswordChangeOutputIndexNamespace, history: index, nativeOnly: true, nativeAfterReference: true,
 		owners: map[migrations.Version]ModuleID{passwordChangeOutputIndexVersion: "identity/password/postgres"},
 		guards: []migrationGuard{{version: passwordChangeOutputIndexVersion, schema: "identity_password", tables: []string{"replacements_user_anonymize_change_origins"}}},
 	}), nil
+}
+
+func (s StoreSet) requireUserAnonymizationSignupOutputStorage(ctx context.Context, enableWorker bool) error {
+	var ready bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+ (NOT $1::boolean OR pg_catalog.to_regclass('identity.registration_bindings') IS NOT NULL)
+ AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+  WHERE c.conrelid=pg_catalog.to_regclass('identity.commands') AND c.convalidated
+  AND c.conname='identity_signup_output_disposition_shape')
+ AND (SELECT count(*)=3 FROM pg_catalog.pg_trigger t
+  WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands') AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+  AND t.tgname IN ('identity_command_preparation_immutable','identity_signup_output_disposition_insert',
+  'identity_signup_output_disposition_update'))`, enableWorker).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 func (s StoreSet) requireUserAnonymizationPasswordChangeOutputStorage(ctx context.Context) error {

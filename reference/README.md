@@ -915,6 +915,17 @@ as `Unclassified` are left untouched, as are prospective signups and
 in-flight deliveries. This does not acknowledge the delivery consumer or
 finalize the account, even after the last page.
 
+For native keyed password-signup output, select
+`UserAnonymization.EnableSignupOutputErasure` on the existing password-signup
+graph. Upgrade keyed signup replay readers before allowing dispatch. Apply
+the Reference transactional plan; signup alone needs no password-change
+index. Get `FeatureSet.UserAnonymizationSignupOutput()` after initialization
+and call `Erase` with the original admitted scope. Hold preserves the output;
+retry the same scope after an uncertain commit. This does not erase signup
+input, receipt, verification delivery, or credentials. Disable dispatch and
+keep the installed history with `UserAnonymization.RetainSignupOutputErasureHistory`.
+If change-output history is already installed, retain that selection as well.
+
 To dispose of generated output from an admitted account's committed keyed
 password changes, select `UserAnonymization.EnablePasswordChangeOutputSweep`.
 Upgrade all keyed password-change replay readers before allowing dispatch.
