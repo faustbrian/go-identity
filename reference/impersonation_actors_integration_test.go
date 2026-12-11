@@ -35,6 +35,11 @@ func referenceImpersonationAdmin(t *testing.T, ctx context.Context, client *http
 
 func referenceImpersonationAdminPrepared(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile string, prepare func(*organizationTestHuman), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
+	return referenceImpersonationAdminPreparedPassword(t, ctx, client, base, origin, features, workers, messages, profile, "synthetic-registration-password", prepare, afterRegistration...)
+}
+
+func referenceImpersonationAdminPreparedPassword(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
@@ -95,7 +100,7 @@ func referenceImpersonationAdminPrepared(t *testing.T, ctx context.Context, clie
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := primitive.NewSecret([]byte("synthetic-registration-password"))
+	candidate, err := primitive.NewSecret([]byte(currentPassword))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +171,7 @@ func referenceImpersonationAdminPrepared(t *testing.T, ctx context.Context, clie
 	}
 	clear(wire)
 	flowCookies := response.Cookies()
-	response, wire = post("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": profile + "@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, flowCookies, "", "", "")
+	response, wire = post("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": profile + "@example.invalid", "password": currentPassword, "callbackURL": origin + "/reset"}, flowCookies, "", "", "")
 	var challenge passwordhttp.SigninResponse
 	decodeErr = json.Unmarshal(wire, &challenge)
 	clear(wire)

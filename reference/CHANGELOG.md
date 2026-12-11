@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded, trusted Go disposal of committed keyed password-change
+  output for an admitted account. Preserve the original receipt and input;
+  install the dedicated concurrent origin index before dispatch.
+
 - Opt into a read-only Go view of the original pending anonymization cascade
   for the current authorized administrator. Show frozen contracts, recorded
   owner applications, live hold and deadline without changing the receipt.

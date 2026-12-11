@@ -322,6 +322,7 @@ type signupGraphExtensions struct {
 	anonymizeQueuedMagicLinkDelivery        bool
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
+	anonymizePasswordChangeOutputs          bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -1445,6 +1446,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
+		if extensions.anonymizePasswordChangeOutputs {
+			c.UserAnonymization.EnablePasswordChangeOutputSweep = true
+			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
+		}
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
 		}
@@ -2422,6 +2427,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.anonymizePasswordChangeOutputs {
+		installReferenceUserAnonymizationPasswordChangeOutputIndex(t, ctx, stores, features, f.pool)
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)

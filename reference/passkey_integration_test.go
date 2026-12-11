@@ -272,6 +272,11 @@ func configureReferencePasskey(t *testing.T, c *reference.StoreConfiguration) {
 
 func proveReferencePasskey(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, sessionHandler http.Handler, afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
 	t.Helper()
+	proveReferencePasskeyWithPassword(t, ctx, features, c, user, cookies, csrfWire, "synthetic-registration-password", discoverable, sessionHandler, afterRegistration...)
+}
+
+func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
+	t.Helper()
 	owner, err := features.Passkeys()
 	if err != nil {
 		t.Fatal("selected passkey handle", err)
@@ -287,7 +292,7 @@ func proveReferencePasskey(t *testing.T, ctx context.Context, features reference
 	caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: "reference-passkey", Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
 	registration := func(action string) native.RegistrationRequest {
 		t.Helper()
-		secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
+		secret, err := primitive.NewSecret([]byte(currentPassword))
 		if err != nil {
 			t.Fatal(err)
 		}

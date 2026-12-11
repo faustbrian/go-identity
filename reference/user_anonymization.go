@@ -93,6 +93,12 @@ type UserAnonymizationConfiguration struct {
 	// QueuedDelivery selects bounded native erasure for trusted dispatch.
 	// It adds no routes, background work or delivery acknowledgement.
 	QueuedDelivery *UserAnonymizationQueuedDeliveryConfig
+	// EnablePasswordChangeOutputSweep selects trusted Go dispatch for committed
+	// keyed password-change output. It enables no routes or background work.
+	EnablePasswordChangeOutputSweep bool
+	// RetainPasswordChangeOutputSweepHistory keeps the cleanup migrations
+	// selected after dispatch is disabled. It does not expose a worker.
+	RetainPasswordChangeOutputSweepHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -165,6 +171,9 @@ type userAnonymizationState struct {
 	magicLinkDeliveryEnabled      bool
 	expiredDeliveryHistory        bool
 	expiredDeliveryEnabled        bool
+	passwordChangeOutputHistory   bool
+	passwordChangeOutputs         *passwordpg.Repository
+	passwordChangeOutputSelection passwordpg.UserAnonymizeMaterialSelection
 }
 
 func validateUserAnonymizationSelection(c StoreConfiguration) error {
@@ -393,6 +402,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	resetDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableEmailReset
 	magicLinkDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableMagicLink
 	expiredDeliveryHistory := n.RetainExpiredDeliveryHistory || expiredDelivery
+	var passwordChangeOutputs *passwordpg.Repository
+	if n.EnablePasswordChangeOutputSweep {
+		passwordChangeOutputs = verification.proofs
+		if passwordChangeOutputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output"}
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -401,7 +417,11 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
-		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery}, nil
+		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
+		passwordChangeOutputHistory: n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory,
+		passwordChangeOutputs:       passwordChangeOutputs, passwordChangeOutputSelection: passwordpg.UserAnonymizeMaterialSelection{
+			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+		}}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

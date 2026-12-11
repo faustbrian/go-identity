@@ -187,7 +187,15 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
 	var locale referenceLocaleAnonymization
-	targetCookies, targetWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, prepare(targetProfile), func(first organizationTestHuman) {
+	var passwordOutput referenceAnonymizationPasswordChangeOutput
+	targetPassword := "synthetic-registration-password"
+	if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+		targetPassword = referenceAnonymizationChangedPassword
+	}
+	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
+		if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
+		}
 		if withArchive {
 			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
 		}
@@ -196,7 +204,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 		// Register the key while its password-only enrollment profile is
 		// applicable. The same user then enrolls TOTP and signs in with it.
-		proveReferencePasskey(t, ctx, features, c, first.user, first.cookies, first.csrf, true, nil,
+		proveReferencePasskeyWithPassword(t, ctx, features, c, first.user, first.cookies, first.csrf, targetPassword, true, nil,
 			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
@@ -413,6 +421,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		queuedDelivery.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the queued delivery worker")
+	}
+	if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+		passwordOutput.prove(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the password-change output worker")
 	}
 }
 

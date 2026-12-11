@@ -172,7 +172,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.magicLinkDeliveryEnabled {
-		return s.requireUserAnonymizationMagicLinkDeliveryStorage(ctx)
+		if err := s.requireUserAnonymizationMagicLinkDeliveryStorage(ctx); err != nil {
+			return err
+		}
+	}
+	if n.passwordChangeOutputHistory {
+		return s.requireUserAnonymizationPasswordChangeOutputStorage(ctx)
 	}
 	return nil
 }
@@ -328,5 +333,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationMagicLinkDeliveryMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationMagicLinkDeliveryMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationPasswordChangeOutputMigrationCatalog(ctx, catalog)
 }

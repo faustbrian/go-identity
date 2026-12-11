@@ -1,0 +1,103 @@
+package reference
+
+import (
+	"context"
+
+	identity "github.com/faustbrian/go-identity"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+// UserAnonymizationPasswordChangeOutputIndexNamespace is the separate native
+// migration namespace for the concurrent password-change origin index.
+const UserAnonymizationPasswordChangeOutputIndexNamespace = "identity_pw_change_anonymization_origin"
+
+const passwordChangeOutputIndexVersion migrations.Version = 51
+
+type passwordChangeOutputIndexSource struct{}
+
+func (passwordChangeOutputIndexSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	history, err := (passwordpg.UserAnonymizePasswordChangeOriginsMigrationSource{
+		Base: passwordpg.MigrationSource{}, Version: passwordChangeOutputIndexVersion,
+	}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Prior native steps are managed by Reference's transactional histories.
+	return history[len(history)-1:], nil
+}
+
+// UserAnonymizationPasswordChangeOutputMigrationSource returns the selected
+// concurrent index. Apply the Reference transactional plan first, then run this
+// source in UserAnonymizationPasswordChangeOutputIndexNamespace with the native
+// runner. Selecting retained history also exposes this migration source.
+func (s StoreSet) UserAnonymizationPasswordChangeOutputMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	f := s.state.features
+	if s.state.closed || f == nil || f.userAnonymization == nil || !f.userAnonymization.passwordChangeOutputHistory {
+		return nil, identity.UnavailableError{}
+	}
+	return passwordChangeOutputIndexSource{}, nil
+}
+
+func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if !s.state.features.userAnonymization.passwordChangeOutputHistory {
+		return catalog, nil
+	}
+	signup, err := (kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	change, err := (kernel.UserAnonymizePasswordChangeOutputMigrationSource{Version: 3, ValidationVersion: 4}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	index, err := (passwordChangeOutputIndexSource{}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const owner ModuleID = "identity/postgres"
+	return append(catalog, migrationHistory{
+		namespace: "identity_user_anonymization_password_outputs", history: append(signup, change...),
+		owners: map[migrations.Version]ModuleID{1: owner, 2: owner, 3: owner, 4: owner},
+		guards: []migrationGuard{
+			{version: 1, schema: "identity", columns: []string{"commands.signup_output_erased_cascade_id", "commands.signup_output_erased_generation"},
+				constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}},
+			{version: 3, schema: "identity", columns: []string{"commands.password_change_output_erased_cascade_id", "commands.password_change_output_erased_generation"},
+				constraints: []string{"commands.identity_password_change_output_disposition_shape"}, functions: []string{"guard_password_change_output_disposition"}},
+		},
+	}, migrationHistory{
+		namespace: UserAnonymizationPasswordChangeOutputIndexNamespace, history: index, nativeOnly: true, nativeAfterReference: true,
+		owners: map[migrations.Version]ModuleID{passwordChangeOutputIndexVersion: "identity/password/postgres"},
+		guards: []migrationGuard{{version: passwordChangeOutputIndexVersion, schema: "identity_password", tables: []string{"replacements_user_anonymize_change_origins"}}},
+	}), nil
+}
+
+func (s StoreSet) requireUserAnonymizationPasswordChangeOutputStorage(ctx context.Context) error {
+	var ready bool
+	// Only startup checks this catalog shape. The native reader also validates
+	// the exact key order and predicate each time it opens an unheld page.
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+ EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+  WHERE i.indexrelid=pg_catalog.to_regclass('identity_password.replacements_user_anonymize_change_origins')
+  AND i.indrelid=pg_catalog.to_regclass('identity_password.replacements') AND i.indisvalid AND i.indisready AND i.indislive)
+ AND (SELECT count(*)=2 FROM pg_catalog.pg_constraint c
+  WHERE c.conrelid=pg_catalog.to_regclass('identity.commands') AND c.convalidated
+  AND c.conname IN ('identity_signup_output_disposition_shape','identity_password_change_output_disposition_shape'))
+ AND (SELECT count(*)=5 FROM pg_catalog.pg_trigger t
+  WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands') AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+  AND t.tgname IN ('identity_command_preparation_immutable','identity_signup_output_disposition_insert',
+  'identity_signup_output_disposition_update','identity_password_change_output_disposition_insert',
+  'identity_password_change_output_disposition_update'))`).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
+}

@@ -915,6 +915,27 @@ as `Unclassified` are left untouched, as are prospective signups and
 in-flight deliveries. This does not acknowledge the delivery consumer or
 finalize the account, even after the last page.
 
+To dispose of generated output from an admitted account's committed keyed
+password changes, select `UserAnonymization.EnablePasswordChangeOutputSweep`.
+Upgrade all keyed password-change replay readers before allowing dispatch.
+Apply the Reference transactional plan first, then apply
+`StoreSet.UserAnonymizationPasswordChangeOutputMigrationSource()` with the
+native runner in `UserAnonymizationPasswordChangeOutputIndexNamespace`.
+The separate index builds concurrently; schedule it with an operator deadline
+and budget for storage, I/O and WAL. If the build leaves an invalid index,
+verify and remove that failed index concurrently before retrying. Do not remove
+a healthy index while dispatch is enabled. To turn dispatch off while keeping
+both migration histories, set `UserAnonymization.RetainPasswordChangeOutputSweepHistory`.
+
+Get `FeatureSet.UserAnonymizationPasswordChangeOutputs()` after initialization.
+Call `Sweep` with the original admitted scope, an empty initial cursor, and a
+limit of 1–16 origins. Continue with `NextAfter` while `More` is true. Holds
+and errors return no progress; on an uncertain commit retry the same scope
+and original cursor. `Disposed` includes exact retries of previously disposed
+outputs. The original password-change receipt, prepared input, replacement
+record and credential remain intact. Exhaustion establishes neither password
+consumer acknowledgement nor account completion. No routes or jobs are added.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate
