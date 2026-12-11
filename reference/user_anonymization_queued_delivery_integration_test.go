@@ -194,6 +194,9 @@ func (q referenceQueuedDeliveryAnonymization) prove(t *testing.T, ctx context.Co
 	if expired, err := worker.EraseExpiredUncertain(ctx, scope, 1); err == nil || expired.Erased != 0 {
 		t.Fatal("the queued-only worker enabled expiry erasure", err)
 	}
+	if signup, err := worker.EraseQueuedSignup(ctx, scope); err == nil || signup.Erased != 0 {
+		t.Fatal("the queued-only worker enabled signup erasure", err)
+	}
 	admissionKey, err := base64.RawURLEncoding.Strict().DecodeString(string(admitted.Binding.CommandID))
 	if err != nil {
 		t.Fatal(err)

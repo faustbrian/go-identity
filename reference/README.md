@@ -872,6 +872,15 @@ ciphertext, not uncertain provider outcomes or anonymous-origin custody.
 It adds no HTTP routes and does not acknowledge the delivery consumer or
 finalize the account.
 
+To retire the original queued verification message from native email/password
+signup, explicitly select `UserAnonymization.QueuedDelivery.EnableSignup`.
+The native password signup profile and its registration history must already
+be selected; no additional migration or route is needed. Trusted dispatch
+calls `EraseQueuedSignup` on the same worker with the original admitted scope.
+Holds preserve the message. Erasure stops its retries while retaining the
+original signup outcome and recovery evidence. It does not erase in-flight
+messages or deliveries from other signup profiles.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

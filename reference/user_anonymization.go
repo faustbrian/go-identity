@@ -156,6 +156,7 @@ type userAnonymizationState struct {
 	localeApplication             *kernel.UserAnonymizeLocaleApplication
 	queuedDeliveryHistory         bool
 	queuedDelivery                *deliverypg.UserAnonymizePayloadCleaner
+	signupDeliveryEnabled         bool
 	expiredDeliveryHistory        bool
 	expiredDeliveryEnabled        bool
 }
@@ -382,6 +383,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		return nil, err
 	}
 	expiredDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableExpiredUncertain
+	signupDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableSignup
 	expiredDeliveryHistory := n.RetainExpiredDeliveryHistory || expiredDelivery
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
@@ -390,7 +392,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
-		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery}, nil
+		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery}, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

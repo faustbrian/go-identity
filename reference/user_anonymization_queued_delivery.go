@@ -29,6 +29,9 @@ type UserAnonymizationQueuedDeliveryConfig struct {
 	// EnableExpiredUncertain requires the separate native expiry index and
 	// exposes due-only erasure without changing the existing queued operation.
 	EnableExpiredUncertain bool
+	// EnableSignup selects cleanup of the original queued verification message
+	// for accounts created by the native email/password signup profile.
+	EnableSignup bool
 }
 
 func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database.Pool, crypto *envelope.Service, max time.Duration) (*deliverypg.UserAnonymizePayloadCleaner, error) {
@@ -38,6 +41,9 @@ func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database
 	}
 	if c.Delivery == nil || !c.Delivery.Enqueue.StateTracking {
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_queued_delivery"}
+	}
+	if n.QueuedDelivery.EnableSignup && c.PasswordSignup == nil {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_signup_delivery"}
 	}
 	custody, err := deliverypg.NewContributor(c.Delivery.Enqueue.Custody, crypto)
 	if err != nil {
@@ -86,6 +92,25 @@ func (w *UserAnonymizationQueuedDeliveryWorker) EraseQueued(ctx context.Context,
 		return zero, identity.UnavailableError{}
 	}
 	return s.queuedDelivery.EraseQueued(call, scope, limit)
+}
+
+// EraseQueuedSignup retires the original queued verification message for the
+// admitted account when native signup cleanup is explicitly enabled. It
+// preserves the original signup result and does not acknowledge the cascade.
+func (w *UserAnonymizationQueuedDeliveryWorker) EraseQueuedSignup(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (deliverypg.UserAnonymizePayloadResult, error) {
+	var zero deliverypg.UserAnonymizePayloadResult
+	if w == nil {
+		return zero, identity.UnavailableError{}
+	}
+	call, done, s, err := w.service.enter(ctx, scope.TenantID)
+	if err != nil {
+		return zero, err
+	}
+	defer done()
+	if !s.signupDeliveryEnabled || s.queuedDelivery == nil {
+		return zero, identity.UnavailableError{}
+	}
+	return s.queuedDelivery.EraseQueuedSignup(call, scope)
 }
 
 func queuedDeliveryAnonymizationMigrations(ctx context.Context) ([]migrations.Migration, error) {

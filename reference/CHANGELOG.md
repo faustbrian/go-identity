@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into cleanup of the original queued password-signup verification message
+  through the native Go worker. Preserve signup recovery and existing delivery
+  defaults; no route or new migration is needed.
+
 - Restore phone enrollment and password reset in the composed graph. Retain the
   historical number profile and persist the original reset lifecycle event in
   the same transaction as the credential and session changes.

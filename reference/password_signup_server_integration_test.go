@@ -316,6 +316,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
 	anonymizeQueuedDelivery                 bool
+	anonymizeQueuedSignupDelivery           bool
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
@@ -1443,6 +1444,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeExpiredDelivery {
 			configureReferenceExpiredDeliveryAnonymization(&c)
+		} else if extensions.anonymizeQueuedSignupDelivery {
+			configureReferenceSignupDeliveryAnonymization(&c)
 		} else if extensions.anonymizeQueuedDelivery {
 			configureReferenceQueuedDeliveryAnonymization(&c)
 		}
@@ -2412,7 +2415,7 @@ END $$`); err != nil {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
 	}
-	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery {
+	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery {
 		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeExpiredDelivery {
@@ -4496,6 +4499,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
+		if extensions.anonymizeQueuedSignupDelivery {
+			proveReferenceUserAnonymizationSignupDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			return
+		}
 		var recoverySessions *referenceAnonymizationSSORecovery
 		if extensions.anonymizeSSORecoverySessions {
 			selected := c
