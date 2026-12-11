@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into queued email/password-reset delivery erasure with the native Go
+  worker and separate Capability origin index. Preserve original reset
+  acknowledgements and grants; existing graphs need no new migration.
+
 - Opt into cleanup of the original queued password-signup verification message
   through the native Go worker. Preserve signup recovery and existing delivery
   defaults; no route or new migration is needed.

@@ -50,6 +50,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.queuedDelivery != nil {
 		modules = append(modules, "identity/delivery/postgres")
 	}
+	if n.resetDeliveryEnabled {
+		modules = append(modules, "capability/postgres/identity")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -159,7 +162,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.expiredDeliveryEnabled {
-		return s.requireUserAnonymizationExpiredDeliveryStorage(ctx)
+		if err := s.requireUserAnonymizationExpiredDeliveryStorage(ctx); err != nil {
+			return err
+		}
+	}
+	if n.resetDeliveryEnabled {
+		return s.requireUserAnonymizationResetDeliveryStorage(ctx)
 	}
 	return nil
 }
@@ -307,5 +315,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationExpiredDeliveryMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationExpiredDeliveryMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationResetDeliveryMigrationCatalog(ctx, catalog)
 }

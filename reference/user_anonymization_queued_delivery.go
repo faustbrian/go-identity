@@ -32,6 +32,9 @@ type UserAnonymizationQueuedDeliveryConfig struct {
 	// EnableSignup selects cleanup of the original queued verification message
 	// for accounts created by the native email/password signup profile.
 	EnableSignup bool
+	// EnableEmailReset selects native queued email/password-reset erasure and
+	// requires the separate Capability reset delivery origin index.
+	EnableEmailReset bool
 }
 
 func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database.Pool, crypto *envelope.Service, max time.Duration) (*deliverypg.UserAnonymizePayloadCleaner, error) {
@@ -44,6 +47,9 @@ func composeUserAnonymizationQueuedDelivery(c StoreConfiguration, pool *database
 	}
 	if n.QueuedDelivery.EnableSignup && c.PasswordSignup == nil {
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_signup_delivery"}
+	}
+	if n.QueuedDelivery.EnableEmailReset && (c.PasswordReset == nil || c.PasswordReset.Native.Request == nil) {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_reset_delivery"}
 	}
 	custody, err := deliverypg.NewContributor(c.Delivery.Enqueue.Custody, crypto)
 	if err != nil {

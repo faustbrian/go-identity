@@ -881,6 +881,17 @@ Holds preserve the message. Erasure stops its retries while retaining the
 original signup outcome and recovery evidence. It does not erase in-flight
 messages or deliveries from other signup profiles.
 
+To retire queued email/password-reset delivery, also select
+`UserAnonymization.QueuedDelivery.EnableEmailReset` with the native password
+reset profile. Apply the Reference migration plan first, then apply
+`StoreSet.UserAnonymizationResetDeliveryMigrationSource()` with the native
+runner in `UserAnonymizationResetDeliveryIndexNamespace`. Existing graphs do
+not require this index. Trusted Go dispatch calls `EraseQueuedEmailReset`
+with the admitted scope, an empty cursor and a limit of 1–16 origins. Continue
+with `NextAfter` while `More` is true. Holds and errors do not advance the
+cursor. The reset request and issued grant stay intact; no HTTP route,
+provider action or delivery acknowledgement is added.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

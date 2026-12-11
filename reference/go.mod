@@ -10,7 +10,7 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
-	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261204185023-31dce73dd962
+	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261211153111-0187dc4a18fa
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
@@ -20,8 +20,8 @@ require (
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261202060034-49ee4c6663c6
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261130021044-8a62cfb5d973
-	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261211151414-30dc35a584ac
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261205082907-133b39edc2dd
+	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261211154351-bb5c56e4e2a3
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/http v0.0.0-20261205022725-93dfac3dff38
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261130100723-5d83ad7e79cf

@@ -317,6 +317,7 @@ type signupGraphExtensions struct {
 	anonymizeLocalePreferences              bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
+	anonymizeQueuedResetDelivery            bool
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
@@ -1037,12 +1038,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil {
+	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Request.RequestKeys.Policy = c.OTP.RequestKeys.Policy
-		if extensions.resetCaptcha != nil && c.PasswordReset.Native.CollectReset == nil {
+		c.PasswordReset.Native.AuthorizationNamespace = c.OTP.Store.UserPolicyNamespace
+		if (extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery) && c.PasswordReset.Native.CollectReset == nil {
 			// The request-only journey still composes the real completion owner.
 			c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, 0)
 		}
@@ -1446,6 +1448,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceExpiredDeliveryAnonymization(&c)
 		} else if extensions.anonymizeQueuedSignupDelivery {
 			configureReferenceSignupDeliveryAnonymization(&c)
+		} else if extensions.anonymizeQueuedResetDelivery {
+			configureReferenceResetDeliveryAnonymization(&c)
 		} else if extensions.anonymizeQueuedDelivery {
 			configureReferenceQueuedDeliveryAnonymization(&c)
 		}
@@ -2415,8 +2419,11 @@ END $$`); err != nil {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
 	}
-	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery {
+	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery {
 		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
+	}
+	if extensions.anonymizeQueuedResetDelivery {
+		installReferenceResetDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeExpiredDelivery {
 		installReferenceExpiredDeliveryAnonymizationIndex(t, ctx, f, stores, features)
@@ -4499,6 +4506,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization {
+		if extensions.anonymizeQueuedResetDelivery {
+			proveReferenceUserAnonymizationResetDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			return
+		}
 		if extensions.anonymizeQueuedSignupDelivery {
 			proveReferenceUserAnonymizationSignupDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
 			return
