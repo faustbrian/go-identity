@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore phone enrollment and password reset in the composed graph. Retain the
+  historical number profile and persist the original reset lifecycle event in
+  the same transaction as the credential and session changes.
+
 - Separately select erasure of expired in-flight delivery ciphertext.
   Install the native expiry index; existing queued-only installations keep
   their startup contract. Preserve provider outcomes, cursors and receipts.
