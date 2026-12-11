@@ -41,6 +41,13 @@ func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresUserAnonymizationPendingStatus(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizePendingStatus: true,
+	}, true)
+}
+
 type referenceUserAnonymizationPolicy struct {
 	admin, target identity.UserID
 	organizations bool
@@ -296,6 +303,16 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || result.UserAnonymize.LegalHold == withArchive {
 		t.Fatal("keyed native request did not commit the exact administrator, target and hold disposition", err)
 	}
+	if c.UserAnonymization.EnablePendingStatus {
+		assertReferencePendingStatus(t, ctx, owner, result, admin, result.UserAnonymize.LegalHold, "")
+		for _, denied := range []reference.AdminUserAnonymizeSession{other, {Cookie: admin.Cookie}} {
+			if got, err := owner.Status(ctx, result.Binding, denied); err == nil || !reflect.DeepEqual(got, kernel.UserAnonymizeStatus{}) {
+				t.Fatal("status disclosed a pending cascade without the current administrator and synchronizer", err)
+			}
+		}
+	} else if got, err := owner.Status(ctx, result.Binding, admin); !reflect.DeepEqual(got, kernel.UserAnonymizeStatus{}) || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("unselected status disclosed data or changed the existing graph contract", err)
+	}
 	if c.UserAnonymization.EnableSessionCacheInvalidation {
 		cacheProof.proveAnonymizationInvalidation(t, ctx, features, sessions, c.Session.Native.Cookie, targetCookies, actorCookies, result)
 	}
@@ -342,6 +359,12 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
 		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion], localeAbsent)
+		if c.UserAnonymization.EnablePendingStatus {
+			assertReferencePendingStatus(t, ctx, owner, result, admin, false, "identity/i18n")
+			if recovered, err := owner.Recover(ctx, result.Binding, admin); err != nil || !reflect.DeepEqual(recovered, result) {
+				t.Fatal("owner application or its status read changed the original receipt", err)
+			}
+		}
 	} else if worker, err := features.UserAnonymizationLocalePreferences(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the locale worker")
 	}
@@ -390,5 +413,28 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		queuedDelivery.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the queued delivery worker")
+	}
+}
+
+func assertReferencePendingStatus(t *testing.T, ctx context.Context, owner *reference.UserAnonymizationService, original identity.CommandResult, admin reference.AdminUserAnonymizeSession, hold bool, applied string) {
+	t.Helper()
+	got, err := owner.Status(ctx, original.Binding, admin)
+	receipt := original.UserAnonymize
+	ids := identity.UserAnonymizeConsumers()
+	wantHoldVersion := receipt.LegalHoldVersion
+	if hold != receipt.LegalHold {
+		wantHoldVersion++
+	}
+	if err != nil || len(ids) != 28 || len(got.Consumers) != len(ids) || got.CascadeID != receipt.CascadeID ||
+		got.Generation != receipt.Generation || got.ManifestVersion != receipt.ManifestVersion || got.RetentionPolicyVersion != receipt.RetentionPolicyVersion ||
+		got.State != identity.RevocationPending || got.LegalHold != hold || got.LegalHoldVersion != wantHoldVersion ||
+		got.ObservedAt.IsZero() || !got.ObservedAt.Before(got.Deadline) || got.DeadlineBreached {
+		t.Fatal("status did not report the exact original pending cascade, current hold and live deadline", err)
+	}
+	for i, consumer := range got.Consumers {
+		if consumer.ID != ids[i] || consumer.ContractVersion != 1 || (consumer.OwnerAppliedAt != nil) != (consumer.ID == applied) ||
+			consumer.OwnerAppliedAt != nil && (consumer.OwnerAppliedAt.IsZero() || consumer.OwnerAppliedAt.After(got.ObservedAt)) {
+			t.Fatal("status did not preserve the exact frozen contract or the recorded owner application", i)
+		}
 	}
 }

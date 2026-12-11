@@ -116,7 +116,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
-	if n.sessionApplication != nil || n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
+	if n.pendingStatus || n.sessionApplication != nil || n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
 		present, err := sessionApplicationStorageGuard().exists(ctx, s.state)
 		if err != nil {
 			return checkFailure(ctx, err)
@@ -258,7 +258,7 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	}
 	cache := n.sessionCacheCleanup
 	cacheApplication := cache != nil && cache.applyToOwner
-	if n.sessionApplication != nil || cacheApplication || n.localeOwnerApplicationHistory {
+	if n.pendingStatus || n.sessionApplication != nil || cacheApplication || n.localeOwnerApplicationHistory {
 		applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
 		if err != nil {
 			return nil, err

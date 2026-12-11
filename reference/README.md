@@ -724,6 +724,17 @@ A successful request denies the target's local authority and opens a pending
 cascade. It does not erase held records or report cleanup complete. Native
 selection does not register an HTTP route.
 
+Select `UserAnonymization.EnablePendingStatus` to let the current administrator
+read that exact cascade. Apply the Reference migration plan for
+`identity/postgres` before initializing the graph; this selects the existing
+base owner-application history, without enabling an application worker.
+Call `Status` on the same Go service with the original binding and a currently
+authorized administrator cookie and CSRF token. The result reports the frozen
+consumer contracts, the applications the identity owner has recorded, the
+current hold, and whether the deadline has passed on the primary database.
+Missing applications do not establish that work never ran. This read does not
+change the receipt, imply erasure or terminalization, or register an HTTP route.
+
 Select `HTTPUserAnonymization`, `HTTPRate`, and the existing pre-auth browser-device policy to expose
 `POST /v1/user/anonymize`. Send the current administrator's ordinary cookie,
 `Origin`, `X-CSRF-Token` and one `Idempotency-Key` header. The bounded JSON body

@@ -315,6 +315,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
+	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
 	anonymizeQueuedResetDelivery            bool
@@ -1443,6 +1444,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
+		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
 		}
@@ -2407,7 +2409,7 @@ END $$`); err != nil {
 		t.Log("resuming original migration plan after bounded unknown outcome")
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions || extensions.anonymizeSessionCompletion {
+	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions || extensions.anonymizeSessionCompletion || extensions.anonymizePendingStatus {
 		// These fixtures include the full signup and additional native histories.
 		// Resume only the original bounded operator command, never replace its
 		// plan, downgrade its checks, or extend a single native call deadline.

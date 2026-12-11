@@ -34,6 +34,9 @@ type UserAnonymizationConfiguration struct {
 	RetentionPolicyVersion uint64
 	MaximumCascadeDuration time.Duration
 	ConsumerContracts      map[string]kernel.StatusConsumerContract
+	// EnablePendingStatus selects the authorized, read-only Go status view and
+	// its base owner-application history. It enables no routes or workers.
+	EnablePendingStatus bool
 	// EnableSessionPayloadSweep exposes only the native session payload worker.
 	// It requires Session.RotationHistory and does not start background work.
 	EnableSessionPayloadSweep bool
@@ -141,6 +144,7 @@ type userAnonymizationState struct {
 	audience        string
 	policyID        string
 	revision        uint64
+	pendingStatus   bool
 
 	rotationSnapshots             *sessionpg.AnonymizedSessionRotationSnapshotCleaner
 	organizationSelections        *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
@@ -390,7 +394,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	magicLinkDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableMagicLink
 	expiredDeliveryHistory := n.RetainExpiredDeliveryHistory || expiredDelivery
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
-		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, payloads: payloads, members: members, lastLogin: lastLogin,
+		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
@@ -498,6 +502,25 @@ func (s *UserAnonymizationService) Recover(ctx context.Context, binding identity
 		return identity.CommandResult{}, err
 	}
 	return n.native.Recover(ctx, binding, n.caller(binding))
+}
+
+// Status reads the exact pending cascade using the administrator's current
+// ordinary cookie and synchronizer and the current native disclosure policy.
+// EnablePendingStatus must be selected on the initialized graph. A recorded
+// owner application is not proof of data removal or terminalization.
+func (s *UserAnonymizationService) Status(ctx context.Context, binding identity.CommandBinding, current AdminUserAnonymizeSession) (kernel.UserAnonymizeStatus, error) {
+	ctx, done, n, err := s.enter(ctx, binding.TenantID)
+	if err != nil {
+		return kernel.UserAnonymizeStatus{}, err
+	}
+	defer done()
+	if !n.pendingStatus {
+		return kernel.UserAnonymizeStatus{}, identity.UnavailableError{}
+	}
+	if err := n.authenticate(ctx, binding, current); err != nil {
+		return kernel.UserAnonymizeStatus{}, err
+	}
+	return n.native.Status(ctx, binding, n.caller(binding))
 }
 
 func (n *userAnonymizationState) authenticate(ctx context.Context, binding identity.CommandBinding, current AdminUserAnonymizeSession) error {

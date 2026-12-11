@@ -29,6 +29,7 @@ func TestReferencePostgresUserAnonymizationLocale(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 				postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 				userAnonymization: true, localePreferences: true, anonymizeLocalePreferences: true, anonymizeAbsentLocalePreference: profile.absent,
+				anonymizePendingStatus: true,
 			}, true)
 		})
 	}

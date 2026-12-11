@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into a read-only Go view of the original pending anonymization cascade
+  for the current authorized administrator. Show frozen contracts, recorded
+  owner applications, live hold and deadline without changing the receipt.
+
 - Opt into queued existing-account magic-link erasure with the native Go
   worker and a separate Capability origin index. Preserve original grants,
   receipts, and messages whose existing-account ownership cannot be proved.
