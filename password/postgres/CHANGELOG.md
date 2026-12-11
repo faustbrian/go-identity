@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page original email password-reset completions for one admitted account
+  using a separate concurrent index. A current hold returns no page;
+  discovery does not inspect generated output or acknowledge cleanup.
+
 - Page original password-change replacement commands for one admitted
   account using a concurrent, purpose-filtered index. Holds return no page;
   discovered command IDs do not assert that erasable output still exists.
