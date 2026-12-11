@@ -246,6 +246,9 @@ ALTER TABLE audit.records ADD CONSTRAINT phone_reset_complete_stop CHECK(outcome
 	}
 	// This full native slice uses the real existing material/session owners;
 	// reference signin after replacement remains a separate composition check.
+	t.Run("output-erasure-and-proof-free-recovery", func(t *testing.T) {
+		testNativePhoneResetCompletionOutputRecovery(t, ctx, pool, completion, input, q, recoveryCaller, result, func() int { return calls })
+	})
 }
 
 // Choose a well-formed numeric submission that differs from every currently

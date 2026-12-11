@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use the phone-aware transactional outbox contributor for native password
+  reset completion. Verify that retiring the generated phone output preserves
+  proof-free original recovery and cannot regenerate the output on retry.
+
 - Page original phone password-reset completions for one admitted account
   using a separate concurrent index. A current hold returns no page, and the
   result neither inspects output nor acknowledges cleanup.
