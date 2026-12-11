@@ -590,3 +590,13 @@ migrate` and `serve`. Set `IDENTITYTEST_REFERENCE_PASSWORD_CHANGE=1` for the
 external test, with reset and email OTP selections unset. The test checks
 wrong-password verification denial and the required credential and session
 effects after a committed change.
+
+## Request user anonymization
+
+`IdentitytestUserAnonymization` sends one request to the selected Reference
+route. Supply the verified loopback client and its isolated jar containing the
+original administrator session and signed device cookie, the original CSRF
+synchronizer, target, reason and request key. Use a password pointer for initial
+admission; omit the password and reuse the exact key, target and reason for an
+intentional replay. Close the returned response body. The caller must assert
+the native pending receipt; a response does not imply the account was erased.

@@ -133,7 +133,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -307,7 +307,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		cacheProof.assertWarmAnonymizationSession(t, ctx, sessions, c.Session.Native.Cookie, targetCookies, target.user)
 		cacheProof.assertWarmAnonymizationSession(t, ctx, sessions, c.Session.Native.Cookie, actorCookies, actor.user)
 	}
-	result, err := referenceAnonymizationRequest(t, ctx, c, owner, request, admin, &transport, url, origin, actorCookies, actorWire)
+	result, err := referenceAnonymizationRequest(t, ctx, c, owner, request, admin, &transport, url, origin, actorCookies, actorWire, toolkit)
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding.CommandID == "" || result.Binding.ActorID != identity.ActorID(actor.user) || result.Binding.UserID != target.user || result.UserAnonymize == nil || result.UserAnonymize.Status != identity.RevocationPending || result.UserAnonymize.LegalHold == withArchive {
 		t.Fatal("keyed native request did not commit the exact administrator, target and hold disposition", err)
 	}

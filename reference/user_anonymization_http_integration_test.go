@@ -50,7 +50,7 @@ type referenceAnonymizeHTTPReceipt struct {
 	RetentionPolicyVersion string             `json:"retentionPolicyVersion"`
 }
 
-func referenceAnonymizationRequest(t *testing.T, ctx context.Context, config reference.StoreConfiguration, owner *reference.UserAnonymizationService, input reference.AdminUserAnonymizeKeyRequest, admin reference.AdminUserAnonymizeSession, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string) (identity.CommandResult, error) {
+func referenceAnonymizationRequest(t *testing.T, ctx context.Context, config reference.StoreConfiguration, owner *reference.UserAnonymizationService, input reference.AdminUserAnonymizeKeyRequest, admin reference.AdminUserAnonymizeSession, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, toolkit *referenceUserAnonymizationToolkit) (identity.CommandResult, error) {
 	t.Helper()
 	if config.HTTPUserAnonymization == nil {
 		return owner.RequestKeyed(ctx, input, admin)
@@ -107,11 +107,24 @@ func referenceAnonymizationRequest(t *testing.T, ctx context.Context, config ref
 		}
 		return data
 	}
-	first := post("initial", map[string]string{"userID": string(input.TargetID), "reason": string(input.Reason), "password": "synthetic-registration-password"})
-	retry := post("retry", map[string]string{"userID": string(input.TargetID), "reason": string(input.Reason)})
-	if !bytes.Equal(first, retry) {
-		t.Fatal("HTTPS retry changed the original pending receipt")
+	const password = "synthetic-registration-password"
+	var first []byte
+	if toolkit == nil {
+		first = post("initial", map[string]string{"userID": string(input.TargetID), "reason": string(input.Reason), "password": password})
+		retry := post("retry", map[string]string{"userID": string(input.TargetID), "reason": string(input.Reason)})
+		if !bytes.Equal(first, retry) {
+			t.Fatal("HTTPS retry changed the original pending receipt")
+		}
+	} else {
+		if len(cookies) != 1 || device.Name != "__Host-identity_device" || base != origin {
+			t.Fatal("external anonymization requires the exact original loopback origin, admin session and device")
+		}
+		first = toolkit.accept(t, ctx, referenceUserAnonymizationToolkitInput{
+			Origin: origin, CookieName: cookies[0].Name, CookieValue: cookies[0].Value, DeviceValue: device.Value,
+			UserID: string(input.TargetID), Reason: string(input.Reason), Password: password, Synchronizer: csrf, RequestKey: referenceAnonymizationKey,
+		})
 	}
+	defer clear(first)
 	input.Password = primitive.Secret{}
 	result, err := owner.RequestKeyed(ctx, input, admin)
 	if err != nil || result.UserAnonymize == nil {

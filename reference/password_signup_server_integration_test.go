@@ -4592,7 +4592,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			selected.Organization = enforcementOrganization
 			recoverySessions = prepareReferenceAnonymizationSSORecovery(selected, deps)
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference)
+		var anonymizationToolkit *referenceUserAnonymizationToolkit
+		if extensions.userAnonymizationHTTP {
+			anonymizationToolkit = selectReferenceUserAnonymizationToolkit(t, network.Certificate())
+		}
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit)
 		return
 	}
 	if extensions.privacyArchiveHolds {

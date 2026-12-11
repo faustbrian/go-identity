@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Submit keyed user anonymization through the existing verified loopback
+  HTTPS route, using original administrator cookie/device and synchronizer
+  custody. Read the original pending receipt on explicit key-only replay.
+
 - Rotate a personal API key at the exact observed version over verified
   Reference HTTPS. Leave the reveal-once response unread.
 
