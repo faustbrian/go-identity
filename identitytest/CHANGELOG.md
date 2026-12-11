@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rotate a personal API key at the exact observed version over verified
+  Reference HTTPS. Leave the reveal-once response unread.
+
 - Update the exact observed version of a personal API key's metadata, including
   explicit permission removal, over verified Reference HTTPS.
 

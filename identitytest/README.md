@@ -458,6 +458,14 @@ intentional retry. The response is unread, and the helper never issues new
 secret material. Set `IDENTITYTEST_REFERENCE_APIKEY_UPDATE=1` with the external
 test binary to exercise the exact-version update and original retry in Reference.
 
+Use `IdentitytestAPIKeyRotate` with the original owner bearer, key ID,
+observed version, and one caller-owned request key. Like create, its first
+committed response can carry the only copy of the successor secret. Close
+the unread response promptly after asserting it; never log the body or
+request. An intentional retry uses the exact same inputs and does not reveal
+the secret again. Set `IDENTITYTEST_REFERENCE_APIKEY_ROTATION=1` with the
+external test binary to exercise the native predecessor, successor, and retry.
+
 ## List a test user's session devices
 
 Select self-device inventory on the disposable Reference HTTPS runtime and

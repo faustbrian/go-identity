@@ -29,6 +29,7 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 		Origin, Certificate, Bearer string
 		Revocation                  bool
 		Update                      bool
+		Rotation                    bool
 		UserID                      string
 		TerminalKeys                []string
 	}
@@ -95,12 +96,81 @@ func TestReferenceAPIKeyCreateLoopback(t *testing.T) {
 	if len(fixture.TerminalKeys) != 0 {
 		proveReferenceAPIKeyToolkitPaging(t, ctx, client, origin.String(), fixture.Bearer, fixture.UserID, first.Key.ID, fixture.TerminalKeys)
 	}
+	keyID, version, permissions := first.Key.ID, first.Key.Version, first.Key.Permissions
 	if fixture.Update {
-		proveReferenceAPIKeyToolkitUpdate(t, ctx, client, origin.String(), fixture.Bearer, first.Key.ID, first.Key.Version, request.RequestKey+"-update")
+		proveReferenceAPIKeyToolkitUpdate(t, ctx, client, origin.String(), fixture.Bearer, keyID, version, request.RequestKey+"-update")
+		version++
+		permissions = []string{}
+	}
+	if fixture.Rotation {
+		keyID = proveReferenceAPIKeyToolkitRotation(t, ctx, client, origin.String(), fixture.Bearer, keyID, version, permissions, first.Key.ExpiresAt, request.RequestKey+"-rotate")
 	}
 	if fixture.Revocation {
-		proveReferenceAPIKeyToolkitRevocation(t, ctx, client, origin.String(), fixture.Bearer, first.Key.ID, request.RequestKey+"-revoke")
+		proveReferenceAPIKeyToolkitRevocation(t, ctx, client, origin.String(), fixture.Bearer, keyID, request.RequestKey+"-revoke")
 	}
+}
+
+func proveReferenceAPIKeyToolkitRotation(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, keyID string, version uint64, permissions []string, expiry time.Time, requestKey string) string {
+	t.Helper()
+	request := identitytest.APIKeyRotateRequest{Client: client, Origin: origin, Bearer: bearer, KeyID: keyID, ExpectedVersion: version, RequestKey: requestKey}
+	type projection struct {
+		Committed     bool
+		CommitOutcome string
+		CommandID     identity.CommandID
+		Secret        string
+		Recovery      *struct {
+			CommandID             identity.CommandID
+			OperationID, RecordID string
+		}
+		Key *struct {
+			ID          string
+			Version     uint64
+			Permissions []string
+			ExpiresAt   time.Time
+		}
+	}
+	rotate := func() projection {
+		t.Helper()
+		response, err := identitytest.IdentitytestAPIKeyRotate(t, ctx, request)
+		var result projection
+		if err != nil || readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.Header.Get("Cache-Control") != "no-store" ||
+			response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.Cookies()) != 0 || !result.Committed || result.CommitOutcome != "committed" ||
+			result.Recovery == nil || result.Recovery.CommandID != result.CommandID || result.Recovery.OperationID != "identity.apikey.rotate" {
+			t.Fatal("native API-key rotation did not retain the exact committed command")
+		}
+		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil {
+			t.Fatal("native rotation command ID is not canonical")
+		}
+		return result
+	}
+	first := rotate()
+	if first.Secret == "" || first.Key == nil || first.Key.ID == "" || first.Key.ID == keyID || first.Key.ID != first.Recovery.RecordID || first.Key.Version == 0 ||
+		!slices.Equal(first.Key.Permissions, permissions) || !first.Key.ExpiresAt.Equal(expiry) {
+		t.Fatal("original rotation did not reveal one successor with the original permission ceiling and expiry")
+	}
+	first.Secret = ""
+	if retry := rotate(); retry.CommandID != first.CommandID || retry.Recovery.RecordID != first.Key.ID || retry.Secret != "" {
+		t.Fatal("exact native rotation retry reissued a successor or disclosed its secret again")
+	}
+	for _, expected := range []struct {
+		id, status, previous string
+		version              uint64
+	}{{keyID, "revoked", "", version + 1}, {first.Key.ID, "active", keyID, first.Key.Version}} {
+		response, err := identitytest.IdentitytestAPIKeyGet(t, ctx, identitytest.APIKeyGetRequest{Client: client, Origin: origin, Bearer: bearer, KeyID: expected.id})
+		var view struct {
+			Key struct {
+				ID, Status, PreviousID string
+				Version                uint64
+			}
+			Secret string
+		}
+		if err != nil || readReferenceConsumerJSON(response, &view) != nil || response.StatusCode != http.StatusOK || view.Secret != "" ||
+			view.Key.ID != expected.id || view.Key.Status != expected.status || view.Key.PreviousID != expected.previous || view.Key.Version != expected.version {
+			t.Fatal("the native personal metadata did not retain exactly one predecessor and successor")
+		}
+	}
+	t.Log("identitytest API-key rotation and reveal-once retry verified")
+	return first.Key.ID
 }
 
 func proveReferenceAPIKeyToolkitUpdate(t *testing.T, ctx context.Context, client *http.Client, origin, bearer, keyID string, version uint64, requestKey string) {

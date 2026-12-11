@@ -173,9 +173,9 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		t.Fatal("native bearer issuer accepted the incompatible browser signin route")
 	}
 	c.HTTPPasswordSignin = nil
-	if !metadataRead && !legacy && !oauthUserExchange && (referenceAPIKeyToolkitRevocation() || referenceAPIKeyToolkitPaging() || referenceAPIKeyToolkitUpdate()) {
+	if !metadataRead && !legacy && !oauthUserExchange && (referenceAPIKeyToolkitRevocation() || referenceAPIKeyToolkitPaging() || referenceAPIKeyToolkitUpdate() || referenceAPIKeyToolkitRotation()) {
 		httpKey := *c.HTTPAPIKey
-		httpKey.Get = referenceAPIKeyToolkitRevocation() || referenceAPIKeyToolkitUpdate()
+		httpKey.Get = referenceAPIKeyToolkitRevocation() || referenceAPIKeyToolkitUpdate() || referenceAPIKeyToolkitRotation()
 		httpKey.List = referenceAPIKeyToolkitPaging()
 		httpKey.Update = referenceAPIKeyToolkitUpdate()
 		c.HTTPAPIKey = &httpKey
