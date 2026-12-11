@@ -118,6 +118,9 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedSessionCacheConsumer:
 		insert = insertUserAnonymizeSessionCacheApplicationSQL
 		accepted = validSessionCacheApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedLocaleConsumer:
+		insert = insertUserAnonymizeLocaleApplicationSQL
+		accepted = validUserAnonymizeLocaleApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
 	}
 	if !accepted {
 		return zero, identity.ConflictError{}
@@ -189,8 +192,11 @@ func (s *UserAnonymizeSessionApplication) read(ctx context.Context, reader sessi
 	var digest []byte
 	var version int64
 	query := readUserAnonymizeSessionApplicationSQL
-	if s.selection.ID == userAnonymizeAppliedSessionCacheConsumer {
+	switch s.selection.ID {
+	case userAnonymizeAppliedSessionCacheConsumer:
 		query = readUserAnonymizeSessionCacheApplicationSQL
+	case userAnonymizeAppliedLocaleConsumer:
+		query = readUserAnonymizeLocaleApplicationSQL
 	}
 	err := reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &version, &result.AppliedAt)
@@ -223,6 +229,11 @@ func validSessionApplicationAcknowledgement(ack identity.LifecycleAcknowledgemen
 }
 
 func validUserAnonymizeApplicationAcknowledgement(ack identity.LifecycleAcknowledgementV1, scope UserAnonymizeCascadeScope, admission UserAnonymizeConsumerAdmission, contractVersion uint32, consumer string) bool {
+	return matchingUserAnonymizeApplicationAcknowledgement(ack, scope, admission, contractVersion, consumer) &&
+		ack.Record().Status == identity.LifecycleAcknowledgementApplied
+}
+
+func matchingUserAnonymizeApplicationAcknowledgement(ack identity.LifecycleAcknowledgementV1, scope UserAnonymizeCascadeScope, admission UserAnonymizeConsumerAdmission, contractVersion uint32, consumer string) bool {
 	if !ack.Valid() || admission.EventSchemaVersion != 1 || contractVersion == 0 {
 		return false
 	}
@@ -230,5 +241,5 @@ func validUserAnonymizeApplicationAcknowledgement(ack identity.LifecycleAcknowle
 	return r.CascadeID == scope.CascadeID && r.Generation == scope.Generation && r.ConsumerID == consumer &&
 		r.ContractVersion == contractVersion && r.EventProfile == identity.LifecycleEventKernelLifecycleSHA256V1 && r.EventID == admission.EventID &&
 		r.EventSchemaMajor == admission.EventSchemaVersion && r.EventSchemaMinor == 0 &&
-		r.Status == identity.LifecycleAcknowledgementApplied && r.LimitationCode == "" && r.EvidenceKeyVersion != 0 && r.Digest != ([32]byte{})
+		r.LimitationCode == "" && r.EvidenceKeyVersion != 0 && r.Digest != ([32]byte{})
 }

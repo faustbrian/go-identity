@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Record the original locale anonymization acknowledgement in the identity
+  owner's existing application history. This does not erase preferences,
+  issue another acknowledgement, or finalize the account.
+
 - Stage disposal of the admitted subject's original committed signup output
   without clearing the separately retained request input, receipt or effect.
   Install replay-aware binaries before the optional migration is used. A

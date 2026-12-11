@@ -43,6 +43,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 	}
 	contract := contracts["identity/session"]
 	cacheContract := contracts["identity/session/valkey"]
+	localeContract := contracts["identity/i18n"]
 	// Retain the native constraints and full frozen consumer manifest. The
 	// synthetic journal/application bytes model storage width, not authenticated
 	// acknowledgements, original admission or authority to settle a consumer.
@@ -112,8 +113,25 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
  ANALYZE identity.user_anonymize_consumer_applications`); err != nil {
 		t.Fatal("populate distinct retained cache owner applications", err)
 	}
+	localeHistory, err := (UserAnonymizeLocaleApplicationMigrationSource{Version: 18, ValidationVersion: 19}).Load(ctx)
+	if err != nil || len(localeHistory) != 2 {
+		t.Fatal("load native locale application expansion and validation", err)
+	}
+	for _, step := range localeHistory {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("expand and validate populated native application history for locale", err)
+		}
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.user_anonymize_consumer_applications
+ (tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
+ SELECT tenant_id,cascade_id,generation,'identity/i18n',
+ sha256(convert_to('locale-application-'||g::text,'UTF8')),1,now()
+ FROM identity.user_anonymize_cascades c JOIN generate_series(1,5999) g ON c.cascade_id=lpad(g::text,21,'0')||'A';
+ ANALYZE identity.user_anonymize_consumer_applications`); err != nil {
+		t.Fatal("populate distinct retained locale owner applications", err)
+	}
 	var engine, columns, indexes string
-	var cascades, consumers, applications, sessionApplications, cacheApplications int
+	var cascades, consumers, applications, sessionApplications, cacheApplications, localeApplications int
 	if err := pool.Raw().QueryRow(ctx, `SELECT version(),
  (SELECT string_agg(table_name||'.'||column_name||' '||COALESCE(domain_name,udt_name),', ' ORDER BY table_name,ordinal_position)
  FROM information_schema.columns WHERE table_schema='identity' AND table_name IN ('user_anonymize_cascades','user_anonymize_consumers','user_anonymize_consumer_applications')),
@@ -123,11 +141,12 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
  (SELECT count(*) FROM identity.user_anonymize_consumers),
  (SELECT count(*) FROM identity.user_anonymize_consumer_applications),
  (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/session'),
- (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/session/valkey')`).Scan(&engine, &columns, &indexes, &cascades, &consumers, &applications, &sessionApplications, &cacheApplications); err != nil ||
-		cascades != 6000 || consumers != 168000 || applications != 11998 || sessionApplications != 5999 || cacheApplications != 5999 {
-		t.Fatal("unexpected populated native application corpus", cascades, consumers, applications, sessionApplications, cacheApplications, err)
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/session/valkey'),
+ (SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE consumer_id='identity/i18n')`).Scan(&engine, &columns, &indexes, &cascades, &consumers, &applications, &sessionApplications, &cacheApplications, &localeApplications); err != nil ||
+		cascades != 6000 || consumers != 168000 || applications != 17997 || sessionApplications != 5999 || cacheApplications != 5999 || localeApplications != 5999 {
+		t.Fatal("unexpected populated native application corpus", cascades, consumers, applications, sessionApplications, cacheApplications, localeApplications, err)
 	}
-	t.Logf("engine=%s columns=%s indexes=%s; cascades=%d full_manifest_consumers=%d applications=%d session_applications=%d cache_applications=%d; dense_tenant_cascades=5940 sparse_tenant_cascades=60 frozen_manifest_size=28", engine, columns, indexes, cascades, consumers, applications, sessionApplications, cacheApplications)
+	t.Logf("engine=%s columns=%s indexes=%s; cascades=%d full_manifest_consumers=%d applications=%d session_applications=%d cache_applications=%d locale_applications=%d; dense_tenant_cascades=5940 sparse_tenant_cascades=60 frozen_manifest_size=28", engine, columns, indexes, cascades, consumers, applications, sessionApplications, cacheApplications, localeApplications)
 	t.Log("New statements, no predecessor. Native binary text/int64/bytea bindings and unforced planner. One discarded warmup and three warm serial read samples; each consumer has one rollback-isolated EXPLAIN INSERT and an actual INSERT after savepoint rollback. Read probes permit the exact cascade's <=28 frozen consumer rows through an ordinal index. Setup/pool acquisition excluded; client time includes EXPLAIN encoding/transfer. No authenticated acknowledgement, complete Apply/admission latency, commit/durability, cold-cache, concurrent or production-throughput claim.")
 	rollback := func(tx pgx.Tx) {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -142,25 +161,31 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 		version                                   int64
 		fingerprint                               []byte
 		want                                      int
-		cache                                     bool
+		owner                                     string
 	}{
-		{"dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 1, false},
-		{"sparse-hit", "application-plan-b", "1", "subject", "7", 5999, int64(contract.Version), contract.Fingerprint[:], 1, false},
-		{"missing-application", "application-plan-b", "1", "neighbor", "7", 6000, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"wrong-tenant", "application-plan-b", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"missing-cascade", "application-plan-a", "1", "subject", "7", 7000, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"wrong-generation", "application-plan-a", "2", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"wrong-retention", "application-plan-a", "1", "subject", "8", 1, int64(contract.Version), contract.Fingerprint[:], 0, false},
-		{"wrong-contract-version", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version) + 1, contract.Fingerprint[:], 0, false},
-		{"wrong-contract-fingerprint", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), bytes.Repeat([]byte{0x5D}, 32), 0, false},
-		{"cache-dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 1, true},
-		{"cache-wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 0, true},
+		{"dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 1, "session"},
+		{"sparse-hit", "application-plan-b", "1", "subject", "7", 5999, int64(contract.Version), contract.Fingerprint[:], 1, "session"},
+		{"missing-application", "application-plan-b", "1", "neighbor", "7", 6000, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"wrong-tenant", "application-plan-b", "1", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"missing-cascade", "application-plan-a", "1", "subject", "7", 7000, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"wrong-generation", "application-plan-a", "2", "subject", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"wrong-retention", "application-plan-a", "1", "subject", "8", 1, int64(contract.Version), contract.Fingerprint[:], 0, "session"},
+		{"wrong-contract-version", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version) + 1, contract.Fingerprint[:], 0, "session"},
+		{"wrong-contract-fingerprint", "application-plan-a", "1", "subject", "7", 1, int64(contract.Version), bytes.Repeat([]byte{0x5D}, 32), 0, "session"},
+		{"cache-dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 1, "cache"},
+		{"cache-wrong-user", "application-plan-a", "1", "neighbor", "7", 1, int64(cacheContract.Version), cacheContract.Fingerprint[:], 0, "cache"},
+		{"locale-dense-hit", "application-plan-a", "1", "subject", "7", 1, int64(localeContract.Version), localeContract.Fingerprint[:], 1, "locale"},
+		{"locale-sparse-hit", "application-plan-b", "1", "subject", "7", 5999, int64(localeContract.Version), localeContract.Fingerprint[:], 1, "locale"},
+		{"locale-missing-application", "application-plan-b", "1", "neighbor", "7", 6000, int64(localeContract.Version), localeContract.Fingerprint[:], 0, "locale"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			query, digestPrefix := readUserAnonymizeSessionApplicationSQL, "application-"
-			if test.cache {
+			switch test.owner {
+			case "cache":
 				query, digestPrefix = readUserAnonymizeSessionCacheApplicationSQL, "cache-application-"
+			case "locale":
+				query, digestPrefix = readUserAnonymizeLocaleApplicationSQL, "locale-application-"
 			}
 			args := []any{test.tenant, fmt.Sprintf("%021dA", test.ordinal), test.generation, test.user, test.retention, test.version, test.fingerprint}
 			codecs := pgtype.NewMap()
@@ -251,6 +276,7 @@ func TestUserAnonymizeSessionApplicationQueriesAtScale(t *testing.T) {
 	}{
 		{"new-insert-existing-consumer", "identity/session", insertUserAnonymizeSessionApplicationSQL},
 		{"cache-new-insert-existing-consumer", "identity/session/valkey", insertUserAnonymizeSessionCacheApplicationSQL},
+		{"locale-new-insert-existing-consumer", "identity/i18n", insertUserAnonymizeLocaleApplicationSQL},
 	} {
 		t.Run(owner.name, func(t *testing.T) {
 			tx, err := pool.Raw().Begin(ctx)

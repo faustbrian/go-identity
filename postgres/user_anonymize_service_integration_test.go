@@ -281,7 +281,7 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			}
 			proveUserAnonymizeConsumerLock(t, ctx, pool, result, contracts["identity/session"])
 			t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
-				proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"])
+				proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
 			})
 			allow = false
 			var forbidden identity.ForbiddenError
