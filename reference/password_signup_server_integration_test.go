@@ -4399,11 +4399,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.sessionCookieLabel {
+		f.config = c
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if ready := server.Readiness(ctx); !ready.Ready {
 				t.Fatal("selected cookie label history not ready", ready.Failures)
 			}
 			proveReferenceCookieLabelKeyed(t, ctx, client, network.URL, origin, user, cookies, proof)
+			assertExternalPasswordSessionConsumer(t, ctx, network, "IDENTITYTEST_REFERENCE_SESSION_COOKIE_LABEL_BINARY",
+				"^TestReferenceSessionCookieLabelLoopback$", "IDENTITYTEST_REFERENCE_SESSION_COOKIE_LABEL_STDIN=1", "identitytest session cookie label verified")
 		}
 	}
 	if proof := extensions.sessionCookieCompanion; proof != nil {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Set or clear the ordinary cookie session's device label over verified
+  Reference HTTPS. For an explicit retry, preserve the original command
+  input and key and use the current synchronizer. Responses remain unread.
+
 - Sign out an ordinary native cookie session over verified Reference HTTPS
   with its original jar and synchronizer. Confirm the committed response and
   exact deletion cookie without replaying an uncertain POST.
