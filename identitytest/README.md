@@ -375,6 +375,35 @@ The helper sends only once, returns the original response unread, and does
 not discover or advance versions. It retains the bearer-only helpers' verified
 TLS, bounded IO, cleanup and redaction. Do not log the response request.
 
+## Accept a delivered invitation as its recipient
+
+Select invitation listing and acceptance on the disposable Reference graph.
+`IdentitytestOrganizationInvitationListMine` uses the invited account's
+existing native bearer, even before it has any organization membership. Pass
+`Limit` only to select a page size; pass an opaque continuation back unchanged
+with the same recipient. The inbox gives safe metadata, not an acceptance token.
+
+Privately capture the original token from the fixture's native delivery.
+Submit that token with the original acceptance command ID and exact versions:
+
+```go
+response, err := identitytest.IdentitytestOrganizationInvitationAccept(t, ctx, identitytest.OrganizationInvitationAcceptRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: recipientBearer,
+    CommandID: acceptanceCommandID, OrganizationID: organizationID, InvitationID: invitationID,
+    OrganizationVersion: organizationVersion, InvitationVersion: invitationVersion,
+    Token: privatelyCapturedToken,
+})
+if err != nil {
+    t.Fatal("invitation acceptance did not return a response")
+}
+defer response.Body.Close()
+// Assert the native receipt and then read the recipient's membership.
+```
+
+Both helpers return the original response unread. Acceptance uses no cookies
+or `Idempotency-Key` and does not retry, fetch, or mint proof. Keep the original
+command for native recovery after uncertain IO. Do not log the response request.
+
 ## Issue a personal API key as a test user
 
 Select personal API-key creation on the disposable Reference HTTPS runtime

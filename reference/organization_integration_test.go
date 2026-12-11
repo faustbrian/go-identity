@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"testing"
@@ -163,6 +164,10 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
 	recipient := registerReferenceOrganizationHuman(t, ctx, client, base, origin, features, workers, messages)
+	var toolkit referenceInvitationToolkit
+	if t.Name() == "TestReferencePostgresOrganizationInvitationRecipientToolkit" {
+		toolkit.binary = os.Getenv(referenceInvitationToolkitBinaryEnv)
+	}
 	call := func(h organizationTestHuman, method, path string, value any, key string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -188,6 +193,11 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal("organization HTTPS failed", err)
+		}
+		if toolkit.binary != "" && toolkit.certificate == nil && response.TLS != nil && len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 {
+			// Use the original test server certificate authenticated by this
+			// fixture's existing client, not one selected by the child.
+			toolkit.certificate = response.TLS.VerifiedChains[0][0]
 		}
 		payload, e := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 		closed := response.Body.Close()
@@ -469,7 +479,11 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 	if code, _ := call(owner, http.MethodPost, "/v1/organization/invitation/accept", accept, ""); code != 403 {
 		t.Fatal("foreign invitation recipient accepted", code)
 	}
-	code, wire = call(recipient, http.MethodPost, "/v1/organization/invitation/accept", accept, "")
+	if toolkit.binary != "" {
+		code, wire = toolkit.accept(t, ctx, base, recipient.auth.Bearer.Token(), proof, original, string(second.OrganizationID), string(sent.InvitationID), 1, 2)
+	} else {
+		code, wire = call(recipient, http.MethodPost, "/v1/organization/invitation/accept", accept, "")
+	}
 	var accepted organizationhttp.InvitationAcceptResponse
 	acceptDecodeErr := json.Unmarshal(wire, &accepted)
 	if code != 200 || acceptDecodeErr != nil || !accepted.Committed || accepted.CommandID != original || accepted.InvitationID != sent.InvitationID || accepted.Recovery == nil || bytes.Contains(wire, []byte(proof)) {

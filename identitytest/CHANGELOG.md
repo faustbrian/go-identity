@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read the invited recipient's public inbox and submit the original native
+  acceptance command with its privately captured invitation token.
+
 - Drive existing-account magic-link sign-in over public HTTPS using the
   original browser flow and the link from a private Reference mailbox.
   Return the original native consume response unread.
