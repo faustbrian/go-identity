@@ -380,8 +380,14 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 			}
 		})
 	}
+	var captcha committedCaptchaResetPreparationFixture
+	defer func() {
+		if captcha.close != nil {
+			captcha.close()
+		}
+	}()
 	t.Run("native reset request CAPTCHA", func(t *testing.T) {
-		testNativeResetRequestCaptcha(t, ctx, service, keys, canonical)
+		captcha = testNativeResetRequestCaptcha(t, ctx, service, keys, canonical)
 	})
 	t.Run("native queued email reset delivery erasure", func(t *testing.T) {
 		// Like the original issuance fixture, install the exact producer SQL
@@ -393,6 +399,7 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 		if _, err := previous.pool.Raw().Exec(ctx, string(wire)); err != nil {
 			t.Fatal("install the opt-in reset delivery origin index", err)
 		}
-		testUserAnonymizeResetDeliveryErasure(t, ctx, service, r)
+		retained := testUserAnonymizeResetDeliveryErasure(t, ctx, service, r)
+		testNativeResetRequestOutputErasure(t, ctx, service, keys, retained, captcha)
 	})
 }

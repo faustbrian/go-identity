@@ -11,13 +11,14 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
 )
 
 // Run last in the public reset request journey: its verified account becomes
 // anonymization-pending. The enclosing harness installs the separate capability
 // PasswordResetDeliveryIndexMigrations source before invoking this fixture.
-func testUserAnonymizeResetDeliveryErasure(t *testing.T, ctx context.Context, service *ResetService, base password.ResetRequestRequest) {
+func testUserAnonymizeResetDeliveryErasure(t *testing.T, ctx context.Context, service *ResetService, base password.ResetRequestRequest) nativeResetRequestOutputFixture {
 	t.Helper()
 	pool := service.pool
 	fresh := func(suffix string) password.ResetRequestRequest {
@@ -169,6 +170,16 @@ func testUserAnonymizeResetDeliveryErasure(t *testing.T, ctx context.Context, se
 	if read() != after {
 		t.Fatal("native reset retry or recovery restored erased payload or changed retained evidence")
 	}
+	return nativeResetRequestOutputFixture{scope: scope, pin: pin, request: request, result: original, neutral: neutral.CommandID, effect: effect}
+}
+
+type nativeResetRequestOutputFixture struct {
+	scope   kernel.UserAnonymizeCascadeScope
+	pin     UserAnonymizeMaterialSelection
+	request password.ResetRequestRequest
+	result  password.ResetRequestResult
+	neutral identity.CommandID
+	effect  string
 }
 
 type resetDeliveryErasureSnapshot struct {

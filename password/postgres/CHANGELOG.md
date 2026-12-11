@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Consume the kernel's email-reset request preparation disposition. Verify
+  that ordinary and CAPTCHA reset callers can recover the same original
+  receipt after cleanup without requesting another grant or delivery.
+
 - Use the phone-aware transactional outbox contributor for native password
   reset completion. Verify that retiring the generated phone output preserves
   proof-free original recovery and cannot regenerate the output on retry.

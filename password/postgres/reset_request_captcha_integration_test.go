@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -30,10 +31,16 @@ import (
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
+type committedCaptchaResetPreparationFixture struct {
+	commandID    identity.CommandID
+	verifyReplay func(*testing.T)
+	close        func()
+}
+
 // Reuse the public reset fixture's actual verified account, primary owners,
 // issuance keys and delivery configuration. Only the provider trust edge is a
 // callback; evidence, counted admission and both reset outcomes are native SQL.
-func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *ResetService, keys *keyring.Provider, canonical string) {
+func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *ResetService, keys *keyring.Provider, canonical string) committedCaptchaResetPreparationFixture {
 	t.Helper()
 	pool := previous.pool
 	preparation := kernel.AdmissionPreparationMigrationSource{Base: kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 18}, Version: 19}
@@ -135,7 +142,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 	}
 	var requester password.CaptchaResetRequester = service
 	type effects struct{ commands, evidence, attempts, grants, deliveries int }
-	readEffects := func() effects {
+	readEffects := func(t *testing.T) effects {
 		t.Helper()
 		var got effects
 		if err := pool.Raw().QueryRow(ctx, `SELECT
@@ -149,6 +156,12 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 		return got
 	}
 	var accepted password.ResetRequestResult
+	var committedRequest password.CaptchaResetRequest
+	fixture := committedCaptchaResetPreparationFixture{close: func() {
+		clear(committedRequest.CaptchaToken)
+		clear(committedRequest.Request.DeliveryLocales)
+		committedRequest = password.CaptchaResetRequest{}
+	}}
 	for _, mode := range []string{"eligible", "suppressed"} {
 		if !t.Run(mode, func(t *testing.T) {
 			id, err := identity.NewCommandID()
@@ -167,7 +180,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 			request := password.CaptchaResetRequest{Request: password.ResetRequestRequest{TenantID: signinTestTenant, CommandID: id, Identifier: identifier.Input(address), CallbackURL: "https://identity.test/reset", IdempotencyKey: key, Caller: caller, Origin: "https://identity.test", Network: "192.0.2.1", Device: "synthetic-device"}, CaptchaToken: []byte("synthetic-native-reset-captcha-token-" + mode)}
 			defer clear(request.CaptchaToken)
 			active = request
-			before := readEffects()
+			before := readEffects(t)
 			reads := verifications.Load()
 			missing := request
 			missing.CaptchaToken = nil
@@ -177,7 +190,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 			if result, err := service.ResetRequest(ctx, request.Request); !errors.Is(err, password.ErrPasswordWork) || result.Accepted {
 				t.Fatal("selected reset admitted ordinary unselected entry", err)
 			}
-			if readEffects() != before || verifications.Load() != reads || fallbackReads.Load() != 0 {
+			if readEffects(t) != before || verifications.Load() != reads || fallbackReads.Load() != 0 {
 				t.Fatal("missing CAPTCHA or ordinary entry reached provider or persisted effects")
 			}
 			var result password.ResetRequestResult
@@ -242,6 +255,11 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 			}
 			if mode == "eligible" {
 				accepted = result
+				committedRequest = request
+				committedRequest.CaptchaToken = bytes.Clone(request.CaptchaToken)
+				committedRequest.Request.Caller = request.Request.Caller.Clone()
+				committedRequest.Request.DeliveryLocales = slices.Clone(request.Request.DeliveryLocales)
+				fixture.commandID = result.CommandID
 			} else if result.Accepted != accepted.Accepted || result.Outcome != accepted.Outcome {
 				t.Fatal("suppressed CAPTCHA reset changed public receipt shape")
 			}
@@ -279,7 +297,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 			want.attempts++
 			want.grants += wantDelivery
 			want.deliveries += wantDelivery
-			if readEffects() != want || verifications.Load() != reads+1 || fallbackReads.Load() != 0 {
+			if readEffects(t) != want || verifications.Load() != reads+1 || fallbackReads.Load() != 0 {
 				t.Fatal("reset CAPTCHA bypassed counted admission or duplicated native effects")
 			}
 			restarted, err := NewResetServiceWithRequestCaptcha(pool, c, keys, captcha)
@@ -295,7 +313,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				}
 				retry.Request.Caller.CorrelationID = string(correlation)
 				again, err := restarted.ResetRequestWithCaptcha(ctx, retry)
-				if err != nil || again != result || readEffects() != want || verifications.Load() != reads+1 || fallbackReads.Load() != 0 {
+				if err != nil || again != result || readEffects(t) != want || verifications.Load() != reads+1 || fallbackReads.Load() != 0 {
 					t.Fatal("keyed reset CAPTCHA retry changed receipt, reverified or issued again", err)
 				}
 			}
@@ -353,9 +371,40 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				t.Fatal("reset CAPTCHA retained-state rows", err)
 			}
 		}) {
-			return
+			return fixture
 		}
 	}
+	fixture.verifyReplay = func(t *testing.T) {
+		t.Helper()
+		before := readEffects(t)
+		reads, fallbacks := verifications.Load(), fallbackReads.Load()
+		restarted, err := NewResetServiceWithRequestCaptcha(pool, c, keys, captcha)
+		if err != nil {
+			t.Fatal("reconstructed committed reset CAPTCHA composition", err)
+		}
+		query := identity.RecoveryQuery{TenantID: committedRequest.Request.TenantID, CommandID: accepted.CommandID, AnonymousFlowID: string(committedRequest.Request.CommandID), ActorID: signinTestActor, ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.password.reset-request"}
+		for range 2 {
+			retry := committedRequest
+			retry.Request.Caller = committedRequest.Request.Caller.Clone()
+			correlation, err := identity.NewCommandID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry.Request.Caller.CorrelationID = string(correlation)
+			again, err := restarted.ResetRequestWithCaptcha(ctx, retry)
+			if err != nil || again != accepted {
+				t.Fatal("committed reset CAPTCHA keyed retry changed its original receipt", err)
+			}
+			recovered, err := restarted.RecoverResetRequest(ctx, query, retry.Request.Caller)
+			if err != nil || recovered != accepted {
+				t.Fatal("committed reset CAPTCHA recovery changed its original receipt", err)
+			}
+			if readEffects(t) != before || verifications.Load() != reads || fallbackReads.Load() != fallbacks {
+				t.Fatal("committed reset CAPTCHA replay repeated verification or durable effects")
+			}
+		}
+	}
+	return fixture
 }
 
 func resetRequestCaptchaAdmission(t *testing.T, pool *database.Pool, policy risk.Policy, evidenceKeys []risk.EvidenceKey, fallbackReads *atomic.Int32) risk.AuthenticationAdmissionCustodyConfig {
