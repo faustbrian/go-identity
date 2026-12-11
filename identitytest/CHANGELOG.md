@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read or list the authenticated user's email addresses over verified
+  Reference HTTPS. Preserve native cursor and response ownership without
+  sending an administrative selector or alternate credentials.
+
 - Refresh an ordinary cookie session over verified Reference HTTPS with the
   original session fixture, current synchronizer and observed version. Leave
   both successor cookies and the commit outcome in the caller's custody.

@@ -3621,8 +3621,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if c.HTTPEmailAddresses != nil && !extensions.localeEmailDenial {
+		f.config = c
 		f.afterEmailQueries = func(cookies []*http.Cookie, user identity.UserID, address identity.IdentifierID) {
 			proveReferenceEmailQueriesHTTPS(t, ctx, f, client, network.URL, cookies, user, address, c.HTTPEmailAddresses.List, c.HTTPEmailAddresses.AdministrativeTargets)
+			if extensions.emailChangeCase == "queries-http" {
+				assertExternalPasswordSessionConsumer(t, ctx, network, "IDENTITYTEST_REFERENCE_EMAIL_ADDRESS_READ_BINARY",
+					"^TestReferenceEmailAddressReadLoopback$", "IDENTITYTEST_REFERENCE_EMAIL_ADDRESS_READ_STDIN=1", "identitytest self email addresses verified")
+			}
 		}
 	}
 	if extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "request-http" && !extensions.emailManagementChange {
