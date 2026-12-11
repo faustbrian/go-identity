@@ -193,7 +193,7 @@ func configureReferenceEmailRemoval(t *testing.T, c *reference.StoreConfiguratio
 	c.Email.Removal = &reference.EmailRemovalConfiguration{Native: passwordpg.EmailRemovalConfig{PolicyID: "email-removal", ConfigurationID: "reference-email-removal", MaximumDuration: c.OTP.Timeout, Domain: kernel.EmailRemovalDomainConfig{Directory: n.Domain, ReuseCooldown: time.Hour, Cascade: cascade}, Keyed: keyed, Risk: risk.ProtectedProviderAdmissionCustodyConfig{ConfigurationID: "reference-email-removal"}, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID}, Primary: passwordpg.EmailPrimaryConfig{Audience: "reference-managed-email", MaximumAge: 2 * time.Minute, Transport: c.Email.Verification.Primary.Transport}, Counters: c.PasswordSignup.Counters}
 }
 
-func proveReferenceEmailRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, token capability.Proof, pending identity.IdentifierID, source passwordpg.EmailManagementRequest, cookies []*http.Cookie, originalCSRF string, readSession func([]*http.Cookie) bool, freshLogin func(...string) ([]*http.Cookie, string)) {
+func proveReferenceEmailRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, token capability.Proof, pending identity.IdentifierID, source passwordpg.EmailManagementRequest, cookies []*http.Cookie, originalCSRF string, readSession func([]*http.Cookie) bool, freshLogin func(...string) ([]*http.Cookie, string), toolkit *referenceEmailRemovalToolkit) {
 	t.Helper()
 	owner, err := features.EmailRemoval()
 	if err != nil {
@@ -447,6 +447,8 @@ CREATE TRIGGER fail_removal_manifest BEFORE INSERT ON identity.status_consumers 
 		r.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("new-attempt-after-proven-rollback"))
 	}
 	var originalHTTP []byte
+	defer func() { clear(originalHTTP) }()
+	const originalHTTPKey = "original-email-removal"
 	invokeHTTP := func() []byte {
 		t.Helper()
 		primary := "preserve-primary"
@@ -471,7 +473,7 @@ CREATE TRIGGER fail_removal_manifest BEFORE INSERT ON identity.status_consumers 
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", origin)
 		request.Header.Set("X-CSRF-Token", actorCSRF)
-		request.Header.Set("Idempotency-Key", "original-email-removal")
+		request.Header.Set("Idempotency-Key", originalHTTPKey)
 		for _, cookie := range actorCookies {
 			request.AddCookie(cookie)
 		}
@@ -490,7 +492,16 @@ CREATE TRIGGER fail_removal_manifest BEFORE INSERT ON identity.status_consumers 
 		}
 		return wire
 	}
-	if f.emailRemovalMode == "removal-http" || f.emailRemovalMode == "removal-only-http" || f.emailRemovalMode == "removal-replace-http" || f.emailRemovalMode == "removal-admin-http" {
+	if toolkit != nil {
+		if r.PrimaryDisposition != email.LeavePrimaryUnassigned || r.RecoveryDisposition != email.PreserveVerifiedEmailRecovery || r.TargetSubjectID != "" {
+			t.Fatal("external self email removal does not match the selected native request")
+		}
+		originalHTTP = toolkit.remove(t, ctx, referenceEmailRemovalToolkitInput{
+			Origin: origin, CSRF: actorCSRF, RequestKey: originalHTTPKey, Reason: string(r.Reason),
+			ProofID: string(r.Primary.Proof.Proof.ID), AddressID: string(r.AddressID),
+			ExpectedIdentifierVersion: r.ExpectedIdentifierVersion, ExpectedVerificationVersion: r.ExpectedVerificationVersion,
+		}, actorCookies)
+	} else if f.emailRemovalMode == "removal-http" || f.emailRemovalMode == "removal-only-http" || f.emailRemovalMode == "removal-replace-http" || f.emailRemovalMode == "removal-admin-http" {
 		originalHTTP = invokeHTTP()
 	}
 	var result identity.CommandResult

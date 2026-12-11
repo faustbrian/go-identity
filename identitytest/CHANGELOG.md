@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Submit the native self-email removal command over verified Reference HTTPS
+  using its original reauthentication proof, two address versions and request
+  key. Return the native response unread; a pending receipt is not erasure.
+
 - Read or list the authenticated user's email addresses over verified
   Reference HTTPS. Preserve native cursor and response ownership without
   sending an administrative selector or alternate credentials.

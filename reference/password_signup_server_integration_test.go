@@ -4218,6 +4218,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.emailManagementResend || extensions.emailManagementChange {
+		if extensions.emailRemoval {
+			// The shared registration journey checks the installed signin
+			// policy from the selected graph before reaching removal.
+			f.config = c
+		}
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			managementConfig, managementFeatures := c, features
 			if emailUpgrade != nil {
@@ -4240,8 +4245,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.emailRemoval {
 				f.emailRemovalMode = extensions.emailChangeCase
+				var toolkit *referenceEmailRemovalToolkit
+				if f.emailRemovalMode == "removal-http" {
+					toolkit = selectReferenceEmailRemovalToolkit(t, network.Certificate())
+				}
 				f.afterEmailRemovalPreparation = func(token capability.Proof, pending identity.IdentifierID, r passwordpg.EmailManagementRequest, current []*http.Cookie, currentCSRF string) {
-					proveReferenceEmailRemoval(t, ctx, f, managementFeatures, workers, client, network.URL, origin, messages, user, token, pending, r, current, currentCSRF, readSession, fresh)
+					proveReferenceEmailRemoval(t, ctx, f, managementFeatures, workers, client, network.URL, origin, messages, user, token, pending, r, current, currentCSRF, readSession, fresh, toolkit)
 				}
 			}
 			if extensions.emailManagementChange {
