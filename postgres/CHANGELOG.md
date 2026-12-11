@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage erasure of one committed password-change request input against its
+  exact admitted cascade. Preserve original command recovery and shared SCIM
+  disposition while ending initiating-key replay after erasure.
+
 - Stage erasure of one committed password-change generated output against
   its exact admitted cascade. Preserve native keyed replay, original input
   and receipt, and leave held accounts unchanged.

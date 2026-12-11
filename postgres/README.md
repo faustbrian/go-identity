@@ -48,6 +48,26 @@ retry with the same scope and original command after uncertain commit. This
 operation does not discover a user's commands, erase the original prepared
 input, modify credentials or receipts, or acknowledge the password consumer.
 
+### Erase one committed password-change input
+
+Install `UserAnonymizePasswordChangeInputMigrationSource` after the existing
+shared request-key disposition expansion and validation from
+`SCIMStandalonePreparationDispositionMigrationSource`. This is a shared
+storage prerequisite, not a SCIM runtime requirement. Install the native
+password replacement and anonymization histories as well. The input migration
+switches the relevant trigger in one bounded-lock transaction; it leaves the
+prior SCIM disposition and existing mappings intact.
+
+Within a bounded primary transaction, pass the admitted scope, exact original
+command, and frozen password consumer selection to
+`StageUserAnonymizePasswordChangeInputErasure`. A live hold preserves the input.
+A staged result is durable only after commit; retry the same scope and original
+command if commit acknowledgement is uncertain. Only the encrypted prepared
+input is erased; its mapping and original journal, generated output, and
+replacement remain. Initiating-key retries fail closed after input disposal;
+authorized original-command recovery remains available. This is not a consumer
+acknowledgement or erasure of pending preparations.
+
 ## Protected audit export command
 
 `AuditExportRegistration` selects the exact Audit participant for one owned
