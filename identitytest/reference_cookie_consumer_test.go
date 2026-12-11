@@ -1,7 +1,6 @@
 package identitytest_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,13 +115,6 @@ type referenceSessionProjection struct {
 	} `json:"session"`
 }
 
-type referenceSignoutProjection struct {
-	SignedOut     bool               `json:"signedOut"`
-	CommandID     identity.CommandID `json:"commandID"`
-	CommitOutcome string             `json:"commitOutcome"`
-	Error         string             `json:"error"`
-}
-
 // assertReferenceCookieConsumer proves adoption against a running real graph.
 // TestReferenceCookieConsumerLoopback invokes it with a genuine HTTPS response.
 // A successful unit/race run that does not invoke this assertion is not genuine
@@ -199,7 +191,9 @@ func assertReferenceCookieConsumer(t testing.TB, ctx context.Context, in referen
 	logoutAttempted := false
 	logout := func(ctx context.Context) error {
 		logoutAttempted = true
-		return signoutReferenceCookieConsumer(ctx, &client, origin, csrf, in.CookiePolicy)
+		return identitytest.IdentitytestSessionSignout(t, ctx, identitytest.SessionSignoutRequest{
+			Client: &client, Origin: "https://" + origin.Host, CSRF: csrf, CookiePolicy: in.CookiePolicy,
+		})
 	}
 	t.Cleanup(func() {
 		if logoutAttempted {
@@ -303,34 +297,6 @@ func assertReferenceCookieNotDeliveredToAnotherOrigin(t testing.TB, ctx context.
 	if closed != nil || response.StatusCode != http.StatusNoContent {
 		t.Fatal("another HTTPS origin received credentials or the probe failed")
 	}
-}
-
-func signoutReferenceCookieConsumer(ctx context.Context, client *http.Client, origin url.URL, csrf string, policy session.CookiePolicy) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.String()+"v1/session/signout", bytes.NewBufferString("{}"))
-	if err != nil {
-		return errReferenceCookieConsumer
-	}
-	request.Header.Set("Origin", "https://"+origin.Host)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-CSRF-Token", csrf)
-	response, err := client.Do(request)
-	if err != nil {
-		return errReferenceCookieConsumer
-	}
-	var logout referenceSignoutProjection
-	if readReferenceConsumerJSON(response, &logout) != nil || response.StatusCode != http.StatusOK || !logout.SignedOut || logout.CommitOutcome != "committed" || logout.CommandID == "" || logout.Error != "" {
-		return errReferenceCookieConsumer
-	}
-	want, err := policy.DeletionAttributes()
-	cookies := response.Cookies()
-	if err != nil || len(cookies) != 1 {
-		return errReferenceCookieConsumer
-	}
-	got := cookies[0]
-	if got.Name != want.Name || got.Value != "" || got.Path != want.Path || got.Domain != "" || got.Secure != want.Secure || got.HttpOnly != want.HttpOnly || got.SameSite != want.SameSite || got.Partitioned || got.MaxAge != want.MaxAge || !got.Expires.Equal(want.Expires) {
-		return errReferenceCookieConsumer
-	}
-	return nil
 }
 
 var errReferenceCookieConsumer = errors.New("Reference cookie consumer assertion failed")

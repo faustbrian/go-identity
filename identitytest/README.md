@@ -86,9 +86,12 @@ Use the copied client for the authenticated public request. A new call gets an
 independent jar for the exact HTTPS origin, including its port. The helper
 preserves the original cookie policy and expiry, does not expose credentials in
 diagnostic formatting, and invalidates the fixture and its jars at test cleanup.
-That cleanup does not sign out on the server; call the normal signout endpoint
-with the synchronizer from the original response. The helper does not emulate
-browser navigation, support multiple active accounts, or bypass authentication.
+That cleanup does not sign out on the server. Pass the copied client, exact
+HTTPS origin, original response's `X-CSRF-Token` and cookie policy to
+`IdentitytestSessionSignout`. It confirms the committed native signout and
+exact deletion cookie. If it returns an error, the server may already have
+committed; do not retry automatically. This profile does not cover bearer,
+federated or multiple active account signout.
 
 ## Capture an actual verification email
 
@@ -544,6 +547,13 @@ authenticate the exact expected principal and session, verifies no cookie
 reaches a second HTTPS origin, and signs out through the native endpoint.
 An unconfigured run skips this test. The loopback server and its data belong
 to the caller.
+
+The Reference integration suite can also provide the disposable HTTPS graph.
+Build the `identitytest` test binary with `go test -c -race`, set
+`IDENTITYTEST_REFERENCE_COOKIE_BINARY` to its absolute path, and run
+`TestBaselineRunnableHTTPSConsumerAndShutdown` in `reference/cmd/identity-baseline`
+using the Reference PostgreSQL integration harness. Only the public trust
+certificate, origin and test mailbox are shared with the external consumer.
 
 For the email OTP journey, use a **fresh dedicated database**, not a database
 already migrated for the default password-only graph. Initialize the private

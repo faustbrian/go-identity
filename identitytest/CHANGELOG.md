@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sign out an ordinary native cookie session over verified Reference HTTPS
+  with its original jar and synchronizer. Confirm the committed response and
+  exact deletion cookie without replaying an uncertain POST.
+
 - Submit keyed user anonymization through the existing verified loopback
   HTTPS route, using original administrator cookie/device and synchronizer
   custody. Read the original pending receipt on explicit key-only replay.

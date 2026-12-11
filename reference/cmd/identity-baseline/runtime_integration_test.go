@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -233,7 +234,7 @@ END LOOP; END $$`); err != nil {
 }
 
 func TestBaselineRunnableHTTPSConsumerAndShutdown(t *testing.T) {
-	proveBaselineRuntime(t, false)
+	proveBaselineRuntimeWithProfiles(t, false, false, false, os.Getenv("IDENTITYTEST_REFERENCE_COOKIE_BINARY"))
 }
 
 func TestBaselineResetJourneyAndOriginalSessionRevocation(t *testing.T) {
@@ -245,15 +246,15 @@ func TestBaselineResetUpgradePreservesPopulatedBaselineAndOperatorCustody(t *tes
 }
 
 func TestBaselinePasswordChangeJourneyAndOriginalSessionRevocation(t *testing.T) {
-	proveBaselineRuntimeWithProfiles(t, false, true, false)
+	proveBaselineRuntimeWithProfiles(t, false, true, false, "")
 }
 
 func TestBaselinePasswordChangeUpgradePreservesPopulatedBaseline(t *testing.T) {
-	proveBaselineRuntimeWithProfiles(t, false, true, true)
+	proveBaselineRuntimeWithProfiles(t, false, true, true, "")
 }
 
 func TestBaselineCombinedResetAndChangeJourney(t *testing.T) {
-	proveBaselineRuntimeWithProfiles(t, true, true, false)
+	proveBaselineRuntimeWithProfiles(t, true, true, false, "")
 }
 
 func proveBaselineRuntime(t *testing.T, reset bool) {
@@ -262,10 +263,10 @@ func proveBaselineRuntime(t *testing.T, reset bool) {
 }
 
 func proveBaselineRuntimeWithUpgrade(t *testing.T, reset, upgrade bool) {
-	proveBaselineRuntimeWithProfiles(t, reset, false, upgrade)
+	proveBaselineRuntimeWithProfiles(t, reset, false, upgrade, "")
 }
 
-func proveBaselineRuntimeWithProfiles(t *testing.T, reset, change, upgrade bool) {
+func proveBaselineRuntimeWithProfiles(t *testing.T, reset, change, upgrade bool, externalCookieBinary string) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 40*time.Second)
 	defer stop()
@@ -328,7 +329,7 @@ func proveBaselineRuntimeWithProfiles(t *testing.T, reset, change, upgrade bool)
 			t.Fatal("additive change key custody unavailable", err)
 		}
 	}
-	proveBaselineRuntimeStageWithProfiles(t, ctx, directory, secrets, pool, mailbox, outbound, reset, change)
+	proveBaselineRuntimeStageWithProfiles(t, ctx, directory, secrets, pool, mailbox, outbound, reset, change, externalCookieBinary)
 	if reset {
 		var effects int
 		if err := connection.QueryRow(ctx, `SELECT count(*) FROM session_store.password_resets`).Scan(&effects); err != nil || effects != 1 {
@@ -384,10 +385,10 @@ func proveBaselineRuntimeWithProfiles(t *testing.T, reset, change, upgrade bool)
 }
 
 func proveBaselineRuntimeStage(t *testing.T, ctx context.Context, directory string, secrets credentials, pool *database.Pool, mailbox *localMailbox, outbound *http.Transport, reset bool) {
-	proveBaselineRuntimeStageWithProfiles(t, ctx, directory, secrets, pool, mailbox, outbound, reset, false)
+	proveBaselineRuntimeStageWithProfiles(t, ctx, directory, secrets, pool, mailbox, outbound, reset, false, "")
 }
 
-func proveBaselineRuntimeStageWithProfiles(t *testing.T, ctx context.Context, directory string, secrets credentials, pool *database.Pool, mailbox *localMailbox, outbound *http.Transport, reset, change bool) {
+func proveBaselineRuntimeStageWithProfiles(t *testing.T, ctx context.Context, directory string, secrets credentials, pool *database.Pool, mailbox *localMailbox, outbound *http.Transport, reset, change bool, externalCookieBinary string) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -446,6 +447,35 @@ func proveBaselineRuntimeStageWithProfiles(t *testing.T, ctx context.Context, di
 	}
 	if !strings.Contains(output.String(), "original session denied") || strings.Contains(output.String(), "PRIVATE KEY") {
 		t.Fatal("consumer walkthrough did not report a safe complete outcome")
+	}
+	if externalCookieBinary != "" {
+		t.Run("external-cookie-signout", func(t *testing.T) {
+			proveExternalCookieSignout(t, ctx, externalCookieBinary, origin, directory, secrets.Certificate)
+		})
+	}
+}
+
+func proveExternalCookieSignout(t *testing.T, ctx context.Context, binary, origin, directory, certificate string) {
+	t.Helper()
+	if !filepath.IsAbs(binary) || filepath.Clean(binary) != binary {
+		t.Fatal("external cookie test binary must be a clean absolute path")
+	}
+	trust := filepath.Join(t.TempDir(), "trust.pem")
+	if err := os.WriteFile(trust, []byte(certificate), 0600); err != nil {
+		t.Fatal("external cookie test trust file unavailable")
+	}
+	const selector = "TestReferenceCookieConsumerLoopback"
+	child := exec.CommandContext(ctx, binary, "-test.run=^"+selector+"$", "-test.count=1", "-test.v")
+	child.WaitDelay = 2 * time.Second
+	child.Env = []string{
+		"IDENTITYTEST_REFERENCE_ORIGIN=" + origin,
+		"IDENTITYTEST_REFERENCE_TRUST_PEM=" + trust,
+		"IDENTITYTEST_REFERENCE_MAIL=" + filepath.Join(directory, "mail"),
+	}
+	output, err := child.Output()
+	if err != nil || !bytes.Contains(output, []byte("--- PASS: "+selector+" (")) {
+		// Keep the subprocess assertion text and private fixture details local.
+		t.Fatal("external public cookie consumer did not complete native signout")
 	}
 }
 
