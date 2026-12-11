@@ -312,6 +312,16 @@ index migration is required. Holds preserve the payload; erasure stops retries
 without invalidating original signup retry or recovery. It does not touch
 in-flight delivery, other signup origins, or the signup preparation itself.
 
+To retire queued native email/password-reset delivery, install Capability's
+`PasswordResetDeliveryIndexMigrations` in its separate namespace after the
+normal Capability history. Call `EraseQueuedEmailReset` with the admitted scope,
+an empty cursor and a limit of 1–16 origins. Continue from `NextAfter` while
+`More` is true, even when a page retires no payloads. A hold or error does not
+advance the cursor. The original Capability recipient binding identifies the
+reset command independently of the mailbox or anonymous flow label. Cleanup
+preserves the original request, issued grant and replay evidence. It does not
+contact a provider, retire in-flight delivery, or acknowledge the consumer.
+
 To erase expired ciphertext still held by submitted or unknown deliveries,
 append `UserAnonymizeExpiredPayloadMigrationSource` with the native runner
 after installing the original-account projection. Trusted dispatch can then call

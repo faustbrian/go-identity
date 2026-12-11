@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase queued native email/password-reset delivery in bounded pages for an
+  admitted, unheld account. Install the separate Capability reset-origin index;
+  original reset outcomes, grants and provider evidence remain intact.
+
 - Erase the original queued verification message for an admitted, unheld
   account created by native email/password signup. Stop retries and preserve
   the original registration, replay, and provider history.
