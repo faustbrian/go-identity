@@ -37,6 +37,15 @@ preserves the original jar and exact origin, and refuses every redirect. It
 calls only password preauth followed by password signin, once each, without
 signup, retries, provider configuration or credential substitution.
 
+Set `Remember` to `nil` for the native default, a pointer to `false` for a
+browser session, or a pointer to `true` for a persistent session. The helper
+sends the same explicit choice in both requests. Assert the native cookie
+attributes on the original response; the helper does not extend its lifetime.
+To exercise all three choices against real Reference, use the compiled
+external test binary with `IDENTITYTEST_REFERENCE_PASSWORD_REMEMBER_BINARY`
+and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
+integration harness.
+
 The whole dialog and final response reads stop at the earlier caller deadline
 or eight seconds; a shorter client timeout is retained. Encoded requests and
 the consumed preauth response are limited to the baseline's 16 KiB envelope.

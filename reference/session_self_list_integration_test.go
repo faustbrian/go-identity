@@ -32,12 +32,20 @@ func TestReferencePostgresSelfSessionList(t *testing.T) {
 // Test-only subprocess bridge. Reference does not import identitytest.
 func assertExternalSessionDeviceInventoryConsumer(t *testing.T, ctx context.Context, server *httptest.Server) {
 	t.Helper()
-	binary := os.Getenv("IDENTITYTEST_REFERENCE_SESSION_DEVICES_BINARY")
+	assertExternalPasswordSessionConsumer(t, ctx, server, "IDENTITYTEST_REFERENCE_SESSION_DEVICES_BINARY",
+		"^TestReferenceSessionDeviceInventoryLoopback$", "IDENTITYTEST_REFERENCE_SESSION_DEVICES_STDIN=1", "identitytest self-device inventory verified")
+	assertExternalPasswordSessionConsumer(t, ctx, server, "IDENTITYTEST_REFERENCE_PASSWORD_REMEMBER_BINARY",
+		"^TestReferencePasswordRememberLoopback$", "IDENTITYTEST_REFERENCE_PASSWORD_REMEMBER_STDIN=1", "identitytest password remember verified")
+}
+
+func assertExternalPasswordSessionConsumer(t *testing.T, ctx context.Context, server *httptest.Server, selection, selector, stdinSelection, marker string) {
+	t.Helper()
+	binary := os.Getenv(selection)
 	if binary == "" {
 		return
 	}
 	if !filepath.IsAbs(binary) || server == nil || server.Certificate() == nil {
-		t.Fatal("invalid external session-device inventory consumer selection")
+		t.Fatal("invalid external password session consumer selection", selection)
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	wire, err := json.Marshal(struct{ Origin, Certificate, Identifier, Password, CookieName string }{
@@ -45,19 +53,19 @@ func assertExternalSessionDeviceInventoryConsumer(t *testing.T, ctx context.Cont
 	})
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 {
-		t.Fatal("invalid isolated session-device fixture envelope")
+		t.Fatal("invalid isolated password session fixture envelope", selection)
 	}
 	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	command := exec.CommandContext(bounded, binary, "-test.run=^TestReferenceSessionDeviceInventoryLoopback$", "-test.count=1", "-test.v")
-	command.Env = append(os.Environ(), "IDENTITYTEST_REFERENCE_SESSION_DEVICES_STDIN=1")
+	command := exec.CommandContext(bounded, binary, "-test.run="+selector, "-test.count=1", "-test.v")
+	command.Env = append(os.Environ(), stdinSelection)
 	command.Stdin = bytes.NewReader(wire)
 	output, err := command.Output()
 	defer clear(output)
-	if err != nil || !bytes.Contains(output, []byte("identitytest self-device inventory verified")) {
-		t.Fatal("isolated external session-device inventory consumer failed")
+	if err != nil || !bytes.Contains(output, []byte(marker)) {
+		t.Fatal("isolated external password session consumer failed", selection)
 	}
-	t.Log("external verified HTTPS consumer listed native devices with its own adopted password session")
+	t.Log("external verified HTTPS consumer passed:", marker)
 }
 
 func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {

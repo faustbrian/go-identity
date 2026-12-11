@@ -23,6 +23,66 @@ import (
 
 const loginFlow = "AAAAAAAAAAAAAAAAAAAAAQ"
 
+func TestIdentitytestLoginPreservesRememberChoiceOnBothRequests(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		present bool
+		choice  bool
+		member  string
+	}{
+		{name: "omitted"},
+		{name: "browser", present: true, member: `,"remember":false`},
+		{name: "persistent", present: true, choice: true, member: `,"remember":true`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodPost || r.Header.Get("Origin") != "https://"+r.Host || r.Header.Get("Content-Type") != "application/json" {
+					t.Error("remember choice changed the password request policy")
+				}
+				body, err := io.ReadAll(io.LimitReader(r.Body, 16385))
+				if err != nil {
+					t.Error("password request body could not be read")
+					return
+				}
+				switch r.URL.Path {
+				case "/v1/session/preauth-issue":
+					if string(body) != `{"method":"password"`+test.member+`}` {
+						t.Error("preauth changed or omitted the caller's exact remember choice")
+					}
+					http.SetCookie(w, &http.Cookie{Name: "__Host-identity_flow", Value: "synthetic-flow-custody", Path: "/", Secure: true, HttpOnly: true})
+					io.WriteString(w, `{"issued":true,"flowID":"`+loginFlow+`","commitOutcome":"committed"}`)
+				case "/v1/password/signin":
+					want := `{"flowID":"` + loginFlow + `","identifier":"private@example.invalid","password":"synthetic-private-password","callbackURL":"https://` + r.Host + `/confirm"` + test.member + `}`
+					cookie, cookieErr := r.Cookie("__Host-identity_flow")
+					if string(body) != want || cookieErr != nil || cookie.Value != "synthetic-flow-custody" {
+						t.Error("signin changed the original flow or caller's exact remember choice")
+					}
+					w.WriteHeader(http.StatusAccepted)
+					io.WriteString(w, "original-response")
+				default:
+					t.Error("remember choice selected another route")
+				}
+			}))
+			t.Cleanup(server.Close)
+			request := passwordLoginRequest(t, server)
+			if test.present {
+				request.Remember = &test.choice
+			}
+			response, err := identitytest.IdentitytestLogin(t, context.Background(), request)
+			if err != nil || response == nil {
+				t.Fatal("remember password dialog failed", err)
+			}
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
+			if err != nil || string(body) != "original-response" || response.StatusCode != http.StatusAccepted || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || calls.Load() != 2 {
+				t.Fatal("remember password dialog lost verified TLS or original response custody")
+			}
+		})
+	}
+}
+
 func TestIdentitytestLoginKeepsOriginalBrowserDialogAndResponse(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +185,11 @@ func TestIdentitytestLoginRejectsInvalidInputsBeforeNetwork(t *testing.T) {
 		{"no password", func(r *identitytest.PasswordLoginRequest) { r.Password = "" }},
 		{"oversized password", func(r *identitytest.PasswordLoginRequest) { r.Password = strings.Repeat("x", 16385) }},
 		{"expanded JSON", func(r *identitytest.PasswordLoginRequest) { r.Password = strings.Repeat("\x00", 3000) }},
+		{"remember exceeds body limit", func(r *identitytest.PasswordLoginRequest) {
+			withoutPassword := `{"flowID":"` + loginFlow + `","identifier":"` + r.Identifier + `","password":"","callbackURL":"` + r.CallbackURL + `"}`
+			r.Password = strings.Repeat("x", 16384-len(withoutPassword))
+			r.Remember = new(bool)
+		}},
 		{"foreign callback", func(r *identitytest.PasswordLoginRequest) { r.CallbackURL = "https://127.0.0.1:1/confirm" }},
 		{"callback query", func(r *identitytest.PasswordLoginRequest) { r.CallbackURL += "?private=credential" }},
 	} {

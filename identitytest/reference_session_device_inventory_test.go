@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"reflect"
 	"testing"
@@ -25,31 +26,8 @@ func TestReferenceSessionDeviceInventoryLoopback(t *testing.T) {
 	if os.Getenv("IDENTITYTEST_REFERENCE_SESSION_DEVICES_STDIN") != "1" {
 		t.Skip("no isolated Reference self-device inventory fixture supplied")
 	}
-	var fixture struct{ Origin, Certificate, Identifier, Password, CookieName string }
-	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
-	defer clear(wire)
-	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, &fixture) != nil || fixture.Identifier == "" || fixture.Password == "" {
-		t.Fatal("invalid isolated self-device inventory fixture input")
-	}
-	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
-	trust := x509.NewCertPool()
-	if err != nil || !trust.AppendCertsFromPEM([]byte(fixture.Certificate)) {
-		t.Fatal("invalid Reference loopback trust")
-	}
-	// The native Reference signin fixture selects Strict for its original
-	// ordinary session (reference/configureReferenceSignin), not device hints.
-	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: fixture.CookieName, SameSite: http.SameSiteStrictMode})
-	if err != nil {
-		t.Fatal("invalid original Reference session cookie policy")
-	}
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13},
-		MaxConnsPerHost: 2, MaxIdleConns: 2,
-		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 6 * time.Second,
-	}
-	t.Cleanup(transport.CloseIdleConnections)
-	client := &http.Client{Transport: transport, Timeout: 8 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	fixture := readReferencePasswordLoopbackFixture(t)
+	origin, client, policy := fixture.origin, fixture.client, fixture.policy
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	login := func() (identitytest.SessionFixture, string) {
@@ -63,8 +41,8 @@ func TestReferenceSessionDeviceInventoryLoopback(t *testing.T) {
 		browser := *client
 		browser.Jar = jar
 		response, err := identitytest.IdentitytestLogin(t, ctx, identitytest.PasswordLoginRequest{
-			Client: &browser, Origin: origin.String(), Identifier: fixture.Identifier,
-			Password: fixture.Password, CallbackURL: origin.String() + "/reset",
+			Client: &browser, Origin: origin.String(), Identifier: fixture.identifier,
+			Password: fixture.password, CallbackURL: origin.String() + "/reset",
 		})
 		if err != nil || response == nil {
 			t.Fatal("real Reference password signin did not return a response")
@@ -151,4 +129,119 @@ func TestReferenceSessionDeviceInventoryLoopback(t *testing.T) {
 		t.Fatal("real Reference inventory did not deny an anonymous read without metadata")
 	}
 	t.Log("identitytest self-device inventory verified")
+}
+
+// TestReferencePasswordRememberLoopback exercises the published password helper
+// against the same isolated native Reference graph, never a cookie substitute.
+func TestReferencePasswordRememberLoopback(t *testing.T) {
+	if os.Getenv("IDENTITYTEST_REFERENCE_PASSWORD_REMEMBER_STDIN") != "1" {
+		t.Skip("no isolated Reference password remember fixture supplied")
+	}
+	fixture := readReferencePasswordLoopbackFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ordinary, persistent := false, true
+	for _, test := range []struct {
+		name     string
+		remember *bool
+	}{{"omitted", nil}, {"browser", &ordinary}, {"persistent", &persistent}} {
+		if !t.Run(test.name, func(t *testing.T) {
+			jar, err := cookiejar.New(nil)
+			if err != nil {
+				t.Fatal("cannot create isolated Reference signin browser")
+			}
+			browser := *fixture.client
+			browser.Jar = jar
+			response, err := identitytest.IdentitytestLogin(t, ctx, identitytest.PasswordLoginRequest{
+				Client: &browser, Origin: fixture.origin.String(), Identifier: fixture.identifier,
+				Password: fixture.password, CallbackURL: fixture.origin.String() + "/reset", Remember: test.remember,
+			})
+			if err != nil || response == nil {
+				t.Fatal("real Reference remember signin did not return a response")
+			}
+			defer response.Body.Close()
+			var signed referenceSigninProjection
+			if readReferenceConsumerJSON(response, &signed) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 ||
+				!referenceConsumerSigninRequestMatches(response.Request, referenceDriverPasswordSignin) || response.Request.URL.Host != fixture.origin.Host ||
+				!signed.SignedIn || signed.CommitOutcome != "committed" || signed.SessionID == "" || signed.CommandID == "" || signed.ChallengeRequired || signed.Error != "" {
+				t.Fatal("real Reference remember signin did not commit the requested password session")
+			}
+			var cookie *http.Cookie
+			for _, issued := range response.Cookies() {
+				if issued.Name == fixture.cookieName {
+					if cookie != nil {
+						t.Fatal("real Reference signin returned duplicate session cookies")
+					}
+					cookie = issued
+				}
+			}
+			if cookie == nil || cookie.Value == "" || cookie.Path != "/" || cookie.Domain != "" || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Partitioned {
+				t.Fatal("real Reference signin changed the original native session cookie policy")
+			}
+			if test.remember != nil && *test.remember {
+				if cookie.MaxAge <= 0 || !cookie.Expires.After(time.Now()) {
+					t.Fatal("explicit remember did not issue a persistent native session cookie")
+				}
+			} else if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+				t.Fatal("ordinary password signin unexpectedly persisted its session cookie")
+			}
+			request, err := http.NewRequestWithContext(ctx, http.MethodGet, fixture.origin.String()+"/v1/session/get", nil)
+			if err != nil {
+				t.Fatal("cannot construct native current-session request")
+			}
+			currentResponse, err := browser.Do(request)
+			if err != nil || currentResponse == nil {
+				t.Fatal("real Reference remember session read failed")
+			}
+			var current referenceSessionProjection
+			if readReferenceConsumerJSON(currentResponse, &current) != nil || currentResponse.StatusCode != http.StatusOK || currentResponse.TLS == nil || len(currentResponse.TLS.VerifiedChains) == 0 ||
+				currentResponse.Request == nil || currentResponse.Request.URL == nil || currentResponse.Request.Method != http.MethodGet || currentResponse.Request.URL.String() != request.URL.String() ||
+				!current.Authenticated || current.Principal == nil || current.Principal.TenantID == "" || current.Principal.UserID == "" || current.Session == nil || current.Session.ID != signed.SessionID {
+				t.Fatal("real Reference did not authenticate the original remembered session cookie")
+			}
+		}) {
+			return
+		}
+	}
+	t.Log("identitytest password remember verified")
+}
+
+type referencePasswordLoopbackFixture struct {
+	origin     *url.URL
+	client     *http.Client
+	policy     session.CookiePolicy
+	identifier string
+	password   string
+	cookieName string
+}
+
+func readReferencePasswordLoopbackFixture(t *testing.T) referencePasswordLoopbackFixture {
+	t.Helper()
+	var fixture struct{ Origin, Certificate, Identifier, Password, CookieName string }
+	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
+	defer clear(wire)
+	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, &fixture) != nil || fixture.Identifier == "" || fixture.Password == "" {
+		t.Fatal("invalid isolated Reference password fixture input")
+	}
+	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
+	trust := x509.NewCertPool()
+	if err != nil || !trust.AppendCertsFromPEM([]byte(fixture.Certificate)) {
+		t.Fatal("invalid Reference loopback trust")
+	}
+	// The native Reference signin fixture selects Strict for its original
+	// ordinary session (reference/configureReferenceSignin), not device hints.
+	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: fixture.CookieName, SameSite: http.SameSiteStrictMode})
+	if err != nil {
+		t.Fatal("invalid original Reference session cookie policy")
+	}
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13},
+		MaxConnsPerHost: 2, MaxIdleConns: 2,
+		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 6 * time.Second,
+	}
+	t.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Transport: transport, Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return referencePasswordLoopbackFixture{origin: origin, client: client, policy: policy,
+		identifier: fixture.Identifier, password: fixture.Password, cookieName: fixture.CookieName}
 }

@@ -30,6 +30,9 @@ const (
 // Origin is canonical https://127.0.0.1:<port>, without a trailing slash.
 // CallbackURL is empty or an absolute same-origin path without query/fragment;
 // it must match the server's selected password-flow callback exactly.
+// Remember is optional: nil preserves the configured server default, false
+// selects a browser session, and true selects a persistent session. The helper
+// captures the choice once and sends it to both preauth and signin.
 //
 // Client must have an isolated *cookiejar.Jar and an explicit *http.Transport
 // with fixture RootCAs and verified TLS, without proxies, custom dialers or
@@ -46,6 +49,7 @@ type PasswordLoginRequest struct {
 	Identifier  string
 	Password    string
 	CallbackURL string
+	Remember    *bool
 }
 
 // Projection of http/password.Signin's public request, without importing its
@@ -55,6 +59,7 @@ type passwordLoginBody struct {
 	Identifier  string                        `json:"identifier"`
 	Password    string                        `json:"password"`
 	CallbackURL string                        `json:"callbackURL"`
+	Remember    *bool                         `json:"remember,omitempty"`
 }
 
 // Format prevents diagnostic traversal of credentials, client and fixture data.
@@ -101,18 +106,22 @@ func IdentitytestLogin(owner testing.TB, ctx context.Context, req PasswordLoginR
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if req.Remember != nil {
+		remember := *req.Remember
+		req.Remember = &remember
+	}
 	origin, transport, err := validatePasswordLogin(req)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel, client := newLoginClient(owner, ctx, req.Client, transport)
 
-	flow, err := passwordLoginPreauth(ctx, client, origin)
+	flow, err := passwordLoginPreauth(ctx, client, origin, req.Remember)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	body, err := json.Marshal(passwordLoginBody{flow, req.Identifier, req.Password, req.CallbackURL})
+	body, err := json.Marshal(passwordLoginBody{flow, req.Identifier, req.Password, req.CallbackURL, req.Remember})
 	if err != nil || len(body) > maximumPasswordLoginBytes {
 		cancel()
 		return nil, identity.InvalidInputError{Field: "login"}
@@ -143,7 +152,7 @@ func validatePasswordLogin(req PasswordLoginRequest) (*url.URL, *http.Transport,
 	}
 	// Bound the actual encoded body before making even the preauth request.
 	// JSON escaping can expand an otherwise bounded caller string sixfold.
-	body, err := json.Marshal(passwordLoginBody{"", req.Identifier, req.Password, req.CallbackURL})
+	body, err := json.Marshal(passwordLoginBody{"", req.Identifier, req.Password, req.CallbackURL, req.Remember})
 	// Canonical PreAuthTransactionID adds exactly 22 unescaped bytes; no flow
 	// identity is invented for this size calculation (identity/id.go).
 	if err != nil || len(body)+22 > maximumPasswordLoginBytes {
@@ -208,8 +217,15 @@ func newLoginClient(owner testing.TB, ctx context.Context, original *http.Client
 	return ctx, cancel, &client
 }
 
-func passwordLoginPreauth(ctx context.Context, client *http.Client, origin *url.URL) (identity.PreAuthTransactionID, error) {
-	response, err := loginPost(ctx, client, origin, "/v1/session/preauth-issue", []byte(`{"method":"password"}`), "")
+func passwordLoginPreauth(ctx context.Context, client *http.Client, origin *url.URL, remember *bool) (identity.PreAuthTransactionID, error) {
+	body, err := json.Marshal(struct {
+		Method   string `json:"method"`
+		Remember *bool  `json:"remember,omitempty"`
+	}{Method: "password", Remember: remember})
+	if err != nil || len(body) > maximumPasswordLoginBytes {
+		return "", identity.InvalidInputError{Field: "login"}
+	}
+	response, err := loginPost(ctx, client, origin, "/v1/session/preauth-issue", body, "")
 	if err != nil {
 		return "", err
 	}
@@ -217,7 +233,7 @@ func passwordLoginPreauth(ctx context.Context, client *http.Client, origin *url.
 	if response.StatusCode != http.StatusOK {
 		return "", errors.New("identitytest: password preauth denied")
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maximumPasswordLoginBytes+1))
+	body, err = io.ReadAll(io.LimitReader(response.Body, maximumPasswordLoginBytes+1))
 	if err != nil {
 		return "", passwordLoginError(ctx)
 	}

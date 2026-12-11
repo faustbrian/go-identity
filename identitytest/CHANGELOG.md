@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve an optional password sign-in remember choice across preauth and
+  sign-in. Omission keeps the native default and existing request shape.
+
 - Read and page the native self-device inventory with an adopted ordinary
   HTTPS browser session, retaining the current-device indicator and optional
   inactive-device filter without borrowing the caller's cookie jar.
