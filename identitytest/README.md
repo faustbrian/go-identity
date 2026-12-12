@@ -107,6 +107,11 @@ for an authenticated request, or nil to make an explicit anonymous request.
 The helper sends no selector or alternate credentials; the native response
 is yours to read and close. It does not expose provider tokens.
 
+`IdentitytestAccountProviderInfo` takes the exact linked-account ID and reads
+only the native provider metadata and token **version**, not provider tokens.
+Use the original ordinary session or pass nil to check anonymous denial.
+Decide how to interpret the unread response and close its body promptly.
+
 ## Read a native audit investigation
 
 `IdentitytestAuditGet` takes the exact native audit record ID.

@@ -44,16 +44,33 @@ func assertExternalPasswordSessionConsumer(t *testing.T, ctx context.Context, se
 	if binary == "" {
 		return
 	}
-	if !filepath.IsAbs(binary) || server == nil || server.Certificate() == nil {
-		t.Fatal("invalid external password session consumer selection", selection)
+	runExternalPasswordSessionConsumer(t, ctx, binary, selector, stdinSelection, marker, makeExternalPasswordSessionFixture(t, server))
+}
+
+type externalPasswordSessionFixture struct {
+	Origin, Certificate, Identifier, Password, CookieName string
+}
+
+func makeExternalPasswordSessionFixture(t *testing.T, server *httptest.Server) externalPasswordSessionFixture {
+	t.Helper()
+	if server == nil || server.Certificate() == nil {
+		t.Fatal("invalid external password session fixture server")
 	}
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	wire, err := json.Marshal(struct{ Origin, Certificate, Identifier, Password, CookieName string }{
+	return externalPasswordSessionFixture{
 		server.URL, string(certificate), "registered@example.invalid", "synthetic-registration-password", "__Host-session",
-	})
+	}
+}
+
+func runExternalPasswordSessionConsumer(t *testing.T, ctx context.Context, binary, selector, stdinSelection, marker string, fixture any) {
+	t.Helper()
+	if !filepath.IsAbs(binary) {
+		t.Fatal("invalid external password session consumer selection")
+	}
+	wire, err := json.Marshal(fixture)
 	defer clear(wire)
 	if err != nil || len(wire) > 16384 {
-		t.Fatal("invalid isolated password session fixture envelope", selection)
+		t.Fatal("invalid isolated password session fixture envelope")
 	}
 	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -63,7 +80,7 @@ func assertExternalPasswordSessionConsumer(t *testing.T, ctx context.Context, se
 	output, err := command.Output()
 	defer clear(output)
 	if err != nil || !bytes.Contains(output, []byte(marker)) {
-		t.Fatal("isolated external password session consumer failed", selection)
+		t.Fatal("isolated external password session consumer failed", selector)
 	}
 	t.Log("external verified HTTPS consumer passed:", marker)
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read the selected linked account's safe provider metadata over Reference
+  HTTPS using the original ordinary session; no provider credentials are read.
+
 - Read the current user's linked-account inventory over verified Reference
   HTTPS after native sign-in, preserving the unread response or denial.
 

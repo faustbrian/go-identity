@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -66,5 +68,27 @@ func (e referenceProviderRefreshEndpoint) proveProviderInfo(t *testing.T, ctx co
 		string(body["providerSubject"]) != `"42"` || json.Unmarshal(body["tokenVersion"], &gotVersion) != nil || gotVersion != version {
 		t.Fatalf("provider info omitted expected metadata or exposed other fields: status=%d version=%d", status, gotVersion)
 	}
+	if e.externalProviderInfo != nil && (e.infoOnly || version == 2) {
+		e.externalProviderInfo(ctx, account, version)
+	}
 	return gotVersion
+}
+
+func selectExternalProviderInfoConsumer(t *testing.T, server *httptest.Server) func(context.Context, identity.AccountID, uint64) {
+	t.Helper()
+	binary := os.Getenv("IDENTITYTEST_REFERENCE_PROVIDER_INFO_BINARY")
+	if binary == "" {
+		return nil
+	}
+	fixture := makeExternalPasswordSessionFixture(t, server)
+	return func(ctx context.Context, account identity.AccountID, version uint64) {
+		t.Helper()
+		wire := struct {
+			externalPasswordSessionFixture
+			AccountID    identity.AccountID
+			TokenVersion uint64
+		}{fixture, account, version}
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceAccountProviderInfoLoopback$",
+			"IDENTITYTEST_REFERENCE_PROVIDER_INFO_STDIN=1", "identitytest native provider metadata verified", wire)
+	}
 }

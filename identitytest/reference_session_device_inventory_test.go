@@ -215,12 +215,29 @@ type referencePasswordLoopbackFixture struct {
 	cookieName string
 }
 
+type referencePasswordLoopbackInput struct {
+	Origin, Certificate, Identifier, Password, CookieName string
+}
+
 func readReferencePasswordLoopbackFixture(t *testing.T) referencePasswordLoopbackFixture {
 	t.Helper()
-	var fixture struct{ Origin, Certificate, Identifier, Password, CookieName string }
+	var input referencePasswordLoopbackInput
+	readReferencePasswordLoopbackInput(t, &input)
+	return newReferencePasswordLoopbackFixture(t, input)
+}
+
+func readReferencePasswordLoopbackInput(t *testing.T, dest any) {
+	t.Helper()
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
-	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, &fixture) != nil || fixture.Identifier == "" || fixture.Password == "" {
+	if err != nil || len(wire) > 16384 || json.Unmarshal(wire, dest) != nil {
+		t.Fatal("invalid isolated Reference password fixture input")
+	}
+}
+
+func newReferencePasswordLoopbackFixture(t *testing.T, fixture referencePasswordLoopbackInput) referencePasswordLoopbackFixture {
+	t.Helper()
+	if fixture.Identifier == "" || fixture.Password == "" {
 		t.Fatal("invalid isolated Reference password fixture input")
 	}
 	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)

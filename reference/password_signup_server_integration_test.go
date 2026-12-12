@@ -3973,6 +3973,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
 				endpoint := &referenceProviderRefreshEndpoint{client: client, base: network.URL, origin: origin,
 					providerInfo: extensions.socialProviderInfoHTTPS, infoOnly: !extensions.socialProviderRefreshHTTPS}
+				if extensions.socialProviderInfoHTTPS {
+					endpoint.externalProviderInfo = selectExternalProviderInfoConsumer(t, network)
+				}
 				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, endpoint)
 				return
 			}

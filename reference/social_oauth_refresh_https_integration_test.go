@@ -24,10 +24,11 @@ func TestReferencePostgresProviderRefreshHTTPS(t *testing.T) {
 }
 
 type referenceProviderRefreshEndpoint struct {
-	client       *http.Client
-	base, origin string
-	providerInfo bool
-	infoOnly     bool
+	client               *http.Client
+	base, origin         string
+	providerInfo         bool
+	infoOnly             bool
+	externalProviderInfo func(context.Context, identity.AccountID, uint64)
 }
 
 type providerRefreshHTTPSReceipt struct {
