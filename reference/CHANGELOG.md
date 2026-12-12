@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native one/all trusted-device self-revocation and original outcome
+  recovery. The graph requires the staged native indexes and real current
+  session and TOTP owners. No HTTP route or device-based sign-in is enabled.
+
 - Use one opted-in locale policy for the code and link in phone password
   reset. The selected HTTPS initiation accepts a language hint without
   changing the public acknowledgment or completion.

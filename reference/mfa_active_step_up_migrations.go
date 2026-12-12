@@ -66,7 +66,8 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 				catalog[i].guards = append(catalog[i].guards, migrationGuard{version: 12, schema: "identity_mfa", tables: []string{"factor_update_effects"}, columns: []string{"totp_factors.replaces_factor_id", "totp_factors.replaces_version", "factor_update_effects.replacement_factor_id"}})
 			}
 		}
-		if s.state.features.mfaEnrollment.emailChange {
+		revokeSelected := s.state.features.mfaEnrollment.revoke != nil
+		if s.state.features.mfaEnrollment.emailChange || revokeSelected {
 			steps, err = (mfapg.EmailChangeFactorMigrationSource{Base: fixedMigrationSource(catalog[i].history), Version: 13}).Load(ctx)
 			if err != nil {
 				return nil, err
@@ -76,6 +77,25 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 			// This suffix alters an existing check, creating no new relation.
 			// The version8 table cannot attest version13; the migration ledger
 			// owns its execution/checksum, like the email counter ALTER suffix.
+		}
+		if revokeSelected {
+			// The native revocation expansion retains the v13 CHECK until its
+			// validated cutover. Selecting that schema predecessor does not
+			// select email-change proof issuance or an email-change service.
+			steps, err = (mfapg.TrustedDeviceRevokeFactorMigrationSource{
+				Base: fixedMigrationSource(catalog[i].history), Version: 14, ValidationVersion: 15, CutoverVersion: 16,
+			}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, version := range []migrations.Version{14, 15, 16} {
+				owners[version] = "identity/mfa/postgres"
+			}
+			catalog[i].history = steps
+			catalog[i].guards = append(catalog[i].guards,
+				migrationGuard{version: 14, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_device_revoke_purpose_v1"}},
+				migrationGuard{version: 16, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_used_purpose_check"}, constraintValue: "identity.mfa.trusted-device-revoke"},
+			)
 		}
 		if s.state.features.mfaEnrollment.regenerate != nil || s.state.features.mfaEnrollment.manage != nil || s.state.features.mfaEnrollment.disable != nil {
 			schema := s.state.features.migrations.passwordSigninSchema
@@ -110,7 +130,7 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 				}
 			}
 		}
-		return catalog, nil
+		return s.trustedDeviceRevokeMigrationCatalog(ctx, catalog)
 	}
 	return nil, identity.InvalidInputError{Field: "reference_mfa_step_up_history"}
 }

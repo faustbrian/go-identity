@@ -167,6 +167,8 @@ github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212102949-94a52247f52
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212102949-94a52247f523/go.mod h1:pIOYKz7TzhCTtYeXaHc3yJrjTt4FMdMgTnHgPgtXCek=
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212110425-45661a9a552a h1:HKk4yXxCVyy7Tu1BkiRFETww4vWw4zKU+9TZJj5yNdQ=
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212110425-45661a9a552a/go.mod h1:+TS5Z08PmdxNYXzT0eTorvI7F3d+lsTNJcGIvz+YOjo=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212125043-ce6543e7c0e2 h1:/sjmvy5zWLTYPBYEpOpd444LlTF1EahOeQK7CbsWJsI=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212125043-ce6543e7c0e2/go.mod h1:+TS5Z08PmdxNYXzT0eTorvI7F3d+lsTNJcGIvz+YOjo=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261130021044-8a62cfb5d973 h1:88oMkncNfYOKqf13Jm3JemDbhK8rIkmBSG5OCb210mg=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261130021044-8a62cfb5d973/go.mod h1:/s2y3YI+rRLF0r2NvSjjNffRyCo3YKfl2cGUpevyqnU=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a h1:WOYQpoHVUdiOmYdTjMem3DChoAU9TYBa95CLrL+r6tc=
@@ -237,6 +239,8 @@ github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212053935-9d61f07
 github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212053935-9d61f076d939/go.mod h1:dnsK+LGdSp9s4eUDD3cPe6LwiDmsf1rpsUPoMsyNWLE=
 github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212070057-083b77166b10 h1:hEtXoWVlF5mNjxG1AIAgfG7ylyLg3Xa+A5Uu/cbVdWE=
 github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212070057-083b77166b10/go.mod h1:b0qy/jiRk7U0bVAoMS6lYfG4q3gRr73ESx/qqzNaEcQ=
+github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212110401-ea7929ed72e5 h1:NwisxuPnJFMBiQJfU6QXvtf2C8nkWzr1USphhzPhhQY=
+github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212110401-ea7929ed72e5/go.mod h1:VEbvsZPMCuS9+9kkPwMLJahtwFJ76wxOvh7lQUkUx6Q=
 github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a h1:8vdD+2TGFrF4SyQ/0JGoJHwNozS9CzldTYNCWx1iEYI=
 github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:m5iGN+4zqhV9hYSgCav4n20xEowxnm/wrfMGvyDz5Y0=
 github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c h1:UXYUa8DBtRuX3J2iHoOA3VgtyWX9CxtR/IqB7O1dkR4=

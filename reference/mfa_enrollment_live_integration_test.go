@@ -428,6 +428,10 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if f.mfaListStandalone {
 		return
 	}
+	if fixture, ok := ctx.Value(referenceTrustedDeviceRevokeContextKey{}).(*referenceTrustedDeviceRevokeFixture); ok {
+		fixture.prove(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret, cookies[0].Value, csrfWire)
+		return
+	}
 	if f.activeStepUp {
 		if f.replacementContinuationDenial == "begin-version-exhaustion" || f.replacementContinuationDenial == "begin-last-finishable-version" {
 			version := "18446744073709551613"

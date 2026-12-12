@@ -122,6 +122,8 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		switch c.Request.Action {
 		case "identity.mfa.otp-send", "identity.mfa.otp-verify":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		case "identity.mfa.trusted-device-revoke":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		case "identity.mfa.enable", "identity.mfa.totp-uri", "identity.mfa.totp-verify", "identity.mfa.recovery-regenerate", "identity.mfa.list", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.verification-send", "identity.email.change-request", "identity.email.address-remove", "identity.email.address-remove.recover", "identity.email.address-get", "identity.email.address-list", "identity.otp.send", "identity.otp.email-verify", "identity.otp.email-verify.recover", "identity.otp.email-change-request", "identity.otp.email-change-confirm", "identity.otp.email-change-confirm.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
@@ -350,6 +352,7 @@ type signupGraphExtensions struct {
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
+	trustedDeviceRevocation        *referenceTrustedDeviceRevokeFixture
 	enforcementAdminAdmission      bool
 	enforcementActivation          bool
 	enforcementCrossover           bool
@@ -625,6 +628,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// The genuine predecessor replay counter needs a later TOTP step. Only
 		// the whole test budget changes; native deadlines remain unchanged.
 		budget = 90 * time.Second
+	}
+	if extensions.trustedDeviceRevocation != nil {
+		// Device issuance and each fresh revoke proof use distinct real TOTP steps.
+		budget = 150 * time.Second
 	}
 	if extensions.privacyArchiveInitialExpiry {
 		// Only the opt-in journey waits for the real minimum artifact TTL;
@@ -1502,6 +1509,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.passwordTOTPTrustedDevice != nil {
 		extensions.passwordTOTPTrustedDevice.configure(t, &c)
 		ctx = context.WithValue(ctx, referencePasswordTOTPTrustedDeviceContextKey{}, extensions.passwordTOTPTrustedDevice)
+	}
+	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
+		fixture.configure(t, &c, deps, worker)
+		ctx = context.WithValue(ctx, referenceTrustedDeviceRevokeContextKey{}, fixture)
 	}
 	if extensions.passwordMFALatePolicy != nil {
 		c.PasswordSignin.Native.SigninPolicy = extensions.passwordMFALatePolicy
@@ -2606,6 +2617,9 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
+		fixture.installIndexes(t, ctx, stores, features, f.pool)
 	}
 	if extensions.scimFinalization != nil || extensions.scimStandalonePatchWriterRollout {
 		if err := features.Initialize(ctx); err == nil {
@@ -3741,6 +3755,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if r := server.Readiness(ctx); !r.Ready {
 		t.Fatal("selected native readiness", r.Failures)
+	}
+	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
+		fixture.assertReadiness(t, ctx, server)
 	}
 	if extensions.oauthDevice {
 		proveReferenceDeviceReadiness(t, ctx, server, f.pool)

@@ -47,6 +47,11 @@ type MFAEnrollmentConfiguration struct {
 	// Requires ActiveStepUp and complete selected emailed-password-reset recovery;
 	// it selects no HTTP route or factor-update operation.
 	Disable *mfapg.DisableConfig
+	// TrustedDeviceRevoke separately selects native one/all self-revocation.
+	// It requires password/TOTP device issuance and revoke-purpose ActiveStepUp.
+	// Primary must be absent; the graph supplies its real session owner. This
+	// selects neither HTTP routes nor device-based signin or rotation.
+	TrustedDeviceRevoke *mfapg.TrustedDeviceRevokeConfig
 	// Listing explicitly selects safe TOTP/recovery metadata through the graph's
 	// existing real session owner. It selects no HTTP route or trusted devices.
 	Listing bool
@@ -60,6 +65,7 @@ type mfaEnrollmentState struct {
 	regenerate  *mfapg.RecoveryRegenerationService
 	manage      *mfapg.FactorUpdateService
 	disable     *mfapg.DisableService
+	revoke      *mfapg.TrustedDeviceRevokeService
 	emailChange bool
 }
 
@@ -105,7 +111,7 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 		return nil, invalid
 	}
 	state := &mfaEnrollmentState{enable: enable, uri: uri, confirm: confirm}
-	if (p.Regeneration != nil || p.FactorManagement != nil || p.Disable != nil) && p.ActiveStepUp == nil {
+	if (p.Regeneration != nil || p.FactorManagement != nil || p.Disable != nil || p.TrustedDeviceRevoke != nil) && p.ActiveStepUp == nil {
 		return nil, invalid
 	}
 	if p.ActiveStepUp != nil {
@@ -125,6 +131,17 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 			return nil, invalid
 		}
 		state.emailChange = selected.EmailChange
+		if p.TrustedDeviceRevoke != nil {
+			if p.TrustedDeviceRevoke.Primary != nil || !selected.TrustedDeviceRevoke || c.PasswordSignin == nil || c.PasswordSignin.TrustedDevice == nil {
+				return nil, invalid
+			}
+			native := *p.TrustedDeviceRevoke
+			native.Primary = primary
+			state.revoke, err = mfapg.NewTrustedDeviceRevokeService(enable, state.stepup, native)
+			if err != nil {
+				return nil, invalid
+			}
+		}
 		if p.Regeneration != nil {
 			if p.Regeneration.Primary != nil || p.Regeneration.Sessions != nil {
 				return nil, invalid

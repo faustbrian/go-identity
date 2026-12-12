@@ -230,6 +230,13 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 // sources assembled in migrations.go; do not infer SQL or copy migration DDL.
 func readinessCatalogGuards(state *storeState, history migrationHistory) []migrationGuard {
 	guards := slices.Clone(history.guards)
+	if history.namespace == "identity_mfa" && state.features != nil && state.features.mfaEnrollment != nil && state.features.mfaEnrollment.revoke != nil {
+		// Cutover renames the validation constraint. Keep the temporary name
+		// for migration discovery, and require only its final successor here.
+		guards = slices.DeleteFunc(guards, func(g migrationGuard) bool {
+			return g.version == 14 && slices.Contains(g.constraints, "factor_verifications.factor_verifications_device_revoke_purpose_v1")
+		})
+	}
 	passkeyTOTP := state.features != nil && state.features.passkey != nil && state.features.passkey.totp != nil
 	if state.features != nil && state.features.verificationSigninMFA {
 		for i := range guards {

@@ -1654,6 +1654,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if err := (StoreSet{state: s}).requireSCIMDeletionMigrations(w); err != nil {
 		return err
 	}
+	if owner := s.features.mfaEnrollment; owner != nil && owner.revoke != nil {
+		if err := (StoreSet{state: s}).requireMFATrustedDeviceRevocationMigrations(w); err != nil {
+			return err
+		}
+	}
 	if owner := s.features.oauthWorkload; owner != nil {
 		if err := owner.initialize(w, StoreSet{state: s}); err != nil {
 			return err
