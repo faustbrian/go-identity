@@ -1,5 +1,17 @@
 # Identity PostgreSQL
 
+## Observe legacy SCIM preparation custody
+
+Install `SCIMStandalonePreparationLegacyPresenceMigrationSource` after the
+validated request-key disposition and SCIM provenance history. This adds a
+concurrent index without updating retained data. Without a usable index the
+reader fails closed.
+
+Call `ReadSCIMStandalonePatchLegacyPreparationPresence` with the exact tenant
+and your bounded transaction. A successful false applies only to that
+transaction's snapshot; the read does not attribute a row to a connection,
+return custody data, authorize erasure, or establish settlement readiness.
+
 ## Destructive user privacy fence
 
 `UserAnonymizeFenceMigrationSource` appends to the native status and privacy

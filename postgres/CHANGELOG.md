@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an optional indexed tenant-snapshot check for retained legacy SCIM
+  standalone PATCH preparation with unknown connection provenance.
+
 - Stage erasure of an admitted original password-signup input together with
   a separately sealed historical browser proof. Preserve exact request-key
   correlation and committed history without retaining the signup payload.
