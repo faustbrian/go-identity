@@ -8,11 +8,16 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	auth3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	"github.com/faustbrian/go-identity/session"
 )
+
+func creationFixtureAssurance[T ~uint8](target *T, assurance auth3.Assurance) {
+	*target = T(assurance)
+}
 
 // Structural command mapping only. Genuine session/primary admission belongs
 // to the separate PostgreSQL consumer, never to this deliberately pure fixture.
@@ -43,7 +48,18 @@ func creationFixture(t *testing.T) creationInput {
 		t.Fatal(err)
 	}
 	issued := at.Add(-time.Second)
-	original, err := session.NewSession(session.SessionSpec{SessionID: "session-a", FamilyID: "family-a", TenantID: "tenant-a", UserID: "user-a", Audience: "api-key-management", Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, IssuedAt: issued, LastActivityAt: issued, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "tenant-a", Subject: "user-a", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "api-key-management", IssuedAt: issued.Add(-time.Second), ExpiresAt: issued.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password-a", CredentialVersion: 1}})
+	authentication := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "password-a", CredentialVersion: 1}
+	proof := &authentication.Proof
+	proof.ID = "abcdefghijklmnopqrstuv"
+	proof.Tenant = "tenant-a"
+	proof.Subject = "user-a"
+	proof.Method = "password"
+	proof.Purpose = "session-issue"
+	proof.Audience = "api-key-management"
+	proof.IssuedAt, proof.ExpiresAt = issued.Add(-time.Second), issued.Add(time.Minute)
+	// The published session pin and workspace retain different structural enums.
+	creationFixtureAssurance(&proof.Assurance, auth3.AssuranceSingleFactor)
+	original, err := session.NewSession(session.SessionSpec{SessionID: "session-a", FamilyID: "family-a", TenantID: "tenant-a", UserID: "user-a", Audience: "api-key-management", Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, IssuedAt: issued, LastActivityAt: issued, Authentication: authentication})
 	if err != nil {
 		t.Fatal(err)
 	}

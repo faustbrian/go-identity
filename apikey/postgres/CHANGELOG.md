@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return a definitive verification denial for a valid inactive USER owner
+  instead of reporting a temporary source outage. Malformed authority and
+  storage errors remain unavailable.
+
 - Pass the concrete organization credential authority to `NewOrganizationService`.
   Existing organization repository callers pass `repository.CredentialAuthority()`.
   Base consumers no longer compile the full organization PostgreSQL adapter.

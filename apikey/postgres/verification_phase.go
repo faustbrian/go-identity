@@ -306,6 +306,19 @@ func (p *verificationPhase) authorizationScope() authority.AuthorityScope {
 	return authority.AuthorityScope{TenantID: authorization.TenantID(p.binding.TenantID), PolicyNamespace: p.service.config().Profile.PolicyNamespace, SubjectID: authorization.SubjectID(p.binding.UserID)}
 }
 
+func (x verificationSnapshot) activeUserStatus(binding identity.CommandBinding) (identity.UserStatusRecord, error) {
+	status := identity.UserStatusRecord{User: identity.User{ID: binding.UserID, TenantID: binding.TenantID, Status: x.UserStatus, Version: x.UserVersion}, AuthorityVersion: x.UserSecurity}
+	if status.User.Validate(binding.TenantID) != nil || status.AuthorityVersion == 0 {
+		return identity.UserStatusRecord{}, identity.UnavailableError{}
+	}
+	// RequireActiveUserStatus accepts only active expectations. A valid inactive
+	// original is an owner denial, not malformed Work or a dependency outage.
+	if !status.User.Status.AllowsAuthentication() {
+		return identity.UserStatusRecord{}, identity.ForbiddenError{}
+	}
+	return status, nil
+}
+
 func (p *verificationPhase) check(ctx context.Context, w kernel.Work) error {
 	x := p.snapshot
 	directory := kernel.DirectoryAuthorityAdmission{Query: kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.service.config().Profile.GlobalAuthorityID, TenantID: p.binding.TenantID}, GlobalVersion: x.GlobalVersion, TenantVersion: x.TenantVersion}
@@ -313,7 +326,10 @@ func (p *verificationPhase) check(ctx context.Context, w kernel.Work) error {
 		return err
 	}
 	if p.binding.UserID != "" {
-		status := identity.UserStatusRecord{User: identity.User{ID: p.binding.UserID, TenantID: p.binding.TenantID, Status: x.UserStatus, Version: x.UserVersion}, AuthorityVersion: x.UserSecurity}
+		status, err := x.activeUserStatus(p.binding)
+		if err != nil {
+			return err
+		}
 		if err := w.RequireActiveUserStatus(ctx, p, status); err != nil {
 			return err
 		}
