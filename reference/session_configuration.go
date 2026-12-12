@@ -410,7 +410,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 			state.auditExportSession = executor
 		}
 	}
-	state.refresh, err = composeSessionRefresh(c, d, reader, selection.MagicLink)
+	state.refresh, err = composeSessionRefresh(c, d, reader, selection)
 	if err != nil {
 		return nil, err
 	}

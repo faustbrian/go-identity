@@ -418,6 +418,7 @@ type signupGraphExtensions struct {
 	localeEmailHints            bool
 	sessionRefresh              bool
 	magicLinkSessionRefresh     bool
+	emailOTPSessionRefresh      bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
@@ -586,8 +587,11 @@ type signupGraphExtensions struct {
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	budget := 60 * time.Second
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
 		budget = 120 * time.Second
+	}
+	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh {
+		budget = 190 * time.Second // Two original one-minute native refresh windows.
 	}
 	if extensions.socialOIDCFailure == socialAttachedRPExpiry {
 		budget = 90 * time.Second
@@ -759,7 +763,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCookieLabel {
 		selectedAuthorization = referenceCookieLabelPolicy{}
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
 	}
 	if extensions.sessionTransfer {
@@ -1123,10 +1127,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected := referenceOrganizationSelectionBearerConfiguration(t, c)
 		organizationSelectionConfig = &selected
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
 	}
 	c.HTTPMagicLinkSessionRefresh = extensions.magicLinkSessionRefresh
+	c.HTTPEmailOTPSessionRefresh = extensions.emailOTPSessionRefresh
 	if extensions.sessionTransfer {
 		configureReferenceSessionTransfer(t, &c)
 	}
@@ -2743,7 +2748,7 @@ END $$`); err != nil {
 			wantOperations += 3
 		}
 	}
-	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh
+	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh
 	if seen["identity.session.refresh"] != refreshSelected {
 		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
 	}
@@ -4508,7 +4513,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, network.Certificate(), cookies, csrf)
 		}
 	}
-	if extensions.magicLinkSessionRefresh {
+	if extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
 		f.config = c
 	}
 	if extensions.sessionSelfDeviceList {
@@ -5456,7 +5461,7 @@ CREATE TRIGGER session_fixture_fail BEFORE INSERT ON public.identity_outbox_bind
 	decodeErr := json.Unmarshal(p, &logout)
 	deletions := r.Cookies()
 	cleared := len(deletions) == 1 && deletions[0].MaxAge == -1
-	if f.config.HTTPMagicLinkSessionRefresh {
+	if f.config.HTTPMagicLinkSessionRefresh || f.config.HTTPEmailOTPSessionRefresh {
 		// The shared signout route now owns the additional refresh cookie
 		// scope, even when the baseline password session did not rotate.
 		sessionCookie, err := f.config.Session.Native.Cookie.DeletionAttributes()

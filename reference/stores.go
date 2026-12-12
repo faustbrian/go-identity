@@ -402,6 +402,10 @@ type StoreConfiguration struct {
 	// sessions on the existing cookie refresh route. It needs HTTPSession.Refresh
 	// and the matching native magic-link consumer, and does not admit MFA.
 	HTTPMagicLinkSessionRefresh bool
+	// HTTPEmailOTPSessionRefresh additionally admits single-factor verified-email
+	// OTP sessions on the existing cookie refresh route. It needs the matching
+	// native email OTP issuer; phone and secondary-factor OTP remain excluded.
+	HTTPEmailOTPSessionRefresh bool
 	// HTTPMFA explicitly selects native TOTP completion transport, not other MFA
 	// routes. Original pre-auth/device, TOTP and strict rate owners are required.
 	HTTPMFA *HTTPMFAConfiguration

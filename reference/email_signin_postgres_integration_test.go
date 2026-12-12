@@ -11,11 +11,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
 )
 
@@ -27,6 +30,12 @@ func TestReferencePostgresEmailOTPSigninHTTPS(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: mode, completionCommitFault: mode == "unknown", mfaEnrollment: mode == "enrolled"}, mode == "enrolled")
 		})
 	}
+}
+
+func TestReferencePostgresEmailPossessionSessionRefreshHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, emailSignin: "persistent", emailOTPSessionRefresh: true, magicLinkSessionRefresh: true,
+	}, false, true)
 }
 
 // Change the actual generation after native signin's preliminary read, during
@@ -187,6 +196,138 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		t.Fatal("replayed OTP issued or charged another attempt")
 	}
 	if mode != "unknown" {
+		if f.config.HTTPEmailOTPSessionRefresh {
+			proveReferenceEmailOTPRefresh(t, ctx, features, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), signed.SessionID)
+			return
+		}
 		proveRegistrationSessionLogout(t, ctx, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), signed.SessionID, f, features)
+	}
+}
+
+func proveReferenceEmailOTPRefresh(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, base, origin string, original []*http.Cookie, proof, sessionID string) {
+	t.Helper()
+	owner, err := features.Sessions()
+	if err != nil || len(original) != 1 {
+		t.Fatal("email OTP did not return one native session")
+	}
+	native := func(cookie *http.Cookie) session.Session {
+		t.Helper()
+		token, err := session.ParseToken(cookie.Value)
+		if err != nil {
+			t.Fatal("invalid original or replacement session cookie")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal("invalid native OTP cookie credential")
+		}
+		read, err := owner.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+		if err != nil || !read.Authenticated {
+			t.Fatal("native reader denied an expected active OTP session")
+		}
+		return read.Session
+	}
+	call := func(method, path, csrf string, cookies []*http.Cookie, body []byte, result any) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal("could not construct OTP refresh fixture request")
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", origin)
+			req.Header.Set("X-CSRF-Token", csrf)
+		}
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		res, err := client.Do(req)
+		if err != nil || res.TLS == nil || len(res.TLS.VerifiedChains) == 0 {
+			t.Fatal("OTP refresh fixture lost verified HTTPS")
+		}
+		defer res.Body.Close()
+		raw, err := io.ReadAll(io.LimitReader(res.Body, 16385))
+		if err != nil || len(raw) > 16384 || res.Header.Get("Cache-Control") != "no-store" || json.Unmarshal(raw, result) != nil {
+			t.Fatal("OTP refresh response was not a bounded, safe native response")
+		}
+		for _, cookie := range res.Cookies() {
+			if cookie.Value != "" && bytes.Contains(raw, []byte(cookie.Value)) {
+				t.Fatal("OTP refresh response disclosed cookie custody outside Set-Cookie")
+			}
+		}
+		return res
+	}
+	originalRecord := native(original[0])
+	before, err := originalRecord.Bindings()
+	otpBefore, otpErr := originalRecord.OTPAuthentication().Bindings()
+	life, lifeErr := originalRecord.Lifetime(before.LastActivityAt)
+	if err != nil || otpErr != nil || lifeErr != nil || before.SessionID != sessionID || before.Authentication.Kind != session.AuthenticationOTP ||
+		otpBefore.IdentifierKind != identity.IdentifierEmail || before.Remember.Choice() != session.PersistentSession {
+		t.Fatal("genuine OTP signin lost verified-email or persistent provenance")
+	}
+	var get sessionhttp.GetResponse
+	r := call(http.MethodGet, "/v1/session/get", "", original, nil, &get)
+	if r.StatusCode != http.StatusOK || !get.Authenticated || get.RefreshEligibleAt == nil || get.NeedsRefresh {
+		t.Fatal("fresh OTP session lacked its original native refresh deadline")
+	}
+	body, _ := json.Marshal(map[string]uint64{"expectedVersion": before.Version})
+	var refresh sessionhttp.RefreshResponse
+	r = call(http.MethodPost, "/v1/session/refresh", proof, original, body, &refresh)
+	if r.StatusCode != http.StatusConflict || refresh.Error != "refresh_deferred" || len(r.Cookies()) != 0 {
+		t.Fatal("early OTP refresh changed custody or bypassed native eligibility", r.StatusCode, refresh.Error)
+	}
+	timer := time.NewTimer(time.Until(*get.RefreshEligibleAt) + 50*time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		t.Fatal("native OTP refresh deadline exceeded the fixture budget")
+	}
+	refresh = sessionhttp.RefreshResponse{}
+	r = call(http.MethodPost, "/v1/session/refresh", proof, original, body, &refresh)
+	if r.StatusCode != http.StatusOK || refresh.CommitOutcome != "committed" || refresh.Version != before.Version+1 ||
+		refresh.CommandID == "" || len(r.Cookies()) != 2 {
+		t.Fatal("eligible OTP refresh did not commit one successor", r.StatusCode, refresh.Error, refresh.CommitOutcome)
+	}
+	var cookie, csrf *http.Cookie
+	for _, current := range r.Cookies() {
+		switch current.Name {
+		case original[0].Name:
+			cookie = current
+		case "__Host-identity_refresh_csrf":
+			csrf = current
+		}
+		if !current.Secure || current.Domain != "" || current.Path != "/" ||
+			current.MaxAge <= 0 || current.MaxAge > original[0].MaxAge || current.Expires.After(life.AbsoluteExpiresAt) {
+			t.Fatal("OTP rotation lost persistent cookie bounds")
+		}
+	}
+	if cookie == nil || csrf == nil || !cookie.HttpOnly || csrf.HttpOnly || cookie.Value == original[0].Value || csrf.Value == proof {
+		t.Fatal("OTP rotation did not replace both forms of custody")
+	}
+	nextRecord := native(cookie)
+	after, err := nextRecord.Bindings()
+	otpAfter, otpErr := nextRecord.OTPAuthentication().Bindings()
+	afterLife, lifeErr := nextRecord.Lifetime(after.LastActivityAt)
+	if err != nil || otpErr != nil || lifeErr != nil || otpBefore != otpAfter || after.Authentication != before.Authentication ||
+		after.Remember != before.Remember || !afterLife.AbsoluteExpiresAt.Equal(life.AbsoluteExpiresAt) ||
+		after.SessionID != before.SessionID || after.FamilyID != before.FamilyID {
+		t.Fatal("OTP refresh renewed lifetime or substituted provenance")
+	}
+	get = sessionhttp.GetResponse{}
+	call(http.MethodGet, "/v1/session/get", "", original, nil, &get)
+	if get.Authenticated {
+		t.Fatal("the retired OTP cookie still authenticated")
+	}
+	replacement := []*http.Cookie{cookie, csrf}
+	refresh = sessionhttp.RefreshResponse{}
+	body, _ = json.Marshal(map[string]uint64{"expectedVersion": after.Version})
+	r = call(http.MethodPost, "/v1/session/refresh", proof, replacement, body, &refresh)
+	if r.StatusCode != http.StatusForbidden || len(r.Cookies()) != 0 {
+		t.Fatal("the old OTP synchronizer had authority over the successor")
+	}
+	var logout sessionhttp.SignOutResponse
+	r = call(http.MethodPost, "/v1/session/signout", csrf.Value, replacement, []byte("{}"), &logout)
+	if r.StatusCode != http.StatusOK || !logout.SignedOut || logout.CommitOutcome != "committed" {
+		t.Fatal("replacement OTP cookie and synchronizer could not sign out")
 	}
 }

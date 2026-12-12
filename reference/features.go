@@ -364,6 +364,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if c.HTTPMagicLinkSessionRefresh && (c.Session == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.MagicLink == nil || c.MagicLink.Consume == nil) {
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
+	if c.HTTPEmailOTPSessionRefresh && (c.Session == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.OTP == nil || c.OTP.Signin == nil) {
+		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
+	}
 	if c.HTTPPasswordVerification != nil && c.PasswordVerification == nil || c.HTTPPasswordChange != nil && c.PasswordChange == nil {
 		return identity.InvalidInputError{Field: "reference_http_password_protection"}
 	}

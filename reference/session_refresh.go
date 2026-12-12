@@ -18,7 +18,7 @@ type sessionRefreshState struct {
 	csrfCookie session.CSRFCookiePolicy
 }
 
-func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, magicProfile *sessionpg.MagicLinkAdmissionConfig) (*sessionRefreshState, error) {
+func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig) (*sessionRefreshState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.Refresh == nil {
 		return nil, nil
 	}
@@ -38,20 +38,37 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 	if sessionErr != nil || csrfErr != nil || sessionCookie.Name == csrfCookie.Name {
 		return nil, invalid
 	}
-	config := sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader}
-	var executor *sessionpg.RotationExecutor
-	var err error
 	if c.HTTPMagicLinkSessionRefresh {
 		// The reader's profile must come from the actual magic-link consumer,
 		// not another producer of similarly shaped email-possession evidence.
 		magic := c.MagicLink
-		if magicProfile == nil || magic == nil || magic.Consume == nil ||
+		if admission.MagicLink == nil || magic == nil || magic.Consume == nil ||
 			magic.Request.Session != n.Execution.Repository ||
 			!sessionIssuanceMatches(*c.Session, magic.Consume.Issuer, magic.Consume.CSRF) {
 			return nil, invalid
 		}
-		executor, err = sessionpg.NewMagicLinkRotationExecutor(d.PostgreSQL, config, *magicProfile)
-	} else {
+	}
+	if c.HTTPEmailOTPSessionRefresh {
+		if admission.OTP == nil || c.OTP == nil || c.OTP.Signin == nil {
+			return nil, invalid
+		}
+		otp := c.OTP.Signin
+		if otp.Profile != *admission.OTP || otp.Session != n.Execution.Repository ||
+			!sessionIssuanceMatches(*c.Session, otp.Issuer, otp.CSRFKey) {
+			return nil, invalid
+		}
+	}
+	config := sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader}
+	var executor *sessionpg.RotationExecutor
+	var err error
+	switch {
+	case c.HTTPMagicLinkSessionRefresh && c.HTTPEmailOTPSessionRefresh:
+		executor, err = sessionpg.NewSingleFactorRotationExecutor(d.PostgreSQL, config, *admission.MagicLink, *admission.OTP)
+	case c.HTTPMagicLinkSessionRefresh:
+		executor, err = sessionpg.NewMagicLinkRotationExecutor(d.PostgreSQL, config, *admission.MagicLink)
+	case c.HTTPEmailOTPSessionRefresh:
+		executor, err = sessionpg.NewOTPRotationExecutor(d.PostgreSQL, config, *admission.OTP)
+	default:
 		executor, err = sessionpg.NewRotationExecutor(d.PostgreSQL, config)
 	}
 	if err != nil {

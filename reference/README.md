@@ -548,6 +548,12 @@ Refresh preserves the original magic-link assurance and absolute expiry;
 it does not enable MFA, anonymous or other session profiles. Leave the flag
 off to retain the original refresh behavior.
 
+Set `StoreConfiguration.HTTPEmailOTPSessionRefresh` with that refresh route
+and the matching native email OTP issuer to also rotate verified-email
+single-factor OTP sessions. These two selections can be enabled together;
+each session retains its own original authentication and the same absolute
+lifetime. Neither selection enables phone OTP or MFA rotation.
+
 ## Production OAuth preview callback
 
 Use `NewOAuthProxyProduction` with a dedicated production PostgreSQL pool,

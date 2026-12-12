@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optionally refresh verified-email single-factor OTP sessions on the existing
+  cookie route. OTP and magic-link can be enabled together; the original
+  session method keeps its own native authority and remembered lifetime.
+
 - Optionally refresh single-factor magic-link sessions on the existing
   browser refresh route. Preserve original authentication and expiry and
   retire the old cookie without changing the default password profile.
