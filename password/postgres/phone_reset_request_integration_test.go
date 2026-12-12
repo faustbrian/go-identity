@@ -266,7 +266,7 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			before := custody()
 			// Only the lifecycle state below is fixture-owned; the reset's live
 			// browser, grant, challenge and original factor come from real issuance.
-			scope, _ := userAnonymizeMaterialPendingFixture(t, ctx, pool, password.CredentialKey{TenantID: origin.TenantID, SubjectID: origin.UserID}, raw)
+			scope, pin := userAnonymizeMaterialPendingFixture(t, ctx, pool, password.CredentialKey{TenantID: origin.TenantID, SubjectID: origin.UserID}, raw)
 			var pending bool
 			if err := pool.Raw().QueryRow(ctx, `SELECT u.status='suspended' AND u.privacy_disposition='anonymization-pending' AND g.state='pending'
  FROM identity.users u JOIN identity.user_anonymize_cascades g USING(tenant_id,user_id)
@@ -277,18 +277,23 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			if !bytes.Equal(custody(), before) {
 				t.Fatal("pending-state setup changed the original generated request, challenge, factor or grant")
 			}
-			denied, err := restore.restoreIssuedRequest(ctx, origin, completionCaller, input.Flow)
-			if !errors.As(err, new(identity.ForbiddenError)) || denied != nil {
-				t.Fatal("pending-account restoration returned original reset custody instead of typed denial", err)
+			assertDenied := func() {
+				t.Helper()
+				denied, err := fresh().read().restoreIssuedRequest(ctx, origin, completionCaller, input.Flow)
+				if !errors.As(err, new(identity.ForbiddenError)) || denied != nil {
+					t.Fatal("pending-account restoration returned original reset custody instead of typed denial", err)
+				}
+				user, credential, challenge, lifetime, err := fresh().PasswordResetCompletionRateSource(ctx, proof, input.Flow, completionCaller)
+				if !errors.As(err, new(identity.ForbiddenError)) || user != "" || credential != "" || challenge != "" || lifetime != 0 {
+					t.Fatal("pending-account rate lookup returned original reset metadata instead of typed denial", err)
+				}
 			}
-			user, credential, challenge, lifetime, err = fresh().PasswordResetCompletionRateSource(ctx, proof, input.Flow, completionCaller)
-			if !errors.As(err, new(identity.ForbiddenError)) || user != "" || credential != "" || challenge != "" || lifetime != 0 {
-				t.Fatal("pending-account rate lookup returned original reset metadata instead of typed denial", err)
-			}
+			assertDenied()
 			assertLive()
 			if !bytes.Equal(custody(), before) {
 				t.Fatal("denied pending-account read changed original generated request, challenge, factor or grant")
 			}
+			testNativePhoneResetRequestOutputErasure(t, ctx, pool, fresh, signup.Screening, crypto, scope, pin, r, result, assertDenied, assertLive)
 			return
 		}
 		testPhoneResetCompletionRateSource(t, ctx, pool, fresh, proof, input.Flow, completionCaller, origin)
