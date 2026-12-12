@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page bounded candidate origins for retained phone-reset request output.
+  Cursor progress counts inspected originals even when their output has already
+  been erased. The exact kernel eraser still owns every disposition decision.
+
 - Discover retained native password reauthentication originals in bounded
   pages for an admitted, unheld proof subject. No proof bytes are returned.
 

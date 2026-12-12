@@ -203,6 +203,7 @@ func testNativePhoneResetRequestOutputErasure(t *testing.T, ctx context.Context,
  WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
 		t.Fatal("release the exact pending fixture's current hold", err)
 	}
+	testNativePhoneResetRequestOrigins(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID, true)
 	stage(false, kernel.UserAnonymizePhoneResetRequestOutputStaged)
 	assertCustody(pool.Raw(), true)
 	for range 2 {
@@ -214,6 +215,7 @@ func testNativePhoneResetRequestOutputErasure(t *testing.T, ctx context.Context,
 			string(scope.TenantID), command, string(scope.CascadeID), scope.Generation).Scan(&erased); err != nil || !erased {
 			t.Fatal("original generated output did not retain its exact pending cascade marker", err)
 		}
+		testNativePhoneResetRequestOrigins(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID, false)
 		assertLive()
 		assertDenied()
 		assertReceipt()
