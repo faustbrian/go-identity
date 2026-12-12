@@ -65,6 +65,17 @@ func restorePhoneResetRequestPhase(ctx context.Context, pool *database.Pool, con
 	if request.Validate() != nil || admitted == nil || admitted.repository == nil || sms == nil || sms.DeliveryContributor() != link.owner || crypto == nil || !reauthenticationText(key, 128) {
 		return nil, password.ErrPasswordWork
 	}
+	localeField, err := sms.DeliveryLocaleField(request.DeliveryLocales)
+	if err != nil {
+		return nil, err
+	}
+	if localeField.Name != "" {
+		locales := request.DeliveryLocales
+		if len(locales) == 0 {
+			locales = link.locales
+		}
+		link.locales = slices.Clone(locales)
+	}
 	f, err := selected.flow.Bindings()
 	if err != nil || selected.recipient.User.ID == "" || numberVersion == 0 || original.CommandID != string(request.RiskIssuanceCommandID) || original.Recovery.Binding.Attempt != string(request.CommandID) {
 		return nil, password.ErrPasswordWork
@@ -101,6 +112,9 @@ func restorePhoneResetRequestPhase(ctx context.Context, pool *database.Pool, con
 	fields, err := input.Fields()
 	if err != nil {
 		return nil, err
+	}
+	if localeField.Name != "" {
+		fields = append(fields, localeField)
 	}
 	var command identity.Command
 	var plan kernel.RiskEvidencePlan

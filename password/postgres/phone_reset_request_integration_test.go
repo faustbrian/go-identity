@@ -51,6 +51,9 @@ func TestNativePhonePasswordRecoveryKeyedRequestAnonymizationPending(t *testing.
 // delivery, audit and outbox effects use real owners and one kernel Work.
 func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *database.Pool, config SigninConfig, selected phonePasswordRecoverySelection, input phone.PasswordResetRequestRequestSpec, admission *phonePasswordRecoveryRisk, original risk.PhoneEvidenceRequest, use risk.EvidenceUse, signup SignupConfig, keys *keyring.Provider, rollback, keyed bool, numbers *phone.NumberPolicy, riskConfig phonePasswordRecoveryRiskConfig, complete nativePhoneResetProfile, totpSecret []byte) {
 	t.Helper()
+	if testPhonePasswordRecoveryLocalized(t, ctx, pool, config, selected, input, signup, keys, numbers, riskConfig, complete, totpSecret) {
+		return
+	}
 	crypto, err := envelope.NewService(keys)
 	if err != nil {
 		t.Fatal(err)

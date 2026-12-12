@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -33,6 +34,8 @@ import (
 // keys for original recovery. IntentKey is dedicated to complete request intent.
 // SMS and Delivery must share the real durable delivery owner. Install their
 // native histories, request-key preparation and risk counters before use.
+// Delivery.RequestLocales also requires SMS.RequestLocales with the same ordered
+// default/allowlist; both original SMS artifacts then use the effective chain.
 type PhonePasswordResetRequestConfig struct {
 	Enabled, AcceptCarrierRisk bool
 	ConfigurationID            string
@@ -84,6 +87,9 @@ func NewPhonePasswordResetRequestService(primary *SigninService, numbers *phone.
 		return nil, password.ErrPasswordWork
 	}
 	if _, err := NewKeyedEmailManagementConfig(c.RequestKeys, c.IntentKey); err != nil {
+		return nil, err
+	}
+	if err := validatePhoneResetDeliveryLocalePolicy(c); err != nil {
 		return nil, err
 	}
 	source, err := newPhonePasswordRecoverySource(primary.pool, primary.c, numbers)
@@ -138,8 +144,12 @@ func NewPhonePasswordResetRequestService(primary *SigninService, numbers *phone.
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	s := &phoneResetRequestService{primary: primary, source: source, c: c, crypto: crypto, profile: sha256.Sum256(wire), link: resetRequestDeliveryPreparation{issuer: issuer, codec: codec, profile: profile, owner: c.Delivery.Owner, renderer: c.Delivery.Renderer, resolver: c.Delivery.Resolver, endpoint: c.Delivery.Endpoint, template: c.Delivery.TemplateID, templateVersion: c.Delivery.TemplateVersion, providerVersion: c.Delivery.ProviderVersion, locales: c.Delivery.Locales, scopeKey: c.Delivery.ScopeKey, timeout: c.Delivery.Timeout}}
+	configuration, err := resetRequestDeliveryLocaleProfile(sha256.Sum256(wire), c.Delivery)
 	clear(wire)
+	if err != nil {
+		return nil, err
+	}
+	s := &phoneResetRequestService{primary: primary, source: source, c: c, crypto: crypto, profile: configuration, link: resetRequestDeliveryPreparation{issuer: issuer, codec: codec, profile: profile, owner: c.Delivery.Owner, renderer: c.Delivery.Renderer, resolver: c.Delivery.Resolver, endpoint: c.Delivery.Endpoint, template: c.Delivery.TemplateID, templateVersion: c.Delivery.TemplateVersion, providerVersion: c.Delivery.ProviderVersion, locales: c.Delivery.Locales, scopeKey: c.Delivery.ScopeKey, timeout: c.Delivery.Timeout}}
 	if _, err = s.coordinator(&phoneResetKeyPhase{service: s}, nil); err != nil {
 		return nil, err
 	}
@@ -170,6 +180,10 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 	if r.Validate() != nil {
 		return identity.RequestIntent{}, phone.ErrInvalidPasswordReset
 	}
+	locales, err := s.effectiveDeliveryLocales(r.DeliveryLocales)
+	if err != nil {
+		return identity.RequestIntent{}, err
+	}
 	number, err := r.Number.Record()
 	if err != nil {
 		return identity.RequestIntent{}, err
@@ -178,7 +192,7 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 	if err != nil {
 		return identity.RequestIntent{}, err
 	}
-	wire, err := json.Marshal(struct {
+	type requestInput struct {
 		Profile                                           [32]byte
 		Tenant                                            identity.TenantID
 		Command, Issuance                                 identity.CommandID
@@ -188,7 +202,17 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 		Actor                                             identity.ActorID
 		ActorKind                                         authorization.SubjectKind
 		Policy                                            authorization.Revision
-	}{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.RiskEvidence.Reveal(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision})
+	}
+	frame := requestInput{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.RiskEvidence.Reveal(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision}
+	var wire []byte
+	if s.c.Delivery.RequestLocales {
+		wire, err = json.Marshal(struct {
+			Input           requestInput
+			DeliveryLocales []string
+		}{frame, locales})
+	} else {
+		wire, err = json.Marshal(frame)
+	}
 	defer clear(wire)
 	if err != nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
@@ -353,7 +377,18 @@ func (s *PhonePasswordResetRequestService) EvaluatePasswordResetRequestRisk(ctx 
 // or is removed; no receipt recovery may mint a new risk/SMS/reset credential.
 func (s *phoneResetRequestService) command(stored phoneResetStoredInput, r phone.PasswordResetRequestRequestSpec) (identity.Command, error) {
 	b := stored.Spec.Binding
-	if stored.Spec.Operation != phoneResetRequestOperation() || b.TenantID != r.TenantID || b.ActorID != identity.ActorID(r.Caller.Request.Subject.ID) || b.ActorKind != r.Caller.Request.Subject.Kind || b.PolicyID != s.primary.c.PolicyID || b.PolicyVersion != uint64(r.Caller.PolicyRevision) || b.RecordID != string(b.CommandID) || len(stored.Spec.Fields) != 10 {
+	localeField, err := s.c.SMS.DeliveryLocaleField(r.DeliveryLocales)
+	if err != nil {
+		return identity.Command{}, password.ErrPasswordWork
+	}
+	fieldCount := 10
+	if localeField.Name != "" {
+		fieldCount++
+		if !slices.ContainsFunc(stored.Spec.Fields, func(field identity.FeatureField) bool { return reflect.DeepEqual(field, localeField) }) {
+			return identity.Command{}, password.ErrPasswordWork
+		}
+	}
+	if stored.Spec.Operation != phoneResetRequestOperation() || b.TenantID != r.TenantID || b.ActorID != identity.ActorID(r.Caller.Request.Subject.ID) || b.ActorKind != r.Caller.Request.Subject.Kind || b.PolicyID != s.primary.c.PolicyID || b.PolicyVersion != uint64(r.Caller.PolicyRevision) || b.RecordID != string(b.CommandID) || len(stored.Spec.Fields) != fieldCount {
 		return identity.Command{}, password.ErrPasswordWork
 	}
 	_, _, cookie, err := r.Flow.Bindings()

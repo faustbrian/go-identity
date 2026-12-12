@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to one request-selected effective locale chain for both native phone
+  password-reset SMS artifacts. Retain the original locale, code, link and safe
+  receipt on exact retries; reject changed language without new effects.
+
 - Page original phone-reset request candidates for input erasure even if
   their encrypted input or generated output has already been erased. The
   exact kernel writer still owns each disposition.
