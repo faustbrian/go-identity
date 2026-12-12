@@ -523,6 +523,7 @@ type signupGraphExtensions struct {
 	passkeyKeyed                bool
 	passkeyHTTP                 bool
 	passkeyInventoryToolkit     bool
+	passkeyRenameToolkit        bool
 	passkeyManagement           bool
 	passkeyDeletion             bool
 	passkeySignup               bool
@@ -1305,6 +1306,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.passkeyHTTP {
 			c.Passkey.Flow.FlowTTL = 5 * time.Minute
 			c.HTTPPasskey = &reference.HTTPPasskeyConfiguration{Registration: true, Signin: true, Inventory: true, Discoverable: extensions.passkeyDiscovery, Update: extensions.passkeyManagement, Delete: extensions.passkeyDeletion}
+			if extensions.passkeyRenameToolkit {
+				c.Passkey.SessionManagement = &reference.PasskeySessionManagementConfiguration{Transport: session.CredentialCookie}
+				c.HTTPPasskey.SessionUpdate = true
+			}
 			if extensions.passkeySignupHTTP {
 				c.HTTPPasskey.Signup = true
 				c.Passkey.Signup.Flow.FlowTTL = 5 * time.Minute
@@ -2615,7 +2620,7 @@ END $$`); err != nil {
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
-	if extensions.passkeyInventoryToolkit {
+	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit {
 		// The ceremony keeps its DNS relying party. The test-only client reads
 		// the inventory through a separate authorized host for the same tenant.
 		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "127.0.0.1", TenantID: otpTenant})
@@ -4169,11 +4174,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				proveReferencePasskeyTOTPFromEnrollment(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, whileAuthenticated)
 			} else if extensions.passkeyHTTP {
-				var consumer string
+				var consumer, renameConsumer string
 				if extensions.passkeyInventoryToolkit {
 					consumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_LIST_BINARY")
 				}
-				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer)
+				if extensions.passkeyRenameToolkit {
+					renameConsumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_RENAME_BINARY")
+				}
+				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer)
 			} else {
 				proveReferencePasskey(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler)
 			}

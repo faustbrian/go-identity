@@ -508,6 +508,15 @@ and a `Limit` of 1–100; zero omits the limit.
 Read and close the original response, including denials. Use only a reference
 ID returned by the native inventory, not the authenticator's credential ID.
 
+For rename, use `IdentitytestPasskeyUpdateOptions` and then
+`IdentitytestPasskeyUpdateComplete`. `Origin` is the physical
+verified loopback endpoint used to adopt the session. `ReferenceOrigin` is
+the exact configured DNS relying-party origin. It changes HTTP routing only,
+not the TLS peer or cookie custody. Pass the original reference and version,
+then complete using the returned ceremony ID and a caller-produced fresh
+assertion. Options and completion use distinct request keys. Read and close
+each original native response; the helpers do not retry or interpret it.
+
 ## Read the current user's MFA inventory
 
 Select MFA listing on a disposable Reference HTTPS runtime. Pass the original

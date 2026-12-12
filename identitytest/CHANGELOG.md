@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive native passkey rename phases using an adopted session,
+  the configured relying-party origin and a verified local TLS listener.
+  Leave assertion production and native response handling to the caller.
+
 - Submit the selected TOTP step-up and recovery-code replacement requests
   using original session custody, without generating credentials or reading
   reveal-once responses.

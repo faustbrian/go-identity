@@ -98,14 +98,23 @@ func TestReferencePasskeyListLoopback(t *testing.T) {
 
 func completeReferencePasskeyFixture(t *testing.T, ctx context.Context) (*http.Client, string, identitytest.SessionFixture, *http.Cookie) {
 	t.Helper()
+	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 32769))
+	defer clear(wire)
+	if err != nil || len(wire) > 32768 {
+		t.Fatal("invalid disposable passkey ceremony envelope")
+	}
+	client, base, adopted, original, _ := completeReferencePasskeyFixtureEnvelope(t, ctx, wire)
+	return client, base, adopted, original
+}
+
+func completeReferencePasskeyFixtureEnvelope(t *testing.T, ctx context.Context, wire []byte) (*http.Client, string, identitytest.SessionFixture, *http.Cookie, string) {
+	t.Helper()
 	var input struct {
 		Endpoint, CeremonyOrigin, Certificate string
 		Assertion                             json.RawMessage
 		Flow, Device                          string
 	}
-	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 32769))
-	defer clear(wire)
-	if err != nil || len(wire) > 32768 || json.Unmarshal(wire, &input) != nil || input.CeremonyOrigin != "https://identity.example" || len(input.Assertion) == 0 || len(input.Assertion) > 16384 {
+	if len(wire) > 32768 || json.Unmarshal(wire, &input) != nil || input.CeremonyOrigin != "https://identity.example" || len(input.Assertion) == 0 || len(input.Assertion) > 16384 {
 		t.Fatal("invalid disposable passkey ceremony envelope")
 	}
 	defer clear(input.Assertion)
@@ -157,5 +166,5 @@ func completeReferencePasskeyFixture(t *testing.T, ctx context.Context) (*http.C
 	if err != nil || len(issued) != 1 || issued[0].Name != "__Host-session" {
 		t.Fatal("cannot adopt the original Reference passkey session cookie")
 	}
-	return client, endpoint.String(), adopted, issued[0]
+	return client, endpoint.String(), adopted, issued[0], response.Header.Get("X-CSRF-Token")
 }
