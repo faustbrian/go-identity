@@ -14,6 +14,10 @@ An expected version of zero selects creation only. Inspect and close each
 unread native response; a completed HTTP request does not imply a commit.
 On an intentional retry, preserve the original command and preference fields.
 
+Use `IdentitytestOrganizationList` with the original bearer and an explicit
+limit from 1 to 200. Pass an unchanged native cursor for the next page. The
+helper does not supply cookies, switch subjects, or follow pages automatically.
+
 ## Drive a real password sign-in
 
 Use only a caller-owned disposable Reference fixture, a canonical HTTPS

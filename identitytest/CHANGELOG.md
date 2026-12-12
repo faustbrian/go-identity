@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a typed current-user organization list client preserving the original
+  bearer, exact opaque cursor and unread native response for each page.
+
 - Add typed helpers for reading and updating the saved locale through the
   original password session on Reference HTTPS. Preserve the native response
   and original command so callers can distinguish conflicts from exact replay.
