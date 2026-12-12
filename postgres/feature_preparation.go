@@ -825,6 +825,9 @@ func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, or
 	return nil
 }
 
+const lockActivePasswordChangeOutputUserSQL = `SELECT 1 FROM identity.users
+ WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`
+
 func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte) error {
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -837,6 +840,22 @@ func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimReque
 	}
 	if d != claimReplay {
 		return identity.ConflictError{}
+	}
+	if q.purpose == passwordChangeOutputPurpose {
+		// Generation runs outside the transaction. Anonymization suspends the
+		// account under this row lock, so it must serialize with retention.
+		// Take the subject lock before touching the scoped journal.
+		if q.source == nil {
+			return invalidPreparation()
+		}
+		spec, ok := commandFeature(*q.source)
+		if !ok || spec.Binding.UserID == "" {
+			return invalidPreparation()
+		}
+		var active int
+		if err := tx.QueryRow(ctx, lockActivePasswordChangeOutputUserSQL, string(q.tenant), string(spec.Binding.UserID)).Scan(&active); err != nil {
+			return readFailure(ctx, err)
+		}
 	}
 	if err := retainJournalPreparation(ctx, tx, q, j, owner, wire); err != nil {
 		return err

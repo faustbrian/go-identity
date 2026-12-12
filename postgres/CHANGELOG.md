@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require the exact password-change subject to remain active before storing
+  newly generated preparation output. Retention and account suspension now
+  serialize on the same user row.
+
 - Discover authenticated unclaimed password-change inputs in bounded
   account pages. Observe only; retire each original in a new transaction.
 

@@ -17,6 +17,7 @@ type preparedReplacementPhase struct {
 	generated, restored int
 	command             identity.Command
 	plan                CommandPlan
+	afterGenerate       func(context.Context)
 }
 
 func (p *preparedReplacementPhase) ValidateFeaturePreparation(c identity.Command, plan CommandPlan) error {
@@ -43,6 +44,9 @@ func (p *preparedReplacementPhase) GenerateFeaturePreparation(ctx context.Contex
 	}
 	p.generated++
 	fingerprint := claimFingerprint([32]byte{1}, q.canonical)
+	if p.afterGenerate != nil {
+		p.afterGenerate(ctx)
+	}
 	return bytes.Clone(fingerprint[:]), nil
 }
 

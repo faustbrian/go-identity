@@ -111,7 +111,7 @@ func testCredentialReplacement(t *testing.T, ctx context.Context, pool *database
 	// Plan: generated hash-only and authenticated-custody variants must use the
 	// same binding, native replacement, audit/outbox and original replay result.
 	// Their deliberately closed legacy Feature accessor must not erase scope.
-	for _, scenario := range []string{"commit", "prepared-hash", "prepared-authenticated", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "deleted", "suspended", "anonymized", "disabled", "expired", "full-width", "recovery-negative", "recovery-retained", "recovery-missing"} {
+	for _, scenario := range []string{"commit", "prepared-hash", "prepared-authenticated", "prepared-subject-suspended", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "deleted", "suspended", "anonymized", "disabled", "expired", "full-width", "recovery-negative", "recovery-retained", "recovery-missing"} {
 		t.Run(scenario, func(t *testing.T) {
 			native.fail, native.wrongReceipt = scenario == "native-failure", scenario == "receipt-failure"
 			auditing.fail, outbox.fail = scenario == "audit-failure", scenario == "outbox-failure"
@@ -179,12 +179,22 @@ func testCredentialReplacement(t *testing.T, ctx context.Context, pool *database
 			if e != nil {
 				t.Fatal(e)
 			}
-			if scenario == "prepared-hash" || scenario == "prepared-authenticated" {
+			if scenario == "prepared-hash" || scenario == "prepared-authenticated" || scenario == "prepared-subject-suspended" {
 				generated := command
-				if scenario == "prepared-authenticated" {
+				if scenario != "prepared-hash" {
 					generated = passwordChangeCodecCommand(t, spec, "$argon2id$synthetic-command-custody", base64.RawURLEncoding.EncodeToString(make([]byte, 32)), passwordChangeCodecProof(spec))
 				}
 				phase := &preparedReplacementPhase{replacementNativePhase: native, command: generated, plan: plan}
+				if scenario == "prepared-subject-suspended" {
+					// Complete the status change while the initial preparation
+					// is outside the transaction and before it tries to retain output.
+					phase.afterGenerate = func(ctx context.Context) {
+						tag, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='suspended' WHERE tenant_id=$1 AND user_id=$2 AND status='active'`, string(b.TenantID), string(b.UserID))
+						if err != nil || tag.RowsAffected() != 1 {
+							t.Fatal("could not suspend the exact prepared subject", err)
+						}
+					}
+				}
 				preparedRegistry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, phase})
 				if err != nil {
 					t.Fatal(err)
@@ -193,6 +203,27 @@ func testCredentialReplacement(t *testing.T, ctx context.Context, pool *database
 				prepared.registry = preparedRegistry
 				original := featureCodecCommand(t, spec)
 				result, err := prepared.ExecutePreparedFeature(ctx, original, plan)
+				if scenario == "prepared-subject-suspended" {
+					journalID, decodeErr := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+					if decodeErr != nil {
+						t.Fatal(decodeErr)
+					}
+					var started, retained bool
+					if queryErr := pool.Raw().QueryRow(ctx, `SELECT preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND purpose=$2 AND command_id=$3`, string(b.TenantID), b.OperationID, journalID).Scan(&started, &retained); queryErr != nil {
+						t.Fatal("could not observe the original journal", queryErr)
+					}
+					if phase.generated != 1 || !started {
+						t.Fatal("test did not reach active-subject output generation")
+					}
+					if retained {
+						t.Fatal("password change retained new output after subject suspension")
+					}
+					var unknown identity.UnknownCommitError
+					if !errors.As(err, &unknown) || result.Outcome != identity.CommitOutcomeUnknown || phase.restored != 0 {
+						t.Fatal("unretained preparation returned a result or began restoration", result.Outcome, err)
+					}
+					return
+				}
 				if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Feature == nil || result.Feature.BeforeVersion != 7 || result.Feature.AfterVersion != 8 {
 					t.Fatal("generated password custody lost its binding", result.Outcome, err)
 				}
