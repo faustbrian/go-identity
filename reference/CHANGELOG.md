@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into paged disposal of retained non-final password MFA primaries after
+  separate prepare, cutover and concurrent index installation. Respect the
+  current hold and preserve original credential-free challenge recovery.
+
 - Opt into paged disposal of retained signed password sign-in payloads after
   separate prepare, cutover and native index installation. Preserve original
   command and session history and respect the current privacy hold.

@@ -70,6 +70,7 @@ const (
 	passwordResetRequestOutputSweep passwordSweepKind = "password_reset_request_output_sweep"
 	phoneResetOutputSweep           passwordSweepKind = "phone_reset_completion_output_sweep"
 	passwordSigninRecordSweep       passwordSweepKind = "password_signin_record_sweep"
+	passwordMFAPrimarySweep         passwordSweepKind = "password_mfa_primary_sweep"
 )
 
 func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int, kind passwordSweepKind) (UserAnonymizationPasswordChangeOutputSweepResult, error) {
@@ -101,6 +102,10 @@ func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context
 		origins = s.phoneResetOutputs
 	case passwordSigninRecordSweep:
 		origins = s.passwordSigninRecords
+	case passwordMFAPrimarySweep:
+		if s.passwordMFAPrimaries != nil {
+			origins = s.passwordMFAPrimaries.origins
+		}
 	}
 	if origins == nil {
 		return zero, identity.UnavailableError{}
@@ -130,7 +135,12 @@ func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context
 	}
 	result := UserAnonymizationPasswordChangeOutputSweepResult{NextAfter: page.NextCursor, More: page.HasMore}
 	for _, command := range page.Commands {
-		outcome, err := stagePasswordSweep(call, tx, origins, scope, command, selected, kind)
+		var outcome passwordChangeStage
+		if kind == passwordMFAPrimarySweep {
+			outcome, err = s.passwordMFAPrimaries.stage(call, tx, scope, selected, command)
+		} else {
+			outcome, err = stagePasswordSweep(call, tx, origins, scope, command, selected, kind)
+		}
 		if err != nil {
 			return zero, err
 		}
@@ -173,6 +183,10 @@ func readPasswordSweepOrigins(ctx context.Context, tx pgx.Tx, origins *passwordp
 	case passwordSigninRecordSweep:
 		page, err := origins.ListUserAnonymizeSigninRecordOrigins(ctx, tx, scope, selection,
 			passwordpg.UserAnonymizeSigninRecordOriginPage{After: after, Limit: limit})
+		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
+	case passwordMFAPrimarySweep:
+		page, err := origins.ListUserAnonymizeMFAPrimaryOrigins(ctx, tx, scope, selection,
+			passwordpg.UserAnonymizeMFAPrimaryOriginPage{After: after, Limit: limit})
 		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
 	}
 	return origins.ListUserAnonymizePasswordChangeOrigins(ctx, tx, scope, selection,

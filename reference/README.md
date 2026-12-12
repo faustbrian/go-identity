@@ -1050,6 +1050,23 @@ remain unchanged. To disable dispatch without removing installed history,
 select `UserAnonymization.RetainPasswordSigninRecordSweepHistory` instead.
 This worker does not acknowledge the password consumer or finalize the account.
 
+Non-final password MFA primaries have their own rollout. Select
+`UserAnonymization.PreparePasswordMFAPrimarySweepHistory`, apply the
+transactional password migration plan, then clear prepare and select
+`EnablePasswordMFAPrimarySweep` in the same configuration. Apply the
+separate cutover and install
+`StoreSet.UserAnonymizationPasswordMFAPrimaryOriginMigrationSource()`
+with the native runner in `UserAnonymizationPasswordMFAPrimaryIndexNamespace`
+before initializing the enabled graph.
+
+Trusted dispatch calls `FeatureSet.UserAnonymizationPasswordMFAPrimaries()`
+and sweeps the original admitted scope in pages of 1–16. Holds and errors
+return no cursor. After an uncertain commit, retry from the previous cursor.
+The original browser can still recover its challenge metadata without a
+proof or session. Keep `RetainPasswordMFAPrimarySweepHistory` when turning
+the worker off. This worker does not acknowledge the password consumer or
+finalize the account.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

@@ -150,6 +150,15 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordSigninRecordSweepHistory preserves the selected cutover and
 	// origin index without making the worker available.
 	RetainPasswordSigninRecordSweepHistory bool
+	// PreparePasswordMFAPrimarySweepHistory adds and validates retention metadata
+	// without permitting primary payload disposal or exposing a worker.
+	PreparePasswordMFAPrimarySweepHistory bool
+	// EnablePasswordMFAPrimarySweep selects trusted Go disposal of retained
+	// non-final password MFA primaries. It starts no jobs and adds no routes.
+	EnablePasswordMFAPrimarySweep bool
+	// RetainPasswordMFAPrimarySweepHistory keeps the cutover and native index
+	// selected after dispatch is disabled. It exposes no worker.
+	RetainPasswordMFAPrimarySweepHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -239,6 +248,8 @@ type userAnonymizationState struct {
 	passwordMaterial              *passwordpg.Repository
 	passwordSigninRecordHistory   passwordSigninRecordHistoryMode
 	passwordSigninRecords         *passwordpg.Repository
+	passwordMFAPrimaryHistory     passwordMFAPrimaryHistoryMode
+	passwordMFAPrimaries          *passwordMFAPrimarySweepState
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
@@ -267,6 +278,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
+	}
+	if c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory && (c.UserAnonymization.EnablePasswordMFAPrimarySweep || c.UserAnonymization.RetainPasswordMFAPrimarySweepHistory) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary_history"}
 	}
 	if c.UserAnonymization.PolicyID == "" || c.PasswordVerification == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil || c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		c.OTP == nil || c.OTP.Store.UserPolicyNamespace != "identity-self" || c.MFAEnrollment == nil || c.Passkey == nil || c.Passkey.Standalone != nil ||
@@ -542,6 +556,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record"}
 		}
 	}
+	var mfaPrimaries *passwordMFAPrimarySweepState
+	if n.EnablePasswordMFAPrimarySweep {
+		if verification.proofs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary"}
+		}
+		mfaPrimaries = &passwordMFAPrimarySweepState{origins: verification.proofs}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -563,6 +584,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		signupOutputEnabled:     n.EnableSignupOutputErasure,
 		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
 		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,
+		passwordMFAPrimaryHistory: n.passwordMFAPrimaryHistoryMode(), passwordMFAPrimaries: mfaPrimaries,
 		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil

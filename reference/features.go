@@ -1015,6 +1015,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if userAnonymization != nil {
+		if err := userAnonymization.passwordMFAPrimaries.bindOwners(c, passwordSigninOwner, usernameOwner, phoneSigninOwner); err != nil {
+			return err
+		}
+	}
 	phoneOTPSigninOwner, err := composePhoneOTPSignin(c, d, otpConfig, crypto)
 	if err != nil {
 		return err

@@ -216,6 +216,16 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 	})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	var targetMFAOrigin *referencePasswordMFAAnonymizationOrigin
+	if c.UserAnonymization.EnablePasswordMFAPrimarySweep {
+		// Both actors already produced a genuine MFA primary for session
+		// establishment. Leave one further target challenge uncompleted so
+		// the original browser can recover it after the sweep.
+		originals := prepareReferencePasswordMFAAnonymizationOrigins(t, ctx, &transport, url, origin,
+			c.PasswordSignin.Native.CallbackURLs[0], targetPassword, targetProfile+"@example.invalid", 1)
+		targetMFAOrigin = &originals[0]
+		assertReferenceAnonymizedMFAOriginRecovery(t, ctx, features, *targetMFAOrigin)
+	}
 	var queuedDelivery referenceQueuedDeliveryAnonymization
 	var expiredDelivery referenceExpiredDeliveryAnonymization
 	expirySelected := c.UserAnonymization.QueuedDelivery != nil && c.UserAnonymization.QueuedDelivery.EnableExpiredUncertain
@@ -449,6 +459,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordSigninRecordSweep(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationPasswordSigninRecords(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the signed sign-in worker")
+	}
+	if targetMFAOrigin != nil {
+		proveReferencePasswordMFAPrimarySweep(t, ctx, f, features, result, *targetMFAOrigin)
+	} else if worker, err := features.UserAnonymizationPasswordMFAPrimaries(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the MFA primary worker")
 	}
 	if c.UserAnonymization.EnablePasswordChangeInputSweep {
 		proveReferencePasswordChangeInputSweep(t, ctx, f, features, passwordOutput, result)
