@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase expired in-flight native email/password-reset delivery using the
+  original Capability origin. Preserve uncertain provider outcomes, original
+  reset recovery, and unexpired messages.
+
 - Erase queued native magic-link delivery for admitted, unheld existing
   accounts after installing the separate Capability magic-link origin index.
   Preserve prospective and ambiguous historical messages, and report the

@@ -332,6 +332,18 @@ and encrypted reconciliation cursor remain available for ordinary settlement.
 `DueRemaining` reports more work due when the batch was selected, not that
 the delivery consumer or account is closed.
 
+For native email/password-reset deliveries, use
+`EraseExpiredUncertainEmailReset` with the admitted scope and the same
+Capability reset-origin history as `EraseQueuedEmailReset`. The original
+reset grant binds the recipient to the account even though the delivery uses
+an anonymous-flow profile. Start with an empty cursor and process 1–16 origins
+per call. Advance `NextAfter` after a successful page; start a new traversal
+later for origins that were not yet due. The method erases only expired
+message ciphertext and its envelope key. It leaves the original reset
+receipt, provider outcome and reconciliation custody unchanged. A live hold
+leaves the page unchanged. Neither `More=false` nor an empty page acknowledges
+the delivery consumer or closes the account.
+
 ## Custody and security
 
 Select `EnqueueConfig.Cancellation=true` with `StateTracking=true` and install
