@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read one native passkey inventory page over verified Reference HTTPS using
+  an adopted session. Preserve the native keyset selection and unread response.
+
 - Read the current user's MFA inventory over verified Reference HTTPS using
   an adopted session. Leave the native factor metadata and denial unread.
 

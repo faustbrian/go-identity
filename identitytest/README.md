@@ -499,6 +499,15 @@ and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
 integration harness. The fixture obtains real browser sessions over HTTPS; the
 Reference test does not import this module.
 
+## Read one passkey inventory page
+
+Select passkey inventory on a disposable Reference HTTPS runtime and adopt
+the original session from the required passkey sign-in.
+`IdentitytestPasskeyList` accepts an optional native `After` reference ID
+and a `Limit` of 1–100; zero omits the limit.
+Read and close the original response, including denials. Use only a reference
+ID returned by the native inventory, not the authenticator's credential ID.
+
 ## Read the current user's MFA inventory
 
 Select MFA listing on a disposable Reference HTTPS runtime. Pass the original

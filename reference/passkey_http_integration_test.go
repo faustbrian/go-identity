@@ -229,7 +229,7 @@ func proveReferencePasskeyHTTPPrimarySelection(t *testing.T, c reference.StoreCo
 // Only authenticator bytes are controlled. The actual graph owns registration,
 // verification delivery, password sessions, signed proofs, ceremony, rate,
 // mapping, inventory and passkey session effects. No SQL or fake workflow seam.
-func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte) {
+func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory string) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -507,6 +507,10 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 		delete(signinBody, "identifier")
 	} else {
 		signinBody["mode"], signinBody["identifier"] = "identified", "registered@example.invalid"
+	}
+	if externalInventory != "" {
+		assertExternalPasskeyInventory(t, ctx, externalInventory, server, origin, signinBody, flowCookies, deviceCookie)
+		return
 	}
 	signed := request(http.MethodPost, "/v1/passkey/signin-verify", signinBody, "", "", flowCookies, origin)
 	var signinOut struct {

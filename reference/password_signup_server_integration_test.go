@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -519,6 +520,7 @@ type signupGraphExtensions struct {
 	passkeySessionHTTP          bool
 	passkeyKeyed                bool
 	passkeyHTTP                 bool
+	passkeyInventoryToolkit     bool
 	passkeyManagement           bool
 	passkeyDeletion             bool
 	passkeySignup               bool
@@ -2589,6 +2591,11 @@ END $$`); err != nil {
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
+	if extensions.passkeyInventoryToolkit {
+		// The ceremony keeps its DNS relying party. The test-only client reads
+		// the inventory through a separate authorized host for the same tenant.
+		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "127.0.0.1", TenantID: otpTenant})
+	}
 	if extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "transfer-target.example", TenantID: otpTenant})
 	}
@@ -4138,7 +4145,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				proveReferencePasskeyTOTPFromEnrollment(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, whileAuthenticated)
 			} else if extensions.passkeyHTTP {
-				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument)
+				var consumer string
+				if extensions.passkeyInventoryToolkit {
+					consumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_LIST_BINARY")
+				}
+				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer)
 			} else {
 				proveReferencePasskey(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler)
 			}

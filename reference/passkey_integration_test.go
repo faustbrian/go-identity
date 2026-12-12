@@ -46,6 +46,12 @@ func TestReferencePostgresPasskeyNative(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passkey: true}, true)
 }
 
+func TestReferencePostgresPasskeyInventoryToolkit(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, passkey: true, passkeyKeyed: true, passkeySessionHTTP: true, passkeyHTTP: true, passkeyInventoryToolkit: true,
+	}, true)
+}
+
 func TestReferencePostgresPasskeyManagement(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {
 		t.Run(map[bool]string{false: "fresh", true: "populated-upgrade"}[upgrade], func(t *testing.T) {
