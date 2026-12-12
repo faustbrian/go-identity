@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit native CAPTCHA admission for verified-email browser password
+  signin. Bind original flow and consume with session issuance; recovery does
+  not call the provider or disclose credentials again.
+
 - Erase the signed payload of one exact committed password reauthentication
   under admitted anonymization. Preserve every consumption tuple and
   historical committed recovery without delivering a new proof.

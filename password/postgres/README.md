@@ -178,6 +178,24 @@ counter/audit/storage outages and cancellation cannot become an available name.
 No routes are enabled by construction. Rename has its separate explicit
 constructor above; selected HTTP/reference composition remains unfinished.
 
+## Explicit CAPTCHA for email/password browser signin
+
+Compose `NewSigninServiceWithCaptcha` with the selected risk evaluation,
+matching original-evidence custody and configured CAPTCHA issuer. Install the
+native CAPTCHA evidence and consuming-custody histories and authorize the
+exact anonymous CAPTCHA issue action. The service supplies the native executor.
+The verified-email user must have current, independently known-empty native
+MFA authority. This profile does not select phone, username, bearer or MFA.
+
+Call `SigninWithCaptcha` with the existing pre-auth request and provider
+response. Successful provider evidence is bound to the original browser flow
+and this attempt before password comparison. Consumption and session issuance
+commit atomically; failures do not return new browser credentials. Ordinary
+`Signin` rejects on the selected service. For an ambiguous outcome use
+`RecoverSignin` with the original cookie and recovery query; it does not call
+the provider, compare a password or disclose session credentials again. This
+constructor does not expose an HTTP endpoint.
+
 ## Explicit bearer password signin
 
 `NewSigninService` retains cookie/synchronizer signin by default. To select the

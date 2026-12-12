@@ -101,6 +101,7 @@ type SigninService struct {
 	custody         risk.AuthenticationAdmissionCustody
 	c               SigninConfig
 	mfa             *signinMFAComposition
+	captcha         *SigninCaptchaConfig
 }
 
 var _ password.SigninService = (*SigninService)(nil)
@@ -278,6 +279,13 @@ func (s *SigninService) operation() identity.FeatureOperation {
 // after ambiguity. Errors/cancellation reveal no bearer, cookie or synchronizer,
 // including after a known commit. The caller retains password destruction.
 func (s *SigninService) Signin(ctx context.Context, r password.SigninRequest) (out password.SigninResult, err error) {
+	if s == nil || s.captcha != nil {
+		return out, password.ErrPasswordWork
+	}
+	return s.signin(ctx, r, nil)
+}
+
+func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, captchaToken []byte) (out password.SigninResult, err error) {
 	if s == nil || s.repository == nil || ctx == nil || r.Validate() != nil {
 		return out, password.ErrPasswordWork
 	}
@@ -328,7 +336,7 @@ func (s *SigninService) Signin(ctx context.Context, r password.SigninRequest) (o
 	_, _ = io.WriteString(mac, "identity-password-signin-counter-v1\x00"+string(r.TenantID)+"\x00"+canonical)
 	scope := risk.Context{Tenant: string(r.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(id)}
 	subject := risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: hex.EncodeToString(mac.Sum(nil))}
-	evaluation, err := s.c.Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: id, CorrelationID: id, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(id)}})
+	evaluation, captchaUse, err := s.evaluateSigninRisk(ctx, r, b, flow, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: id, CorrelationID: id, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(id)}}, captchaToken)
 	if err != nil {
 		return out, readerFailure(ctx)
 	}
@@ -376,12 +384,12 @@ func (s *SigninService) Signin(ctx context.Context, r password.SigninRequest) (o
 	}
 	var factorVersion uint64
 	var challengeRequired bool
-	if s.mfa != nil || s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin {
+	if s.mfa != nil || s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin || s.captcha != nil {
 		factorVersion, challengeRequired, err = mfapg.ReadPasswordSigninFactors(ctx, s.pool, r.TenantID, selected, s.c.Repository.MaximumDuration)
 		if err != nil {
 			return out, err
 		}
-		if (s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin) && s.mfa == nil && challengeRequired {
+		if (s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin || s.captcha != nil) && s.mfa == nil && challengeRequired {
 			return out, identity.ForbiddenError{}
 		}
 	}
@@ -490,12 +498,20 @@ func (s *SigninService) Signin(ctx context.Context, r password.SigninRequest) (o
 	if err != nil {
 		return out, password.ErrPasswordWork
 	}
+	command, captchaPlan, err := s.bindSigninCaptcha(command, captchaUse)
+	if err != nil {
+		return out, err
+	}
 	prepared, err = issuer.BindPassword(prepared, command)
 	if err != nil {
 		return out, password.ErrPasswordWork
 	}
 	phase := &signinPhase{operation: op, expected: command, effect: s.effect, recipient: recipient, material: observation.last, request: r, flow: flow, flowKey: key, record: signed, verificationKeys: s.c.VerificationKeys, admission: admission, maximumHashBytes: int(s.c.Repository.HashPolicy.Limits().EncodedHashBytes), upgrade: upgrade, replacement: replacement, hashPolicy: s.c.Repository.HashPolicy, factorVersion: factorVersion, signinPolicy: s.c.SigninPolicy}
 	phase.username = usernameRecord
+	phase.captchaPlan = captchaPlan
+	if s.captcha != nil {
+		phase.captchaRepository = s.captcha.Repository
+	}
 	coordinator, registry, err := s.coordinator(phase)
 	if err != nil {
 		return out, password.ErrPasswordWork
@@ -617,7 +633,11 @@ func (s *SigninService) coordinator(phase *signinPhase) (*kernel.Coordinator, *k
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.domain, audits, lifecycle, phase})
+	participants := []kernel.Contributor{s.domain, audits, lifecycle, phase}
+	if s.captcha != nil {
+		participants = append(participants, s.captcha.Repository)
+	}
+	registry, err := kernel.NewContributorRegistry(participants)
 	if err != nil {
 		return nil, nil, err
 	}

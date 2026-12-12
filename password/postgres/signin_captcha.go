@@ -1,0 +1,172 @@
+package passwordpostgres
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"slices"
+
+	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	password "github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+	"github.com/faustbrian/go-identity/session"
+	database "github.com/faustbrian/go-postgres"
+	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+)
+
+// SigninCaptchaConfig selects one verifier for verified-email browser signin.
+// The repository must retain the matching original issuance custody. The
+// service supplies Issuer.Executor. ConfigurationID versions the borrowed
+// verifier and clock; callbacks must honor cancellation and be concurrency-safe.
+type SigninCaptchaConfig struct {
+	ConfigurationID string
+	Repository      *riskpg.Repository
+	Issuer          risk.CaptchaEvidenceIssuerConfig
+}
+
+func (SigninCaptchaConfig) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.SigninCaptchaConfig(redacted)")
+}
+
+func (SigninCaptchaConfig) MarshalJSON() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
+
+func (SigninCaptchaConfig) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
+
+// NewSigninServiceWithCaptcha selects native one-use CAPTCHA for email/password
+// browser signin. Install the existing risk evidence and consuming-custody
+// histories. Ordinary Signin fails closed on this service. RecoverSignin stays
+// password- and provider-free. Phone, username, bearer and MFA are not selected.
+func NewSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin || c.Username != nil || c.Phone != nil {
+		return nil, password.ErrPasswordWork
+	}
+	frozen, err := freezeSignupCaptcha((*SignupCaptchaConfig)(&captcha))
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	s, err := newSigninService(pool, c, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.captcha = (*SigninCaptchaConfig)(frozen)
+	if _, _, err := s.coordinator(&signinPhase{operation: s.operation()}); err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	return s, nil
+}
+
+// SigninWithCaptcha verifies a borrowed provider response for this original
+// pre-auth flow before password comparison. On success the same protected Work
+// owns CAPTCHA consumption and session issuance. The call accepts no retry key;
+// use RecoverSignin for an ambiguous outcome without submitting secrets again.
+func (s *SigninService) SigninWithCaptcha(ctx context.Context, r password.SigninRequest, token []byte) (password.SigninResult, error) {
+	if s == nil || s.captcha == nil || len(token) == 0 || len(token) > 8192 {
+		return password.SigninResult{}, password.ErrPasswordWork
+	}
+	borrowed := slices.Clone(token)
+	defer clear(borrowed)
+	return s.signin(ctx, r, borrowed)
+}
+
+func (s *SigninService) evaluateSigninRisk(ctx context.Context, r password.SigninRequest, b identity.CommandBinding, flow session.PreAuthTransaction, request risk.EvaluateRequest, token []byte) (risk.EvaluateResult, risk.CaptchaEvidenceUse, error) {
+	if s.captcha == nil {
+		result, err := s.c.Risk.Evaluation.Evaluate(ctx, request)
+		return result, risk.CaptchaEvidenceUse{}, err
+	}
+	var zero risk.CaptchaEvidenceUse
+	input, err := s.signinCaptchaFlow(b, flow)
+	if err != nil {
+		return risk.EvaluateResult{}, zero, err
+	}
+	expected, err := risk.NewFlowContext(input)
+	if err != nil {
+		return risk.EvaluateResult{}, zero, err
+	}
+	var used risk.CaptchaEvidenceUse
+	result, err := s.c.Risk.Evaluation.EvaluateSigninWithCaptcha(ctx, request, expected, func(call context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+		if scope.Tenant != string(b.TenantID) || scope.Operation != risk.Action(b.OperationID) || scope.Attempt != string(b.CommandID) {
+			return zero, risk.ErrInvalidEvidenceRequest
+		}
+		var issueErr error
+		used, issueErr = s.issueSigninCaptchaUse(call, r.Caller, b, input, expected, token)
+		return used, issueErr
+	})
+	return result, used, err
+}
+
+func (s *SigninService) signinCaptchaFlow(b identity.CommandBinding, transaction session.PreAuthTransaction) (risk.FlowContextInput, error) {
+	spec, err := transaction.Bindings()
+	if err != nil || b.ValidateFor(signinOperation()) != nil || string(spec.Binding.ID) != b.AnonymousFlowID || spec.Binding.Intent.TenantID != b.TenantID {
+		return risk.FlowContextInput{}, risk.ErrInvalidEvidenceRequest
+	}
+	// The native flow already binds origin, callback, remember policy and its
+	// lifetime. Commit the verified original nonce and this fresh attempt without
+	// persisting a password, cookie, identifier or provider response.
+	mac := hmac.New(sha256.New, s.c.IdentifierKey)
+	_, _ = fmt.Fprintf(mac, "identity-password-signin-captcha-v1\x00%s\x00%s\x00%s\x00%s\x00%d\x00", s.captcha.ConfigurationID, b.TenantID, b.AnonymousFlowID, b.CommandID, spec.Version)
+	_, _ = mac.Write(spec.Binding.Intent.Nonce[:])
+	return risk.FlowContextInput{Kind: risk.FlowPreAuth, Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), AnonymousFlow: b.AnonymousFlowID, PreAuthTransaction: b.AnonymousFlowID, ChallengeID: b.AnonymousFlowID, RequestFingerprint: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}, nil
+}
+
+func (s *SigninService) issueSigninCaptchaUse(ctx context.Context, authorizationContext authorization.DecisionContext, b identity.CommandBinding, input risk.FlowContextInput, flow risk.FlowContext, token []byte) (risk.CaptchaEvidenceUse, error) {
+	var zero risk.CaptchaEvidenceUse
+	caller := authorizationContext.Clone()
+	request := caller.Request
+	if caller.Validate() != nil || uint64(caller.PolicyRevision) != b.PolicyVersion || string(request.Tenant) != string(b.TenantID) || request.Subject.Kind != b.ActorKind || string(request.Subject.ID) != string(b.ActorID) || string(request.Action) != b.OperationID || request.Resource.Type != "identity.request-admission" || string(request.Resource.ID) != b.OperationID {
+		return zero, password.ErrPasswordWork
+	}
+	caller.Request.Action = authorization.Action(riskpg.CaptchaIssueOperation(identity.FeatureSubjectAnonymousFlow).OperationID)
+	caller.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(b.AnonymousFlowID)}
+	audits, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		return zero, err
+	}
+	lifecycle, err := lifecyclepg.NewContributor()
+	if err != nil {
+		return zero, err
+	}
+	executor, err := riskpg.NewCaptchaExecutor(riskpg.CaptchaExecutorConfig{Executor: riskpg.ExecutorConfig{Pool: s.pool, Repository: s.captcha.Repository, Audit: audits, Lifecycle: lifecycle, Coordinator: s.c.Coordinator, Caller: caller, PolicyID: s.c.PolicyID, RetentionPolicyVersion: 1}, Flow: input})
+	if err != nil {
+		return zero, err
+	}
+	config := s.captcha.Issuer
+	config.Executor = executor
+	issuer, err := risk.NewCaptchaEvidenceIssuer(config)
+	if err != nil {
+		return zero, err
+	}
+	issueID, err := identity.NewCommandID()
+	if err != nil || issueID == b.CommandID {
+		return zero, password.ErrPasswordWork
+	}
+	intent, err := issuer.Prepare(risk.CaptchaEvidenceRequest{CommandID: string(issueID), Flow: flow}, token)
+	if err != nil {
+		return zero, err
+	}
+	issued, err := issuer.Issue(ctx, intent, token)
+	if err != nil {
+		return zero, err
+	}
+	if issued.Outcome != risk.EvidenceCommitted || issued.Evidence.Reference == (risk.CaptchaEvidenceRef{}) {
+		return zero, risk.ErrEvidenceUnavailable
+	}
+	return issuer.PrepareUse(ctx, intent, risk.CaptchaEvidenceUseRequest{CommandID: string(b.CommandID), Actor: string(b.ActorID), Flow: flow, Reference: issued.Evidence.Reference})
+}
+
+func (s *SigninService) bindSigninCaptcha(command identity.Command, use risk.CaptchaEvidenceUse) (identity.Command, *kernel.CaptchaEvidencePlan, error) {
+	if s.captcha == nil {
+		return command, nil, nil
+	}
+	mapped, plan, err := riskpg.MapCaptchaUsePasswordSignin(use, command)
+	if err != nil {
+		return identity.Command{}, nil, password.ErrPasswordWork
+	}
+	return mapped, &plan, nil
+}

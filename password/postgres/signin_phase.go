@@ -13,6 +13,7 @@ import (
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -23,24 +24,26 @@ import (
 // structurally identical command carrying a different password cannot replace it.
 // No public comparison result or caller-created proof can obtain this custody.
 type signinPhase struct {
-	operation        identity.FeatureOperation
-	expected         identity.Command
-	effect           *sessionpg.PasswordSigninEffect
-	recipient        kernel.RecipientRecord
-	username         kernel.UsernameRecord
-	material         password.CredentialSnapshot
-	request          password.SigninRequest
-	flow             session.PreAuthTransaction
-	flowKey          session.DigestKey
-	record           auth.SignedSignInRecord
-	verificationKeys map[string]ed25519.PublicKey
-	admission        risk.AuthenticationAdmission
-	maximumHashBytes int
-	upgrade          *kernel.PasswordHashUpgradeIntent
-	replacement      primitive.EncodedHash
-	hashPolicy       primitive.Policy
-	factorVersion    uint64
-	signinPolicy     PasswordSigninPolicy
+	operation         identity.FeatureOperation
+	expected          identity.Command
+	effect            *sessionpg.PasswordSigninEffect
+	recipient         kernel.RecipientRecord
+	username          kernel.UsernameRecord
+	material          password.CredentialSnapshot
+	request           password.SigninRequest
+	flow              session.PreAuthTransaction
+	flowKey           session.DigestKey
+	record            auth.SignedSignInRecord
+	verificationKeys  map[string]ed25519.PublicKey
+	admission         risk.AuthenticationAdmission
+	maximumHashBytes  int
+	upgrade           *kernel.PasswordHashUpgradeIntent
+	replacement       primitive.EncodedHash
+	hashPolicy        primitive.Policy
+	factorVersion     uint64
+	signinPolicy      PasswordSigninPolicy
+	captchaPlan       *kernel.CaptchaEvidencePlan
+	captchaRepository *riskpg.Repository
 }
 
 var _ kernel.FeatureExecutionContributor = (*signinPhase)(nil)
@@ -82,6 +85,13 @@ func (p *signinPhase) ValidateFeatureCommand(c identity.Command, plan kernel.Com
 		return password.ErrPasswordWork
 	}
 	if plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != f.Operation || plan.SubjectType != "session" || plan.Capability != nil || plan.OTP != nil || plan.Lifecycle == nil || plan.Lifecycle.EventType != "session.created.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 {
+		return password.ErrPasswordWork
+	}
+	if p.captchaPlan == nil {
+		if plan.CaptchaEvidence != nil || p.captchaRepository != nil {
+			return password.ErrPasswordWork
+		}
+	} else if plan.CaptchaEvidence == nil || *plan.CaptchaEvidence != *p.captchaPlan || p.captchaRepository == nil || p.captchaRepository.ValidateCaptchaUseCommand(c, *p.captchaPlan) != nil {
 		return password.ErrPasswordWork
 	}
 	a := plan.Audits[0]

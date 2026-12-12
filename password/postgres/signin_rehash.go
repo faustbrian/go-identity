@@ -51,6 +51,19 @@ func signinCurrentHash(hash primitive.EncodedHash, policy primitive.Policy) bool
 
 func (p *signinPhase) validateRehashFields(fields []identity.FeatureField) error {
 	expected := map[string]identity.FeatureValue{}
+	if p.captchaPlan != nil {
+		// ValidateFeatureCommand already authenticated this closed projection
+		// against the exact plan and registered risk owner.
+		projection, ok := p.expected.PasswordSigninFeature()
+		if !ok {
+			return password.ErrPasswordWork
+		}
+		for _, field := range projection.Fields {
+			if strings.HasPrefix(field.Name, "captcha.") {
+				expected[field.Name] = field.Value
+			}
+		}
+	}
 	if p.operation.OperationID == "identity.username.signin" {
 		for _, f := range usernameSigninFields(p.username) {
 			expected[f.Name] = f.Value
