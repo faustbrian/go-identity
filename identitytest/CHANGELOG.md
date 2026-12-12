@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read the current user's linked-account inventory over verified Reference
+  HTTPS after native sign-in, preserving the unread response or denial.
+
 - Read one exact audit record or one bounded native investigation page over
   verified Reference HTTPS using the original ordinary session. Leave the
   permission-filtered response, denial and continuation in caller custody.

@@ -99,6 +99,14 @@ exact deletion cookie. If it returns an error, the server may already have
 committed; do not retry automatically. This profile does not cover bearer,
 federated or multiple active account signout.
 
+## Read linked accounts
+
+`IdentitytestAccountList` requests the current user's native linked-account
+inventory over verified HTTPS loopback. Pass the original adopted session
+for an authenticated request, or nil to make an explicit anonymous request.
+The helper sends no selector or alternate credentials; the native response
+is yours to read and close. It does not expose provider tokens.
+
 ## Read a native audit investigation
 
 `IdentitytestAuditGet` takes the exact native audit record ID.

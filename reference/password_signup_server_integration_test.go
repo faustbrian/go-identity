@@ -4134,6 +4134,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if extensions.linkedAccountList {
 				current, _ := fresh()
 				proveReferenceLinkedAccountList(t, ctx, client, network.URL, current, accounts, user)
+				assertExternalPasswordSessionConsumer(t, ctx, network, "IDENTITYTEST_REFERENCE_ACCOUNT_LIST_BINARY",
+					"^TestReferenceAccountListLoopback$", "IDENTITYTEST_REFERENCE_ACCOUNT_LIST_STDIN=1", "identitytest linked account inventory verified")
 			}
 			if extensions.socialOIDCUnlinkHTTPS {
 				proveReferenceSocialUnlinkHTTPS(t, ctx, client, network.URL, origin, fresh, readSession)
