@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Observe retained keyed password-change input under the admitted cascade.
+  Fence late preparation and use an optional live-input index without
+  acknowledging the Password consumer.
+
 - Persist exact phone password reset-request output cleanup progress for
   an admitted cascade. Keep other histories and consumer acknowledgement
   separate.
