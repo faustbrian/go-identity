@@ -311,6 +311,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
 	anonymizeSessionCompletion              bool
@@ -1443,7 +1444,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.activeStepUp {
 		configureReferenceActiveStepUp(t, &c, origin)
+		c.MFAEnrollment.ActiveStepUp.TrustedDeviceRevoke = extensions.trustedDeviceRevokeStepUp
 		f.activeStepUp = true
+		f.trustedDeviceRevokeStepUp = extensions.trustedDeviceRevokeStepUp
 	}
 	if extensions.activeStepUpHTTP {
 		c.HTTPMFAActiveStepUp = &reference.HTTPMFAActiveStepUpConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-mfa-step-up-http", VerificationKey: [32]byte{195}}

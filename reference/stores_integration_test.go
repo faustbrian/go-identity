@@ -117,6 +117,7 @@ type liveStores struct {
 	mfaListDenials                     bool
 	mfaListRecheck                     bool
 	activeStepUp                       bool
+	trustedDeviceRevokeStepUp          bool
 	activeStepUpHTTP                   bool
 	regeneration                       bool
 	regenerationHTTP                   bool

@@ -29,6 +29,23 @@ func TestReferenceActiveTOTPProofFromRealEnrollment(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, activeStepUp: true}, true)
 }
 
+func TestReferenceTrustedDeviceRevokeTOTPProofFromRealEnrollment(t *testing.T) {
+	for _, profile := range []struct {
+		name                string
+		trustedDeviceRevoke bool
+	}{
+		{name: "ordinary step-up unchanged"},
+		{name: "trusted-device revocation selected", trustedDeviceRevoke: true},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+				postgresBaseline: true, mfaEnrollment: true, activeStepUp: true,
+				trustedDeviceRevokeStepUp: profile.trustedDeviceRevoke,
+			}, true)
+		})
+	}
+}
+
 func TestReferenceActiveTOTPProofCommitRecovery(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, activeStepUp: true, completionCommitFault: true}, true)
 }
@@ -84,6 +101,9 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 	}
 	if f.emailTOTPChange {
 		r.StepUp.Purpose = "identity.email.change-request"
+	}
+	if f.trustedDeviceRevokeStepUp {
+		r.StepUp.Purpose = "identity.mfa.trusted-device-revoke"
 	}
 	rateSource, ok := service.(mfahttp.ActiveStepUpService)
 	if !ok {
@@ -144,6 +164,21 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 	} else if !f.activeStepUpHTTP && (err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != proofauth.ProofID(r.CommandID) || proof.Proof.Method != "totp" || proof.Proof.Assurance != proofauth.AssuranceMultiFactor || proof.SessionID != spec.SessionID || proof.SessionVersion != spec.Version || proof.Action != string(r.StepUp.Purpose)) {
 		t.Fatal("actual TOTP did not issue exact original factor proof", out.Outcome, err)
 	}
+	if f.trustedDeviceRevokeStepUp {
+		if proof.Proof.Tenant != string(r.TenantID) || proof.Proof.Subject != string(spec.UserID) || proof.Proof.Purpose != r.StepUp.Purpose {
+			t.Fatal("trusted-device revocation lost exact fresh-factor scope")
+		}
+		if proof.Proof.IssuedAt.Before(now) || !time.Now().Before(proof.Proof.ExpiresAt) || proof.Proof.ExpiresAt.Sub(proof.Proof.IssuedAt) > lifetime {
+			t.Fatal("trusted-device revocation lost fixed fresh-factor lifetime")
+		}
+		if out.Session.Token != (session.Token{}) {
+			t.Fatal("trusted-device revocation issued a session")
+		}
+		sessionLifetime, err := current.Session.Lifetime(proof.Proof.IssuedAt)
+		if err != nil || proof.Proof.ExpiresAt.After(sessionLifetime.ExpiresAt) {
+			t.Fatal("trusted-device revocation renewed the original session lifetime")
+		}
+	}
 	source, err := mfapg.NewFactorVerificationSource(f.pool, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +189,9 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 	}
 	if err != nil || signed.Proof != proof {
 		t.Fatal("committed original factor evidence unavailable")
+	}
+	if f.trustedDeviceRevokeStepUp && signed.CredentialID != string(factor) {
+		t.Fatal("trusted-device revocation lost actual enrolled-factor identity")
 	}
 	frame, err := signed.SigningBytes()
 	if err != nil {
