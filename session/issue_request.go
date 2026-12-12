@@ -14,12 +14,13 @@ import (
 var ErrInvalidIssueRequest = errors.New("session: invalid issue request")
 
 // IssueRequest retains one closed proof, consuming-OTP, password, magic-link,
-// passkey or MFA variant. Zero
+// passkey, MFA or trusted-device variant. Zero
 // is invalid; copies are immutable and concurrency safe. Proof requests require
 // Validate against the configured authority. OTP requests are created only by
 // BindOTP; signin requests by BindPassword, signup requests by BindSignup and
 // magic-link requests by BindMagicLink, assertion requests by BindPasskey,
-// passkey-signup requests by BindPasskeySignup and MFA requests by BindMFA.
+// passkey-signup requests by BindPasskeySignup, MFA requests by BindMFA and
+// trusted-device requests by BindTrustedDevice.
 // Native owners must establish
 // successful authentication and all
 // effects atomically, not treat prospective metadata as a checked proof. This
@@ -33,6 +34,7 @@ type issueRequestState struct {
 	password      *passwordIssueRequestState
 	magicLink     *magicLinkIssueRequestState
 	mfa           *mfaIssueRequestState
+	trustedDevice *trustedDeviceIssueRequestState
 	anonymous     *anonymousIssueRequestState
 	upgrade       *anonymousUpgradeIssueRequestState
 	passkey       *passkeyIssueRequestState
@@ -73,7 +75,7 @@ func sameAuthenticationProof(a, b authentication.Proof) bool {
 // validity, one-time use or session authentication. Those checks and required
 // audit/outbox effects belong to the protected authoritative transaction.
 func (r IssueRequest) Validate(authority *authentication.AuthorityAuthenticator, now time.Time) error {
-	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
+	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.trustedDevice != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
 		return ErrInvalidIssueRequest
 	}
 	issue, _ := r.state.command.Issue()
@@ -88,7 +90,7 @@ func (r IssueRequest) Validate(authority *authentication.AuthorityAuthenticator,
 // This projection intentionally loses proof admission; it cannot replace the
 // original request or grant execution authority to an adapter.
 func (r IssueRequest) Command() (SessionCommand, bool) {
-	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
+	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.trustedDevice != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
 		return SessionCommand{}, false
 	}
 	return r.state.command, true
@@ -101,7 +103,7 @@ func (r IssueRequest) Command() (SessionCommand, bool) {
 // validate its private provenance and exact scope inside the authoritative
 // transaction. Bindings or Command projections cannot substitute this value.
 func (r IssueRequest) AuthenticatedProof() (authentication.AuthenticatedProof, bool) {
-	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
+	if r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.trustedDevice != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
 		return authentication.AuthenticatedProof{}, false
 	}
 	return r.state.proof, true

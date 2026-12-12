@@ -131,6 +131,9 @@ func (p PreparedIssuance) Session() (Session, bool) {
 	if p.state == nil {
 		return Session{}, false
 	}
+	if p.state.trustedDevice != nil {
+		return p.state.trustedDevice.record, true
+	}
 	if p.state.enterpriseSSO != nil {
 		return p.state.enterpriseSSO.record, true
 	}
@@ -201,6 +204,10 @@ func (r IssueRequest) issuanceScope() (identity.CommandBinding, identity.Feature
 	if r.state == nil {
 		return identity.CommandBinding{}, identity.FeatureOperation{}, Session{}, false
 	}
+	if r.state.trustedDevice != nil {
+		p := r.state.trustedDevice
+		return p.binding, trustedDeviceUseOperation(), p.record, true
+	}
 	if r.state.enterpriseSSO != nil {
 		p := r.state.enterpriseSSO
 		operation, method := p.protocol.selection()
@@ -258,6 +265,15 @@ func (r IssueRequest) issuanceScope() (identity.CommandBinding, identity.Feature
 }
 
 func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
+	if s.trustedDevice {
+		if r.state == nil || r.state.trustedDevice == nil {
+			return ErrInvalidIssuance
+		}
+		return validateTrustedDeviceIssuanceAt(r.state.trustedDevice.record, now)
+	}
+	if r.state != nil && r.state.trustedDevice != nil {
+		return ErrInvalidIssuance
+	}
 	if s.enterpriseSSO != noEnterpriseSession {
 		if r.state == nil || r.state.enterpriseSSO == nil || r.state.enterpriseSSO.protocol != s.enterpriseSSO {
 			return ErrInvalidIssuance

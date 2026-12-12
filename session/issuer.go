@@ -93,6 +93,7 @@ type SessionIssuer struct {
 	mfaPassword      bool
 	mfaVerification  bool
 	mfaPasskey       bool
+	trustedDevice    bool
 	anonymous        bool
 	anonymousUpgrade bool
 	passkey          bool
@@ -169,6 +170,7 @@ type preparedIssuanceState struct {
 	password      *passwordPreparationState
 	magicLink     *magicLinkPreparationState
 	mfa           *mfaPreparationState
+	trustedDevice *trustedDevicePreparationState
 	anonymous     *anonymousPreparationState
 	upgrade       *anonymousUpgradePreparationState
 	passkey       *passkeyPreparationState
@@ -189,7 +191,7 @@ func (s *SessionIssuer) Prepare(binding identity.CommandBinding, spec SessionSpe
 			err = ErrIssuerUnavailable
 		}
 	}()
-	if s == nil || s.otp || s.password || s.magicLink || s.mfa || s.anonymous || s.anonymousUpgrade || s.passkey || s.oauth != noOAuthIssuance || s.enterpriseSSO != noEnterpriseSession || spec.Lookup != (TokenDigest{}) {
+	if s == nil || s.otp || s.password || s.magicLink || s.mfa || s.trustedDevice || s.anonymous || s.anonymousUpgrade || s.passkey || s.oauth != noOAuthIssuance || s.enterpriseSSO != noEnterpriseSession || spec.Lookup != (TokenDigest{}) {
 		return out, ErrInvalidIssuance
 	}
 	// Validate the full structural/proof input before allocating credential bytes.
@@ -238,7 +240,7 @@ func (s *SessionIssuer) prepareTokenRecord(record Session) (Token, Session, CSRF
 	if e != nil {
 		return fail(e)
 	}
-	record, e = newSessionWithMFA(spec, record.OTPAuthentication(), record.MagicLinkAuthentication(), record.MFAAuthentication())
+	record, e = newSessionWithAuthentication(spec, record.OTPAuthentication(), record.MagicLinkAuthentication(), record.MFAAuthentication(), record.TrustedDeviceAuthentication())
 	if e != nil {
 		return fail(e)
 	}
@@ -270,7 +272,7 @@ func (p PreparedIssuance) CSRFToken() (CSRFToken, error) {
 // without bearer bytes. Zero, OTP and password preparations deny: secret-bearing
 // consuming commands must never be advertised as safe recovery input.
 func (p PreparedIssuance) Request() (IssueRequest, bool) {
-	if p.state == nil || p.state.otp != nil || p.state.password != nil || p.state.magicLink != nil || p.state.mfa != nil || p.state.anonymous != nil || p.state.upgrade != nil || p.state.passkey != nil || p.state.oauth != nil || p.state.enterpriseSSO != nil {
+	if p.state == nil || p.state.otp != nil || p.state.password != nil || p.state.magicLink != nil || p.state.mfa != nil || p.state.trustedDevice != nil || p.state.anonymous != nil || p.state.upgrade != nil || p.state.passkey != nil || p.state.oauth != nil || p.state.enterpriseSSO != nil {
 		return IssueRequest{}, false
 	}
 	return p.state.request, true
@@ -304,8 +306,9 @@ type IssueResult struct {
 	Replayed      bool
 	RetryAfter    time.Duration
 	// DeliveryValidUntil is the original exclusive delivery deadline for
-	// anonymous upgrade or One Tap. Transports must preserve it through final
-	// commitment, not derive another lease from the session or their own clock.
+	// anonymous upgrade, trusted-device completion or One Tap. Transports must
+	// preserve it through final commitment, not derive another lease from the
+	// session or their own clock.
 	// Zero means no deadline was projected: other issuance profiles, replay,
 	// recovery or failure. It is not current authentication or reusable proof.
 	DeliveryValidUntil time.Time
@@ -371,6 +374,11 @@ func (s *SessionIssuer) Issue(ctx context.Context, p PreparedIssuance) (out Issu
 		return out, err
 	}
 	now := s.config.Clock.Now()
+	if s.trustedDevice {
+		if err := validateTrustedDeviceIssuanceAt(out.Session, now); err != nil {
+			return out, err
+		}
+	}
 	if s.enterpriseSSO != noEnterpriseSession {
 		if err := validateEnterpriseIssuanceAt(out.Session, now, s.enterpriseSSO); err != nil {
 			return out, err
@@ -435,6 +443,10 @@ func (s *SessionIssuer) Issue(ctx context.Context, p PreparedIssuance) (out Issu
 	}
 	out.Cookie = cookie
 	out.Token = p.state.token
+	if s.trustedDevice {
+		device, _ := out.Session.TrustedDeviceAuthentication().Bindings()
+		out.DeliveryValidUntil = device.ValidUntil
+	}
 	if s.oauth == oneTapIssuance {
 		// Forwarding can outlive Issue; never renew the original proof cutoff.
 		out.DeliveryValidUntil = spec.Authentication.Proof.ExpiresAt
@@ -467,7 +479,7 @@ func (s *SessionIssuer) Recover(ctx context.Context, r IssueRequest) (out IssueR
 			}
 		}
 	}()
-	if s == nil || s.otp || s.password || s.magicLink || s.mfa || s.anonymous || s.anonymousUpgrade || s.passkey || s.oauth != noOAuthIssuance || s.enterpriseSSO != noEnterpriseSession || ctx == nil || r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
+	if s == nil || s.otp || s.password || s.magicLink || s.mfa || s.trustedDevice || s.anonymous || s.anonymousUpgrade || s.passkey || s.oauth != noOAuthIssuance || s.enterpriseSSO != noEnterpriseSession || ctx == nil || r.state == nil || r.state.otp != nil || r.state.password != nil || r.state.magicLink != nil || r.state.mfa != nil || r.state.trustedDevice != nil || r.state.anonymous != nil || r.state.upgrade != nil || r.state.passkey != nil || r.state.oauth != nil || r.state.enterpriseSSO != nil {
 		return out, ErrInvalidIssuance
 	}
 	issue, _ := r.state.command.Issue()

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prepare and bind a session for the distinct trusted-device completion
+  command. Preserve the original single-factor password proof and release
+  credentials only for the exact known native commit.
+
 - Represent an exact command's authoritative revocation observation without
   treating pending propagation or unknown completion as final.
 
