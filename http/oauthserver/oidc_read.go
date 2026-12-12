@@ -103,9 +103,15 @@ func newOIDCReadWithAuthentication(ctx context.Context, c OIDCReadFeatureConfig,
 		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
 		!slices.Equal(c.Service.Scopes().Scopes(), profileScopes) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
 		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, authMethods) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, authMethods) ||
-		slices.Contains(authMethods, "none") && (metadata.IntrospectionEndpoint != "" || metadata.EndSessionEndpoint != "") ||
 		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
 		return identityhttp.Feature{}, invalid
+	}
+	if slices.Contains(authMethods, "none") {
+		// Only the explicitly paired browser owner can serve advertised logout in
+		// the public profile. Public introspection remains unselected.
+		if metadata.IntrospectionEndpoint != "" || (logout == nil && metadata.EndSessionEndpoint != "") {
+			return identityhttp.Feature{}, invalid
+		}
 	}
 	claims := oidcSubjectOnly
 	switch {

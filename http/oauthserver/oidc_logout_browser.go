@@ -43,6 +43,15 @@ func NewOIDCReadFeatureWithLogout(ctx context.Context, c OIDCReadFeatureConfig, 
 	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"openid"}, &logout)
 }
 
+// NewPublicOIDCReadFeatureWithLogout selects the managed public browser profile
+// and its issuer-local RP logout. The supplied protocol features must implement
+// Basic and none as advertised by native discovery; introspection stays off.
+// Logout uses the same issued hint, current original session, and explicit
+// issuer-origin confirmation as the confidential profile.
+func NewPublicOIDCReadFeatureWithLogout(ctx context.Context, c OIDCReadFeatureConfig, logout OIDCLogoutConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithAuthentication(ctx, c, []string{"public"}, []string{"openid"}, []string{"client_secret_basic", "none"}, &logout)
+}
+
 type logoutBrowserRoute struct {
 	method, path, operation string
 	confirm                 bool

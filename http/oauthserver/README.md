@@ -241,6 +241,12 @@ fresh native logout clears the cookies and returns the registered RP redirect,
 or a local `204` when no redirect was requested. Hintless and front-/back-channel
 logout are not selected.
 
+For a managed public browser issuer, select `NewPublicOIDCReadFeatureWithLogout`
+with the mixed Basic and `none` protocol feature and native logout enabled.
+Use the same issuer-local confirmation, cookie policies and form-POST
+navigation configuration. Public introspection remains off. The ordinary
+`NewPublicOIDCReadFeature` does not select logout.
+
 ## Workload access exchange
 
 Select `NewFeatureWithWorkloadExchange` with `Token` enabled and a native

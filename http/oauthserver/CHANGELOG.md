@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into RP-initiated logout with mixed Basic and public-none browser OIDC.
+  Keep the original issuer-local confirmation and leave public introspection
+  and default public logout disabled.
+
 - Opt into fresh password authentication for public OpenID browser requests
   while retaining explicit consent and independently selected silent sign-in.
 
