@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fence the original confirmed TOTP enrollment and account-wide factor
+  generation during exact native self-session refresh. Reuse the existing
+  authority locks without renewing the original authentication proof or
+  enabling another session operation.
+
 - Add the native trusted-device reuse contributor and staged history. The
   contributor binds a current device to the original password continuation,
   claims any due rotation in the protected transaction, retains original

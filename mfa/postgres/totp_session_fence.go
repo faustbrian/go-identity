@@ -10,9 +10,9 @@ import (
 )
 
 // RequireTOTPSessionFactor fences the original confirmed TOTP enrollment and
-// account-wide factor generation inside exact native session-revoke-one or
-// authenticated MFA-action or audit-only Audit Export Work. Directory, primary
-// and policy must already be fenced.
+// account-wide factor generation inside exact native session-revoke-one,
+// session-refresh, authenticated MFA-action or audit-only Audit Export Work.
+// Directory, primary and policy must already be fenced.
 // Locks are account, factor authority, then selected factor; the coordinator
 // owns their lifetime and rollback. No secret, child or replay counter is read
 // or changed, and historical continuation expiry is not session validity.
@@ -25,7 +25,7 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 		return err
 	}
 	b, f, life, err := w.FeatureScope(owner)
-	sessionOwner := b.OperationID == "identity.session.revoke-one" && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
+	sessionOwner := nativeTOTPSessionFactorConsumer(b, f, life)
 	mfaOwner := nativeTOTPMFAFactorConsumer(b, f)
 	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
 	if err != nil || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) || !sessionOwner && !mfaOwner && !auditExportOwner {
@@ -35,6 +35,25 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 		return invalidAuthority()
 	}
 	return requireTOTPSessionFactor(ctx, w, b, user, factorID, expected)
+}
+
+func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {
+		return false
+	}
+	if b.OperationID == "identity.session.revoke-one" {
+		return f.Operation.Owner == "identity/session"
+	}
+	// Native RotateOperation binds RecordID to the original self-owned session;
+	// its single rotated event advances that record without renewing the proof.
+	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.refresh", SchemaID: "session-refresh", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	if f.Operation != operation || b.ValidateFor(operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) {
+		return false
+	}
+	if life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
+		return false
+	}
+	return life == (kernel.LifecyclePlan{EventType: "session.rotated.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1})
 }
 
 func nativeTOTPMFAFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {
