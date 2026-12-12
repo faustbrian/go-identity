@@ -58,41 +58,48 @@ func (UserAnonymizePhoneResetRequestOrigins) Format(s fmt.State, _ rune) {
 // through commit/rollback, roll back on error, and do not infer lifecycle
 // completion from Drained. No transaction or resource ownership is transferred.
 func (r *Repository) ListUserAnonymizePhoneResetRequestOrigins(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection UserAnonymizeMaterialSelection, page UserAnonymizePhoneResetRequestOriginPage) (UserAnonymizePhoneResetRequestOrigins, error) {
+	origins, _, err := r.listCountedUserAnonymizePhoneResetRequestOrigins(ctx, tx, scope, selection, page)
+	return origins, err
+}
+
+// The durable output adapter needs the inspected candidate count, including
+// absent/disposed originals omitted from Commands, but not the lookahead.
+func (r *Repository) listCountedUserAnonymizePhoneResetRequestOrigins(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection UserAnonymizeMaterialSelection, page UserAnonymizePhoneResetRequestOriginPage) (UserAnonymizePhoneResetRequestOrigins, int, error) {
 	var zero UserAnonymizePhoneResetRequestOrigins
 	cursor, err := phoneResetRequestOriginCursor(page)
 	if ctx == nil || !r.configuredWriter() || err != nil {
-		return zero, password.ErrPasswordWork
+		return zero, 0, password.ErrPasswordWork
 	}
 	if _, finite := ctx.Deadline(); !finite {
-		return zero, password.ErrPasswordWork
+		return zero, 0, password.ErrPasswordWork
 	}
 	bounded, cancel := context.WithTimeout(ctx, r.maximumDuration)
 	defer cancel()
 	if err := bounded.Err(); err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	admission, err := kernel.LockUserAnonymizeConsumerAdmission(bounded, tx, scope, kernel.UserAnonymizeConsumerSelection{
 		ID: "identity/password", Contract: selection.Contract, RetentionPolicyVersion: selection.RetentionPolicyVersion,
 	})
 	if err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	if err := bounded.Err(); err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	if admission.Held {
-		return UserAnonymizePhoneResetRequestOrigins{Held: true}, nil
+		return UserAnonymizePhoneResetRequestOrigins{Held: true}, 0, nil
 	}
 	var ready bool
 	if err := tx.QueryRow(bounded, userAnonymizePhoneResetRequestOriginsIndexReadySQL).Scan(&ready); err != nil || !ready {
-		return zero, readerFailure(bounded)
+		return zero, 0, readerFailure(bounded)
 	}
 	rows, err := tx.Query(bounded, userAnonymizePhoneResetRequestOriginsSQL, string(scope.TenantID), string(scope.UserID), cursor, int32(page.Limit+1))
 	if err != nil {
-		return zero, readerFailure(bounded)
+		return zero, 0, readerFailure(bounded)
 	}
 	defer rows.Close()
-	return collectPhoneResetRequestOrigins(bounded, rows, page)
+	return collectCountedPhoneResetRequestOrigins(bounded, rows, page)
 }
 
 func phoneResetRequestOriginCursor(page UserAnonymizePhoneResetRequestOriginPage) (string, error) {
@@ -108,6 +115,11 @@ func phoneResetRequestOriginCursor(page UserAnonymizePhoneResetRequestOriginPage
 }
 
 func collectPhoneResetRequestOrigins(ctx context.Context, rows pgx.Rows, page UserAnonymizePhoneResetRequestOriginPage) (UserAnonymizePhoneResetRequestOrigins, error) {
+	origins, _, err := collectCountedPhoneResetRequestOrigins(ctx, rows, page)
+	return origins, err
+}
+
+func collectCountedPhoneResetRequestOrigins(ctx context.Context, rows pgx.Rows, page UserAnonymizePhoneResetRequestOriginPage) (UserAnonymizePhoneResetRequestOrigins, int, error) {
 	var zero UserAnonymizePhoneResetRequestOrigins
 	result := UserAnonymizePhoneResetRequestOrigins{Drained: true}
 	previous := string(page.After)
@@ -116,19 +128,19 @@ func collectPhoneResetRequestOrigins(ctx context.Context, rows pgx.Rows, page Us
 		var raw string
 		var exact, retained bool
 		if err := rows.Scan(&raw, &exact, &retained); err != nil {
-			return zero, readerFailure(ctx)
+			return zero, 0, readerFailure(ctx)
 		}
 		id, err := identity.ParseCommandID(raw)
 		// Canonical IDs are ASCII. The verified native C-collation index has
 		// this same byte-text ordering, unlike the decoded binary commands.
 		if err != nil || raw <= previous || !exact {
-			return zero, password.ErrPasswordWork
+			return zero, 0, password.ErrPasswordWork
 		}
 		previous = raw
 		inspected++
 		if inspected > page.Limit {
 			if inspected != page.Limit+1 {
-				return zero, password.ErrPasswordWork
+				return zero, 0, password.ErrPasswordWork
 			}
 			result.Drained = false
 			continue
@@ -139,12 +151,12 @@ func collectPhoneResetRequestOrigins(ctx context.Context, rows pgx.Rows, page Us
 		}
 	}
 	if rows.Err() != nil {
-		return zero, readerFailure(ctx)
+		return zero, 0, readerFailure(ctx)
 	}
 	if err := ctx.Err(); err != nil {
-		return zero, err
+		return zero, 0, err
 	}
-	return result, nil
+	return result, min(inspected, page.Limit), nil
 }
 
 // Materialize the native indexed range BEFORE checking original journals.

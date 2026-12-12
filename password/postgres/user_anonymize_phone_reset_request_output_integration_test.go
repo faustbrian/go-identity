@@ -69,6 +69,7 @@ func testNativePhoneResetRequestOutputErasure(t *testing.T, ctx context.Context,
 		kernel.UserAnonymizePhoneResetCompletionOutputMigrationSource{Version: 526, ValidationVersion: 527},
 		kernel.UserAnonymizePasswordResetRequestOutputMigrationSource{Version: 528, ValidationVersion: 529},
 		kernel.UserAnonymizePhoneResetRequestOutputMigrationSource{Version: 530, ValidationVersion: 531},
+		kernel.UserAnonymizePhoneResetRequestOutputProgressMigrationSource{Version: 532, ValidationVersion: 533},
 	} {
 		history, err := source.Load(ctx)
 		if err != nil {
@@ -203,6 +204,7 @@ func testNativePhoneResetRequestOutputErasure(t *testing.T, ctx context.Context,
  WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
 		t.Fatal("release the exact pending fixture's current hold", err)
 	}
+	testNativePhoneResetRequestOutputProgress(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID)
 	testNativePhoneResetRequestOrigins(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID, true)
 	stage(false, kernel.UserAnonymizePhoneResetRequestOutputStaged)
 	assertCustody(pool.Raw(), true)

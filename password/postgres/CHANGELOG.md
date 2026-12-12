@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose selected generated phone reset-request output and advance its
+  durable progress together. Preserve original requests, delivery custody
+  and the pending account lifecycle.
+
 - Advance the admitted email reset-request output cursor in the same transaction
   as the bounded erasure page, without changing queued delivery or original
   keyed acknowledgement and proof-free recovery.
