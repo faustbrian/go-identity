@@ -19,7 +19,7 @@ func (r *Repository) validateRotationPlan(command identity.Command, p kernel.Com
 	}
 	rotation, _ := native.Rotation()
 	source, _ := rotation.Source.Bindings()
-	if _, _, _, err = sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), rotation.Source, rotation.Binding, source.SessionID, source.Version); err != nil {
+	if _, err = r.rotationRecordAdmission(rotation.Source, rotation.Binding); err != nil {
 		return err
 	}
 	if p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != session.RotateOperation() || p.SubjectType != "session" || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "session.rotated.v1" || p.Lifecycle.BeforeVersion != source.Version || p.Lifecycle.AfterVersion != source.Version+1 || len(p.Audits) != 1 {

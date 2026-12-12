@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit native rotation for selected, verified-email single-factor
+  magic-link sessions. Keep the original authority, authentication, lifetime
+  and remember policy; replace credential and CSRF custody only once.
+
 - Verify the original exhausted Valkey acknowledgement inside the trusted
   identity owner's transaction. The read neither changes the checkpoint nor
   takes ownership of the transaction.

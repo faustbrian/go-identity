@@ -1306,6 +1306,16 @@ policy and request key parsing belong to the explicit HTTP composition.
 
 ### Owned source-bound rotation
 
+For verified-email single-factor magic-link sessions, explicitly select
+`NewMagicLinkRotationExecutor(pool, config, magicLinkProfile)` with the matching
+`NewMagicLinkSessionService` reader. The configured deployment, authority
+namespace and audience must match. This preserves the original magic-link
+authentication, verified email and current security epochs, remember choice,
+and absolute expiry. A successful rotation retires the old opaque credential
+and replaces CSRF custody; an exact retry or recovery does not reveal either
+secret again. The standard constructor keeps its original supported profiles.
+This selection adds no HTTP route and does not enable MFA rotation.
+
 Compose `NewRotationExecutor(pool, RotationExecutorConfig{Execution: nativeConfig,
 Sessions: authenticatingReader})` with the core `session.NewSessionRotator`.
 The reader must be the exact trusted service that authenticated the original

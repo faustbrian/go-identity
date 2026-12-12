@@ -31,17 +31,25 @@ func (r *Repository) applyRotation(ctx context.Context, w kernel.Work, native se
 	}
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
-	directory, credential, policy, err := sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), rotation.Source, b, source.SessionID, source.Version)
+	admission, err := r.rotationRecordAdmission(rotation.Source, b)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err = w.RequireActiveDirectoryAuthority(bounded, r, directory); err != nil {
+	if err = w.RequireActiveDirectoryAuthority(bounded, r, admission.directory); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if _, err = w.RequireActiveCredential(bounded, r, credential); err != nil {
-		return identity.FeatureReceipt{}, err
+	if admission.credential != nil {
+		if _, err = w.RequireActiveCredential(bounded, r, *admission.credential); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else if admission.identifier != nil {
+		if err = w.RequireVerifiedIdentifier(bounded, r, *admission.identifier); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else {
+		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
-	if err = w.RequireActiveUserAuthorization(bounded, r, policy); err != nil {
+	if err = w.RequireActiveUserAuthorization(bounded, r, admission.policy); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	// Family before session agrees with family-revocation lock order. Competing

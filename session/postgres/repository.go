@@ -51,6 +51,7 @@ type Repository struct {
 	identifierAdmission        *IdentifierAdmissionConfig
 	privacyAdmission           *PrivacyExportAdmissionConfig
 	issueAdmission             *IssueAdmissionConfig
+	rotationMagicLink          *MagicLinkAdmissionConfig
 	cleanupBatch               uint32
 	preAuthIssue               *preAuthIssueProfile
 	cookieRevoke               *revokeCSRFInput

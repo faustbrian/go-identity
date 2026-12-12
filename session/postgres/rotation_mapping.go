@@ -21,7 +21,14 @@ func MapRotationRequest(request session.RotationRequest) (identity.Command, erro
 	if !ok || !rotation || !sessionReadTime(request.ValidUntil()) || (request.Transport() != session.CredentialCookie && request.Transport() != session.CredentialBearer) {
 		return identity.Command{}, session.ErrInvalidSessionCommand
 	}
-	mapped, err := mapSessionRecord(r.Binding, session.RotateOperation(), r.Source)
+	fields, err := OriginalSessionFields(r.Source)
+	if err != nil {
+		return identity.Command{}, err
+	}
+	for i := range fields {
+		fields[i].Name = strings.TrimPrefix(fields[i].Name, originalSessionPrefix)
+	}
+	mapped, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: r.Binding, Operation: session.RotateOperation(), Fields: fields})
 	if err != nil {
 		return identity.Command{}, err
 	}
@@ -67,14 +74,14 @@ func nativeRotationIntent(command identity.Command) (session.SessionCommand, tim
 			source.Fields = append(source.Fields, f)
 		}
 	}
-	mapped, err := identity.NewFeatureCommand(source)
+	for i := range source.Fields {
+		source.Fields[i].Name = originalSessionPrefix + source.Fields[i].Name
+	}
+	original, err := OriginalSessionFromFields(source.Binding.TenantID, source.Binding.UserID, source.Fields)
 	if err != nil {
 		return fail()
 	}
-	b, original, err := nativeSessionRecord(mapped, session.RotateOperation())
-	if err != nil {
-		return fail()
-	}
+	b := source.Binding
 	valid := true
 	take := func(name string, kind identity.FeatureKind) identity.FeatureValue {
 		value, exists := deltas[name]
@@ -120,7 +127,7 @@ func nativeRotationIntent(command identity.Command) (session.SessionCommand, tim
 	if err != nil {
 		return fail()
 	}
-	successor, err := sessionFromCSRFFields(deltas, "successor.", next)
+	successor, err := sessionFromCSRFFieldsWithProvenance(deltas, "successor.", next, original.OTPAuthentication(), original.MagicLinkAuthentication())
 	if err != nil || len(deltas) != 0 {
 		return fail()
 	}

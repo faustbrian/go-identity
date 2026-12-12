@@ -47,6 +47,24 @@ func NewRotationExecutor(pool *database.Pool, c RotationExecutorConfig) (*Rotati
 	return &RotationExecutor{owned, c.Sessions}, nil
 }
 
+// NewMagicLinkRotationExecutor additionally selects the exact single-factor
+// verified-email owner profile used by Sessions. Deployment, namespace and
+// audience must match Execution.Profile. This additive constructor does not
+// enable MFA, OTP, passkeys or a fallback for other authentication methods.
+// Borrowed dependencies and migration requirements match NewRotationExecutor.
+func NewMagicLinkRotationExecutor(pool *database.Pool, c RotationExecutorConfig, profile MagicLinkAdmissionConfig) (*RotationExecutor, error) {
+	base := c.Execution.Profile
+	if !OTPAdmissionConfig(profile).valid() || profile.GlobalAuthorityID != base.GlobalAuthorityID || profile.PolicyNamespace != base.PolicyNamespace || profile.Audience != base.Audience {
+		return nil, session.ErrInvalidInput
+	}
+	executor, err := NewRotationExecutor(pool, c)
+	if err != nil {
+		return nil, err
+	}
+	executor.owned.native.rotationMagicLink = &profile
+	return executor, nil
+}
+
 // ExecuteRotation checks original opaque admission and current policy before
 // reservation, then locks all native owners and performs one source CAS with
 // digest retirement, successor, audit, lifecycle and receipt in the sole Work.
