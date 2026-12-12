@@ -4786,7 +4786,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, cookies, csrf, fixture.primarySessionID, true)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout, extensions.passwordRecovery)
+	policyNamespace := c.PasswordSignin.Native.Profile.PolicyNamespace
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}
@@ -4817,7 +4818,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 }
 
-func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, recoveryLogin ...bool) {
+func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, recoveryLogin ...bool) {
 	t.Helper()
 	wantSigninCookies := 1
 	if csrfCookie {
@@ -5002,7 +5003,7 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	}
 	login, loginCookies = issue("password")
 	var policyAuthorities int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM authorization_subject_authorities WHERE tenant_id=$1 AND policy_namespace=$2`, otpTenant, f.config.PasswordSignin.Native.Profile.PolicyNamespace).Scan(&policyAuthorities); err != nil || policyAuthorities != 1 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM authorization_subject_authorities WHERE tenant_id=$1 AND policy_namespace=$2`, otpTenant, policyNamespace).Scan(&policyAuthorities); err != nil || policyAuthorities != 1 {
 		t.Fatal("new registration has no native authorization authority for signin", policyAuthorities, err)
 	}
 	loginBody["flowID"] = string(login.FlowID)
