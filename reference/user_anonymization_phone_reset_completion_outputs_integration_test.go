@@ -26,7 +26,7 @@ import (
 // The supplied callbacks retain their selected native owners: sweep commits one
 // bounded page, and replayAfterErasure checks the original initiating HTTP retry
 // fails closed without rerunning providers or generating replacement effects.
-func proveReferencePhoneResetOutputErasure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, original phone.PasswordResetCompleteResult, query identity.RecoveryQuery, caller authorization.DecisionContext, replayAfterErasure func(t *testing.T), sweep func(context.Context, kernel.UserAnonymizeCascadeScope, identity.CommandID, int) (reference.UserAnonymizationPasswordResetCompletionOutputSweepResult, error)) {
+func proveReferencePhoneResetOutputErasure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, original phone.PasswordResetCompleteResult, query identity.RecoveryQuery, caller authorization.DecisionContext, replayAfterErasure func(t *testing.T), sweep func(context.Context, kernel.UserAnonymizeCascadeScope, identity.CommandID, int) (reference.UserAnonymizationPasswordResetCompletionOutputSweepResult, error), durable *referencePhoneResetCompletionOutputDurableFixture) {
 	t.Helper()
 	if original.Validate() != nil || original.Outcome != identity.CommitOutcomeCommitted || original.CommandID != query.CommandID ||
 		query.OperationID != "identity.phone.password-reset-complete" || query.TenantID != otpTenant || query.UserID == "" || query.RecordID == "" ||
@@ -104,6 +104,23 @@ func proveReferencePhoneResetOutputErasure(t *testing.T, ctx context.Context, f 
 	}
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID,
 		CascadeID: admitted.UserAnonymize.CascadeID, Generation: admitted.UserAnonymize.Generation}
+	if durable != nil {
+		durable.prove(t, ctx, f, features, scope, actor.user, original, query, caller, replayAfterErasure)
+		privacyRequest.Password = primitive.Secret{}
+		if recovered, err := owner.RequestKeyed(ctx, privacyRequest, admin); err != nil || !reflect.DeepEqual(recovered, admitted) {
+			t.Fatal("durable phone output disposal changed the original held administrative receipt", err)
+		}
+		assertRecovery()
+		// The witness releases the original hold, places another, then releases it.
+		assertReferencePendingStatusAtHoldVersion(t, ctx, owner, admitted, admin, false, admitted.UserAnonymize.LegalHoldVersion+3, "")
+		proveReferencePhoneResetRequestOutputSweep(t, ctx, f, features, scope, query, caller)
+		select {
+		case <-messages:
+			t.Fatal("durable phone output disposal or recovery emitted another delivery")
+		default:
+		}
+		return
+	}
 	observe := func() (string, string, bool, bool) {
 		t.Helper()
 		var retained, output string

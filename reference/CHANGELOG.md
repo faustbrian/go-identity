@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable phone reset-completion output erasure with exact
+  progress recovery after an uncertain commit reply. The existing sweep,
+  email cleanup, retained receipts, and pending account state are unchanged.
+
 - Opt in to browser provider lookup and pagination. Report each provider's
   actual enforcement revision under current organization read authority.
 

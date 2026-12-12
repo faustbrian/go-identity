@@ -139,6 +139,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainPhonePasswordResetCompletionOutputSweepHistory preserves the
 	// phone disposal schema and origin index without selecting dispatch.
 	RetainPhonePasswordResetCompletionOutputSweepHistory bool
+	// EnablePhoneResetCompletionOutputDurableProgress selects persisted progress
+	// for the explicitly enabled phone reset-completion output worker. It does
+	// not change Sweep, select email/request cleanup or acknowledge Password.
+	EnablePhoneResetCompletionOutputDurableProgress bool
+	// RetainPhoneResetCompletionOutputDurableProgressHistory keeps installed
+	// progress and its predecessor migrations without selecting durable dispatch.
+	RetainPhoneResetCompletionOutputDurableProgressHistory bool
 	// EnablePhonePasswordResetRequestOutputSweep selects only trusted Go
 	// disposal of original keyed phone-reset request generated output.
 	EnablePhonePasswordResetRequestOutputSweep bool
@@ -287,6 +294,8 @@ type userAnonymizationState struct {
 	resetRequestOutputHistory             bool
 	resetRequestOutputs                   *passwordpg.Repository
 	phoneResetOutputHistory               bool
+	phoneResetOutputDurableHistory        bool
+	phoneResetOutputDurable               bool
 	phoneResetOutputs                     *passwordpg.Repository
 	phoneResetRequestOutputHistory        bool
 	phoneResetRequestOutputs              *passwordpg.Repository
@@ -308,7 +317,8 @@ type userAnonymizationState struct {
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
-	return c != nil && (c.EnablePhonePasswordResetCompletionOutputSweep || c.RetainPhonePasswordResetCompletionOutputSweepHistory)
+	return c != nil && (c.EnablePhonePasswordResetCompletionOutputSweep || c.RetainPhonePasswordResetCompletionOutputSweepHistory ||
+		c.EnablePhoneResetCompletionOutputDurableProgress || c.RetainPhoneResetCompletionOutputDurableProgressHistory)
 }
 
 func (c *UserAnonymizationConfiguration) resetRequestOutputHistorySelected() bool {
@@ -324,6 +334,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress && !c.UserAnonymization.EnablePasswordResetCompletionOutputSweep {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_completion_output_progress"}
+	}
+	if c.UserAnonymization.EnablePhoneResetCompletionOutputDurableProgress && !c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_completion_output_progress"}
 	}
 	if c.UserAnonymization.EnableSignupOutputErasure && c.PasswordSignup == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_signup_output"}
@@ -582,6 +595,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	}
 	durableOutputHistory := n.EnablePasswordChangeOutputDurableProgress || n.RetainPasswordChangeOutputDurableProgressHistory
 	durableResetOutputHistory := n.EnablePasswordResetCompletionOutputDurableProgress || n.RetainPasswordResetCompletionOutputDurableProgressHistory
+	durablePhoneResetOutputHistory := n.EnablePhoneResetCompletionOutputDurableProgress || n.RetainPhoneResetCompletionOutputDurableProgressHistory
 	var passwordChangeOutputs *passwordpg.Repository
 	if n.EnablePasswordChangeOutputSweep {
 		passwordChangeOutputs = verification.proofs
@@ -680,6 +694,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		resetRequestOutputHistory: n.resetRequestOutputHistorySelected() || n.phoneResetRequestOutputHistorySelected(),
 		resetRequestOutputs:       resetRequestOutputs,
 		phoneResetOutputHistory:   n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
+		phoneResetOutputDurableHistory: durablePhoneResetOutputHistory, phoneResetOutputDurable: n.EnablePhoneResetCompletionOutputDurableProgress,
 		phoneResetRequestOutputHistory: n.phoneResetRequestOutputHistorySelected(), phoneResetRequestOutputs: phoneResetRequestOutputs,
 		phoneResetRequestInputHistory: n.phoneResetRequestInputHistorySelected(), phoneResetRequestInputs: phoneResetRequestInputs,
 		signupOutputHistory: n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,

@@ -339,6 +339,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
 	anonymizePhoneResetCompletionOutputs          bool
+	anonymizePhoneResetCompletionOutputDurable    *referencePhoneResetCompletionOutputDurableFixture
 	phoneResetDeliveryLocales                     bool
 	phoneResetRequestOutputs                      *referencePhoneResetRequestOutputFixture
 	anonymizeSignupOutput                         bool
@@ -694,6 +695,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
 	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
+		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
+	}
+	if proof := extensions.anonymizePhoneResetCompletionOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
 	}
 	if extensions.sessionCache != nil {
@@ -1573,6 +1577,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress = extensions.anonymizePasswordResetCompletionOutputDurable != nil
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
 		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
+		c.UserAnonymization.EnablePhoneResetCompletionOutputDurableProgress = extensions.anonymizePhoneResetCompletionOutputDurable != nil
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 			fixture.configure(&c)
 			f.phoneResetRequestOutputs = true
@@ -2467,6 +2472,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.anonymizePhoneResetCompletionOutputs {
 			f.phoneResetConsumer.anonymizationPolicy = userAnonymizationPolicy
 			f.phoneResetConsumer.screeningCalls = phoneResetScreeningCalls
+			f.phoneResetConsumer.durableOutputs = extensions.anonymizePhoneResetCompletionOutputDurable
 		}
 	}
 	features, err := reference.ComposeFeatures(stores, providers, workers)

@@ -606,7 +606,7 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 				t.Fatal("initiating retry reran phone completion screening")
 			}
 		}
-		proveReferencePhoneResetOutputErasure(t, ctx, f, features, consumer.workers, consumer.anonymizationPolicy, client, base, origin, consumer.messages, history, query, recoveryCaller, replayAfterErasure, sweep.Sweep)
+		proveReferencePhoneResetOutputErasure(t, ctx, f, features, consumer.workers, consumer.anonymizationPolicy, client, base, origin, consumer.messages, history, query, recoveryCaller, replayAfterErasure, sweep.Sweep, consumer.durableOutputs)
 	}
 	*f.phoneResetCompleted = true
 }
@@ -617,4 +617,5 @@ type phoneResetConsumer struct {
 	locales             referencePhoneResetDeliveryLocaleProfile
 	anonymizationPolicy *referenceUserAnonymizationPolicy
 	screeningCalls      *atomic.Int32
+	durableOutputs      *referencePhoneResetCompletionOutputDurableFixture
 }

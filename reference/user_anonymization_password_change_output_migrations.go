@@ -123,6 +123,19 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 				constraints: []string{"user_anonymize_consumers.identity_password_reset_completion_output_progress_shape"}, functions: []string{"guard_password_reset_completion_output_progress"}}},
 		})
 	}
+	if n.phoneResetOutputDurableHistory {
+		progress, err := (kernel.UserAnonymizePhoneResetCompletionOutputProgressMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: "identity_user_anonymization_ph_reset_progress", history: progress,
+			owners: map[migrations.Version]ModuleID{1: owner, 2: owner},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"user_anonymize_consumers.phone_reset_completion_output_after", "user_anonymize_consumers.phone_reset_completion_output_exhausted", "user_anonymize_consumers.phone_reset_completion_output_updated_at"},
+				constraints: []string{"user_anonymize_consumers.identity_phone_reset_completion_output_progress_shape"}, functions: []string{"guard_phone_reset_completion_output_progress"}}},
+		})
+	}
 	if n.passwordChangeOutputHistory {
 		catalog, err = s.userAnonymizationPasswordChangeOriginMigrationCatalog(ctx, catalog)
 		if err != nil {
