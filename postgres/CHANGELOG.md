@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Atomically erase and permanently refuse an authenticated, unclaimed keyed
+  password-change input under its admitted anonymization cascade. Preserve
+  committed change recovery, legal holds and other owners' data.
+
 - Discover pre-cutoff unclaimed phone-reset inputs in bounded pages under the
   exact Password admission. Return only originals authenticated by the native
   owner; discovery neither retires inputs nor acknowledges cleanup.

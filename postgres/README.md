@@ -1,5 +1,22 @@
 # Identity PostgreSQL
 
+## Retire one unclaimed password-change input
+
+Select `UserAnonymizePasswordChangeUnclaimedInputRetirementMigrationSource`
+after the validated request-key disposition and committed password-change
+input history. Apply the bounded metadata phase and the separate validation
+first; neither phase erases data. Retain the history when disabling retirement
+because a committed original refusal is permanent.
+
+Call `StageUserAnonymizePasswordChangeUnclaimedInputRetirement` first in a
+fresh, bounded primary transaction, with the exact pending Password consumer
+admission, original command ID and configured native Password owner. That
+owner authenticates original custody without a password, bearer or proof from
+the original caller. `Staged` becomes durable only after the outer transaction
+commits; retry uncertain commits with the same scope and original. A hold or
+an input belonging to another subject changes nothing. This operation never
+adopts a claimed command, acknowledges Password cleanup or finalizes the user.
+
 ## Dispose of retained phone-reset request output
 
 Select `UserAnonymizePhoneResetRequestOutputMigrationSource` after the validated
