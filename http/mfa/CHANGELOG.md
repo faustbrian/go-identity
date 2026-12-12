@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to cookie-only trusted-device self-revocation. Use the original
+  command and fresh signed proof, withhold counts on uncertain outcomes,
+  and preserve the original count and propagation on valid exact retries.
+
 - Deliver a distinct host-only trusted-device cookie only for the explicitly
   selected password/TOTP transport and a first known committed result. Replay,
   uncertainty and delivery failure expose no credentials.
