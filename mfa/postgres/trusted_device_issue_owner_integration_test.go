@@ -197,14 +197,14 @@ func trustedDeviceFixtureSession(c identity.Command, scope mfa.ContinuationSpec,
 		return session.Session{}, err
 	}
 	authority, err := session.NewAuthoritySnapshot(session.AuthoritySnapshotSpec{
-		Global:        session.AuthorityBinding{ScopeKey: "global/fixture", Version: 1},
-		Tenant:        session.AuthorityBinding{ScopeKey: "tenant/fixture", Version: 1},
-		User:          session.AuthorityBinding{ScopeKey: "user/fixture", Version: 1},
-		Identifier:    session.AuthorityBinding{ScopeKey: "identifier/fixture", Version: 1},
-		Credential:    session.AuthorityBinding{ScopeKey: "credential/fixture", Version: 1},
-		SessionFamily: session.AuthorityBinding{ScopeKey: "family/fixture", Version: 1},
-		Session:       session.AuthorityBinding{ScopeKey: "session/fixture", Version: 1},
-		Authorization: session.AuthorityBinding{ScopeKey: "authorization/fixture", Version: 1},
+		Global:        trustedDeviceFixtureBinding("global", scope.TenantID, scope.SubjectID),
+		Tenant:        trustedDeviceFixtureBinding("tenant", scope.TenantID, scope.SubjectID),
+		User:          trustedDeviceFixtureBinding("user", scope.TenantID, scope.SubjectID),
+		Identifier:    trustedDeviceFixtureBinding("identifier", scope.TenantID, scope.SubjectID),
+		Credential:    trustedDeviceFixtureBinding("credential", scope.TenantID, scope.SubjectID),
+		SessionFamily: trustedDeviceFixtureBinding("family", scope.TenantID, scope.SubjectID),
+		Session:       trustedDeviceFixtureBinding("session", scope.TenantID, scope.SubjectID),
+		Authorization: trustedDeviceFixtureBinding("authorization", scope.TenantID, scope.SubjectID),
 		Factor:        session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: factorKey, Version: factor.FactorAuthorityVersion}},
 	})
 	if err != nil {
@@ -216,6 +216,13 @@ func trustedDeviceFixtureSession(c identity.Command, scope mfa.ContinuationSpec,
 		return session.Session{}, err
 	}
 	return session.NewSessionWithPasswordMFA(session.SessionSpec{SessionID: string(feature.Binding.CommandID), FamilyID: string(feature.Binding.CommandID), TenantID: scope.TenantID, UserID: identity.UserID(scope.SubjectID), Audience: scope.Audience, Version: 1, FamilyVersion: 1, Remember: scope.RememberPolicy, Authority: authority, Lookup: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "fixture-password", CredentialVersion: 1, Proof: auth.Proof{ID: auth.ProofID(primary), Tenant: string(scope.TenantID), Subject: string(scope.SubjectID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: session.PasswordMFAPrimaryPurpose, Audience: scope.Audience, IssuedAt: scope.IssuedAt, ExpiresAt: scope.PrimaryProofExpiresAt}}, IssuedAt: now, LastActivityAt: now}, metadata)
+}
+
+func trustedDeviceFixtureBinding(dimension string, tenant identity.TenantID, subject identity.SubjectID) session.AuthorityBinding {
+	return session.AuthorityBinding{
+		ScopeKey: fmt.Sprintf("fixture/%s/%d:%s/%d:%s", dimension, len(tenant), tenant, len(subject), subject),
+		Version:  1,
+	}
 }
 
 func installTrustedDeviceIssueFixture(t *testing.T, ctx context.Context, pool *database.Pool) {
