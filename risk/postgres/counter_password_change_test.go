@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 )
@@ -20,8 +21,8 @@ func TestProtectedPasswordChangeCountersPreserveOriginalCustody(t *testing.T) {
 	s, _ := protectedCommand(t, "counter-tenant").Feature()
 	s.Operation.SchemaID, s.Binding.SchemaID = "password-change", "password-change"
 	at := time.Date(2026, 10, 9, 20, 0, 0, 123456000, time.UTC)
-	proof := auth.ReauthenticationProof{Proof: auth.Proof{
-		ID: auth.ProofID(strings.Repeat("p", 22)), Tenant: string(s.Binding.TenantID), Subject: string(s.Binding.UserID),
+	proof := authproof.ReauthenticationProof{Proof: authproof.Proof{
+		ID: authproof.ProofID(strings.Repeat("p", 22)), Tenant: string(s.Binding.TenantID), Subject: string(s.Binding.UserID),
 		Method: "password", Assurance: 1, Purpose: "identity.password.verify", Audience: "identity-platform",
 		IssuedAt: at.Add(-time.Second), ExpiresAt: at.Add(time.Minute),
 	}, SessionID: "original-session", SessionVersion: math.MaxUint64, Action: s.Operation.OperationID}

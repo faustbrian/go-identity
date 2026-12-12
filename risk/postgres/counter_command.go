@@ -83,20 +83,24 @@ func (r *Repository) PrepareEmailChangeCommandCounters(c identity.Command, subje
 	return r.prepareCommandCounters(c, subject, capabilityID, "", primaryTime)
 }
 
-// PrepareMFACompletionCommandCounters selects only anonymous native TOTP/OTP/recovery login
-// completion. It binds the signed continuation subject and child plan without
-// inventing an authenticated session or changing command user ownership.
+// PrepareMFACompletionCommandCounters selects only anonymous native TOTP/OTP/recovery
+// or trusted-device login completion. It binds the signed continuation subject
+// and child plan without inventing a session or changing command user ownership.
 // Preserve opaque code/cookie custody. The actual reservation/current checks
 // compare this projection to sealed coordinator-owned completion scope; pure
 // preparation alone grants no factor, proof, allowance or mutation authority.
 func (r *Repository) PrepareMFACompletionCommandCounters(c identity.Command, subject risk.Subject, child identitypostgres.CapabilityPlan, completion identitypostgres.MFACompletionPlan, at time.Time) (identity.Command, identitypostgres.CommandCounterPlan, error) {
 	s, ok := c.Feature()
-	_, code := c.OneTimeCode()
+	_, hasCode := c.OneTimeCode()
+	validInput := hasCode
 	if ok && s.Operation.OperationID == "identity.mfa.recovery-use" {
-		_, code = c.RecoveryCode()
+		_, validInput = c.RecoveryCode()
+	} else if ok && s.Operation.OperationID == "identity.mfa.trusted-device-use" {
+		_, recovery := c.RecoveryCode()
+		validInput = !hasCode && !recovery
 	}
 	_, cookie := c.PreAuthCookie()
-	if !ok || !anonymousMFACounter(s) || !code || !cookie || subject.User != string(completion.UserID) || completion.UserID == "" || child.Purpose != "identity.mfa.complete" || child.MaxUses != 1 || child.CapabilityID != string(completion.ID) || completion.ScopeDigest == ([32]byte{}) || completion.PolicyVersion == 0 || completion.FactorVersion == 0 || completion.ContinuationVersion == 0 {
+	if !ok || !anonymousMFACounter(s) || !validInput || !cookie || subject.User != string(completion.UserID) || completion.UserID == "" || child.Purpose != "identity.mfa.complete" || child.MaxUses != 1 || child.CapabilityID != string(completion.ID) || completion.ScopeDigest == ([32]byte{}) || completion.PolicyVersion == 0 || completion.FactorVersion == 0 || completion.ContinuationVersion == 0 {
 		return identity.Command{}, identitypostgres.CommandCounterPlan{}, risk.ErrInvalidCounterCommand
 	}
 	return r.prepareCommandCounters(c, subject, child.CapabilityID, completion.UserID, at)
@@ -135,6 +139,8 @@ func anonymousMFACounter(s identity.FeatureCommandSpec) bool {
 		operation, schema = "identity.mfa.recovery-use", "mfa-recovery-use"
 	} else if s.Operation.OperationID == "identity.mfa.otp-verify" {
 		operation, schema = "identity.mfa.otp-verify", "mfa-otp-verify"
+	} else if s.Operation.OperationID == "identity.mfa.trusted-device-use" {
+		operation, schema = "identity.mfa.trusted-device-use", "mfa-trusted-device-use"
 	}
 	return s.Operation == (identity.FeatureOperation{Owner: "identity/mfa", OperationID: operation, SchemaID: schema, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}) && s.Binding.UserID == "" && s.Binding.AnonymousFlowID != "" && s.Binding.RecordID == ""
 }
@@ -217,7 +223,7 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 		s.Fields = append(s.Fields, textField("counter.subject", string(resolvedUser)))
 	}
 	var mapped identity.Command
-	if resolvedUser != "" && anonymousMFASendCounter(s) {
+	if resolvedUser != "" && (anonymousMFASendCounter(s) || s.Operation.OperationID == "identity.mfa.trusted-device-use") {
 		cookie, _ := c.PreAuthCookie()
 		mapped, e = identity.NewFeaturePreAuthCommand(s, cookie)
 	} else if resolvedUser != "" {
@@ -317,7 +323,7 @@ func (n restoredCounter) validateAt(at time.Time) error {
 }
 
 func nativeMFACounterAction(action risk.Action) bool {
-	return action == "identity.mfa.totp-verify" || action == "identity.mfa.otp-verify" || action == "identity.mfa.recovery-use"
+	return action == "identity.mfa.totp-verify" || action == "identity.mfa.otp-verify" || action == "identity.mfa.recovery-use" || action == "identity.mfa.trusted-device-use"
 }
 
 // ValidateCommandCounters reconstructs exact native scope and its original
@@ -345,7 +351,7 @@ func (r *Repository) restoreCounter(c identity.Command, p identitypostgres.Comma
 	if !ok || r == nil || r.counters == nil || p.PolicyVersion != r.policy {
 		return fail()
 	}
-	if anonymousMFASendCounter(s) {
+	if anonymousMFASendCounter(s) || s.Operation.OperationID == "identity.mfa.trusted-device-use" {
 		_, cookie := c.PreAuthCookie()
 		_, code := c.OneTimeCode()
 		_, recovery := c.RecoveryCode()

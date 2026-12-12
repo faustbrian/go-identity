@@ -12,6 +12,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -51,7 +52,7 @@ func rebuildCompletionUseForTest(t *testing.T, original identity.Command, spec i
 
 // These are structural custody fixtures, never an authenticated reset grant,
 // current phone/factor authority or proof of PostgreSQL commitment.
-func completionUseCommands(t *testing.T, binding identity.CommandBinding) (identity.Command, identity.Command, primitive.Secret, capability.Proof, string, auth.OneTimeCode, auth.OneTimeCode) {
+func completionUseCommands(t *testing.T, binding identity.CommandBinding) (identity.Command, identity.Command, primitive.Secret, capability.Proof, string, authproof.OneTimeCode, authproof.OneTimeCode) {
 	t.Helper()
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -79,8 +80,8 @@ func completionUseCommands(t *testing.T, binding identity.CommandBinding) (ident
 		t.Fatal(err)
 	}
 	t.Cleanup(password.Destroy)
-	sms, _ := auth.NewOneTimeCode("123456")
-	totp, _ := auth.NewOneTimeCode("654321")
+	sms, _ := authproof.NewOneTimeCode("123456")
+	totp, _ := authproof.NewOneTimeCode("654321")
 	op := identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-complete", SchemaID: "identity.phone.password-reset-complete.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	spec := identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: []identity.FeatureField{textField("phone.mode", "reset")}}
 	input, err := identity.NewFeaturePhonePasswordResetInputCommand(spec, password, proof, sms, totp)
@@ -152,7 +153,7 @@ func TestNativeCompletionUsePreparationPreservesConjunctiveCustody(t *testing.T)
 			t.Fatal("completion mapping changed input/generated variant")
 		}
 		var gotProof capability.Proof
-		var gotSMS, gotTOTP auth.OneTimeCode
+		var gotSMS, gotTOTP authproof.OneTimeCode
 		if wasInput {
 			var gotPassword primitive.Secret
 			gotPassword, gotProof, gotSMS, gotTOTP, ok = mapped.PhonePasswordResetInputCustody()
@@ -182,7 +183,7 @@ func TestNativeCompletionUsePreparationPreservesConjunctiveCustody(t *testing.T)
 				t.Fatal("replacement verifier changed")
 			}
 		}
-		for _, pair := range [][2]auth.OneTimeCode{{sms, gotSMS}, {totp, gotTOTP}} {
+		for _, pair := range [][2]authproof.OneTimeCode{{sms, gotSMS}, {totp, gotTOTP}} {
 			want, _ := pair[0].CommandDigest([32]byte{1}, "test")
 			got, err := pair[1].CommandDigest([32]byte{1}, "test")
 			if err != nil || want != got {

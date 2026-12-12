@@ -6,6 +6,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -41,10 +42,10 @@ func testNativeMFACompletionCounterPreparation(t *testing.T, method string) {
 		s.Binding.OperationID, s.Binding.SchemaID = s.Operation.OperationID, s.Operation.SchemaID
 	}
 	s.Binding.UserID, s.Binding.RecordID, s.Binding.AnonymousFlowID = "", "", "bbbbbbbbbbbbbbbbbbbbbg"
-	code, _ := auth.NewOneTimeCode("123456")
+	code, _ := authproof.NewOneTimeCode("123456")
 	cookie := auth.NewBearerCredential(strings.Repeat("A", 43))
 	original, err := identity.NewFeatureOneTimeCodePreAuthCommand(s, code, cookie)
-	recoveryCode, _ := auth.NewRecoveryCode("synthetic-recovery-code")
+	recoveryCode, _ := authproof.NewRecoveryCode("synthetic-recovery-code")
 	if recovery {
 		original, err = identity.NewFeatureRecoveryCodePreAuthCommand(s, recoveryCode, cookie)
 	}

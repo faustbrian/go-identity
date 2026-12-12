@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
@@ -100,10 +101,10 @@ func unlinkCounterInput(t *testing.T, at time.Time) (identity.AccountUnlinkPrepa
 			},
 			SessionID: session, SessionVersion: 1,
 			FactorAuthorityVersion: 1,
-			Primary: authentication.ReauthenticationProof{
-				Proof: authentication.Proof{
+			Primary: authproof.ReauthenticationProof{
+				Proof: authproof.Proof{
 					ID: "original-password-proof", Tenant: string(b.TenantID), Subject: string(b.UserID),
-					Method: "password", Assurance: authentication.AssuranceSingleFactor,
+					Method: "password", Assurance: authproof.AssuranceSingleFactor,
 					Purpose: "identity.password.verify", Audience: "identity-backend",
 					IssuedAt: at.Add(-time.Minute), ExpiresAt: at.Add(time.Minute),
 				},

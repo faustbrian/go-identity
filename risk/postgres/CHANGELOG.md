@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Map the exact trusted-device completion into the original anonymous
+  child counter. Keep its browser, attempt and expiry binding without
+  treating the device as a TOTP or recovery code.
+  Staged PostgreSQL constraint evolution keeps prior counter histories intact.
+
 - Map one-use CAPTCHA evidence into exact anonymous email/password sign-in
   custody without replacing the typed password or original pre-auth cookie.
   Keep durable reservation and finalization in the existing coordinator.
