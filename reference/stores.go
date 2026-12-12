@@ -147,7 +147,7 @@ type StoreConfiguration struct {
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
 	// HTTPSSOProviderUpdate independently selects only the keyed update route.
 	HTTPSSOProviderUpdate *HTTPSSOProviderUpdateConfiguration
-	// SSOProviderEnable selects native static OIDC enablement for one
+	// SSOProviderEnable selects native static OIDC or OAuth2 enablement for one
 	// configured tenant and organization.
 	SSOProviderEnable *SSOProviderEnableConfiguration
 	// HTTPSSOProviderEnable separately selects the keyed browser route.

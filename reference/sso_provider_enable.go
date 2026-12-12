@@ -20,15 +20,19 @@ import (
 	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
-// SSOProviderEnableConfiguration selects static OIDC enablement for one
+// SSOProviderEnableConfiguration selects static OIDC or OAuth2 enablement for one
 // configured tenant and organization. The borrowed native authorization owner
 // must supply current org:sso-write authority with its epoch and deadline.
 // Native readiness and original request custody cannot be supplied by HTTP.
 type SSOProviderEnableConfiguration struct {
-	TenantID               identity.TenantID
-	OrganizationID         string
+	TenantID       identity.TenantID
+	OrganizationID string
+	// Protocol is "oidc" or "oauth2"; empty preserves the original OIDC profile.
+	// OAuth2 also requires DisableAuthorization. OIDC must leave it unselected.
+	Protocol               string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderEnableAuthorization
+	DisableAuthorization   ssopg.ProviderDisableAuthorization
 }
 
 // HTTPSSOProviderEnableConfiguration separately opts into the original-cookie
@@ -85,6 +89,18 @@ func validateSSOProviderEnableSelection(c StoreConfiguration) error {
 		!validDirectorySelector(n.PolicyID) || !validDirectorySelector(n.KeyReference) || nilServerDependency(n.Authorization) {
 		return invalid
 	}
+	switch n.Protocol {
+	case "", "oidc":
+		if n.DisableAuthorization != nil {
+			return invalid
+		}
+	case "oauth2":
+		if nilServerDependency(n.DisableAuthorization) {
+			return invalid
+		}
+	default:
+		return invalid
+	}
 	if h != nil && (c.HTTPRate == nil || len(h.Origins) < 1 || len(h.Origins) > 128) {
 		return invalid
 	}
@@ -123,8 +139,12 @@ func composeSSOProviderEnable(c StoreConfiguration, d ReferenceDependencies, cry
 		coordinator.FinalAuthentication = &final
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
+	scope := *c.SSOProviderEnable
+	if scope.Protocol == "" {
+		scope.Protocol = "oidc"
+	}
 	native := &ssoProviderEnableState{
-		scope: *c.SSOProviderEnable, pool: d.PostgreSQL, csrf: slices.Clone(c.Session.CSRFKeys),
+		scope: scope, pool: d.PostgreSQL, csrf: slices.Clone(c.Session.CSRFKeys),
 		provider: ssopg.ProviderServiceConfig{
 			Clock: execution.Clock, MaximumDuration: min(5*time.Second, org.maximum, c.Session.Native.MaximumDuration),
 			Sessions: sessions.reader, Session: execution.Repository, Profile: c.PasswordSignin.Native.Profile,
@@ -155,16 +175,27 @@ func (s *ssoProviderEnableState) EnableProvider(ctx context.Context, b ssohttp.P
 	if b.TenantID != s.scope.TenantID || !b.Network.IsValid() {
 		return sso.ProviderEnableResult{}, sso.ErrForbidden
 	}
-	native, err := ssopg.NewProviderEnableBrowserService(s.pool, s.provider, ssopg.ProviderEnableBrowserConfig{
+	browser := ssopg.ProviderEnableBrowserConfig{
 		TenantID: b.TenantID, Network: b.Network.String(), OrganizationID: s.scope.OrganizationID,
 		Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Authority: s.scope.Authorization,
-	})
+	}
+	request := ssopg.ProviderEnableBrowserRequest{
+		ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion, Domain: r.Domain, Key: r.Key,
+	}
+	if s.scope.Protocol == "oauth2" {
+		native, err := ssopg.NewProviderEnableOAuth2BrowserService(s.pool, s.provider, ssopg.ProviderEnableOAuth2BrowserConfig{
+			Browser: browser, DisableAuthority: s.scope.DisableAuthorization,
+		})
+		if err != nil {
+			return sso.ProviderEnableResult{}, err
+		}
+		return native.ProviderEnable(ctx, request)
+	}
+	native, err := ssopg.NewProviderEnableBrowserService(s.pool, s.provider, browser)
 	if err != nil {
 		return sso.ProviderEnableResult{}, err
 	}
-	return native.ProviderEnable(ctx, ssopg.ProviderEnableBrowserRequest{
-		ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion, Domain: r.Domain, Key: r.Key,
-	})
+	return native.ProviderEnable(ctx, request)
 }
 
 func (s *Server) appendSSOProviderEnableFeature(contributions []identityhttp.Feature, network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
@@ -174,7 +205,7 @@ func (s *Server) appendSSOProviderEnableFeature(contributions []identityhttp.Fea
 	}
 	native := f.ssoProviderEnable
 	feature, err := ssohttp.NewProviderEnableFeature(ssohttp.ProviderEnableConfig{
-		Network: network, TrustedOrigins: native.origins, TrustedOrganizationID: native.scope.OrganizationID,
+		Network: network, TrustedOrigins: native.origins, TrustedOrganizationID: native.scope.OrganizationID, TrustedProtocol: native.scope.Protocol,
 		Cookie: f.session.config.Cookie, Sessions: f.session.reader, Owner: native, AdminRate: native.admin,
 		Now: time.Now, MaximumDuration: native.provider.MaximumDuration,
 	})

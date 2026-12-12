@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to the static OAuth2 profile on the existing keyed provider
+  enable route. Native enable and disable authorization are required;
+  OIDC remains the default and no sign-in feature is enabled.
+
 - Opt in to keyed browser enablement for one configured organization's
   static OIDC providers. Validate primary readiness natively and recover
   only the original result under current browser authority.

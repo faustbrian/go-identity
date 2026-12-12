@@ -317,6 +317,7 @@ type signupGraphExtensions struct {
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderDisableHTTPS                 string
 	ssoProviderEnableHTTPS                  bool
+	ssoProviderEnableProtocol               string
 	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
@@ -901,7 +902,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceSSOProviderDisableSetupPolicy{}
 	}
 	if extensions.ssoProviderEnableHTTPS {
-		selectedAuthorization = referenceEnterpriseOIDCPolicy{}
+		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderEnableProtocol == "oauth2"}
 	}
 	if extensions.ssoProviderInventoryHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: true}
@@ -3963,7 +3964,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.ssoProviderEnableHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceSSOProviderEnableHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
+			proveReferenceSSOProviderEnableHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf, extensions.ssoProviderEnableProtocol)
 		}
 	}
 	if extensions.ssoProviderInventoryHTTPS {

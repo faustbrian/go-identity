@@ -27,7 +27,11 @@ import (
 )
 
 func TestReferencePostgresSSOProviderEnableHTTPS(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderEnableHTTPS: true})
+	for _, protocol := range []string{"oidc", "oauth2"} {
+		t.Run(protocol, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderEnableHTTPS: true, ssoProviderEnableProtocol: protocol})
+		})
+	}
 }
 
 type referenceSSOProviderEnableAuthorization struct {
@@ -38,10 +42,17 @@ func (p referenceSSOProviderEnableAuthorization) ObserveProviderEnableAuthorizat
 	return p.ObserveProviderUpdateAuthorization(ctx, dc, epoch)
 }
 
+func (p referenceSSOProviderEnableAuthorization) ObserveProviderDisableAuthorization(ctx context.Context, dc authorization.DecisionContext, epoch uint64) (ssopg.ProviderDisableAuthorizationEvidence, error) {
+	return p.ObserveProviderUpdateAuthorization(ctx, dc, epoch)
+}
+
 func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
-	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
+	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf, protocol string,
 ) {
 	t.Helper()
+	if protocol != "oidc" && protocol != "oauth2" {
+		t.Fatal("provider-enable witness requires one explicit supported protocol")
+	}
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
 		t.Fatal("provider enable requires the genuine original browser cookie and synchronizer")
 	}
@@ -80,8 +91,8 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		}
 		return created.OrganizationID
 	}
-	trusted := createOrganization("provider-enable-trusted")
-	foreign := createOrganization("provider-enable-foreign")
+	trusted := createOrganization("provider-enable-trusted-" + protocol)
+	foreign := createOrganization("provider-enable-foreign-" + protocol)
 	read, err = sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 	if err != nil || !read.Authenticated || read.ValidateAt(time.Now()) != nil {
 		t.Fatal("organization creation lost current browser authority", err)
@@ -103,20 +114,24 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		base   string
 		origin string
 	}
-	compose := func(tenant identity.TenantID, org organization.ID, browser, migrate bool, suffix string) graph {
+	trustedPolicy := referenceSSOProviderEnableAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, trusted, authority.Authorization.Version, now.Add(2*time.Minute))}
+	foreignPolicy := referenceSSOProviderEnableAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, foreign, authority.Authorization.Version, now.Add(2*time.Minute))}
+	compose := func(tenant identity.TenantID, org organization.ID, policy referenceSSOProviderEnableAuthorization, browser, migrate bool, suffix string) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
 		t.Cleanup(api.Close)
 		selectedOrigin := "https://" + api.Listener.Addr().String()
 		selected := c
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
-		selected.SSOProviderEnable = &reference.SSOProviderEnableConfiguration{TenantID: tenant, OrganizationID: string(org),
-			PolicyID: "reference-provider-enable", KeyReference: "issue-envelope",
-			Authorization: referenceSSOProviderEnableAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, org, authority.Authorization.Version, now.Add(2*time.Minute))}}
+		selected.SSOProviderEnable = &reference.SSOProviderEnableConfiguration{TenantID: tenant, OrganizationID: string(org), Protocol: protocol,
+			PolicyID: "reference-provider-enable", KeyReference: "issue-envelope", Authorization: policy}
+		if protocol == "oauth2" {
+			selected.SSOProviderEnable.DisableAuthorization = policy
+		}
 		selected.HTTPSSOProviderEnable = nil
 		if browser {
 			selected.HTTPSSOProviderEnable = &reference.HTTPSSOProviderEnableConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
-				AdminNamespace: "reference-provider-enable-" + suffix, AdminKey: [32]byte{0xdc}, Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
+				AdminNamespace: "ref-enable-" + protocol + "-" + suffix, AdminKey: [32]byte{0xdc}, Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
 					t.Error("healthy provider-enable journey unexpectedly exhausted administrative admission")
 					return ctx.Err()
 				}}
@@ -148,11 +163,15 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		return graph{client, api.URL, selectedOrigin}
 	}
-	nativeOnly := compose(otpTenant, trusted, false, true, "native")
+	nativeOnly := compose(otpTenant, trusted, trustedPolicy, false, true, "native")
 	ownerFixture.organization = trusted
-	ownerFixture.activation = &referenceEnforcementActivationFixture{domain: "provider-enable.example.invalid"}
+	ownerFixture.activation = &referenceEnforcementActivationFixture{domain: "provider-enable-" + protocol + ".example.invalid"}
 	proof := ownerFixture.enforcementDomainProof(t, ctx, f, bearer, referenceEnforcementProvisionPolicy{owner: actor.UserID, org: trusted})
-	_, provider := referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, "oidc", proof)
+	_, provider := referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, protocol, proof)
+	var otherProvider string
+	if protocol == "oauth2" {
+		_, otherProvider = referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, "oidc", proof)
+	}
 
 	type persisted struct {
 		enabled, proofLinked, credentialLinked      bool
@@ -180,7 +199,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	}
 	before := state()
 	if before.enabled || before.version != "2" || before.proofLinked || before.credentialLinked || before.generation != "1" || before.credentialVersion != "2" {
-		t.Fatal("enablement fixture is not a disabled OIDC v2 with an installed native credential")
+		t.Fatal("enablement fixture is not a disabled v2 with an installed native credential")
 	}
 	type response struct {
 		status int
@@ -213,7 +232,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 			len(result.Header.Values("Set-Cookie")) != 0 || result.Header.Get("X-CSRF-Token") != "" || result.Header.Get("Authorization") != "" || result.Header.Get("Location") != "" {
 			t.Fatal("provider enable lost bounded TLS response or issued browser credentials")
 		}
-		for _, secret := range []string{cookies[0].Value, csrf, key, synchronizer, proof.Domain, string(proof.ClaimID), "issue-envelope", "oidc-disable-idp.example"} {
+		for _, secret := range []string{cookies[0].Value, csrf, key, synchronizer, proof.Domain, string(proof.ClaimID), "issue-envelope", protocol + "-disable-idp.example"} {
 			if secret != "" && bytes.Contains(data, []byte(secret)) {
 				t.Fatal("provider enable disclosed cookie, key, checkpoint or private provider fields")
 			}
@@ -239,9 +258,10 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 			t.Fatal("default-off or native-only graph exposed browser enablement", out.status)
 		}
 	}
-	selected := compose(otpTenant, trusted, true, false, "selected")
-	foreignOrganization := compose(otpTenant, foreign, true, false, "foreign-organization")
-	foreignTenant := compose("provider-enable-other-tenant", trusted, true, false, "foreign-tenant")
+	selected := compose(otpTenant, trusted, trustedPolicy, true, false, "selected")
+	foreignOrganization := compose(otpTenant, foreign, foreignPolicy, true, false, "foreign-organization")
+	foreignTenant := compose("provider-enable-other-tenant", trusted, trustedPolicy, true, false, "foreign-tenant")
+	unauthorized := compose(otpTenant, trusted, foreignPolicy, true, false, "unauthorized")
 	for _, denial := range []struct {
 		name   string
 		target graph
@@ -250,9 +270,24 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		{"missing-synchronizer", selected, ""},
 		{"foreign-organization", foreignOrganization, csrf},
 		{"foreign-tenant", foreignTenant, csrf},
+		{"unauthorized", unauthorized, csrf},
 	} {
 		if out := post(denial.target, intent, "provider-enable-denied-"+denial.name, denial.csrf); out.status != http.StatusForbidden || state() != before {
 			t.Fatal(denial.name, "obtained enablement authority or durable effects", out.status)
+		}
+	}
+	if otherProvider != "" {
+		otherIntent := map[string]any{"providerID": otherProvider, "expectedVersion": 2, "domain": proof.Domain}
+		// A credential from another trusted profile cannot authenticate as
+		// OAuth2. The public readiness denial must not identify its protocol.
+		if out := post(selected, otherIntent, "provider-enable-other-protocol", csrf); out.status != http.StatusServiceUnavailable || !bytes.Equal(out.body, []byte("{\"error\":\"unavailable\"}\n")) || state() != before {
+			t.Fatal("selected OAuth2 enablement did not privately deny a foreign-profile predecessor", out.status)
+		}
+		var enabled bool
+		var version string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT enabled, metadata_version::text
+ FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(trusted), otherProvider).Scan(&enabled, &version); err != nil || enabled || version != "2" {
+			t.Fatal("foreign-profile denial changed the persisted OIDC predecessor", err)
 		}
 	}
 	first := post(selected, intent, key, csrf)
@@ -270,7 +305,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	decoder.DisallowUnknownFields()
 	if first.status != http.StatusOK || decoder.Decode(&reply) != nil || json.Unmarshal(first.body, &projection) != nil || len(projection) != 4 ||
 		reply.ProviderID != provider || reply.Version != 3 || !reply.Enabled || reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
-		t.Fatal("browser enable did not return the exact safe committed OIDC v3 successor", first.status)
+		t.Fatal("browser enable did not return the exact safe committed v3 successor", first.status)
 	}
 	for _, field := range []string{"providerID", "version", "enabled", "completion"} {
 		if projection[field] == nil {
@@ -304,13 +339,18 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	if out := post(selected, changed, key, csrf); out.status != http.StatusConflict || state() != after {
 		t.Fatal("changed domain selector reused the original keyed enablement result", out.status)
 	}
-	// This selected graph has only the legacy static OIDC provider prefix.
 	// Ordinary metadata does not project the authoritative domain proof.
 	reader := referenceSSOProviderNativeSetup(t, f, c, deps, bearer)
+	if protocol == "oauth2" {
+		reader, err = reader.WithOAuthRegistration()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	observed, err := reader.ProviderGet(ctx, sso.ProviderGetRequest{OrganizationID: string(trusted), ProviderID: sso.ProviderID(provider)})
-	if err != nil || observed.Provider.ID != provider || observed.Provider.OrganizationID != string(trusted) || observed.Provider.Protocol != "oidc" ||
+	if err != nil || observed.Provider.ID != provider || observed.Provider.OrganizationID != string(trusted) || observed.Provider.Protocol != protocol ||
 		!observed.Provider.Enabled || observed.Provider.Version != 3 {
-		t.Fatal("native reader did not retain the exact ready same-organization OIDC successor", err)
+		t.Fatal("native reader did not retain the exact ready same-organization successor", err)
 	}
 	repository, err := organizationpg.NewRepository(f.pool, c.Organization.Repository)
 	if err != nil {
