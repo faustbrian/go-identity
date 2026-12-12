@@ -32,7 +32,7 @@ func (s StoreSet) UserAnonymizationPasswordChangeInputMigrationSource() (migrati
 
 func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.userAnonymization
-	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory {
+	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory && !n.passwordChangeInputObservationHistory {
 		return catalog, nil
 	}
 	const first migrations.Version = 5200

@@ -1034,6 +1034,20 @@ Retry uncertainty with the same scope and original. To disable the worker,
 select `RetainPasswordChangeUnclaimedInputRetirementHistory` instead.
 The committed-input sweep and Password acknowledgement stay separate.
 
+To find originals without already knowing their IDs, also select
+`EnablePasswordChangeUnclaimedInputDiscovery`. Apply
+`StoreSet.UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationSource(ctx)`
+in `UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationNamespace`
+after the Reference plan. This reuses the native writer fence and concurrent
+live-input index. Initialize after both histories are installed. Call
+`Discover` on the same worker with an empty cursor and a limit of 1–16
+mappings. Finish or retry each returned original separately with `Retire`
+before advancing `NextAfter`. An empty page can still have more mappings
+when the page contained already-claimed commands. A hold provides no
+continuation and exhaustion never acknowledges Password cleanup. Retain the
+discovery history without dispatch with
+`RetainPasswordChangeUnclaimedInputDiscoveryHistory`.
+
 To dispose only of generated email-reset completion output, select
 `UserAnonymization.EnablePasswordResetCompletionOutputSweep`. Apply the
 Reference transactional output history, then run

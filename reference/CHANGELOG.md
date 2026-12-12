@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to finding interrupted password changes without pre-known command
+  IDs. The existing worker retires each exact original separately.
+
 - Opt in to exact retirement of a prepared password change interrupted
   before execution. Refuse the original permanently and erase its sealed
   input together, without acknowledging Password cleanup.

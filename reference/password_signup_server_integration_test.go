@@ -1626,6 +1626,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement = extensions.anonymizePasswordChangeUnclaimedInput != nil
+		c.UserAnonymization.EnablePasswordChangeUnclaimedInputDiscovery = extensions.anonymizePasswordChangeUnclaimedInput != nil
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress = extensions.anonymizePasswordResetCompletionOutputDurable != nil
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs

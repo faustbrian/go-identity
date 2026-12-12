@@ -118,6 +118,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeUnclaimedInputRetirementHistory keeps the installed
 	// refusal guards without exposing the exact retirement worker.
 	RetainPasswordChangeUnclaimedInputRetirementHistory bool
+	// EnablePasswordChangeUnclaimedInputDiscovery allows the exact retirement
+	// worker to find original IDs. Select retirement and install both native
+	// observation phases beforehand. This does not start a scan or job.
+	EnablePasswordChangeUnclaimedInputDiscovery bool
+	// RetainPasswordChangeUnclaimedInputDiscoveryHistory keeps the observation
+	// fence and index in the catalog without enabling discovery or retirement.
+	RetainPasswordChangeUnclaimedInputDiscoveryHistory bool
 	// EnablePasswordResetCompletionOutputSweep selects trusted Go disposal of
 	// generated output from committed email resets. It adds no route or job.
 	EnablePasswordResetCompletionOutputSweep bool
@@ -327,6 +334,8 @@ type userAnonymizationState struct {
 	passwordChangeInputs                  *passwordpg.Repository
 	passwordChangeUnclaimedHistory        bool
 	passwordChangeUnclaimed               *passwordpg.KeyedPasswordChangeService
+	passwordChangeUnclaimedDiscovery      bool
+	passwordChangeInputObservationHistory bool
 	passwordResetOutputHistory            bool
 	passwordResetOutputDurableHistory     bool
 	passwordResetOutputDurable            bool
@@ -415,6 +424,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement && c.PasswordChange == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input"}
+	}
+	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputDiscovery && !c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input_discovery"}
 	}
 	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
@@ -759,11 +771,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
 		passwordChangeOutputHistory:        n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory || durableOutputHistory,
 		passwordChangeOutputDurableHistory: durableOutputHistory, passwordChangeOutputDurable: n.EnablePasswordChangeOutputDurableProgress,
-		passwordChangeInputHistory:        n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
-		passwordChangeInputs:              passwordChangeInputs,
-		passwordChangeUnclaimedHistory:    n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory,
-		passwordResetOutputHistory:        n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
-		passwordResetOutputDurableHistory: durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
+		passwordChangeInputHistory:            n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
+		passwordChangeInputs:                  passwordChangeInputs,
+		passwordChangeUnclaimedHistory:        n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory,
+		passwordChangeUnclaimedDiscovery:      n.EnablePasswordChangeUnclaimedInputDiscovery,
+		passwordChangeInputObservationHistory: n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory,
+		passwordResetOutputHistory:            n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
+		passwordResetOutputDurableHistory:     durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
 		passwordResetOutputs: passwordResetOutputs,
 		// The phone guard requires this existing email-request guard/index as
 		// immutable predecessors; retaining them never enables email dispatch.

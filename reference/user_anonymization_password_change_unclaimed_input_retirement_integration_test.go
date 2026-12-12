@@ -105,6 +105,14 @@ func (p *referencePasswordChangeUnclaimedInputFixture) installHistory(t *testing
 		t.Fatal("load the selected native unclaimed password-change retirement history", err)
 	}
 	installReferencePhoneHistoricalInputHistory(t, ctx, f, source, reference.UserAnonymizationPasswordChangeUnclaimedInputRetirementMigrationNamespace)
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("selected discovery initialized without its native writer fence and index")
+	}
+	discovery, err := stores.UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationSource(ctx)
+	if err != nil {
+		t.Fatal("load selected native discovery history", err)
+	}
+	installReferencePhoneHistoricalInputHistory(t, ctx, f, discovery, reference.UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationNamespace)
 }
 
 func (p *referencePasswordChangeUnclaimedInputFixture) prepare(t *testing.T, ctx context.Context, f liveStores, owner password.CookieChangeService, request password.CookieChangeRequest, user identity.UserID) {
@@ -165,6 +173,10 @@ func (p *referencePasswordChangeUnclaimedInputFixture) prove(t *testing.T, ctx c
 		t.Fatal("the genuine unclaimed input must remain sealed and unretired before exact dispatch")
 	}
 	held := observeReferenceSignupOutputAdmission(t, ctx, f, scope, true)
+	page, err := worker.Discover(ctx, scope, "", 1)
+	if err != nil || !page.Held || page.More || page.NextAfter != "" || len(page.Originals) != 0 {
+		t.Fatal("held discovery released original identifiers or progressed", err)
+	}
 	for range 2 {
 		got, err := worker.Retire(ctx, scope, p.original)
 		if err != nil || got != kernel.UserAnonymizePasswordChangeUnclaimedInputRetirementHeld ||
@@ -179,7 +191,29 @@ func (p *referencePasswordChangeUnclaimedInputFixture) prove(t *testing.T, ctx c
 		t.Fatal("releasing the genuine target hold changed the original pending cascade")
 	}
 	before = p.observe(t, ctx, f, admitted)
-	got, err := worker.Retire(ctx, scope, p.original)
+	var originals []identity.CommandID
+	var cursor identity.CommandID
+	for pageNo := range 3 {
+		page, err := worker.Discover(ctx, scope, cursor, 1)
+		if err != nil || page.Held || len(page.Originals) > 1 {
+			t.Fatal("discover admitted unclaimed changes by a bounded page", err)
+		}
+		originals = append(originals, page.Originals...)
+		if !page.More {
+			if page.NextAfter != "" {
+				t.Fatal("exhausted discovery returned a continuation")
+			}
+			break
+		}
+		if pageNo == 2 || page.NextAfter == "" || page.NextAfter == cursor {
+			t.Fatal("discovery did not advance over the committed neighbor")
+		}
+		cursor = page.NextAfter
+	}
+	if len(originals) != 1 || originals[0] != p.original || p.observe(t, ctx, f, admitted) != before {
+		t.Fatal("discovery omitted the genuine original, released a neighbor, or changed custody")
+	}
+	got, err := worker.Retire(ctx, scope, originals[0])
 	if err != nil || got != kernel.UserAnonymizePasswordChangeUnclaimedInputRetirementStaged {
 		t.Fatal("Reference did not commit exact original unclaimed password-change retirement", err)
 	}
@@ -189,6 +223,10 @@ func (p *referencePasswordChangeUnclaimedInputFixture) prove(t *testing.T, ctx c
 	want.input = after.input
 	if after != want || after.input == before.input || observeReferenceSignupOutputAdmission(t, ctx, f, scope, false) != held {
 		t.Fatal("exact retirement changed another input, execution, replacement, consumer acknowledgement or pending lifecycle")
+	}
+	page, err = worker.Discover(ctx, scope, "", 16)
+	if err != nil || page.Held || page.More || page.NextAfter != "" || len(page.Originals) != 0 || p.observe(t, ctx, f, admitted) != after {
+		t.Fatal("already retired input was rediscovered or observation changed custody", err)
 	}
 	owner, err := features.CookiePasswordChange()
 	if err != nil {
