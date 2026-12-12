@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit completed trusted-device sessions only under explicit method selection.
+  Encrypted caching preserves original device history and the evidence deadline
+  without upgrading single-factor password assurance.
+
 - Prepare and bind a session for the distinct trusted-device completion
   command. Preserve the original single-factor password proof and release
   credentials only for the exact known native commit.

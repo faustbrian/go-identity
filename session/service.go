@@ -145,14 +145,14 @@ type SessionService struct {
 }
 
 // NewSelectedProfileSessionService freezes an explicit nonempty subset of
-// verified-credential, OTP and magic-link admission. The owned reader must
-// dispatch on the stored record's kind and enforce that kind's complete current
+// verified-credential, OTP, magic-link and trusted-device admission. The owned
+// reader must dispatch on the stored record's kind and enforce its complete current
 // authority, never try readers until one accepts. cacheProfile binds all native
 // owner/store configuration; the selected set is additionally authenticated in
 // encrypted cache context. Selection is copied, order-independent, and grants
 // no authority. Existing single-method constructors keep their closed semantics.
 func NewSelectedProfileSessionService(reader SessionReader, config ServiceConfig, methods []AuthenticationKind, cacheProfile string) (*SessionService, error) {
-	if len(methods) < 1 || len(methods) > 3 || !authorityKey(cacheProfile, 256) {
+	if len(methods) < 1 || len(methods) > 4 || !authorityKey(cacheProfile, 256) {
 		return nil, ErrInvalidInput
 	}
 	var selected uint8
@@ -275,12 +275,19 @@ func sessionMethodBit(kind AuthenticationKind) uint8 {
 		return 2
 	case AuthenticationMagicLink:
 		return 4
+	case AuthenticationTrustedDevice:
+		return 8
 	default:
 		return 0
 	}
 }
 
 func (s *SessionService) admitsMethod(kind AuthenticationKind) bool {
+	if kind == AuthenticationTrustedDevice {
+		// Historical device reuse is selected explicitly; adding its method
+		// must not broaden legacy reader-selected or single-method services.
+		return s.methods&sessionMethodBit(kind) != 0
+	}
 	if kind == AuthenticationAnonymous {
 		// Only the private validator behind AnonymousSessionService selects this
 		// method. Legacy and mixed services must never return authenticated-user

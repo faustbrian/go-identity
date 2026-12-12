@@ -115,6 +115,16 @@ func (c *EncryptedCacheCodec) Seal(ctx context.Context, result GetResult) (out [
 		record.Continuation = &continuation
 		record.Schema += 4
 	}
+	if metadata := result.Session.TrustedDeviceAuthentication(); metadata.state != nil {
+		value := *metadata.state
+		record.TrustedDevice = &value
+		// Historical device reuse is not completed MFA. Separate closed schemas
+		// preserve that provenance without changing retained schemas 1..12.
+		record.Schema = 13
+		if record.CSRF != nil {
+			record.Schema = 14
+		}
+	}
 	record.Session.Authentication.Proof.IssuedAt = record.Session.Authentication.Proof.IssuedAt.UTC()
 	record.Session.Authentication.Proof.ExpiresAt = record.Session.Authentication.Proof.ExpiresAt.UTC()
 	record.Session.Authentication.AnonymousAt = record.Session.Authentication.AnonymousAt.UTC()
@@ -223,11 +233,12 @@ type cacheRecord struct {
 	Transport                             CredentialKind
 	NeedsRefresh                          bool
 	Eligible, AcceptedAt, Until, StoredAt time.Time
-	CSRF                                  *CSRFStateSpec               `json:",omitempty"`
-	OTP                                   *OTPAuthenticationSpec       `json:",omitempty"`
-	MagicLink                             *MagicLinkAuthenticationSpec `json:",omitempty"`
-	MFA                                   *MFAAuthenticationSpec       `json:",omitempty"`
-	Continuation                          *CredentialContinuationSpec  `json:",omitempty"`
+	CSRF                                  *CSRFStateSpec                   `json:",omitempty"`
+	OTP                                   *OTPAuthenticationSpec           `json:",omitempty"`
+	MagicLink                             *MagicLinkAuthenticationSpec     `json:",omitempty"`
+	MFA                                   *MFAAuthenticationSpec           `json:",omitempty"`
+	Continuation                          *CredentialContinuationSpec      `json:",omitempty"`
+	TrustedDevice                         *TrustedDeviceAuthenticationSpec `json:",omitempty"`
 }
 
 func (c *EncryptedCacheCodec) restore(plaintext []byte, tenant identity.TenantID) CachedAdmission {
@@ -257,7 +268,11 @@ func (c *EncryptedCacheCodec) restore(plaintext []byte, tenant identity.TenantID
 		(r.Schema == 10 && r.CSRF != nil && r.OTP == nil && r.Continuation == nil && r.MagicLink != nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationMagicLink) ||
 		(r.Schema == 11 && r.CSRF == nil && r.OTP == nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationVerified) ||
 		(r.Schema == 12 && r.CSRF != nil && r.OTP == nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationVerified)
-	if !bytes.Equal(plaintext, canonical) || !validSchema || (c.service.method != 0 && r.Session.Authentication.Kind != c.service.method) || r.Session.TenantID != tenant || r.Session.Audience != c.service.config.Audience || (r.Transport != CredentialCookie && r.Transport != CredentialBearer) || !validTime(r.AcceptedAt) || !validTime(r.Until) || !validTime(r.StoredAt) || r.StoredAt.Before(r.AcceptedAt) || !r.Until.After(r.StoredAt) || r.Until.After(r.AcceptedAt.Add(20*time.Second)) {
+	if r.TrustedDevice != nil {
+		validSchema = r.OTP == nil && r.MagicLink == nil && r.MFA == nil && r.Continuation == nil && r.Session.Authentication.Kind == AuthenticationTrustedDevice &&
+			(r.Schema == 13 && r.CSRF == nil || r.Schema == 14 && r.CSRF != nil)
+	}
+	if !bytes.Equal(plaintext, canonical) || !validSchema || !c.service.admitsMethod(r.Session.Authentication.Kind) || r.Session.TenantID != tenant || r.Session.Audience != c.service.config.Audience || (r.Transport != CredentialCookie && r.Transport != CredentialBearer) || !validTime(r.AcceptedAt) || !validTime(r.Until) || !validTime(r.StoredAt) || r.StoredAt.Before(r.AcceptedAt) || !r.Until.After(r.StoredAt) || r.Until.After(r.AcceptedAt.Add(20*time.Second)) {
 		return CachedAdmission{}
 	}
 	remember, e := NewRememberPolicy(r.Session.Remember)
@@ -290,7 +305,14 @@ func (c *EncryptedCacheCodec) restore(plaintext []byte, tenant identity.TenantID
 			return CachedAdmission{}
 		}
 	}
-	record, e := newSessionWithMFA(SessionSpec{s.SessionID, s.FamilyID, s.TenantID, s.UserID, s.Audience, s.Version, s.FamilyVersion, remember, authority, s.Lookup, s.Authentication, s.IssuedAt, s.LastActivityAt}, metadata, magicLink, mfa)
+	var device TrustedDeviceAuthentication
+	if r.TrustedDevice != nil {
+		device, e = NewTrustedDeviceAuthentication(*r.TrustedDevice)
+		if e != nil {
+			return CachedAdmission{}
+		}
+	}
+	record, e := newSessionWithAuthentication(SessionSpec{s.SessionID, s.FamilyID, s.TenantID, s.UserID, s.Audience, s.Version, s.FamilyVersion, remember, authority, s.Lookup, s.Authentication, s.IssuedAt, s.LastActivityAt}, metadata, magicLink, mfa, device)
 	if e != nil || !r.Eligible.Equal(s.LastActivityAt.Add(remember.refresh)) {
 		return CachedAdmission{}
 	}
