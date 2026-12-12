@@ -365,6 +365,20 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(scope.RouteID)}
 	k, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, p.registration(), p)
 	if err != nil {
+		// A disposed input cannot be used to execute. The read-only fallback
+		// requires the exact original key and intent before attempting the
+		// ordinary browser-bound committed recovery path.
+		if _, conflict := errors.AsType[identity.ConflictError](err); conflict && scope.RouteID == "identity.password.signup" && ctx.Err() == nil {
+			id, keyErr := coordinator.ReadSignupKeyWithoutInput(ctx, scope, r.IdempotencyKey, intent, caller, p.registration(), p)
+			if keyErr == nil {
+				q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, ActorID: scope.ActorID, ActorKind: scope.ActorKind, OperationID: scope.RouteID, AnonymousFlowID: string(r.PreAuthID)}
+				if recovery, recoveryErr := password.NewSignupRecovery(q, r.PreAuthID); recoveryErr == nil {
+					if observed, err := s.RecoverSignup(ctx, password.SignupRecoveryRequest{Recovery: recovery, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Network: r.Network, Device: r.Device}); err == nil && observed.Outcome == identity.CommitOutcomeCommitted {
+						return observed, nil
+					}
+				}
+			}
+		}
 		return result, err
 	}
 	defer clear(wire)
@@ -406,9 +420,11 @@ func signupQuery(b identity.CommandBinding) identity.RecoveryQuery {
 	return identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, AnonymousFlowID: b.AnonymousFlowID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID}
 }
 
-// RecoverSignup authenticates retained original input and cookie before current
-// kernel disclosure/reconciliation. Flow deletion/expiry does not renew custody
-// or hide history. No password, risk/provider/hash work or execution runs here.
+// RecoverSignup authenticates original cookie custody before disclosure or
+// reconciliation. After admitted input erasure, only separately retained
+// browser proof and the exact committed outcome are used. Flow deletion or
+// expiry does not renew custody or hide history. No password, risk/provider/hash
+// work or new execution runs here.
 func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupRecoveryRequest) (result password.SignupResult, err error) {
 	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil {
 		return result, password.ErrPasswordWork
@@ -438,6 +454,21 @@ func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupReco
 	caller.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(q.AnonymousFlowID)}
 	k, wire, err := coordinator.QueryRequestPreparation(ctx, q, caller, p.registration(), p)
 	if err != nil {
+		// Only missing/unavailable original bytes can be superseded, and only
+		// by their exact guarded committed disposition. Denied queries never
+		// reach the browser-proof branch.
+		if _, unavailable := errors.AsType[identity.UnavailableError](err); unavailable && q.OperationID == "identity.password.signup" && ctx.Err() == nil {
+			binding, proof, proofErr := coordinator.QueryDisposedSignupInput(ctx, q, caller, p.registration(), p)
+			defer clear(proof)
+			if proofErr == nil && len(proof) > 0 {
+				if err := s.verifySignupInputRecoveryProof(ctx, binding, proof, r); err != nil {
+					return result, err
+				}
+				// The kernel proved an immutable, committed positive signup;
+				// don't reconcile pending work or inspect disposed credentials.
+				return password.SignupResult{Recovery: r.Recovery, Outcome: identity.CommitOutcomeCommitted, Replayed: true, VerificationRequired: true}, nil
+			}
+		}
 		return result, err
 	}
 	defer clear(wire)

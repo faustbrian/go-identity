@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prepare only historical browser proof for admitted signup-input erasure.
+  The original browser can recover or retry the same committed signup even
+  after its flow row is gone, without a new grant, message or session.
+
 - Page retained non-final password-MFA primary command IDs for an admitted
   account using a separately installed concurrent index. A live hold returns
   no page, and the result carries no proof or cleanup acknowledgement.

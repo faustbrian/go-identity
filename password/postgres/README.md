@@ -27,6 +27,20 @@ It returns opaque original custody with the original session/expiry bounds;
 preparing again cannot renew or consume the proof. Only the native mutation
 owner can recheck and consume it in the later protected transaction.
 
+### Preserve original signup recovery during input erasure
+
+After selecting the kernel's signup-input disposition migration, a trusted
+retention worker can pass the native custody observation to
+`PrepareUserAnonymizeSignupInputProof` outside the read transaction. Close the
+observation transaction before calling the key provider. Clear the original
+and replacement ciphertext after use. The subsequent staged erasure checks the
+original input digest and live hold again before atomically replacing the input.
+
+The retained proof is not a session or renewal. Explicit recovery requires the
+original browser, and a keyed retry still requires the exact original intent.
+No password, signup attributes, recipient or raw browser cookie is retained in
+the replacement. Keep disposition-aware readers deployed before enabling it.
+
 ### Find original password-change commands for cleanup
 
 Append `UserAnonymizePasswordChangeOriginsMigrationSource` with the complete
