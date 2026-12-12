@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit single-factor verified-phone OTP rotation, independently or
+  alongside selected email OTP, magic-link and passkey profiles. Preserve the
+  original verified-phone authority, authentication, lifetime and remember choice;
+  existing email-only constructors and selected-profile struct remain unchanged.
+
 - Add selected native remembered-device session completion, ordinary read
   and cookie sign-out. Exact self-revoke can request fresh TOTP; historical
   device provenance never supplies fresh-factor assurance.

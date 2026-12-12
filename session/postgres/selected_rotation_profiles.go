@@ -45,7 +45,11 @@ func (SelectedSingleFactorRotationProfiles) MarshalJSON() ([]byte, error) {
 // selected passkey authority retains NewPasskeyRotationExecutor's borrowed
 // lifetime and trusted RP requirements. The caller owns all dependencies.
 func NewSelectedSingleFactorRotationExecutor(pool *database.Pool, c RotationExecutorConfig, profiles SelectedSingleFactorRotationProfiles) (*RotationExecutor, error) {
-	if profiles.MagicLink == nil && profiles.OTP == nil && profiles.Passkey == nil {
+	return newSelectedSingleFactorRotationExecutor(pool, c, profiles, nil)
+}
+
+func newSelectedSingleFactorRotationExecutor(pool *database.Pool, c RotationExecutorConfig, profiles SelectedSingleFactorRotationProfiles, phone *OTPAdmissionConfig) (*RotationExecutor, error) {
+	if profiles.MagicLink == nil && profiles.OTP == nil && phone == nil && profiles.Passkey == nil {
 		return nil, session.ErrInvalidInput
 	}
 	var magicLink *MagicLinkAdmissionConfig
@@ -65,6 +69,14 @@ func NewSelectedSingleFactorRotationExecutor(pool *database.Pool, c RotationExec
 		}
 		otp = &frozen
 	}
+	var phoneOTP *OTPAdmissionConfig
+	if phone != nil {
+		frozen, err := selectedRotationPossessionProfile(c.Execution.Profile, *phone)
+		if err != nil {
+			return nil, err
+		}
+		phoneOTP = &frozen
+	}
 	var executor *RotationExecutor
 	var err error
 	if profiles.Passkey != nil {
@@ -78,6 +90,7 @@ func NewSelectedSingleFactorRotationExecutor(pool *database.Pool, c RotationExec
 	}
 	executor.owned.native.rotationMagicLink = magicLink
 	executor.owned.native.rotationOTP = otp
+	executor.owned.native.rotationPhoneOTP = phoneOTP
 	return executor, nil
 }
 

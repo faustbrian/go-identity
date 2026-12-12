@@ -16,8 +16,8 @@ type rotationRecordAuthority struct {
 }
 
 // Rotation preserves the original method's authority rather than substituting
-// a password credential for email possession. The native reader and revocation
-// owner use these same exact verified-identifier and security-epoch bindings.
+// a password credential for verified-identifier possession. The native reader
+// and revocation owner use these exact identifier and security-epoch bindings.
 func (r *Repository) rotationRecordAdmission(record session.Session, b identity.CommandBinding) (rotationRecordAuthority, error) {
 	deny := func() (rotationRecordAuthority, error) { return rotationRecordAuthority{}, identity.ForbiddenError{} }
 	s, err := record.Bindings()
@@ -42,12 +42,25 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 		return rotationRecordAuthority{directory: directory, credential: &credential, policy: policy}, nil
 	}
 	if s.Authentication.Kind == session.AuthenticationOTP {
-		if r.rotationOTP == nil || record.MFAAuthentication() != (session.MFAAuthentication{}) {
+		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
 			return deny()
 		}
-		query, scope, err := otpSessionAdmission(*r.rotationOTP, record)
 		p, proofErr := record.OTPAuthentication().Bindings()
-		if err != nil || proofErr != nil || p.IdentifierKind != identity.IdentifierEmail {
+		if proofErr != nil {
+			return deny()
+		}
+		var profile *OTPAdmissionConfig
+		switch p.IdentifierKind {
+		case identity.IdentifierEmail:
+			profile = r.rotationOTP
+		case identity.IdentifierPhone:
+			profile = r.rotationPhoneOTP
+		}
+		if profile == nil {
+			return deny()
+		}
+		query, scope, err := otpSessionAdmission(*profile, record)
+		if err != nil {
 			return deny()
 		}
 		a, _ := s.Authority.Bindings()
