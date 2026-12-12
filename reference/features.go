@@ -1258,6 +1258,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if userAnonymization != nil && c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement {
+		if passwordChangeOwner == nil || passwordChangeOwner.native == nil {
+			return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input"}
+		}
+		userAnonymization.passwordChangeUnclaimed = passwordChangeOwner.native
+	}
 	mfaListingOwner, err := composeMFAListing(c, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, sessionOwner)
 	if err != nil {
 		return err

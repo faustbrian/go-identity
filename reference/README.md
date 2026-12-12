@@ -1017,6 +1017,23 @@ original change but preserves the immutable mapping, generated output,
 credential and authorized code-free recovery. Retain installed migrations
 without dispatch using `UserAnonymization.RetainPasswordChangeInputSweepHistory`.
 
+For a known password change interrupted after sealed preparation but before
+execution acquired its claim, select
+`UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement` with the
+original immutable `PasswordChange` profile and retained envelope keys. Apply
+the Reference plan first, then run `StoreSet.UserAnonymizationPasswordChangeUnclaimedInputRetirementMigrationSource(ctx)`
+in `UserAnonymizationPasswordChangeUnclaimedInputRetirementMigrationNamespace`.
+Apply both native phases before initializing the worker. They add enforcement,
+not an input scan or automatic cleanup.
+
+Get `FeatureSet.UserAnonymizationPasswordChangeUnclaimedInputs()` and call
+`Retire` with the exact pending cascade and original command ID. The worker
+refuses that command permanently and erases its sealed input atomically.
+Holds, other subjects and already-claimed commands do not change custody.
+Retry uncertainty with the same scope and original. To disable the worker,
+select `RetainPasswordChangeUnclaimedInputRetirementHistory` instead.
+The committed-input sweep and Password acknowledgement stay separate.
+
 To dispose only of generated email-reset completion output, select
 `UserAnonymization.EnablePasswordResetCompletionOutputSweep`. Apply the
 Reference transactional output history, then run

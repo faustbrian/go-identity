@@ -181,7 +181,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
-	if n.passwordChangeInputHistory || n.signupInputHistory {
+	if n.passwordChangeInputHistory || n.signupInputHistory || n.passwordChangeUnclaimedHistory {
 		if err := s.requireUserAnonymizationPasswordChangeInputStorage(ctx); err != nil {
 			return err
 		}
@@ -423,6 +423,12 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	catalog, err = s.userAnonymizationPasswordChangeInputMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
+	}
+	if n.passwordChangeUnclaimedHistory {
+		catalog, err = appendPasswordChangeUnclaimedInputRetirementHistory(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
 	}
 	catalog, err = s.userAnonymizationPhoneResetRequestInputMigrationCatalog(ctx, catalog)
 	if err != nil {

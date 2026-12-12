@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to exact retirement of a prepared password change interrupted
+  before execution. Refuse the original permanently and erase its sealed
+  input together, without acknowledging Password cleanup.
+
 - Preserve an original linked-member SAML login through an authorized drain.
   Revoke still withholds the session, and callback retries disclose nothing.
 

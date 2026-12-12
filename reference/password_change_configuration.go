@@ -27,6 +27,7 @@ type PasswordChangeConfiguration struct {
 }
 
 type passwordChangeState struct {
+	native *passwordpg.KeyedPasswordChangeService
 	bearer *passwordpg.ChangeWorkflow
 	cookie *passwordpg.CookieChangeWorkflow
 }
@@ -59,7 +60,7 @@ func composePasswordChange(c StoreConfiguration, d ReferenceDependencies, verifi
 	if err != nil {
 		return nil, invalid
 	}
-	state := &passwordChangeState{bearer: bearer}
+	state := &passwordChangeState{native: native, bearer: bearer}
 	if len(c.PasswordVerification.CSRFKeys) != 0 {
 		cookie, err := passwordpg.NewCookieKeyedPasswordChangeService(native, c.PasswordVerification.CSRFKeys)
 		if err != nil {

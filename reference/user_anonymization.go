@@ -112,6 +112,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeInputSweepHistory keeps the shared request-key and
 	// origin-index histories without enabling dispatch.
 	RetainPasswordChangeInputSweepHistory bool
+	// EnablePasswordChangeUnclaimedInputRetirement selects trusted exact
+	// retirement of a prepared change that has no execution claim.
+	EnablePasswordChangeUnclaimedInputRetirement bool
+	// RetainPasswordChangeUnclaimedInputRetirementHistory keeps the installed
+	// refusal guards without exposing the exact retirement worker.
+	RetainPasswordChangeUnclaimedInputRetirementHistory bool
 	// EnablePasswordResetCompletionOutputSweep selects trusted Go disposal of
 	// generated output from committed email resets. It adds no route or job.
 	EnablePasswordResetCompletionOutputSweep bool
@@ -319,6 +325,8 @@ type userAnonymizationState struct {
 	passwordChangeOutputs                 *passwordpg.Repository
 	passwordChangeInputHistory            bool
 	passwordChangeInputs                  *passwordpg.Repository
+	passwordChangeUnclaimedHistory        bool
+	passwordChangeUnclaimed               *passwordpg.KeyedPasswordChangeService
 	passwordResetOutputHistory            bool
 	passwordResetOutputDurableHistory     bool
 	passwordResetOutputDurable            bool
@@ -404,6 +412,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
+	}
+	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement && c.PasswordChange == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input"}
 	}
 	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
@@ -750,6 +761,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeOutputDurableHistory: durableOutputHistory, passwordChangeOutputDurable: n.EnablePasswordChangeOutputDurableProgress,
 		passwordChangeInputHistory:        n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
 		passwordChangeInputs:              passwordChangeInputs,
+		passwordChangeUnclaimedHistory:    n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory,
 		passwordResetOutputHistory:        n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
 		passwordResetOutputDurableHistory: durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
 		passwordResetOutputs: passwordResetOutputs,

@@ -109,6 +109,9 @@ func prepareReferenceAnonymizationPasswordChangeOutput(t *testing.T, ctx context
 		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Proof: verified.Proof,
 		Password: changed, Caller: caller, Network: "127.0.0.1", IdempotencyKey: key,
 	}, CSRFToken: csrf}
+	if fixture, ok := ctx.Value(referencePasswordChangeUnclaimedInputContextKey{}).(*referencePasswordChangeUnclaimedInputFixture); ok {
+		fixture.prepare(t, ctx, f, owner, request, target.user)
+	}
 	original, err := owner.Change(ctx, request)
 	if err != nil || original.CommandID == "" || original.Outcome != identity.CommitOutcomeCommitted || original.CredentialVersion != current.Session.EffectiveCredentialVersion()+1 || !original.AuthorityInvalidated {
 		t.Fatal("real target keyed password replacement did not commit", err)
@@ -190,6 +193,10 @@ func installReferencePasswordAnonymizationOriginIndex(t *testing.T, ctx context.
 // depending on the held admission must run first. The cascade remains pending.
 func (s referenceAnonymizationPasswordChangeOutput) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult) {
 	t.Helper()
+	if fixture, ok := ctx.Value(referencePasswordChangeUnclaimedInputContextKey{}).(*referencePasswordChangeUnclaimedInputFixture); ok {
+		fixture.prove(t, ctx, f, features, s, admitted)
+		return
+	}
 	r := admitted.UserAnonymize
 	if s.original.CommandID == "" || r == nil || !r.LegalHold || r.Status != identity.RevocationPending || admitted.Binding.UserID != s.query.UserID {
 		t.Fatal("output cleanup requires the original target change and real held anonymization admission")

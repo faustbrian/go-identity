@@ -343,6 +343,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordChangeOutputDurable          bool
 	anonymizePasswordChangeInputs                 bool
 	anonymizePasswordChangeInputObservation       bool
+	anonymizePasswordChangeUnclaimedInput         *referencePasswordChangeUnclaimedInputFixture
 	anonymizePasswordResetCompletionOutputs       bool
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
@@ -708,6 +709,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if fixture := extensions.anonymizePasswordChangeUnclaimedInput; fixture != nil {
+		deps.PostgreSQL = fixture.tracePrimary(t, ctx, f.pool)
+		ctx = context.WithValue(ctx, referencePasswordChangeUnclaimedInputContextKey{}, fixture)
+	}
 	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.historical != nil {
 		deps.PostgreSQL = fixture.historical.tracePrimary(t, ctx, f.pool)
 		ctx = context.WithValue(ctx, referencePhoneResetRequestHistoricalInputContextKey{}, fixture.historical)
@@ -1620,6 +1625,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
+		c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement = extensions.anonymizePasswordChangeUnclaimedInput != nil
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress = extensions.anonymizePasswordResetCompletionOutputDurable != nil
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
@@ -2748,6 +2754,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordChangeInputObservation {
 		installReferencePasswordChangeInputObservation(t, ctx, f)
+	}
+	if fixture := extensions.anonymizePasswordChangeUnclaimedInput; fixture != nil {
+		fixture.installHistory(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizePasswordResetCompletionOutputs {
 		installReferenceUserAnonymizationPasswordResetCompletionOriginIndex(t, ctx, stores, features, f.pool)
