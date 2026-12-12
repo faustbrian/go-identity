@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Lend the exact original committed password MFA challenge association to an
+  admitted, unheld password-retention worker in its existing transaction.
+  The read returns no proof or current authentication authority.
+
 - Let the protected SCIM retirement owner erase a managed standalone PATCH
   preparation after an exact native precondition abort, when the original
   provenance is known and the forward migration is selected. Keep the original

@@ -359,6 +359,11 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			if mode == "pending-status" {
 				proveUserAnonymizePendingStatus(t, ctx, pool, restarted, spec.Binding, caller, result, contracts, func(v bool) { allow = v })
 			}
+			if mode == "held-target" {
+				t.Run("password MFA origin", func(t *testing.T) {
+					proveUserAnonymizePasswordMFAOrigin(t, ctx, pool, result, contracts[passwordOutputConsumer])
+				})
+			}
 		})
 	}
 }
