@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Advance the admitted email reset-request output cursor in the same transaction
+  as the bounded erasure page, without changing queued delivery or original
+  keyed acknowledgement and proof-free recovery.
+
 - Fence remembered-device completion against the exact currently valid
   password and its signed historical issuing credential version.
 

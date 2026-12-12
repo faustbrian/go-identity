@@ -121,6 +121,7 @@ func testNativeResetRequestOutputErasure(t *testing.T, ctx context.Context, serv
 	}
 	// The older point-plan probe adds opaque same-subject grants. Keep the
 	// actual candidate assertions above limited to real native requests.
+	testNativeResetRequestOutputProgress(t, ctx, service, fixture, captcha)
 	probeNativeResetRequestOutputPlans(t, ctx, service, scope, fixture.result.CommandID, selection)
 	originalEffects := readOutsidePreparation()
 	type snapshot struct {
