@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add staged trusted-device revocation storage. Preserve original issuance
+  records and bind each new revocation to its exact command and a separate
+  tenant/user revision. This does not enable device revocation.
+
 - Select the exact native TOTP Work fence and forward use-marker history for
   trusted-device revocation. No OTP purpose or device mutation is enabled.
 
