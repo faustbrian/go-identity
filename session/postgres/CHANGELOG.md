@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in native rotation for completed password/TOTP sessions, preserving
+  original password authentication, factor enrollment/authority, remember policy,
+  absolute lifetime and browser CSRF binding. Existing rotation constructors and
+  exported configuration shapes remain unchanged; alternate MFA profiles remain
+  unselected.
+
 - Add explicit single-factor verified-phone OTP rotation, independently or
   alongside selected email OTP, magic-link and passkey profiles. Preserve the
   original verified-phone authority, authentication, lifetime and remember choice;

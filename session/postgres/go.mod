@@ -13,7 +13,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.0
 	github.com/faustbrian/go-identity v0.0.0-20261204223147-3e23f60d3308
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261212105705-ffeb7935ca36
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212150552-ae8fe0f7f569
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212235341-070f7099e2be
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261212142857-211e2985d355
 	github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907

@@ -34,16 +34,19 @@ func NewPasskeyRotationExecutor(pool *database.Pool, c RotationExecutorConfig, s
 
 var _ kernel.FeatureCommitContributor = (*Repository)(nil)
 
-// CheckFeatureCommit repeats only explicitly selected native passkey rotation
-// admission in the exact registered final invocation, after all persistence.
-// The original source supplies RP/factor/proof authority; the stored successor
-// must match the same command. Original absolute admission and lifetime are
+// CheckFeatureCommit repeats explicitly selected native passkey or password/TOTP
+// rotation admission in the exact registered final invocation, after persistence.
+// The original source supplies credential/factor/proof authority; the stored
+// successor must match the same command. Original absolute admission and lifetime are
 // rechecked after all contributing reads, never renewed. Errors abort Work.
 // Other operations, other methods and unselected repositories remain no-ops.
 // This method never stages effects, owns a transaction or reveals credentials.
 func (r *Repository) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
 	if r == nil || ctx == nil {
 		return session.ErrInvalidSessionCommand
+	}
+	if err := r.checkPasswordTOTPRotationCommit(ctx, w, command); err != nil {
+		return err
 	}
 	if r.rotationPasskey == nil {
 		return nil

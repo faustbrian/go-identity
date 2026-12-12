@@ -55,6 +55,7 @@ type Repository struct {
 	rotationOTP                 *OTPAdmissionConfig
 	rotationPhoneOTP            *OTPAdmissionConfig
 	rotationPasskey             *passkeySessionSelection
+	rotationPasswordTOTP        bool
 	cleanupBatch                uint32
 	preAuthIssue                *preAuthIssueProfile
 	cookieRevoke                *revokeCSRFInput

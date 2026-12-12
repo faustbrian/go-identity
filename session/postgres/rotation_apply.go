@@ -8,6 +8,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -131,6 +132,11 @@ func (r *Repository) requireRotationAuthority(ctx context.Context, w kernel.Work
 	}
 	if err = w.RequireActiveUserAuthorization(ctx, r, admission.policy); err != nil {
 		return err
+	}
+	if admission.factor != nil {
+		// Match native password/MFA completion and revocation: directory,
+		// password and policy precede factor enrollment, then family/session CAS.
+		return mfapg.RequireTOTPSessionFactor(ctx, w, r, b.UserID, admission.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
 	}
 	if admission.passkey {
 		// Match PasskeySigninEffect and the native passkey authority: directory,

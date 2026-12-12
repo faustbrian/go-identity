@@ -13,6 +13,7 @@ type rotationRecordAuthority struct {
 	identifier *kernel.VerifiedIdentifierAdmission
 	policy     kernel.UserAuthorizationAdmission
 	passkey    bool
+	factor     *session.MFAAuthenticationSpec
 }
 
 // Rotation preserves the original method's authority rather than substituting
@@ -25,6 +26,17 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 		return deny()
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
+		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
+			if !r.rotationPasswordTOTP {
+				return deny()
+			}
+			directory, credential, policy, err := passwordMFASessionAdmissionMethod(IdentifierAdmissionConfig(*r.issueAdmission), record, b, s.SessionID, s.Version, "totp")
+			if err != nil {
+				return deny()
+			}
+			factor, _ := record.MFAAuthentication().Bindings()
+			return rotationRecordAuthority{directory: directory, credential: &credential, policy: policy, factor: &factor}, nil
+		}
 		if s.Authentication.Proof.Method == "passkey" {
 			if r.rotationPasskey == nil || nilIssueDependency(r.rotationPasskey.authority) {
 				return deny()

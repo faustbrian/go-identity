@@ -127,7 +127,7 @@ func nativeRotationIntent(command identity.Command) (session.SessionCommand, tim
 	if err != nil {
 		return fail()
 	}
-	successor, err := sessionFromCSRFFieldsWithProvenance(deltas, "successor.", next, original.OTPAuthentication(), original.MagicLinkAuthentication())
+	successor, err := sessionFromCSRFFieldsWithMFA(deltas, "successor.", next, original.OTPAuthentication(), original.MagicLinkAuthentication(), original.MFAAuthentication())
 	if err != nil || len(deltas) != 0 {
 		return fail()
 	}
