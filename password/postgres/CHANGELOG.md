@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Observe bounded modern phone reset-request input candidates and retire one
+  exact original through the selected native Password owner. Preserve holds,
+  authenticated recipient binding and no-opener retries without family acknowledgement.
+
 - Stage one authenticated historical phone reset-input retirement through the
   native Password owner and kernel claim arbiter. Preserve holds, other
   recipients and unrelated effects; exact committed retries need no opener.

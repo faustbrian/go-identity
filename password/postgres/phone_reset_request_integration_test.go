@@ -113,6 +113,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			installNativePhoneResetRequestPreparationProvenance(t, ctx, pool)
 			c.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
 		}
+		if complete == phoneResetModernInputRetirementProfile {
+			installNativePhoneModernResetRequestInputHistory(t, ctx, pool)
+			c.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+		}
 		fresh := func() *PhonePasswordResetRequestService {
 			s, err := NewPhonePasswordResetRequestService(primary, numbers, c, keys)
 			if err != nil {
@@ -143,6 +147,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		}
 		if complete == phoneResetHistoricalSubjectObservationProfile {
 			proveNativeHistoricalPhoneResetRequestSubject(t, ctx, pool, fresh, r, selected.recipient.User.ID)
+			return
+		}
+		if complete == phoneResetModernInputRetirementProfile {
+			proveNativeModernPhoneResetRequestRetirement(t, ctx, pool, fresh, r)
 			return
 		}
 		var provenance *nativePhoneResetRequestProvenance
