@@ -478,6 +478,13 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if selected != nil {
 		contributions = append(contributions, *selected)
 	}
+	selected, err = server.localePreferenceFeature(c.HTTP.Network, f)
+	if err != nil {
+		return nil, err
+	}
+	if selected != nil {
+		contributions = append(contributions, *selected)
+	}
 	operations, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: contributions})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_server_operations"}

@@ -413,6 +413,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLogin     bool
 	sessionDurableLastLoginHTTP bool
 	localePreferences           bool
+	localePreferencesHTTP       bool
 	localeEmailDenial           bool
 	localeEmailHints            bool
 	sessionRefresh              bool
@@ -2052,6 +2053,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.localePreferences {
 		configureReferenceLocalePreferences(t, &c)
+		if extensions.localePreferencesHTTP {
+			c.HTTPLocalePreferences = &reference.HTTPLocalePreferencesConfiguration{
+				Get: true, Set: true, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
+			}
+		}
 		if extensions.localeEmailDenial {
 			configureReferenceLocalizedEmailGet(t, &c)
 			if extensions.localeEmailHints {
@@ -3305,6 +3311,12 @@ END $$`); err != nil {
 			t.Fatal("managed SCIM selection differs from actual Reference document", operation.id)
 		}
 	}
+	if extensions.localePreferencesHTTP {
+		wantOperations += 2
+		if !seen["identity.i18n.get"] || !seen["identity.i18n.set"] {
+			t.Fatal("selected locale preference operations missing")
+		}
+	}
 	if !seen["identity.password.signup"] || !seen["identity.email.verification-confirm"] || !seen["identity.password.signin"] || (c.HTTPSession != nil && (!seen["identity.session.get"] || !seen["identity.session.signout"])) || len(seen) != wantOperations {
 		t.Fatal("selected public registration routes missing")
 	}
@@ -4471,6 +4483,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
+				if extensions.localePreferencesHTTP {
+					proveReferenceHTTPSLocalePreferences(t, ctx, client, network.URL, origin, cookies, csrf)
+					return
+				}
 				if extensions.localeEmailHints {
 					proveReferenceLocaleHintPrecedence(t, ctx, features, client, network.URL, user, cookies, csrf)
 					return

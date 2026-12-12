@@ -3154,9 +3154,23 @@ The current policy must authorize `identity.i18n.get` and
 resource as applicable. A write also requires `identity.i18n.set` on the
 same `identity.user` for native command admission and recovery.
 
-Bind a request-scoped handle with `features.LocalePreferences(credentials)`,
-where `credentials` is an `i18n/postgres.PreferenceCredentials` with the
-original session cookie and, for writes, the current CSRF synchronizer.
+Set `StoreConfiguration.HTTPLocalePreferences` to explicitly select GET,
+PUT, or both at `/v1/i18n/preference`. The endpoints use only the original
+password-session cookie and derive the subject and tenant on the server.
+GET returns the saved locale, not the negotiated fallback; a valid session
+without a saved preference receives `404 preference_absent`. PUT also needs
+the exact configured HTTPS `Origin`, the original `X-CSRF-Token` and an
+`Idempotency-Key` generated as a nonzero 128-bit command ID (for example with
+`identity.NewCommandID`). The JSON body contains `locale`, `noticeVersion`
+and `expectedVersion`; versions are decimal strings, and `"0"` creates only.
+An uncertain result must be reconciled with the same key and unchanged body.
+The endpoints never write a language cookie. They share the graph's existing
+`rate.safe` limiter; configure `StandaloneRate` only if no such owner is selected.
+
+For native callers, bind a request-scoped handle with
+`features.LocalePreferences(credentials)`, where `credentials` is an
+`i18n/postgres.PreferenceCredentials` with the original session cookie and,
+for writes, the current CSRF synchronizer.
 `SetPreference` accepts the current notice, a supported locale, an expected
 version and a command ID. Use the same command when retrying an uncertain
 outcome. `GetPreference` returns the stored value without persisting a fallback.
@@ -3167,9 +3181,9 @@ then the stored language, then the trusted cookie, language header and default.
 Continue branching on the original machine code and use the translated text
 for display. An unavailable or unauthorized read does not fall back.
 
-This selection adds no HTTP routes. To turn it off without discarding the
-installed history, clear `LocalePreferences` and set
-`RetainLocalePreferenceHistory`.
+The native selection alone adds no HTTP routes. To turn it off without
+discarding the installed history, clear both `LocalePreferences` and
+`HTTPLocalePreferences` and set `RetainLocalePreferenceHistory`.
 
 For admitted account anonymization, select
 `UserAnonymization.LocalePreferences` with its active and retained evidence

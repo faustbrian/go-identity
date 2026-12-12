@@ -51,6 +51,9 @@ type StoreConfiguration struct {
 	// LocalePreferences selects native saved-language preferences for ordinary
 	// password cookie sessions. It does not expose any HTTP routes.
 	LocalePreferences *LocalePreferenceConfiguration
+	// HTTPLocalePreferences optionally mounts saved-language read and/or set on
+	// the native password-cookie owner. Native selection alone remains private.
+	HTTPLocalePreferences *HTTPLocalePreferencesConfiguration
 	// RetainLocalePreferenceHistory preserves installed migration history when
 	// the native feature is disabled.
 	RetainLocalePreferenceHistory bool
@@ -876,6 +879,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpEmailAddresses != nil && state.features.httpEmailAddresses.owned {
 		state.features.httpEmailAddresses.rate.Close()
+	}
+	if state.features != nil {
+		state.features.httpLocalePreferences.close()
 	}
 	if state.features != nil && state.features.httpEmailRequests != nil {
 		state.features.httpEmailRequests.close()

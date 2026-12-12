@@ -23,7 +23,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261205082907-133b39edc2dd
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261211164410-8132551fc5a7
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
-	github.com/faustbrian/go-identity/http v0.0.0-20261205022725-93dfac3dff38
+	github.com/faustbrian/go-identity/http v0.0.0-20261212044407-47970dc78a6d
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261130100723-5d83ad7e79cf
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
@@ -38,7 +38,7 @@ require (
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261204191559-33753ebda425
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261204175907-8c3fbda9551d
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261205023649-cc41bcbb6e1d
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261212044738-aced90d9add6
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261205082907-133b39edc2dd
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
@@ -111,7 +111,7 @@ require (
 	github.com/faustbrian/go-authentication/oidc v1.1.0 // indirect
 	github.com/faustbrian/go-authentication/oidc/v2 v2.0.1-0.20261113095502-c3c7b7cba8f4 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.1.0 // indirect
-	github.com/faustbrian/go-http-middleware/v2 v2.1.0 // indirect
+	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optionally expose persisted locale preferences to original password-cookie
+  sessions. Saved preferences feed selected localization without changing the
+  machine-readable error or writing a language cookie.
+
 - Opt into disposal of the original committed keyed password-signup input.
   Preserve original-browser recovery, honor the current hold, and retain the
   migration history without enabling a job or HTTP route.

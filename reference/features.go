@@ -156,6 +156,7 @@ type featureState struct {
 	httpMFADisable               *mfaDisableHTTPState
 	httpMFAList                  *mfaListHTTPState
 	httpEmailAddresses           *emailAddressesHTTPState
+	httpLocalePreferences        *localePreferencesHTTPState
 	httpEmailRequests            *emailRequestsHTTPState
 	httpEmailOTPVerification     *emailOTPVerificationHTTPState
 	httpPhoneVerification        *emailOTPVerificationHTTPState
@@ -1216,6 +1217,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	httpLocalePreferences, err := composeLocalePreferencesHTTP(c, localePreferences, sessionOwner, s.httpRate, httpSession, httpMFAList, httpEmailAddresses, httpPasskey, httpAPIKey)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpLocalePreferences.close()
+		}
+	}()
 	defer func() {
 		if !retainedResetHTTP {
 			httpAPIKey.close()
@@ -1413,6 +1423,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpMFADisable = httpMFADisable
 	s.features.httpMFAList = httpMFAList
 	s.features.httpEmailAddresses = httpEmailAddresses
+	s.features.httpLocalePreferences = httpLocalePreferences
 	s.features.httpEmailRequests = httpEmailRequests
 	s.features.httpEmailOTPVerification = httpEmailOTPVerification
 	s.features.httpPhoneVerification = httpPhoneVerification
