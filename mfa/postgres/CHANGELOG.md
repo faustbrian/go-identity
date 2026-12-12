@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the native trusted-device reuse contributor and staged history. The
+  contributor binds a current device to the original password continuation,
+  claims any due rotation in the protected transaction, retains original
+  expiry, and never reconstructs raw device custody on replay.
+
 - Opt in to native one/all trusted-device self-revocation with current session
   custody and a fresh purpose-bound TOTP proof. Recover the exact original count
   and revision without credentials; no device sign-in or rotation is enabled.
