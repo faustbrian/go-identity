@@ -35,6 +35,7 @@ type providerRegistrationOperation[T any] struct {
 	bindings           func(T) ([]string, sso.AttributeMapping)
 	admit              func(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
 	wire               func(string) *identityhttp.WireOperation
+	project            func(providerRegistrationResponse) (any, error)
 }
 
 type providerRegistrationResult struct {
@@ -190,7 +191,17 @@ func (h providerRegistrationHTTP[T]) execute(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	p := out.Provider
-	writeDiscoveryJSON(w, http.StatusOK, providerRegistrationResponse{p.ID, p.Version, p.Enabled, p.MappingVersion, out.VerificationRequirementCount, directoryCompletion{out.Completion.Binding.CommandID, "committed"}})
+	response := providerRegistrationResponse{p.ID, p.Version, p.Enabled, p.MappingVersion, out.VerificationRequirementCount, directoryCompletion{out.Completion.Binding.CommandID, "committed"}}
+	if h.operation.project != nil {
+		projection, err := h.operation.project(response)
+		if err != nil {
+			writeSigninError(w, r, sso.ErrUnavailable)
+			return
+		}
+		writeDiscoveryJSON(w, http.StatusOK, projection)
+		return
+	}
+	writeDiscoveryJSON(w, http.StatusOK, response)
 }
 
 func (h providerRegistrationHTTP[T]) resultValid(s providerRegistrationHTTPState[T], out providerRegistrationResult) bool {

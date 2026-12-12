@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to keyed browser registration for bounded explicit SAML IdP
+  configuration. Preserve native disabled-provider custody and return only
+  safe pending-verification metadata and deployment-bound SP entity/ACS
+  locations; registration neither fetches metadata nor enables sign-in.
+
 - Opt in to keyed static OAuth2 registration through the browser. The
   original cookie, CSRF synchronizer and shared admin budget guard one
   disabled provider and its pending domain requirements.
