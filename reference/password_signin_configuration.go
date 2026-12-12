@@ -44,6 +44,10 @@ func composePasswordSignin(c StoreConfiguration, d ReferenceDependencies, evalua
 }
 
 func composeNativePasswordSignin(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator, username bool) (*passwordpg.SigninService, error) {
+	return composePasswordSigninOwner(c, d, evaluator, username, nil)
+}
+
+func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator, username bool, captcha *passwordpg.SigninCaptchaConfig) (*passwordpg.SigninService, error) {
 	if c.PasswordSignin == nil {
 		return nil, nil
 	}
@@ -61,6 +65,12 @@ func composeNativePasswordSignin(c StoreConfiguration, d ReferenceDependencies, 
 		}
 	}
 	n.Risk.Evaluation = evaluator
+	if captcha != nil {
+		if username || validatePasswordSigninCaptchaSelection(c) != nil {
+			return nil, invalidPasswordSigninCaptcha()
+		}
+		return passwordpg.NewSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
+	}
 	if (c.PasswordSignin.TOTP != nil || c.PasswordSignin.Recovery != nil || c.PasswordSignin.OTP != nil) && c.PasswordSignin.MFA == nil {
 		return nil, invalid
 	}

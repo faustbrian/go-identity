@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select native CAPTCHA for verified-email browser password sign-in and
+  mount its existing route only when HTTP sign-in is explicitly enabled.
+
 - Opt public OIDC clients into RP-initiated logout without mounting routes
   by default. Confirm locally before revoking the original session and grants.
 

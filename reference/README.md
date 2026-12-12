@@ -415,6 +415,24 @@ the body. This fresh check needs no receipt or key. It restores only the same
 original session in its assigned slot without changing the active account or
 renewing the session or container deadlines.
 
+## Opt-in CAPTCHA for browser password sign-in
+
+Use `ComposeStoresWithPasswordSigninCaptcha` to select native CAPTCHA
+admission for verified-email browser sign-in. Install the selected CAPTCHA
+migrations and authorize the native risk issue action before serving. Only
+`HTTPPasswordSignin` mounts the route. Its existing password and original
+browser-flow fields remain required, and the selected route adds a write-only
+`captchaToken` field. The selected native service does not fall back to
+ordinary sign-in. It verifies the bound response before password comparison
+and consumes the evidence with session issuance; recovery does not call the
+provider or disclose a replacement credential.
+
+The profile requires current known-empty native factor authority. It does
+not select MFA, bearer, username or phone sign-in. Co-selected signup CAPTCHA
+must share the same schema and retained replay/evidence keys. Sign-in
+localization and the OIDC logout sign-in synchronizer are separate sign-in
+profiles; this constructor does not combine them.
+
 ## Opt-in CAPTCHA for password signup
 
 Set `PasswordSignup.Captcha` to one bounded provider profile, its replay keys,

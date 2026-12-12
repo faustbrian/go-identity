@@ -95,8 +95,12 @@ func (s *Server) passwordSigninHTTPConfig(network identityhttp.NetworkConfig, f 
 	if err != nil {
 		return nil, err
 	}
-	// FeatureSet exclusively constructs this guarded native owner handle.
-	native := owner.(composedPasswordSignin)
+	// Retain the exact selected graph handle, including its optional CAPTCHA
+	// port, rather than rebuilding an ordinary signin owner for HTTP.
+	native, ok := owner.(passwordhttp.SigninService)
+	if !ok {
+		return nil, identity.InvalidInputError{Field: "reference_http_password_signin"}
+	}
 	config := passwordhttp.SigninConfig{Network: network, Service: native, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
 	config.MFAContinuation = h.mfaContinuation
 	if sessionHTTP := s.state.features.httpSession; sessionHTTP != nil {
@@ -139,9 +143,15 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	var feature identityhttp.Feature
 	resetCaptcha := config.ResetRequest != nil && s.state.features.resetCaptcha
+	signinCaptcha := config.Signin != nil && s.state.features.signinCaptcha
 	oidcIssuer := s.state.features.oauthConfidentialOIDC
 	withLogout := oidcIssuer != nil && oidcIssuer.transport != nil && oidcIssuer.logout != nil
-	if withLogout && (localization.signin != nil || localization.signup != nil || resetCaptcha) {
+	// These constructors select different profiles of the same signin
+	// operation. Replacing it would discard localization or OIDC CSRF delivery.
+	if signinCaptcha && localization.signin != nil {
+		return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
+	}
+	if withLogout && (localization.signin != nil || localization.signup != nil || resetCaptcha || signinCaptcha) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_password_profile"}
 	}
 	switch {
@@ -180,6 +190,11 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 			return nil, err
 		}
 	}
+	if signinCaptcha {
+		if err := selectGraphSigninCaptcha(ops, config.Signin); err != nil {
+			return nil, err
+		}
+	}
 	for i := range ops {
 		id := ops[i].Record.OperationID
 		if id == "identity.password.verify" || id == "identity.password.change" {
@@ -188,6 +203,29 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/password", Operations: ops})
 	return &feature, err
+}
+
+// Select only the signin descriptor so independently selected signup text,
+// reset CAPTCHA and password-protection operations keep their native profiles.
+func selectGraphSigninCaptcha(operations []identityhttp.OperationDescriptor, signin *passwordhttp.SigninConfig) error {
+	feature, err := passwordhttp.NewFeatureWithSigninCaptcha(passwordhttp.FeatureConfig{Signin: signin})
+	if err != nil {
+		return err
+	}
+	selected, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		return err
+	}
+	if len(selected) != 1 || selected[0].Record.OperationID != "identity.password.signin" {
+		return invalidPasswordSigninCaptcha()
+	}
+	for i, operation := range operations {
+		if operation.Record.OperationID == selected[0].Record.OperationID {
+			operations[i] = selected[0]
+			return nil
+		}
+	}
+	return invalidPasswordSigninCaptcha()
 }
 
 // The localized constructor already selects the other password routes. Swap

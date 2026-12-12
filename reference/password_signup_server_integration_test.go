@@ -338,6 +338,7 @@ type signupGraphExtensions struct {
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
 	resetCaptcha     *referenceResetCaptchaJourney
+	signinCaptcha    *referenceSigninCaptchaJourney
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	enforcementAdminAdmission      bool
@@ -758,6 +759,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
 	if extensions.resetCaptcha != nil {
 		selectedAuthorization = referenceResetCaptchaPolicy{checks: &extensions.resetCaptcha.checks}
+	}
+	if extensions.signinCaptcha != nil {
+		selectedAuthorization = referenceSigninCaptchaPolicy{checks: &extensions.signinCaptcha.checks}
 	}
 	if extensions.sessionSelfDeviceList {
 		selectedAuthorization = referenceSelfSessionListPolicy{}
@@ -2294,6 +2298,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentReads(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
+	} else if extensions.signinCaptcha != nil {
+		captcha := extensions.signinCaptcha.configure(t, &c)
+		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
 	} else if extensions.resetCaptcha != nil {
 		captcha := extensions.resetCaptcha.configure(t)
 		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
@@ -3412,6 +3419,11 @@ END $$`); err != nil {
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if extensions.signinCaptcha != nil {
+		assertReferenceSigninCaptchaWire(t, server)
+		extensions.signinCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		return
 	}
 	if extensions.resetCaptcha != nil {
 		assertReferenceResetCaptchaWire(t, server)

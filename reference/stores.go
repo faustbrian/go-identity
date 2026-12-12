@@ -521,6 +521,7 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 
 type referenceWorkflowProfiles struct {
 	resetCaptcha       *PasswordResetCaptchaConfiguration
+	signinCaptcha      *PasswordSigninCaptchaConfiguration
 	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise       *oidc.SubjectPolicyConfig
 	oidcEmail          bool
@@ -590,6 +591,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if profiles.resetCaptcha != nil {
 		c, err = selectPasswordResetCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
+	if profiles.signinCaptcha != nil {
+		c, err = selectPasswordSigninCaptchaRisk(c)
 		if err != nil {
 			return StoreSet{}, err
 		}

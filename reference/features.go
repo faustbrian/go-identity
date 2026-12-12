@@ -207,6 +207,7 @@ type featureState struct {
 	httpEmailSignin              *emailSigninHTTPState
 	httpPasswordReset            *passwordResetHTTPState
 	resetCaptcha                 bool
+	signinCaptcha                bool
 	httpPasswordSignin           *passwordSigninHTTPState
 	httpPasswordSignup           *passwordSignupHTTPState
 	httpRegistrationVerification *registrationVerificationHTTPState
@@ -220,6 +221,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 
 func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, profiles referenceWorkflowProfiles) error {
 	resetCaptcha := profiles.resetCaptcha
+	signinCaptcha := profiles.signinCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -479,6 +481,19 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if resetCaptcha != nil {
 		migrationConfig.captchaSchema = resetCaptcha.Schema
 	}
+	var signinCaptchaNative *passwordpg.SigninCaptchaConfig
+	if signinCaptcha != nil {
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := signinCaptcha.compose(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		signinCaptchaNative = &selected
+		migrationConfig.captchaSchema = signinCaptcha.Schema
+	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
 	migrationConfig.receipts = c.Delivery.Enqueue.Receipts != nil
@@ -609,7 +624,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if resetOwner != nil {
 		migrationConfig.resetSchema = c.PasswordReset.Native.Session.Schema
 	}
-	passwordSigninOwner, err := composePasswordSignin(c, d, evaluator)
+	passwordSigninOwner, err := composePasswordSigninOwner(c, d, evaluator, false, signinCaptchaNative)
 	if err != nil {
 		return err
 	}
@@ -1343,6 +1358,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.phoneChange = phoneChangeOwner
 	s.features.phonePasswordReset = phonePasswordResetOwner
 	s.features.resetCaptcha = resetCaptcha != nil
+	s.features.signinCaptcha = signinCaptcha != nil
 	s.features.httpPhonePasswordReset = httpPhonePasswordReset
 	phoneResetRetained = true
 	s.features.httpPhoneRemoval = httpPhoneRemoval
