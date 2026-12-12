@@ -31,25 +31,7 @@ func (r *Repository) applyRotation(ctx context.Context, w kernel.Work, native se
 	}
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
-	admission, err := r.rotationRecordAdmission(rotation.Source, b)
-	if err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if err = w.RequireActiveDirectoryAuthority(bounded, r, admission.directory); err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if admission.credential != nil {
-		if _, err = w.RequireActiveCredential(bounded, r, *admission.credential); err != nil {
-			return identity.FeatureReceipt{}, err
-		}
-	} else if admission.identifier != nil {
-		if err = w.RequireVerifiedIdentifier(bounded, r, *admission.identifier); err != nil {
-			return identity.FeatureReceipt{}, err
-		}
-	} else {
-		return identity.FeatureReceipt{}, identity.ForbiddenError{}
-	}
-	if err = w.RequireActiveUserAuthorization(bounded, r, admission.policy); err != nil {
+	if err = r.requireRotationAuthority(bounded, w, rotation.Source, b); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	// Family before session agrees with family-revocation lock order. Competing
@@ -126,6 +108,37 @@ func (r *Repository) applyRotation(ctx context.Context, w kernel.Work, native se
 		return identity.FeatureReceipt{}, identity.ConflictError{}
 	}
 	return identity.FeatureReceipt{Operation: session.RotateOperation(), BeforeVersion: source.Version, AfterVersion: next.Version}, nil
+}
+
+func (r *Repository) requireRotationAuthority(ctx context.Context, w kernel.Work, record session.Session, b identity.CommandBinding) error {
+	admission, err := r.rotationRecordAdmission(record, b)
+	if err != nil {
+		return err
+	}
+	if err = w.RequireActiveDirectoryAuthority(ctx, r, admission.directory); err != nil {
+		return err
+	}
+	if admission.credential != nil {
+		if _, err = w.RequireActiveCredential(ctx, r, *admission.credential); err != nil {
+			return err
+		}
+	} else if admission.identifier != nil {
+		if err = w.RequireVerifiedIdentifier(ctx, r, *admission.identifier); err != nil {
+			return err
+		}
+	} else {
+		return identity.ForbiddenError{}
+	}
+	if err = w.RequireActiveUserAuthorization(ctx, r, admission.policy); err != nil {
+		return err
+	}
+	if admission.passkey {
+		// Match PasskeySigninEffect and the native passkey authority: directory,
+		// credential and policy precede factors, then RP mapping. Keep those locks
+		// ahead of family/session CAS so enrollment cannot invert the order.
+		return r.rotationPasskey.authority.RequirePasskeySession(ctx, w, r, r.rotationPasskey.profile.RPNamespace, record)
+	}
+	return nil
 }
 
 func rotationEvidence(b identity.CommandBinding, l kernel.LifecyclePlan) ([]byte, [32]byte) {

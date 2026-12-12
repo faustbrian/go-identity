@@ -1331,6 +1331,14 @@ same reader. The original session method selects its own native authority;
 neither method borrows the other's admission. Existing password and
 standalone selections are unchanged.
 
+For identified single-factor passkey sessions, use
+`NewPasskeyRotationExecutor` with the matching native passkey reader,
+RP namespace and owned passkey authority. Rotation rechecks the exact
+original credential, RP mapping and known-empty factor generation before
+committing. It preserves original user-verification assurance and lifetime.
+This does not select passkey MFA, add a browser route or share authority
+with another profile.
+
 Compose `NewRotationExecutor(pool, RotationExecutorConfig{Execution: nativeConfig,
 Sessions: authenticatingReader})` with the core `session.NewSessionRotator`.
 The reader must be the exact trusted service that authenticated the original

@@ -53,6 +53,7 @@ type Repository struct {
 	issueAdmission             *IssueAdmissionConfig
 	rotationMagicLink          *MagicLinkAdmissionConfig
 	rotationOTP                *OTPAdmissionConfig
+	rotationPasskey            *passkeySessionSelection
 	cleanupBatch               uint32
 	preAuthIssue               *preAuthIssueProfile
 	cookieRevoke               *revokeCSRFInput

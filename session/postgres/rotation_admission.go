@@ -12,6 +12,7 @@ type rotationRecordAuthority struct {
 	credential *kernel.CredentialAdmission
 	identifier *kernel.VerifiedIdentifierAdmission
 	policy     kernel.UserAuthorizationAdmission
+	passkey    bool
 }
 
 // Rotation preserves the original method's authority rather than substituting
@@ -24,6 +25,16 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 		return deny()
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
+		if s.Authentication.Proof.Method == "passkey" {
+			if r.rotationPasskey == nil || nilIssueDependency(r.rotationPasskey.authority) {
+				return deny()
+			}
+			directory, credential, policy, err := passkeySessionAdmission(r.rotationPasskey.profile, record, b)
+			if err != nil {
+				return rotationRecordAuthority{}, err
+			}
+			return rotationRecordAuthority{directory: directory, credential: &credential, policy: policy, passkey: true}, nil
+		}
 		directory, credential, policy, err := sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), record, b, s.SessionID, s.Version)
 		if err != nil {
 			return rotationRecordAuthority{}, err
