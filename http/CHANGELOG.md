@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit exact original-command secret-rate debits for trusted-device
+  revocation without enabling a request key or other repeat operations.
+
 - Preserve strict-origin on the successful native OIDC logout confirmation
   page so browser form submissions retain the exact issuer Origin. All other
   responses keep the router's no-referrer default.

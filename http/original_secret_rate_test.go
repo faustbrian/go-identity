@@ -63,3 +63,30 @@ func TestRegenerationOriginalCommandRetainsRotationQuota(t *testing.T) {
 		t.Fatal("rotation retry changed original debit", err)
 	}
 }
+
+func TestTrustedDeviceRevokeOriginalCommandRetainsRepeatQuota(t *testing.T) {
+	limiter, backend := secretLimiter(t)
+	facts := safeFacts(t, "198.51.100.1")
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := identityhttp.OriginalCommandSecretRateRequest{
+		OperationID: "identity.mfa.trusted-device-revoke", UserID: "original-user", CommandID: command,
+		ChallengeID: "original-factor-proof", ChallengeLifetime: time.Minute,
+	}
+	if result, err := limiter.AdmitOriginalCommand(t.Context(), facts, request); err != nil || !result.Allowed {
+		t.Fatal("original device revoke command cannot use shared quota", err)
+	}
+	first := backend.last
+	if len(first.Requests) != 3 || first.Requests[2].Policy.Capacity() != 5 || first.Requests[2].Policy.Period() != time.Minute {
+		t.Fatal("original factor proof quota missing")
+	}
+	if _, err := limiter.AdmitOriginalCommand(t.Context(), facts, request); err != nil || backend.last.CommandID != first.CommandID {
+		t.Fatal("exact retry changed original debit", err)
+	}
+	request.OperationID = "identity.session.container-rebind"
+	if _, err := limiter.AdmitOriginalCommand(t.Context(), facts, request); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("unrelated repeat operation can now reuse an original debit", err)
+	}
+}

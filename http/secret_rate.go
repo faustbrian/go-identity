@@ -106,9 +106,11 @@ func NewKeyedSecretRateLimiter(c KeyedSecretRateConfig) (*KeyedSecretRateLimiter
 		if row.Rate == "rate.secret" && (row.Idempotency == "keyed" || keyedRemoval || apiKeyManagementOperation(id)) && row.Exposure != "direct" {
 			operations[id] = true
 		}
-		// Recovery-set rotation has an explicit native command, not a request
-		// key. Preserve that command's debit without broadening other rotations.
-		originalCommand := row.Idempotency == "once" || id == "identity.mfa.recovery-regenerate" && row.Idempotency == "rotate"
+		// These MFA mutations retain their original native command, not a
+		// request key. Other rotations and repeats use separate admission paths.
+		originalRegeneration := id == "identity.mfa.recovery-regenerate" && row.Idempotency == "rotate"
+		originalDeviceRevoke := id == "identity.mfa.trusted-device-revoke" && row.Idempotency == "repeat"
+		originalCommand := row.Idempotency == "once" || originalRegeneration || originalDeviceRevoke
 		if row.Rate == "rate.secret" && originalCommand && row.Exposure != "direct" {
 			originalOperations[id] = true
 		}
@@ -154,8 +156,8 @@ func (l *KeyedSecretRateLimiter) Admit(ctx context.Context, facts NetworkFacts, 
 	return l.admitSecret(ctx, facts, r.UserID, r.ChallengeID, r.ChallengeLifetime, command)
 }
 
-// AdmitOriginalCommand enforces the same shared secret buckets for canonical
-// one-time operations. Original command/tenant/subject/operation retain debit
+// AdmitOriginalCommand enforces the shared secret buckets for operations with
+// an explicit native command. Original command/tenant/subject/operation retain debit
 // identity across retry. Changed network/challenge inputs must reconcile with
 // the atomic backend's original intent, not receive a successor debit command.
 // It performs no challenge authentication, reservation or domain mutation.
