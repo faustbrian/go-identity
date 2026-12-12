@@ -177,19 +177,34 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		return func(human *organizationTestHuman) { prepareSnapshots(profile, human) }
 	}
 	const actorProfile, targetProfile = "anonymization-actor", "anonymization-target"
+	const registrationPassword = "synthetic-registration-password"
+	var targetReauth, actorReauth []referenceNativeReauthenticationOrigin
+	withReauthentication := c.UserAnonymization.EnablePasswordReauthenticationRecordSweep
+	prepareReauthentication := func(original func(*organizationTestHuman), password string, count uint8, destination *[]referenceNativeReauthenticationOrigin) func(*organizationTestHuman) {
+		if !withReauthentication {
+			return original
+		}
+		return func(human *organizationTestHuman) {
+			if original != nil {
+				original(human)
+			}
+			*destination = prepareReferenceNativeReauthenticationOrigins(t, ctx, features, *human, password, count)
+		}
+	}
 	prepareActor := prepare(actorProfile)
 	if recoverySessions != nil {
 		prepareActor = func(actor *organizationTestHuman) {
 			recoverySessions.producer.createOrganization(t, ctx, f, features, actor.cookies, actor.csrf)
 		}
 	}
-	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, actorProfile, prepareActor)
+	actorCookies, actorWire := referenceImpersonationAdminPrepared(t, ctx, &transport, url, origin, features, workers, messages, actorProfile,
+		prepareReauthentication(prepareActor, registrationPassword, 1, &actorReauth))
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorWire)
 	withArchive := c.PrivacyArchiveHoldAdministration != nil && c.PrivacyArchiveHoldAdministration.EnableErasure
 	var archive referenceLocalErasureArchive
 	var locale referenceLocaleAnonymization
 	var passwordOutput referenceAnonymizationPasswordChangeOutput
-	targetPassword := "synthetic-registration-password"
+	targetPassword := registrationPassword
 	if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 		targetPassword = referenceAnonymizationChangedPassword
 	}
@@ -206,7 +221,8 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
 	}
-	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), nil, false, observeEnrollment, func(first organizationTestHuman) {
+	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
+	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepareTarget, nil, false, observeEnrollment, func(first organizationTestHuman) {
 		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 			// Registration already signs in both accounts. Only the target needs
 			// a second original sign-in for a genuine two-page sweep.
@@ -495,6 +511,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if nativeRecoveryCodeErasure {
 		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)
 		proveReferenceNativeRecoveryCodeErasure(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+	if withReauthentication {
+		proveReferencePasswordReauthenticationRecordSweep(t, ctx, f, features, result, targetReauth, actorReauth)
+	} else if worker, err := features.UserAnonymizationPasswordReauthenticationRecords(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the password reauthentication worker")
 	}
 }
 

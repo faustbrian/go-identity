@@ -327,17 +327,18 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPFactorErasure   bool
 	anonymizeNativeRecoveryCodeErasure bool
 
-	anonymizePasswordChangeOutputs          bool
-	anonymizePasswordChangeInputs           bool
-	anonymizePasswordResetCompletionOutputs bool
-	anonymizePasswordResetRequestOutputs    bool
-	anonymizePhoneResetCompletionOutputs    bool
-	anonymizeSignupOutput                   bool
-	anonymizeSignupInput                    bool
-	anonymizePasswordMaterial               bool
-	anonymizePasswordSigninRecords          bool
-	anonymizePasswordMFAPrimaries           bool
-	mfaRecoveryToolkit                      bool
+	anonymizePasswordChangeOutputs           bool
+	anonymizePasswordChangeInputs            bool
+	anonymizePasswordResetCompletionOutputs  bool
+	anonymizePasswordResetRequestOutputs     bool
+	anonymizePhoneResetCompletionOutputs     bool
+	anonymizeSignupOutput                    bool
+	anonymizeSignupInput                     bool
+	anonymizePasswordMaterial                bool
+	anonymizePasswordSigninRecords           bool
+	anonymizePasswordReauthenticationRecords bool
+	anonymizePasswordMFAPrimaries            bool
+	mfaRecoveryToolkit                       bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -1518,6 +1519,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnableSignupInputErasure = extensions.anonymizeSignupInput
 		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
 		c.UserAnonymization.PreparePasswordSigninRecordSweepHistory = extensions.anonymizePasswordSigninRecords
+		c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory = extensions.anonymizePasswordReauthenticationRecords
 		c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory = extensions.anonymizePasswordMFAPrimaries
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
@@ -2484,7 +2486,7 @@ END $$`); err != nil {
 	var materialWorkers reference.WorkerSet
 	var materialConfig reference.StoreConfiguration
 	privacyRollouts := 0
-	for _, selected := range []bool{extensions.anonymizePasswordMaterial, extensions.anonymizePasswordSigninRecords, extensions.anonymizePasswordMFAPrimaries} {
+	for _, selected := range []bool{extensions.anonymizePasswordMaterial, extensions.anonymizePasswordSigninRecords, extensions.anonymizePasswordReauthenticationRecords, extensions.anonymizePasswordMFAPrimaries} {
 		if selected {
 			privacyRollouts++
 		}
@@ -2517,6 +2519,16 @@ END $$`); err != nil {
 		var conflict identity.ConflictError
 		if plan, err := materialStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); !errors.As(err, &conflict) || len(plan.Plan.Steps) != 0 {
 			t.Fatal("cold MFA-primary cutover accepted expansion and activation together", err)
+		}
+	}
+	if extensions.anonymizePasswordReauthenticationRecords {
+		materialConfig, materialStores, materialFeatures, materialWorkers = composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+			selected.PreparePasswordReauthenticationRecordSweepHistory = false
+			selected.EnablePasswordReauthenticationRecordSweep = true
+		})
+		var conflict identity.ConflictError
+		if plan, err := materialStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); !errors.As(err, &conflict) || len(plan.Plan.Steps) != 0 {
+			t.Fatal("cold reauthentication cutover accepted expansion and activation together", err)
 		}
 	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
@@ -2598,6 +2610,11 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordMFAPrimaries {
 		activateReferencePasswordMFAPrimaries(t, ctx, f, stores, features, materialStores, materialFeatures)
+		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
+		f.stores = stores
+	}
+	if extensions.anonymizePasswordReauthenticationRecords {
+		activateReferencePasswordReauthenticationRecords(t, ctx, f, stores, features, materialStores, materialFeatures)
 		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
 		f.stores = stores
 	}

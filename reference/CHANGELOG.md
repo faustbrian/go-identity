@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select bounded native password reauthentication cleanup after an admitted
+  account hold is released, preserving original outcome-only recovery.
+
 - Accept signed multi-audience SAML sign-in when every restriction explicitly
   includes the configured service provider. Existing replay protection remains.
 

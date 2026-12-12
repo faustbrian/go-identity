@@ -64,13 +64,14 @@ func (w *UserAnonymizationPasswordChangeOutputWorker) Sweep(ctx context.Context,
 type passwordSweepKind string
 
 const (
-	passwordChangeOutputSweep       passwordSweepKind = "password_change_output_sweep"
-	passwordChangeInputSweep        passwordSweepKind = "password_change_input_sweep"
-	passwordResetOutputSweep        passwordSweepKind = "password_reset_completion_output_sweep"
-	passwordResetRequestOutputSweep passwordSweepKind = "password_reset_request_output_sweep"
-	phoneResetOutputSweep           passwordSweepKind = "phone_reset_completion_output_sweep"
-	passwordSigninRecordSweep       passwordSweepKind = "password_signin_record_sweep"
-	passwordMFAPrimarySweep         passwordSweepKind = "password_mfa_primary_sweep"
+	passwordChangeOutputSweep           passwordSweepKind = "password_change_output_sweep"
+	passwordChangeInputSweep            passwordSweepKind = "password_change_input_sweep"
+	passwordResetOutputSweep            passwordSweepKind = "password_reset_completion_output_sweep"
+	passwordResetRequestOutputSweep     passwordSweepKind = "password_reset_request_output_sweep"
+	phoneResetOutputSweep               passwordSweepKind = "phone_reset_completion_output_sweep"
+	passwordSigninRecordSweep           passwordSweepKind = "password_signin_record_sweep"
+	passwordReauthenticationRecordSweep passwordSweepKind = "password_reauthentication_record_sweep"
+	passwordMFAPrimarySweep             passwordSweepKind = "password_mfa_primary_sweep"
 )
 
 func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int, kind passwordSweepKind) (UserAnonymizationPasswordChangeOutputSweepResult, error) {
@@ -102,6 +103,8 @@ func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context
 		origins = s.phoneResetOutputs
 	case passwordSigninRecordSweep:
 		origins = s.passwordSigninRecords
+	case passwordReauthenticationRecordSweep:
+		origins = s.passwordReauthenticationRecords
 	case passwordMFAPrimarySweep:
 		if s.passwordMFAPrimaries != nil {
 			origins = s.passwordMFAPrimaries.origins
@@ -184,6 +187,10 @@ func readPasswordSweepOrigins(ctx context.Context, tx pgx.Tx, origins *passwordp
 		page, err := origins.ListUserAnonymizeSigninRecordOrigins(ctx, tx, scope, selection,
 			passwordpg.UserAnonymizeSigninRecordOriginPage{After: after, Limit: limit})
 		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
+	case passwordReauthenticationRecordSweep:
+		page, err := origins.ListUserAnonymizeReauthenticationRecordOrigins(ctx, tx, scope, selection,
+			passwordpg.UserAnonymizeReauthenticationRecordOriginPage{After: after, Limit: limit})
+		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
 	case passwordMFAPrimarySweep:
 		page, err := origins.ListUserAnonymizeMFAPrimaryOrigins(ctx, tx, scope, selection,
 			passwordpg.UserAnonymizeMFAPrimaryOriginPage{After: after, Limit: limit})
@@ -203,6 +210,17 @@ const (
 
 func stagePasswordSweep(ctx context.Context, tx pgx.Tx, origins *passwordpg.Repository, scope kernel.UserAnonymizeCascadeScope, command identity.CommandID, selected passwordpg.UserAnonymizeMaterialSelection, kind passwordSweepKind) (passwordChangeStage, error) {
 	switch kind {
+	case passwordReauthenticationRecordSweep:
+		result, err := origins.StageUserAnonymizeReauthenticationRecordErasure(ctx, tx, scope, selected, command)
+		if err != nil {
+			return 0, err
+		}
+		switch result {
+		case passwordpg.UserAnonymizeReauthenticationRecordStaged:
+			return passwordChangeStageDisposed, nil
+		case passwordpg.UserAnonymizeReauthenticationRecordHeld:
+			return passwordChangeStageHeld, nil
+		}
 	case passwordSigninRecordSweep:
 		result, err := origins.StageUserAnonymizeSigninRecordErasure(ctx, tx, scope, selected, command)
 		if err != nil {

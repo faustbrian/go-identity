@@ -1103,6 +1103,22 @@ remain unchanged. To disable dispatch without removing installed history,
 select `UserAnonymization.RetainPasswordSigninRecordSweepHistory` instead.
 This worker does not acknowledge the password consumer or finalize the account.
 
+Retained password reauthentication records have separate opt-in history.
+Apply the Password migration plan with
+`PreparePasswordReauthenticationRecordSweepHistory`, then clear prepare, select
+`EnablePasswordReauthenticationRecordSweep`, and apply the separate cutover.
+Install `StoreSet.UserAnonymizationPasswordReauthenticationRecordOriginMigrationSource()`
+with the native runner in `UserAnonymizationPasswordReauthenticationRecordIndexNamespace`
+before initializing the enabled graph.
+
+Use the direct Go `FeatureSet.UserAnonymizationPasswordReauthenticationRecords()`
+worker with the admitted cascade, an empty initial cursor, and page size 1–16.
+Only successful pages with `More` advance `NextAfter`; after uncertainty retry
+the previous cursor. This scopes discovery to the original proof subject,
+preserves the original result and consumption history, and acknowledges no
+consumer. Set `RetainPasswordReauthenticationRecordSweepHistory` without
+enable to preserve installed history without exposing a worker.
+
 Non-final password MFA primaries have their own rollout. Select
 `UserAnonymization.PreparePasswordMFAPrimarySweepHistory`, apply the
 transactional password migration plan, then clear prepare and select

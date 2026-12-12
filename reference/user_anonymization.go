@@ -157,6 +157,15 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordSigninRecordSweepHistory preserves the selected cutover and
 	// origin index without making the worker available.
 	RetainPasswordSigninRecordSweepHistory bool
+	// PreparePasswordReauthenticationRecordSweepHistory installs and validates
+	// native disposition history without selecting a worker or nullable payloads.
+	PreparePasswordReauthenticationRecordSweepHistory bool
+	// EnablePasswordReauthenticationRecordSweep explicitly selects trusted Go
+	// cleanup of retained proofs. It installs no route or background dispatcher.
+	EnablePasswordReauthenticationRecordSweep bool
+	// RetainPasswordReauthenticationRecordSweepHistory keeps the cutover and
+	// native index without exposing a worker.
+	RetainPasswordReauthenticationRecordSweepHistory bool
 	// PreparePasswordMFAPrimarySweepHistory adds and validates retention metadata
 	// without permitting primary payload disposal or exposing a worker.
 	PreparePasswordMFAPrimarySweepHistory bool
@@ -219,46 +228,48 @@ type userAnonymizationState struct {
 	revision        uint64
 	pendingStatus   bool
 
-	rotationSnapshots             *sessionpg.AnonymizedSessionRotationSnapshotCleaner
-	organizationSelections        *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
-	ssoRecoverySessions           *sessionpg.AnonymizedSSORecoverySessionCleaner
-	ssoPreAuth                    *sessionpg.AnonymizedSSOPreAuthCleaner
-	sessionCompletion             *sessionpg.AnonymizedSessionCompletion
-	sessionCompletionSchema       string
-	sessionApplication            *kernel.UserAnonymizeSessionApplication
-	sessionCacheCleanup           *userAnonymizationSessionCacheState
-	localePreferenceHistory       bool
-	localePreferences             *i18npg.UserAnonymizePreferenceContributor
-	localeOwnerApplicationHistory bool
-	localeApplication             *kernel.UserAnonymizeLocaleApplication
-	queuedDeliveryHistory         bool
-	queuedDelivery                *deliverypg.UserAnonymizePayloadCleaner
-	signupDeliveryEnabled         bool
-	resetDeliveryEnabled          bool
-	magicLinkDeliveryEnabled      bool
-	expiredDeliveryHistory        bool
-	expiredDeliveryEnabled        bool
-	passwordChangeOutputHistory   bool
-	passwordChangeOutputs         *passwordpg.Repository
-	passwordChangeInputHistory    bool
-	passwordChangeInputs          *passwordpg.Repository
-	passwordResetOutputHistory    bool
-	passwordResetOutputs          *passwordpg.Repository
-	resetRequestOutputHistory     bool
-	resetRequestOutputs           *passwordpg.Repository
-	phoneResetOutputHistory       bool
-	phoneResetOutputs             *passwordpg.Repository
-	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
-	signupOutputHistory           bool
-	signupOutputEnabled           bool
-	signupInputHistory            bool
-	signupInputEnabled            bool
-	passwordMaterialHistory       passwordMaterialHistoryMode
-	passwordMaterial              *passwordpg.Repository
-	passwordSigninRecordHistory   passwordSigninRecordHistoryMode
-	passwordSigninRecords         *passwordpg.Repository
-	passwordMFAPrimaryHistory     passwordMFAPrimaryHistoryMode
-	passwordMFAPrimaries          *passwordMFAPrimarySweepState
+	rotationSnapshots                     *sessionpg.AnonymizedSessionRotationSnapshotCleaner
+	organizationSelections                *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
+	ssoRecoverySessions                   *sessionpg.AnonymizedSSORecoverySessionCleaner
+	ssoPreAuth                            *sessionpg.AnonymizedSSOPreAuthCleaner
+	sessionCompletion                     *sessionpg.AnonymizedSessionCompletion
+	sessionCompletionSchema               string
+	sessionApplication                    *kernel.UserAnonymizeSessionApplication
+	sessionCacheCleanup                   *userAnonymizationSessionCacheState
+	localePreferenceHistory               bool
+	localePreferences                     *i18npg.UserAnonymizePreferenceContributor
+	localeOwnerApplicationHistory         bool
+	localeApplication                     *kernel.UserAnonymizeLocaleApplication
+	queuedDeliveryHistory                 bool
+	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
+	signupDeliveryEnabled                 bool
+	resetDeliveryEnabled                  bool
+	magicLinkDeliveryEnabled              bool
+	expiredDeliveryHistory                bool
+	expiredDeliveryEnabled                bool
+	passwordChangeOutputHistory           bool
+	passwordChangeOutputs                 *passwordpg.Repository
+	passwordChangeInputHistory            bool
+	passwordChangeInputs                  *passwordpg.Repository
+	passwordResetOutputHistory            bool
+	passwordResetOutputs                  *passwordpg.Repository
+	resetRequestOutputHistory             bool
+	resetRequestOutputs                   *passwordpg.Repository
+	phoneResetOutputHistory               bool
+	phoneResetOutputs                     *passwordpg.Repository
+	passwordSelection                     passwordpg.UserAnonymizeMaterialSelection
+	signupOutputHistory                   bool
+	signupOutputEnabled                   bool
+	signupInputHistory                    bool
+	signupInputEnabled                    bool
+	passwordMaterialHistory               passwordMaterialHistoryMode
+	passwordMaterial                      *passwordpg.Repository
+	passwordSigninRecordHistory           passwordSigninRecordHistoryMode
+	passwordSigninRecords                 *passwordpg.Repository
+	passwordReauthenticationRecordHistory passwordReauthenticationRecordHistoryMode
+	passwordReauthenticationRecords       *passwordpg.Repository
+	passwordMFAPrimaryHistory             passwordMFAPrimaryHistoryMode
+	passwordMFAPrimaries                  *passwordMFAPrimarySweepState
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
@@ -290,6 +301,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
+	}
+	if c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory && (c.UserAnonymization.EnablePasswordReauthenticationRecordSweep || c.UserAnonymization.RetainPasswordReauthenticationRecordSweepHistory) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reauthentication_record_history"}
 	}
 	if c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory && (c.UserAnonymization.EnablePasswordMFAPrimarySweep || c.UserAnonymization.RetainPasswordMFAPrimarySweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary_history"}
@@ -569,6 +583,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		}
 	}
 	var mfaPrimaries *passwordMFAPrimarySweepState
+	var reauthenticationRecords *passwordpg.Repository
+	if n.EnablePasswordReauthenticationRecordSweep {
+		reauthenticationRecords = verification.proofs
+		if reauthenticationRecords == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_reauthentication_record"}
+		}
+	}
 	if n.EnablePasswordMFAPrimarySweep {
 		if verification.proofs == nil {
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary"}
@@ -598,6 +619,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		signupInputEnabled:      n.EnableSignupInputErasure,
 		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
 		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,
+		passwordReauthenticationRecordHistory: n.passwordReauthenticationRecordHistoryMode(), passwordReauthenticationRecords: reauthenticationRecords,
 		passwordMFAPrimaryHistory: n.passwordMFAPrimaryHistoryMode(), passwordMFAPrimaries: mfaPrimaries,
 		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
