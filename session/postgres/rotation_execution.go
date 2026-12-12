@@ -65,6 +65,24 @@ func NewMagicLinkRotationExecutor(pool *database.Pool, c RotationExecutorConfig,
 	return executor, nil
 }
 
+// NewOTPRotationExecutor selects the exact single-factor verified-email OTP
+// owner profile used by Sessions. Deployment, namespace and audience must match
+// Execution.Profile. Original OTP provenance and session lifetime are preserved;
+// this constructor enables no phone, MFA, magic-link or passkey rotation.
+// Borrowed dependencies and migration requirements match NewRotationExecutor.
+func NewOTPRotationExecutor(pool *database.Pool, c RotationExecutorConfig, profile OTPAdmissionConfig) (*RotationExecutor, error) {
+	base := c.Execution.Profile
+	if !profile.valid() || profile.GlobalAuthorityID != base.GlobalAuthorityID || profile.PolicyNamespace != base.PolicyNamespace || profile.Audience != base.Audience {
+		return nil, session.ErrInvalidInput
+	}
+	executor, err := NewRotationExecutor(pool, c)
+	if err != nil {
+		return nil, err
+	}
+	executor.owned.native.rotationOTP = &profile
+	return executor, nil
+}
+
 // ExecuteRotation checks original opaque admission and current policy before
 // reservation, then locks all native owners and performs one source CAS with
 // digest retirement, successor, audit, lifecycle and receipt in the sole Work.

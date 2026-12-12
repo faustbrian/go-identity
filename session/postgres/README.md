@@ -1316,6 +1316,15 @@ and replaces CSRF custody; an exact retry or recovery does not reveal either
 secret again. The standard constructor keeps its original supported profiles.
 This selection adds no HTTP route and does not enable MFA rotation.
 
+For verified-email single-factor OTP sessions, explicitly select
+`NewOTPRotationExecutor(pool, config, otpProfile)` with the matching
+`NewOTPSessionService` reader. The deployment, authority namespace and audience
+must match. Native rotation checks the original verified email and current
+authority, preserves OTP authentication and absolute session expiry, and
+retires the old credential and CSRF only when the successor commits. An exact
+retry or recovery does not reveal the new credential or CSRF again. This
+selection adds no HTTP route and does not enable phone OTP or MFA rotation.
+
 Compose `NewRotationExecutor(pool, RotationExecutorConfig{Execution: nativeConfig,
 Sessions: authenticatingReader})` with the core `session.NewSessionRotator`.
 The reader must be the exact trusted service that authenticated the original

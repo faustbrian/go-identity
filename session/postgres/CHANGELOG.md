@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit native rotation for selected, verified-email single-factor OTP
+  sessions. Preserve OTP authority, remember choice and original lifetime; the
+  credential and CSRF successor are revealed only once.
+
 - Add explicit native rotation for selected, verified-email single-factor
   magic-link sessions. Keep the original authority, authentication, lifetime
   and remember policy; replace credential and CSRF custody only once.
