@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native one/all trusted-device self-revocation with current session
+  custody and a fresh purpose-bound TOTP proof. Recover the exact original count
+  and revision without credentials; no device sign-in or rotation is enabled.
+
 - Add staged trusted-device revocation storage. Preserve original issuance
   records and bind each new revocation to its exact command and a separate
   tenant/user revision. This does not enable device revocation.
