@@ -126,6 +126,10 @@ type TotpVerifyResult struct {
 	Outcome   identity.CommitOutcome
 	Session   session.IssueResult
 	CSRFToken session.CSRFToken
+	// TrustedDevice is selected only by an explicitly enabled password/TOTP
+	// login with requested trust. It is absent from replay and recovery and
+	// must never be serialized into a body.
+	TrustedDevice TrustedDeviceCredential `json:"-"`
 	// Enrollment is historical activation metadata for the explicit enrollment
 	// variant only. It grants no session or current factor authority. Its expiry
 	// is the original pending deadline, not an active-factor expiration reset.

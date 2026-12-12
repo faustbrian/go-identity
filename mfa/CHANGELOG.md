@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional, non-serializable trusted-device delivery custody to TOTP
+  verification results. Use keyed result literals. The core result creates
+  no credential and does not enable a login profile.
+
 - Add an explicit trusted-device timing policy and safe metadata projection.
   Preserve original expiry; report rotation due without granting device use.
 
