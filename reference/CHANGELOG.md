@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to browser trusted-device self-revocation using the existing HTTPS
+  TOTP step-up and current session. Existing configurations expose no new route.
+
 - Opt in to durable password-change output erasure under actual admitted
   anonymization. Exact cursor recovery does not erase input or acknowledge
   the Password consumer. The existing non-durable sweep remains available.

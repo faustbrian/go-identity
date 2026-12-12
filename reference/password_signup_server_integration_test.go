@@ -3246,6 +3246,12 @@ END $$`); err != nil {
 	} else if seen["identity.mfa.recovery-regenerate"] {
 		t.Fatal("unselected replacement route advertised")
 	}
+	if c.HTTPMFATrustedDeviceRevoke != nil {
+		wantOperations++
+	}
+	if seen["identity.mfa.trusted-device-revoke"] != (c.HTTPMFATrustedDeviceRevoke != nil) {
+		t.Fatal("trusted-device revocation route selection mismatch")
+	}
 	if c.HTTPMFAFactorUpdate != nil {
 		wantOperations++
 		if !seen["identity.mfa.factor-update"] {

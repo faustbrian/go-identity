@@ -155,6 +155,7 @@ type featureState struct {
 	httpMFAEnrollment            *mfaEnrollmentHTTPState
 	httpMFAActiveStepUp          *mfaActiveStepUpHTTPState
 	httpMFARecoveryRegeneration  *mfaRecoveryRegenerationHTTPState
+	httpMFATrustedDeviceRevoke   *mfaTrustedDeviceRevokeHTTPState
 	httpMFAFactorUpdate          *mfaFactorUpdateHTTPState
 	httpMFADisable               *mfaDisableHTTPState
 	httpMFAList                  *mfaListHTTPState
@@ -357,6 +358,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if c.HTTPMFARecoveryRegeneration != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.Regeneration == nil || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_regeneration"}
+	}
+	if c.HTTPMFATrustedDeviceRevoke != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.TrustedDeviceRevoke == nil || c.Session == nil) {
+		return identity.InvalidInputError{Field: "reference_http_mfa_trusted_device_revoke"}
 	}
 	if c.HTTPMFAActiveStepUp != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_step_up"}
@@ -1165,6 +1169,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			httpMFARecoveryRegeneration.rate.Close()
 		}
 	}()
+	httpMFATrustedDeviceRevoke, err := composeMFATrustedDeviceRevokeHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if httpMFATrustedDeviceRevoke != nil && !retainedResetHTTP {
+			httpMFATrustedDeviceRevoke.rate.Close()
+		}
+	}()
 	httpMFAActiveStepUp, err := composeMFAActiveStepUpHTTP(c, mfaEnrollmentOwner, s.httpRate)
 	if err != nil {
 		return err
@@ -1466,6 +1479,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpMFAEnrollment = httpMFAEnrollment
 	s.features.httpMFAActiveStepUp = httpMFAActiveStepUp
 	s.features.httpMFARecoveryRegeneration = httpMFARecoveryRegeneration
+	s.features.httpMFATrustedDeviceRevoke = httpMFATrustedDeviceRevoke
 	s.features.httpMFAFactorUpdate = httpMFAFactorUpdate
 	s.features.httpMFADisable = httpMFADisable
 	s.features.httpMFAList = httpMFAList

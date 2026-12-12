@@ -50,6 +50,9 @@ func (s *storeState) composeStandalonePasskeys(c StoreConfiguration, d Reference
 	}
 	// Unsupported mixed profiles must fail rather than silently drop selected
 	// workflows, providers or HTTP metadata. The retained graph owns those modes.
+	if c.HTTPMFATrustedDeviceRevoke != nil {
+		return invalid
+	}
 	if c.OTP != nil || c.Delivery != nil || c.PasswordSignin != nil || c.PasswordSignup != nil || c.PasswordReset != nil || c.PasswordVerification != nil || c.PasswordChange != nil || c.Username != nil || c.Email != nil || c.Phone != nil || c.PhoneRemoval != nil || c.PhoneChange != nil || c.PhoneSignin != nil || c.PhoneOTPSignin != nil || c.PhonePasswordReset != nil || c.MagicLink != nil || c.Anonymous != nil || c.MFAEnrollment != nil || c.MFAOTPEnrollment != nil {
 		return invalid
 	}

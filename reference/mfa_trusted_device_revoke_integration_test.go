@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -51,6 +52,7 @@ func TestReferenceTrustedDeviceRevokeFromRealSessionAndFreshTOTP(t *testing.T) {
 type referenceTrustedDeviceRevokeContextKey struct{}
 
 type referenceTrustedDeviceRevokeFixture struct {
+	http          bool
 	configuration *reference.StoreConfiguration
 	dependencies  reference.ReferenceDependencies
 	worker        deliverypg.WorkerConfig
@@ -66,6 +68,9 @@ func (p *referenceTrustedDeviceRevokeFixture) configure(t *testing.T, c *referen
 	// This journey crosses genuine TOTP periods for two logins and two proofs.
 	// Keep its original primary eligible without changing clocks or native limits.
 	c.MFAEnrollment.TrustedDeviceRevoke = &mfapg.TrustedDeviceRevokeConfig{MaximumAge: 3 * time.Minute}
+	if p.http {
+		p.configureHTTP(c)
+	}
 	p.configuration, p.dependencies, p.worker = c, dependencies, worker
 }
 
@@ -150,13 +155,16 @@ func (p *referenceTrustedDeviceRevokeFixture) prove(t *testing.T, ctx context.Co
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !p.http {
+		assertReferenceTrustedDeviceRevokeHTTPUnselected(t, ctx, client, base, origin, bearer, csrfWire, p.configuration)
+	}
 	first := issueReferenceTrustedDeviceRevokeDevice(t, ctx, stores, client, base, origin, factor, secret, owner.UserID)
 	second := issueReferenceTrustedDeviceRevokeDevice(t, ctx, stores, client, base, origin, factor, secret, owner.UserID)
 	if first == second {
 		t.Fatal("independent genuine logins reused the same trusted-device identity")
 	}
 	siblingBefore := referenceTrustedDeviceRevokeRow(t, ctx, stores, second)
-	proof := p.stepUp(t, ctx, stores, features, origin, factor, secret, bearer, csrfWire, owner)
+	proof := p.stepUp(t, ctx, stores, features, client, base, origin, factor, secret, bearer, csrfWire, owner)
 	csrf, err := session.ParseCSRFToken(csrfWire)
 	if err != nil {
 		t.Fatal(err)
@@ -171,8 +179,23 @@ func (p *referenceTrustedDeviceRevokeFixture) prove(t *testing.T, ctx context.Co
 	if err := request.Validate(); err != nil {
 		t.Fatal("actual original session/factor request failed public validation", err)
 	}
+	execute := service.TrustedDeviceRevoke
+	if p.http {
+		cookie, err := p.configuration.Session.Native.Cookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		execute = func(ctx context.Context, request mfa.TrustedDeviceRevokeRequest) (mfa.TrustedDeviceRevokeResult, error) {
+			return invokeReferenceTrustedDeviceRevokeHTTP(t, ctx, client, base, origin, bearer, csrfWire, cookie.Name, request)
+		}
+		denied, err := invokeReferenceTrustedDeviceRevokeHTTP(t, ctx, client, base, origin, bearer, "", cookie.Name, request)
+		var forbidden identity.ForbiddenError
+		if !errors.As(err, &forbidden) || denied.Revocation.RevokedCount != 0 {
+			t.Fatal("HTTP request without native synchronizer revoked a genuine trusted device")
+		}
+	}
 	factorsBefore := referenceTrustedDeviceRevokeFactorState(t, ctx, stores, owner.UserID)
-	result, err := service.TrustedDeviceRevoke(ctx, request)
+	result, err := execute(ctx, request)
 	requireReferenceTrustedDeviceRevokeResult(t, result, err, command, 1, 1)
 	requireReferenceTrustedDeviceRevokeTombstone(t, ctx, stores, first, command, 1)
 	requireReferenceTrustedDeviceRevokeLifecycle(t, ctx, stores, owner.UserID, command, 1)
@@ -181,7 +204,7 @@ func (p *referenceTrustedDeviceRevokeFixture) prove(t *testing.T, ctx context.Co
 		t.Fatal("one-device revocation changed the sibling device, TOTP replay state or factor authority")
 	}
 	requireReferenceTrustedDeviceRevokeProofUse(t, ctx, stores, proof.Proof.ID, command)
-	replayed, err := service.TrustedDeviceRevoke(ctx, request)
+	replayed, err := execute(ctx, request)
 	if err != nil || !reflect.DeepEqual(replayed, result) || referenceTrustedDeviceRevokeRow(t, ctx, stores, first) != firstAfter {
 		t.Fatal("same-command retry changed original count, revision or tombstone", err)
 	}
@@ -192,21 +215,27 @@ func (p *referenceTrustedDeviceRevokeFixture) prove(t *testing.T, ctx context.Co
 		t.Fatal(err)
 	}
 	competing.DeviceID = second
-	denied, err := service.TrustedDeviceRevoke(ctx, competing)
+	denied, err := execute(ctx, competing)
 	if err == nil || denied.Outcome == identity.CommitOutcomeCommitted || denied.Revocation.RevokedCount != 0 || referenceTrustedDeviceRevokeRow(t, ctx, stores, second) != siblingBefore {
 		t.Fatal("consumed original signed factor proof authorized a second revocation", err)
+	}
+	if p.http {
+		var conflict identity.ConflictError
+		if !errors.As(err, &conflict) || conflict.CommandID != "" || denied.CommandID != "" || denied.Outcome != identity.CommitOutcomeInvalid {
+			t.Fatal("HTTP did not preserve the pre-mutation conflict without a command receipt")
+		}
 	}
 	requireReferenceTrustedDeviceRevokeProofUse(t, ctx, stores, proof.Proof.ID, command)
 
 	// Obtain a later genuine code/proof, not a rewritten replay counter or clock.
-	laterProof := p.stepUp(t, ctx, stores, features, origin, factor, secret, bearer, csrfWire, owner)
+	laterProof := p.stepUp(t, ctx, stores, features, client, base, origin, factor, secret, bearer, csrfWire, owner)
 	later := request
 	later.CommandID, err = identity.NewCommandID()
 	if err != nil {
 		t.Fatal(err)
 	}
 	later.DeviceID, later.FactorProof = "", laterProof.Proof
-	laterResult, err := service.TrustedDeviceRevoke(ctx, later)
+	laterResult, err := execute(ctx, later)
 	requireReferenceTrustedDeviceRevokeResult(t, laterResult, err, later.CommandID, 1, 2)
 	requireReferenceTrustedDeviceRevokeTombstone(t, ctx, stores, second, later.CommandID, 2)
 	requireReferenceTrustedDeviceRevokeLifecycle(t, ctx, stores, owner.UserID, later.CommandID, 2)
@@ -352,13 +381,10 @@ WHERE d.tenant_id=$1 AND d.user_id=$2 AND d.issuing_command_id=$5`, otpTenant, s
 	return mfa.TrustedDeviceID(device)
 }
 
-func (p *referenceTrustedDeviceRevokeFixture) stepUp(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, origin string, factor mfa.FactorID, secret []byte, bearer, csrfWire string, owner session.SessionSpec) auth.ReauthenticationProof {
+func (p *referenceTrustedDeviceRevokeFixture) stepUp(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, bearer, csrfWire string, owner session.SessionSpec) auth.ReauthenticationProof {
 	t.Helper()
-	service, err := features.MFAActiveStepUp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, err := auth.NewOneTimeCode(referenceTrustedDeviceRevokeNextCode(t, ctx, stores, factor, secret))
+	codeWire := referenceTrustedDeviceRevokeNextCode(t, ctx, stores, factor, secret)
+	code, err := auth.NewOneTimeCode(codeWire)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,19 +396,43 @@ func (p *referenceTrustedDeviceRevokeFixture) stepUp(t *testing.T, ctx context.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.TotpVerify(ctx, mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Origin: origin, Network: "127.0.0.1",
-		Caller: referenceTrustedDeviceRevokeCaller(owner.UserID, "identity.mfa.totp-verify"), StepUp: &mfa.TOTPAuthenticatedStepUp{Session: bearerauth.NewBearerCredential(bearer), CSRFToken: csrf, Purpose: "identity.mfa.trusted-device-revoke"}})
-	proof := result.StepUpProof.Bindings()
-	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != auth.ProofID(command) || proof.Proof.Purpose != "identity.mfa.trusted-device-revoke" || proof.Proof.Method != "totp" || proof.SessionID != owner.SessionID || proof.SessionVersion != owner.Version {
-		t.Fatal("actual active TOTP did not issue original revoke-purpose session-bound proof", err)
+	var proof auth.ReauthenticationProof
+	if p.http {
+		cookie, err := p.configuration.Session.Native.Cookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		proofID := proveReferenceActiveStepUpHTTP(t, ctx, client, base, origin, bearer, csrfWire, cookie.Name, command, factor, codeWire, "identity.mfa.trusted-device-revoke")
+		if proofID != auth.ProofID(command) {
+			t.Fatal("actual HTTPS step-up did not deliver the exact original native proof identity")
+		}
+	} else {
+		service, err := features.MFAActiveStepUp()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := service.TotpVerify(ctx, mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Origin: origin, Network: "127.0.0.1",
+			Caller: referenceTrustedDeviceRevokeCaller(owner.UserID, "identity.mfa.totp-verify"), StepUp: &mfa.TOTPAuthenticatedStepUp{Session: bearerauth.NewBearerCredential(bearer), CSRFToken: csrf, Purpose: "identity.mfa.trusted-device-revoke"}})
+		proof = result.StepUpProof.Bindings()
+		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || proof.Proof.ID != auth.ProofID(command) || proof.Proof.Purpose != "identity.mfa.trusted-device-revoke" || proof.Proof.Method != "totp" || proof.SessionID != owner.SessionID || proof.SessionVersion != owner.Version {
+			t.Fatal("actual active TOTP did not issue original revoke-purpose session-bound proof", err)
+		}
 	}
 	source, err := mfapg.NewFactorVerificationSource(stores.pool, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := source.Reauthentication(ctx, proof.Proof.ID)
+	signed, err := source.Reauthentication(ctx, auth.ProofID(command))
+	if p.http {
+		// HTTPS discloses only its real proof ID. Read the corresponding original
+		// signed native record; do not reconstruct an authentication proof DTO.
+		proof = signed.Proof
+	}
 	if err != nil || signed.Proof != proof || signed.CredentialID != string(factor) {
 		t.Fatal("native original signed factor evidence unavailable", err)
+	}
+	if proof.Proof.ID != auth.ProofID(command) || proof.Proof.Purpose != "identity.mfa.trusted-device-revoke" || proof.Proof.Method != "totp" || proof.SessionID != owner.SessionID || proof.SessionVersion != owner.Version {
+		t.Fatal("actual issued factor proof lost the original revoke-purpose session binding")
 	}
 	frame, err := signed.SigningBytes()
 	if err != nil {

@@ -384,6 +384,8 @@ type StoreConfiguration struct {
 	HTTPMFAActiveStepUp *HTTPMFAActiveStepUpConfiguration
 	// HTTPMFARecoveryRegeneration independently selects whole-set replacement HTTP.
 	HTTPMFARecoveryRegeneration *HTTPMFARecoveryRegenerationConfiguration
+	// HTTPMFATrustedDeviceRevoke independently exposes native self-revocation.
+	HTTPMFATrustedDeviceRevoke *HTTPMFATrustedDeviceRevokeConfiguration
 	// HTTPMFAFactorUpdate independently selects native TOTP rename HTTP.
 	HTTPMFAFactorUpdate *HTTPMFAFactorUpdateConfiguration
 	// HTTPMFADisable independently selects native disable HTTP, never implicitly.
@@ -968,6 +970,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpMFARecoveryRegeneration != nil {
 		state.features.httpMFARecoveryRegeneration.rate.Close()
+	}
+	if state.features != nil && state.features.httpMFATrustedDeviceRevoke != nil {
+		state.features.httpMFATrustedDeviceRevoke.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFAFactorUpdate != nil {
 		state.features.httpMFAFactorUpdate.rate.Close()

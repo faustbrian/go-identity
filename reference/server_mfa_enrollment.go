@@ -198,6 +198,9 @@ func (h *mfaEnrollmentLifetimeHandler) ServeHTTP(w http.ResponseWriter, r *http.
 		if h.operation == "identity.mfa.recovery-regenerate" {
 			body = "{\"regenerated\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
 		}
+		if h.operation == "identity.mfa.trusted-device-revoke" {
+			body = "{\"revoked\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
+		}
 		if h.operation == "identity.mfa.totp-verify" {
 			body = "{\"activated\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
 			selected := h.stepupOnly
