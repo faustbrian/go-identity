@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Observe bounded pages of provenanced phone reset inputs under the exact
+  pending Password admission. Page before inspecting global command claims;
+  a current hold exposes neither candidates nor cursor progress.
+
+- Retire one exact modern recipient-provenanced phone-reset request under
+  Password anonymization admission, authenticating its native input before
+  atomic refusal and erasure. Preserve historical cleanup and erased retries.
+
 - Let admitted Password anonymization atomically retire one exact unclaimed
   historical phone-reset request and erase its input. Recovery of the same
   retirement does not open the erased input or acknowledge Password cleanup.

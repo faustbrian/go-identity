@@ -227,6 +227,10 @@ type historicalPhoneRetirementNativeFixture struct {
 }
 
 func historicalPhoneRetirementNativeDatabase(t *testing.T) historicalPhoneRetirementNativeFixture {
+	return historicalPhoneRetirementNativeDatabaseWithPrepare(t, nil)
+}
+
+func historicalPhoneRetirementNativeDatabaseWithPrepare(t *testing.T, beforePending func(historicalPhoneRetirementNativeFixture)) historicalPhoneRetirementNativeFixture {
 	t.Helper()
 	ctx, pool := lifecyclePositionDatabase(t)
 	// Reuse the observer/signup native history and the retained Phone input
@@ -296,6 +300,9 @@ CREATE INDEX capability_identity_one_use_phone_password_reset_origin_idx
 	f.key, err = base64.RawURLEncoding.Strict().DecodeString(string(f.original))
 	if err != nil {
 		t.Fatal("decode native original command key", err)
+	}
+	if beforePending != nil {
+		beforePending(f)
 	}
 	contracts := testUserAnonymizeContracts()
 	manifest, err := freezeUserAnonymizeConsumers(contracts)
