@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add independent HTTPS saved-locale read and write operation constructors.
+  Preserve the native owner’s exact retry, version and absence semantics.
+
 - Resolve original signed browser-device correlation for administrator
   anonymization password verification. Passwordless keyed retries need no
   device cookie; the endpoint never issues or renews device custody.
