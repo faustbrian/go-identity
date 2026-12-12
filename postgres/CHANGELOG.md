@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Install optional durable progress for email password-reset completion
+  output erasure under its original anonymization admission. A native page
+  can commit erasure and exact cursor advancement in one transaction.
+
 - Install optional durable progress for password-change output erasure under
   the original anonymization admission. A native page can commit its exact
   predecessor and exhaustion atomically; this is not Password acknowledgement.
