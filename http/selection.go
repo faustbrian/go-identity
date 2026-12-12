@@ -619,6 +619,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.mfa.enable" || r.OperationID == "identity.mfa.totp-uri" || r.OperationID == "identity.mfa.recovery-regenerate" || r.OperationID == "identity.mfa.factor-update" || r.OperationID == "identity.mfa.disable") && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// Trusted-device revocation uses only the native source session's
+		// synchronizer, without a separate transport token or Referer fallback.
+		if r.OperationID == "identity.mfa.trusted-device-revoke" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Selected email requests authenticate the original stored synchronizer
 		// in their native transaction. This is stricter than the public send
 		// origin minimum, not an independently aged token or a bearer fallback.

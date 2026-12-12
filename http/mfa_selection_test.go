@@ -70,3 +70,26 @@ func TestMFAEnrollmentStoredCSRFProfileIsNarrow(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedDeviceRevokeSelectsOnlyStoredSessionCSRF(t *testing.T) {
+	c := identityhttp.CanonicalOperationConfig{
+		Owner: "identity/mfa", OperationID: "identity.mfa.trusted-device-revoke",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), MaximumSerializedBytes: 16384,
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+	}
+	if _, err := identityhttp.NewCanonicalOperation(c); err != nil {
+		t.Fatal("original stored synchronizer selection denied", err)
+	}
+	for _, policy := range []identityhttp.CSRFPolicy{
+		{Mode: identityhttp.CSRFNone},
+		{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+		{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny},
+	} {
+		other := c
+		other.CSRF = policy
+		if _, err := identityhttp.NewCanonicalOperation(other); err == nil {
+			t.Fatal("unimplemented synchronizer profile was selected", policy.Mode)
+		}
+	}
+}
