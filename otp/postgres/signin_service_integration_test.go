@@ -108,6 +108,7 @@ func proveSigninSourceDiscovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 type publicSigninScenario struct {
 	anonymous, persistent, rollback, expiryWait, authorityChange bool
 	mixedRace                                                    bool
+	rotation                                                     bool
 	commitFault                                                  *signinCommitFault
 	sourceDenialSQL                                              string
 }
@@ -396,6 +397,10 @@ CREATE TRIGGER reject_signin_session BEFORE INSERT ON session_store.sessions FOR
 	record, err := result.Issuance.Session.Bindings()
 	if err != nil || record.SessionID != result.SessionID || record.UserID != "AAAAAAAAAAAAAAAAAAAAAg" || record.Remember != remember {
 		t.Fatal("wrong selected session user", err)
+	}
+	if scenario.rotation {
+		exerciseOTPSessionRotationPostgres(t, ctx, db, sender, config, c, request, result, key, csrf, cookie)
+		return
 	}
 	_, _, originalBearer, _ := request.Flow.Bindings()
 	if _, err := result.CSRFToken.Reveal(); err != nil {

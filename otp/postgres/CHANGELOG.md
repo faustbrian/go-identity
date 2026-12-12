@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Prove that a genuinely issued, single-factor verified-email OTP session
+  can use the published native rotation adapter. Browser and persistent
+  sessions retain original OTP provenance and lifetime; stale authority and
+  failed commits do not replace the original session.
+
 - Add opt-in saved-language selection for the OTP sent to a replacement email
   address. Preserve original language on retry and keep the prior-address
   notice under its existing policy.

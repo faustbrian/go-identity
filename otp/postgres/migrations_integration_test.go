@@ -25,7 +25,11 @@ func otpDatabase(t *testing.T) (context.Context, *pgx.Conn, *pgx.Conn) {
 	if dsn == "" || err != nil || c.Host != "127.0.0.1" || c.Database != "identity_test" {
 		t.Fatal("explicit disposable loopback identity_test required")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	maximumDuration := 30 * time.Second
+	if os.Getenv("IDENTITY_TEST_OTP_ROTATION") == "1" {
+		maximumDuration = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), maximumDuration)
 	t.Cleanup(cancel)
 	admin, err := pgx.ConnectConfig(ctx, c)
 	if err != nil {
