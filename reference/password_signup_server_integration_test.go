@@ -74,7 +74,7 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		}
 		if c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
 			switch c.Request.Action {
-			case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
+			case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw", "identity.sso.enforcement.update":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		}
@@ -91,7 +91,7 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 			switch c.Request.Action {
 			case "identity.passkey.register-options", "identity.passkey.register-verify", "identity.passkey.register-verify.recover", "identity.passkey.signin-verify", "identity.passkey.list", "identity.passkey.update", "identity.passkey.delete":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
-			case session.LastLoginMethodReadAction, "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
+			case session.LastLoginMethodReadAction, "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw", "identity.sso.enforcement.update":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			case "identity.i18n.set":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
@@ -366,6 +366,7 @@ type signupGraphExtensions struct {
 	enforcementCrossover           bool
 	enforcementRecoveryOwnerSignin bool
 	enforcementDeactivation        bool
+	ssoEnforcementUpdateHTTPS      bool
 	breakGlassIssue                bool
 	impersonation                  bool
 	impersonationDirect            bool
@@ -5124,6 +5125,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		fixture := &referenceEnforcementAdminFixture{configuration: fixtureConfiguration}
 		if extensions.enforcementActivation {
 			fixture.activation = &referenceEnforcementActivationFixture{dependencies: deps, recoveryOwnerSignin: extensions.enforcementRecoveryOwnerSignin, deactivation: extensions.enforcementDeactivation}
+			if extensions.ssoEnforcementUpdateHTTPS {
+				fixture.activation.httpsUpdate = func(ctx context.Context, stores liveStores, cookies []*http.Cookie, csrf string) {
+					fixture.proveHTTPSUpdate(t, ctx, stores, c, deps, config, workerConfigs, client, network.URL, cookies, csrf)
+				}
+			}
 			if extensions.enforcementCrossover {
 				fixture.activation.crossover = &referenceEnforcementCrossoverFixture{client: client, base: network.URL, origin: origin}
 			}

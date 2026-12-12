@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to keyed browser SSO enforcement updates for one configured
+  organization. Require genuine password/TOTP and native lockout safety.
+  Exact retries return the original successor policy.
+
 - Opt in to durable email password reset-request output cleanup. Resume from
   committed progress after a lost reply without changing input, separate
   delivery custody, or account and consumer completion.

@@ -307,6 +307,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil ||
 				f.ssoProviderUpdate != nil && f.ssoProviderUpdate.admin != nil ||
 				f.ssoProviderDisable != nil && f.ssoProviderDisable.admin != nil ||
+				f.ssoEnforcementUpdate != nil && f.ssoEnforcementUpdate.admin != nil ||
 				f.auditPolicyHTTP != nil || f.auditGetHTTP != nil || f.auditListHTTP != nil || f.auditSearchHTTP != nil || f.archiveHoldHTTP != nil ||
 				f.httpMFAActiveStepUp != nil || f.httpMFATrustedDeviceRevoke != nil ||
 				f.session != nil && f.session.transferHistory != nil ||

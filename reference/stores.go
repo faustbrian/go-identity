@@ -152,6 +152,11 @@ type StoreConfiguration struct {
 	SSOProviderDisable *SSOProviderDisableConfiguration
 	// HTTPSSOProviderDisable independently selects the browser repeat route.
 	HTTPSSOProviderDisable *HTTPSSOProviderDisableConfiguration
+	// SSOEnforcementUpdate selects native policy updates under the configured
+	// required-SSO sign-in, organization, and recovery-readiness owners.
+	SSOEnforcementUpdate *SSOEnforcementUpdateConfiguration
+	// HTTPSSOEnforcementUpdate independently exposes the keyed browser route.
+	HTTPSSOEnforcementUpdate *HTTPSSOEnforcementUpdateConfiguration
 	// SSOProviderInventory selects safe native provider Get/List custody and
 	// its installed histories without exposing an HTTP operation.
 	SSOProviderInventory *SSOProviderInventoryConfiguration
@@ -900,6 +905,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
 		state.features.ssoProviderDisable.close()
+		state.features.ssoEnforcementUpdate.close()
 		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
 		state.features.httpManagedSCIMRead.close()

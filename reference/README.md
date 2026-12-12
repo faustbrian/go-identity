@@ -1842,6 +1842,20 @@ a second sign-in graph that omits the selected policy. Application-defined
 password policy callbacks do not select this Reference restriction or its
 migrations.
 
+To opt into browser enforcement updates for one trusted tenant and organization,
+select `SSOEnforcementUpdate` alongside the required-SSO sign-in profile.
+Configure current organization enforcement authority, the separate readiness
+authority and issuer for break-glass recovery, and a bounded TOTP age. Select
+`HTTPSSOEnforcementUpdate` separately with trusted HTTPS origins and the shared
+administrative quota. Apply the migration plan before enabling the route.
+
+`POST /v1/sso/enforcement/update` takes the original cookie, CSRF synchronizer,
+and an `Idempotency-Key`. A disabled policy can become required for one enabled
+OIDC provider and verified domain; a required policy can return to disabled.
+Send the exact current revision. On retry, keep the same key and payload:
+success returns that command's original successor, not the current policy.
+The route never issues a recovery grant or accepts caller-selected exclusions.
+
 Set `EnterpriseOIDC.StandaloneStart` to render the committed authorization
 redirect with the standalone OIDC adapter. The browser flow and native callback,
 session, linking, JIT, and role policies do not change. Leave it unset for the

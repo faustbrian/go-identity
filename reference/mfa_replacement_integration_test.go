@@ -913,7 +913,7 @@ func invokeReplacementConfirmationHTTP(t *testing.T, ctx context.Context, client
 // The password-login baseline already covers its own foreign-cookie, wrong-code,
 // rollback and lost-ack cases. This slice proves the new authoritative factor
 // actually composes with that unchanged login owner, not a second baseline run.
-func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte) (session.Credential, string, string) {
+func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, observeCookie ...func([]*http.Cookie)) (session.Credential, string, string) {
 	t.Helper()
 	invoke := func(path string, body any, cookies []*http.Cookie, variant string) (*http.Response, []byte) {
 		wire, err := json.Marshal(body)
@@ -1007,6 +1007,9 @@ func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStor
 	binding, factorErr := current.Session.MFAAuthentication().Bindings()
 	if err != nil || !current.Authenticated || factorErr != nil || binding.FactorID != string(factor) {
 		t.Fatal("new-factor login is not backed by current successor authority", err)
+	}
+	for _, observe := range observeCookie {
+		observe(response.Cookies())
 	}
 	return credential, response.Cookies()[0].Value, response.Header.Get("X-CSRF-Token")
 }

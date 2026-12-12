@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -91,6 +92,7 @@ type referenceEnforcementActivationFixture struct {
 	recoveryOwnerSignin bool
 	afterRequired       func()
 	deactivation        bool
+	httpsUpdate         func(context.Context, liveStores, []*http.Cookie, string)
 }
 
 // Observe the actual selected policy at the genuine primary boundary; no test

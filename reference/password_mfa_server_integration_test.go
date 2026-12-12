@@ -83,10 +83,14 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	t.Helper()
 	trustedDevice, _ := ctx.Value(referencePasswordTOTPTrustedDeviceContextKey{}).(*referencePasswordTOTPTrustedDeviceFixture)
 	trustedDevice.assertCount(t, ctx, f, 0)
-	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil && (fixture.activation.crossover != nil || fixture.activation.recoveryOwnerSignin) {
+	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil &&
+		(fixture.activation.crossover != nil || fixture.activation.recoveryOwnerSignin || fixture.activation.httpsUpdate != nil) {
 		// Leave the tenant's real completion quota available for the additional
 		// required-mode check. The standalone cases retain the faults.
-		credential, wire, csrf := proveReplacementPasswordLogin(t, ctx, f, features, client, base, origin, factor, secret)
+		var browser []*http.Cookie
+		credential, wire, csrf := proveReplacementPasswordLogin(t, ctx, f, features, client, base, origin, factor, secret, func(cookies []*http.Cookie) {
+			browser = cookies
+		})
 		token, err := session.ParseToken(wire)
 		if err != nil {
 			t.Fatal("enforcement owner cookie unavailable")
@@ -98,6 +102,11 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		owner, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 		if err != nil || !owner.Authenticated {
 			t.Fatal("enforcement owner session unavailable", err)
+		}
+		if fixture.activation.httpsUpdate != nil {
+			fixture.activation.httpsUpdate(ctx, f, browser, csrf)
+			fixture.proven = true
+			return
 		}
 		if fixture.activation.recoveryOwnerSignin {
 			ownerStores := f

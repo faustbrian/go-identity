@@ -1,0 +1,129 @@
+package reference
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	ssohttp "github.com/faustbrian/go-identity/http/sso"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	"github.com/faustbrian/go-sso"
+	ssopg "github.com/faustbrian/go-sso/postgres"
+)
+
+type selectionOnlyEnforcementAuthorization struct{}
+
+type selectionOnlyApplicationSigninPolicy struct{}
+
+func (selectionOnlyApplicationSigninPolicy) CheckPasswordSignin(context.Context, passwordpg.PasswordSigninPolicyWork, identity.TenantID, identity.UserID) error {
+	panic("selection must not interpret an application callback as native enforcement")
+}
+
+func (*selectionOnlyEnforcementAuthorization) ObserveEnforcementUpdateAuthorization(context.Context, authorization.DecisionContext, uint64) (ssopg.ProviderUpdateAuthorizationEvidence, error) {
+	panic("selection must not evaluate enforcement authority")
+}
+
+func (*selectionOnlyEnforcementAuthorization) ObserveBreakGlassIssueAuthorization(context.Context, authorization.DecisionContext, uint64) (ssopg.ProviderUpdateAuthorizationEvidence, error) {
+	panic("selection must not evaluate recovery authority")
+}
+
+func enforcementUpdateSelectionConfiguration() StoreConfiguration {
+	c := referenceRequiredSSOFixture()
+	c.SSOEnforcementUpdate = &SSOEnforcementUpdateConfiguration{
+		TenantID: "tenant-a", OrganizationID: "org-a", PolicyID: "sso-enforcement", KeyReference: "envelope",
+		Authorization: &selectionOnlyEnforcementAuthorization{}, BreakGlassAuthorization: &selectionOnlyEnforcementAuthorization{},
+		ReasonCommitmentKey: [32]byte{1}, MaximumTOTPAge: 5 * time.Minute,
+	}
+	c.SSOEnforcementUpdate.RecoveryIssuer.Audience = "identity.sso.break-glass"
+	return c
+}
+
+func TestSSOEnforcementUpdateRequiresSelectedNativeSigninPolicy(t *testing.T) {
+	for name, policy := range map[string]passwordpg.PasswordSigninPolicy{
+		"absent":               nil,
+		"typed nil":            (*ssopg.EnforcementSigninPolicy)(nil),
+		"application callback": selectionOnlyApplicationSigninPolicy{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := enforcementUpdateSelectionConfiguration()
+			c.PasswordSignin.Native.SigninPolicy = policy
+			if err := validateSSOEnforcementUpdateSelection(c); err == nil {
+				t.Fatal("an update owner without the native sign-in gate was selected")
+			}
+		})
+	}
+	c := enforcementUpdateSelectionConfiguration()
+	if err := validateSSOEnforcementUpdateSelection(c); err != nil {
+		t.Fatal("native-only enforcement selection required an HTTP route", err)
+	}
+}
+
+func TestSSOEnforcementUpdateRejectsIncompleteSelection(t *testing.T) {
+	for name, change := range map[string]func(*StoreConfiguration){
+		"native":             func(c *StoreConfiguration) { c.SSOEnforcementUpdate = nil },
+		"session":            func(c *StoreConfiguration) { c.Session = nil },
+		"request custody":    func(c *StoreConfiguration) { c.OTP = nil },
+		"password owner":     func(c *StoreConfiguration) { c.PasswordSignin = nil },
+		"authority":          func(c *StoreConfiguration) { c.SSOEnforcementUpdate.Authorization = nil },
+		"recovery authority": func(c *StoreConfiguration) { c.SSOEnforcementUpdate.BreakGlassAuthorization = nil },
+		"typed nil authority": func(c *StoreConfiguration) {
+			c.SSOEnforcementUpdate.Authorization = (*selectionOnlyEnforcementAuthorization)(nil)
+		},
+		"typed nil recovery authority": func(c *StoreConfiguration) {
+			c.SSOEnforcementUpdate.BreakGlassAuthorization = (*selectionOnlyEnforcementAuthorization)(nil)
+		},
+		"tenant":               func(c *StoreConfiguration) { c.SSOEnforcementUpdate.TenantID = "" },
+		"organization ID":      func(c *StoreConfiguration) { c.SSOEnforcementUpdate.OrganizationID = "" },
+		"policy ID":            func(c *StoreConfiguration) { c.SSOEnforcementUpdate.PolicyID = "" },
+		"envelope key":         func(c *StoreConfiguration) { c.SSOEnforcementUpdate.KeyReference = "" },
+		"recovery audience":    func(c *StoreConfiguration) { c.SSOEnforcementUpdate.RecoveryIssuer.Audience = "signup" },
+		"reason key":           func(c *StoreConfiguration) { c.SSOEnforcementUpdate.ReasonCommitmentKey = [32]byte{} },
+		"factor age":           func(c *StoreConfiguration) { c.SSOEnforcementUpdate.MaximumTOTPAge = 0 },
+		"excessive factor age": func(c *StoreConfiguration) { c.SSOEnforcementUpdate.MaximumTOTPAge = 5*time.Minute + time.Nanosecond },
+		"rate":                 func(c *StoreConfiguration) { c.HTTPRate = nil },
+		"origins":              func(c *StoreConfiguration) { c.HTTPSSOEnforcementUpdate.Origins = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := enforcementUpdateSelectionConfiguration()
+			c.HTTPRate = &HTTPRateConfiguration{}
+			c.HTTPSSOEnforcementUpdate = &HTTPSSOEnforcementUpdateConfiguration{Origins: []identityhttp.Origin{"https://identity.example.test"}}
+			change(&c)
+			if err := validateSSOEnforcementUpdateSelection(c); err == nil {
+				t.Fatal("incomplete enforcement selection was accepted")
+			}
+		})
+	}
+}
+
+func TestSSOEnforcementUpdateRetainsRequiredSigninSelectionGuard(t *testing.T) {
+	c := enforcementUpdateSelectionConfiguration()
+	c.PasswordSignup = &PasswordSignupConfiguration{VerificationSignin: &passwordpg.VerificationSigninConfig{}}
+	var invalid identity.InvalidInputError
+	if err := validateSSOEnforcementUpdateSelection(c); !errors.As(err, &invalid) || invalid.Field != "reference_required_sso_signin" {
+		t.Fatal("enforcement update admitted an ungated sign-in owner", err)
+	}
+}
+
+func TestSSOEnforcementUpdateRejectsForeignScopeBeforeNativeAccess(t *testing.T) {
+	s := &ssoEnforcementUpdateState{scope: *enforcementUpdateSelectionConfiguration().SSOEnforcementUpdate}
+	for name, browser := range map[string]ssohttp.EnforcementUpdateBrowser{
+		"tenant":  {TenantID: "foreign", Network: netip.MustParseAddr("127.0.0.1")},
+		"network": {TenantID: "tenant-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, receipt, err := s.UpdateEnforcement(context.Background(), browser, ssohttp.EnforcementUpdateRequest{OrganizationID: "org-a"})
+			if !errors.Is(err, sso.ErrForbidden) || receipt.Binding.CommandID != "" {
+				t.Fatal("foreign browser reached the native enforcement owner", err)
+			}
+		})
+	}
+	_, _, err := s.UpdateEnforcement(context.Background(), ssohttp.EnforcementUpdateBrowser{TenantID: "tenant-a", Network: netip.MustParseAddr("127.0.0.1")}, ssohttp.EnforcementUpdateRequest{OrganizationID: "foreign"})
+	if !errors.Is(err, sso.ErrForbidden) {
+		t.Fatal("request-selected organization replaced the trusted scope", err)
+	}
+}
