@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select fresh protected risk admission and original-continuation counters
+  for the exact trusted-device use action. Existing MFA profiles are unchanged.
+
 - Separately select authenticated, exact-pre-auth CAPTCHA admission for native
   password signin without changing existing requests or other action profiles.
 
