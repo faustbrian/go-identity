@@ -9,6 +9,17 @@ chain uses the configured static order. Disabled configurations reject a
 nonempty chain and retain their existing preparation identity. Keep the old
 configuration available for commands admitted before enabling the option.
 
+### Observe ownership of an original historical phone reset input
+
+After the shared preparation disposition and native phone allocation cutoff
+are installed, call `PhonePasswordResetRequestService.ObserveHistoricalResetRequestInput`
+from the admitted Password cleanup worker. Use an existing bounded primary
+transaction on the service database with the ordinary public search path, the
+admitted cascade, and one original unclaimed command ID. The service uses its
+original local envelope keys and returns only match, different recipient, hold,
+or a failure. Close the transaction promptly and roll back on error. This read
+does not erase input, retire the request or acknowledge cleanup.
+
 ## Administrative anonymization proof storage
 
 For native anonymization, append `UserAnonymizeConsumptionMigrationSource` to

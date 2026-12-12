@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose read-only historical phone reset-input attribution for an admitted
+  anonymization through the native Password owner. Preserve encrypted
+  original custody and return no other recipient, input or cleanup authority.
+
 - Supply the authenticated recipient from the same sealed phone reset-request
   input when the native request-key owner explicitly selects provenance.
   The existing unselected preparation path and exact retry stay unchanged.

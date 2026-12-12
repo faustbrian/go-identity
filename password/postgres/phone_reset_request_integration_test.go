@@ -36,6 +36,8 @@ const phoneResetAnonymizationPendingProfile nativePhoneResetProfile = phoneReset
 
 const phoneResetAnonymizationInputPendingProfile nativePhoneResetProfile = phoneResetAnonymizationPendingProfile + 1
 
+const phoneResetHistoricalSubjectObservationProfile nativePhoneResetProfile = phoneResetEnglishLocalesProfile + 1
+
 func phoneResetAnonymizationPending(profile nativePhoneResetProfile) bool {
 	return profile == phoneResetAnonymizationPendingProfile || profile == phoneResetAnonymizationInputPendingProfile
 }
@@ -138,6 +140,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		r, err := phone.NewPasswordResetRequestRequest(input)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if complete == phoneResetHistoricalSubjectObservationProfile {
+			proveNativeHistoricalPhoneResetRequestSubject(t, ctx, pool, fresh, r, selected.recipient.User.ID)
+			return
 		}
 		var provenance *nativePhoneResetRequestProvenance
 		if complete == phoneResetKeyedProfile {
