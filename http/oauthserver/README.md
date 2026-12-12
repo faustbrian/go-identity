@@ -285,6 +285,20 @@ key with changed intent returns 400 `invalid_request`. The native owner
 retains the original command; the transport neither retries automatically
 nor creates another recovery owner.
 
+## Legacy USER API-key access exchange
+
+Select `base.NewFeatureWithLegacyUserAPIKeyExchange` or the matching facade
+with `Token` enabled and the native legacy USER keyed owner. The Basic token
+route then accepts the existing bare key in `subject_token` with the private
+API-key subject type, or a canonical opaque access descendant with the
+standard access-token type. Do not prepend a modern key prefix. The HTTP form
+requires valid UTF-8 and preserves the exact decoded key (1–4096 bytes);
+use the native API for historical bytes that cannot be represented in that form.
+Select one registered resource or audience. To retry an uncertain 503, send
+the identical request and original `Idempotency-Key`. A committed replay
+returns `invalid_grant` without redisclosing the access token. This selector
+does not enable modern keys, organization keys, or other token grants.
+
 ## Modern organization API-key access exchange
 
 Select `base.NewFeatureWithModernOrganizationAPIKeyExchange` or its facade

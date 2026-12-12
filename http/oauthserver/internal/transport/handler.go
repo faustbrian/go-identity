@@ -123,7 +123,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				return nil, oauth.ErrInvalidRequest
 			}
 			keyPolicy := identityhttp.HeaderForbidden
-			if action == "token" && profile.modernAPIKeyExchange() {
+			if action == "token" && profile.keyedAPIKeyExchange() {
 				keyPolicy = identityhttp.HeaderRequired
 			}
 			key, _, err := decoder.IdempotencyKey(r, keyPolicy)
@@ -188,13 +188,17 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 				if !c.Token {
 					return nil, oauth.ErrUnsupportedGrant
 				}
-				in.token, err = oauth.ParseTokenFormWithClientAuthentication(raw, headers)
+				if profile == LegacyUserAPIKeyExchangeGrantProfile {
+					in.token, err = oauth.ParseAPIKeyExchangeForm(raw, headers, oauth.APIKeyExchangePolicy{LegacySHA256: true})
+				} else {
+					in.token, err = oauth.ParseTokenFormWithClientAuthentication(raw, headers)
+				}
 				workloadExchange := profile == WorkloadExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
-				modernAPIKeyExchange := profile.modernAPIKeyExchange() && in.token.GrantType == oauth.TokenExchangeGrant &&
+				keyedAPIKeyExchange := profile.keyedAPIKeyExchange() && in.token.GrantType == oauth.TokenExchangeGrant &&
 					(in.token.SubjectTokenType == oauth.APIKeyTokenType || in.token.SubjectTokenType == oauth.AccessTokenType)
 				credentialsGrant := (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile) && in.token.GrantType == oauth.ClientCredentialsGrant
 				humanCodeGrant := profile.humanCode() && (in.token.GrantType == oauth.AuthorizationCodeGrant || in.token.GrantType == oauth.RefreshTokenGrant)
-				if err == nil && !credentialsGrant && !workloadExchange && !modernAPIKeyExchange && !humanCodeGrant {
+				if err == nil && !credentialsGrant && !workloadExchange && !keyedAPIKeyExchange && !humanCodeGrant {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -263,6 +267,8 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 						out, err = c.Service.ExchangeModernUserAPIKeyAccessKeyed(r.Context(), in.token, in.key)
 					case ModernOrganizationAPIKeyExchangeGrantProfile:
 						out, err = c.Service.ExchangeModernOrganizationAPIKeyAccessKeyed(r.Context(), in.token, in.key)
+					case LegacyUserAPIKeyExchangeGrantProfile:
+						out, err = c.Service.ExchangeLegacyUserAPIKeyAccessKeyed(r.Context(), in.token, in.key)
 					default:
 						Reject(w, r, oauth.ErrUnsupportedGrant)
 						return
@@ -274,7 +280,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					Reject(w, r, err)
 					return
 				}
-				if profile.modernAPIKeyExchange() && out.Outcome == identity.CommitOutcomeCommitted && out.Replayed {
+				if profile.keyedAPIKeyExchange() && out.Outcome == identity.CommitOutcomeCommitted && out.Replayed {
 					Reject(w, r, oauth.ErrInvalidGrant)
 					return
 				}

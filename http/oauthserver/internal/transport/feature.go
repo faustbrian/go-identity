@@ -33,10 +33,12 @@ const (
 	ConfidentialCodeGrantProfile
 	PublicCodeGrantProfile
 	ModernOrganizationAPIKeyExchangeGrantProfile
+	LegacyUserAPIKeyExchangeGrantProfile
 )
 
-func (p TokenGrantProfile) modernAPIKeyExchange() bool {
-	return p == ModernUserAPIKeyExchangeGrantProfile || p == ModernOrganizationAPIKeyExchangeGrantProfile
+func (p TokenGrantProfile) keyedAPIKeyExchange() bool {
+	return p == ModernUserAPIKeyExchangeGrantProfile || p == ModernOrganizationAPIKeyExchangeGrantProfile ||
+		p == LegacyUserAPIKeyExchangeGrantProfile
 }
 
 func (p TokenGrantProfile) humanCode() bool {
@@ -94,6 +96,12 @@ func NewFeatureWithModernOrganizationAPIKeyExchange(ctx context.Context, c Featu
 	return newWorkloadFeature(ctx, c, ModernOrganizationAPIKeyExchangeGrantProfile)
 }
 
+// NewFeatureWithLegacyUserAPIKeyExchange requires the actual selected legacy
+// USER owner with original-key recovery. Protocol discovery alone is not enough.
+func NewFeatureWithLegacyUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return newWorkloadFeature(ctx, c, LegacyUserAPIKeyExchangeGrantProfile)
+}
+
 // NewFeatureWithConfidentialCode selects only confidential human code/refresh.
 func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	if !c.Token {
@@ -132,6 +140,9 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	if profile == ModernOrganizationAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.ModernOrganizationAPIKeyExchangeRecoveryEnabled()) {
 		return nil, invalid
 	}
+	if profile == LegacyUserAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.LegacyUserAPIKeyExchangeRecoveryEnabled()) {
+		return nil, invalid
+	}
 	metadata, err := c.Service.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})
 	if err != nil {
 		return nil, invalid
@@ -156,7 +167,7 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	workloadToken := c.Token && (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile)
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
 		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || workloadToken && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
-		(profile == WorkloadExchangeGrantProfile || profile.modernAPIKeyExchange()) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
+		(profile == WorkloadExchangeGrantProfile || profile.keyedAPIKeyExchange()) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
 		profile.humanCode() && (!slices.Contains(m.GrantTypesSupported, string(oauth.AuthorizationCodeGrant)) || !slices.Contains(m.GrantTypesSupported, string(oauth.RefreshTokenGrant)) || !slices.Contains(m.CodeChallengeMethodsSupported, "S256")) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid

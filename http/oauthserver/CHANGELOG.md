@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to legacy USER API-key exchange on the Basic token route. Preserve
+  the original bare key, native lineage, and original retry-key custody
+  without enabling modern or organization exchange.
+
 - Opt into modern organization-owned API-key exchange on the Basic token
   route, separate from USER exchange, with original retry-key custody.
 

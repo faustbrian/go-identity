@@ -71,6 +71,16 @@ func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
 }
 
+// NewFeatureWithLegacyUserAPIKeyExchange selects only bare legacy USER API
+// keys and their opaque descendants from configured Basic clients. Token and
+// native legacy USER recovery must be enabled. The decoded UTF-8 key is passed
+// unchanged (1..4096 bytes). Exactly one original Idempotency-Key is required;
+// retry uncertainty with the same key and intent. Committed replays return
+// invalid_grant without a credential. Other grant sources are not selected.
+func NewFeatureWithLegacyUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithLegacyUserAPIKeyExchange(ctx, transportConfig(c))
+}
+
 // NewFeatureWithModernOrganizationAPIKeyExchange selects modern organization
 // keys and their opaque descendants from configured Basic clients. Token and
 // the actual native organization source and keyed recovery must be enabled.

@@ -20,7 +20,7 @@ import (
 // request deadlines win over MaximumDuration (1ms..30s). Native RFC8414
 // configuration supplies trusted issuer/endpoint availability without storage IO.
 // Each route is independently opt-in; Token selects Basic client_credentials.
-// Human code/refresh, workload and modern USER/organization-key exchange
+// Human code/refresh, workload and USER/organization-key exchange
 // require their explicit constructors. No device, discovery, password, session
 // or other grant endpoints are implicitly selected.
 // Constructors start no goroutines and own none of the borrowed resources.
@@ -84,6 +84,17 @@ func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig
 // remain unselected.
 func NewFeatureWithModernOrganizationAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithModernOrganizationAPIKeyExchange(ctx, transportConfig(c))
+}
+
+// NewFeatureWithLegacyUserAPIKeyExchange selects the existing bare legacy USER
+// key and its opaque descendants on the Basic token route. Token and native
+// legacy USER recovery must be enabled. Only UTF-8 form input is accepted;
+// the decoded bare subject is 1..4096 bytes and is passed unchanged.
+// Exactly one original Idempotency-Key is required. After uncertainty, reuse
+// the same key and intent; committed replay returns invalid_grant without a
+// credential. It does not select modern, organization or other grant sources.
+func NewFeatureWithLegacyUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithLegacyUserAPIKeyExchange(ctx, transportConfig(c))
 }
 
 // NewFeatureWithConfidentialCode explicitly selects human authorization-code/
