@@ -72,33 +72,77 @@ func (s *phoneResetRequestService) inputAAD(k kernel.RequestKeyPreparationBindin
 }
 
 func (p *phoneResetKeyPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	wire, _, err := p.preparePhonePasswordResetRequestKey(ctx, k, intent)
+	return wire, err
+}
+
+// PreparePhonePasswordResetRequestKey returns the known subject sealed by this
+// same preparation. The initiating service account is never the reset subject.
+// The optional kernel writer may retain this provenance with the ciphertext;
+// neither value grants execution or current account authority.
+func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
+	if ctx == nil {
+		return nil, "", password.ErrPasswordWork
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	if p == nil || p.service == nil || p.service.source == nil || p.service.primary == nil {
+		return nil, "", password.ErrPasswordWork
+	}
+	if k.Scope.TenantID != p.request.TenantID || k.Scope.ActorKind != authorization.SubjectServiceAccount ||
+		k.Scope.ActorKind != p.request.Caller.Request.Subject.Kind || k.Scope.ActorID != identity.ActorID(p.request.Caller.Request.Subject.ID) {
+		return nil, "", password.ErrPasswordWork
+	}
+	if _, err := identity.ParseCommandID(string(k.Admission.CommandID)); err != nil {
+		return nil, "", password.ErrPasswordWork
+	}
+	wire, subject, err := p.preparePhonePasswordResetRequestKey(ctx, k, intent)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := ctx.Err(); err != nil {
+		clear(wire)
+		return nil, "", err
+	}
+	if subject == "" {
+		clear(wire)
+		return nil, "", password.ErrPasswordWork
+	}
+	return wire, subject, nil
+}
+
+// Keep the original producer and its error semantics shared with legacy
+// callers. Only the opt-in method above enforces its additional provenance
+// preconditions; the subject below is the one actually sealed, not a reread.
+func (p *phoneResetKeyPhase) preparePhonePasswordResetRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
 	s := p.service
 	aad, err := s.inputAAD(k)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	selected, err := s.source.prepare(ctx, p.request)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	original := phoneResetOriginalRisk(p.request, selected)
 	admission, err := newPhonePasswordRecoveryRisk(s.primary.pool, s.c.Risk, p.request.Caller, selected.recipient.User.ID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// Resolve an already committed original, never evaluate risk or charge
 	// counters in request-key preparation. The signed precheck is retained once.
 	use, err := admission.issuer.PrepareUse(ctx, original, risk.EvidenceUseRequest{CommandID: string(k.Admission.CommandID), Actor: original.Actor, Recovery: original.Recovery, Reference: p.request.RiskEvidence})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	phase, err := restorePhoneResetRequestPhase(ctx, s.primary.pool, s.primary.c, selected, p.request, admission, original, use, s.c.SMS, s.link, s.crypto, s.c.ActiveEnvelopeKeyID, k.Admission.CommandID, s.c.NumberBindingKeyVersion, nil, kernel.RiskEvidencePlan{})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	st, err := storePhoneResetSelection(phase.source)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	st.Schema = 1
 	st.Spec, _ = phase.command.Feature()
@@ -108,18 +152,20 @@ func (p *phoneResetKeyPhase) PrepareRequestKey(ctx context.Context, k kernel.Req
 	defer clear(plain)
 	defer clear(st.FactorEnvelope)
 	if err != nil || len(plain) > maximumKeyedPasswordCustody-4096 {
-		return nil, password.ErrPasswordWork
+		return nil, "", password.ErrPasswordWork
 	}
 	sealed, err := s.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: s.c.ActiveEnvelopeKeyID, Context: aad})
 	if err != nil {
-		return nil, readerFailure(ctx)
+		return nil, "", readerFailure(ctx)
 	}
 	wire, err := sealed.MarshalBinary()
 	if err != nil || len(wire) > maximumKeyedPasswordCustody {
 		clear(wire)
-		return nil, password.ErrPasswordWork
+		return nil, "", password.ErrPasswordWork
 	}
-	return wire, nil
+	// restorePhoneResetRequestPhase builds this exact command binding from
+	// phase.source.recipient.User.ID before storing and sealing the input.
+	return wire, st.Spec.Binding.UserID, nil
 }
 
 func storePhoneResetSelection(selected phonePasswordRecoverySelection) (phoneResetStoredInput, error) {

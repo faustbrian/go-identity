@@ -107,6 +107,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			t.Fatal("actual native primary", err)
 		}
 		c := PhonePasswordResetRequestConfig{Enabled: true, AcceptCarrierRisk: true, ConfigurationID: "native-phone-reset-v1", RequestKeys: signup.RequestKeys, IntentKey: [32]byte{224}, ActiveEnvelopeKeyID: signup.ActiveEnvelopeKeyID, NumberBindingKeyVersion: 1, Risk: riskConfig, SMS: sms, Profile: password.ResetProfileConfig{Issuer: "https://identity.test", Audience: config.Profile.Audience, MaximumLifetime: time.Minute, Callbacks: []string{f.Binding.Intent.CallbackURL}, CurrentBindingKeyVersion: 1, RetainedBindingKeys: map[uint32][32]byte{1: {222}}}, Issuer: child.Issuer, IssuanceCustody: child.Custody, Delivery: SignupDeliveryConfig{Owner: owner, Renderer: renderer, Resolver: link.resolver, Endpoint: link.endpoint, TemplateID: link.template, TemplateVersion: 1, ProviderVersion: 2, Locales: []string{"en"}, ScopeKey: link.scopeKey, Timeout: time.Second}}
+		if complete == phoneResetKeyedProfile {
+			installNativePhoneResetRequestPreparationProvenance(t, ctx, pool)
+			c.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+		}
 		fresh := func() *PhonePasswordResetRequestService {
 			s, err := NewPhonePasswordResetRequestService(primary, numbers, c, keys)
 			if err != nil {
@@ -135,6 +139,11 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		if err != nil {
 			t.Fatal(err)
 		}
+		var provenance *nativePhoneResetRequestProvenance
+		if complete == phoneResetKeyedProfile {
+			prepared := prepareNativePhoneResetRequestSubjectProvenance(t, ctx, pool, fresh(), r)
+			provenance = &prepared
+		}
 		result, err := fresh().RequestPasswordReset(ctx, r)
 		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID == "" || result.CommandID == input.CommandID || result.CommandID == input.RiskIssuanceCommandID {
 			t.Fatal("keyed native request did not commit its server-owned identity", err, result.Outcome)
@@ -142,6 +151,9 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		replayed, err := fresh().RequestPasswordReset(ctx, r)
 		if err != nil || replayed != result {
 			t.Fatal("fresh keyed replay changed original receipt", err)
+		}
+		if provenance != nil {
+			provenance.assertCommitted(t, ctx, pool, result)
 		}
 		changed := input
 		changed.Device = "different-browser"

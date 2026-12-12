@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Supply the authenticated recipient from the same sealed phone reset-request
+  input when the native request-key owner explicitly selects provenance.
+  The existing unselected preparation path and exact retry stay unchanged.
+
 - Dispose selected generated phone reset-request output and advance its
   durable progress together. Preserve original requests, delivery custody
   and the pending account lifecycle.
