@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the distinct historical trusted-device session projection in
+  PostgreSQL without treating it as fresh MFA or enabling sign-in.
+
 - Compose explicitly selected passkey, magic-link and verified-email OTP
   profiles on one native rotation executor without cross-method fallback.
 

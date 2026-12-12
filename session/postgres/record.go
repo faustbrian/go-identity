@@ -32,11 +32,12 @@ type storedRecord struct {
 	Lookup                   session.TokenDigest
 	Authentication           session.AuthenticationMetadata
 	IssuedAt, LastActivityAt time.Time
-	CSRF                     *session.CSRFStateSpec               `json:",omitempty"`
-	OTP                      *session.OTPAuthenticationSpec       `json:",omitempty"`
-	MagicLink                *session.MagicLinkAuthenticationSpec `json:",omitempty"`
-	MFA                      *session.MFAAuthenticationSpec       `json:",omitempty"`
-	Continuation             *session.CredentialContinuationSpec  `json:",omitempty"`
+	CSRF                     *session.CSRFStateSpec                   `json:",omitempty"`
+	OTP                      *session.OTPAuthenticationSpec           `json:",omitempty"`
+	MagicLink                *session.MagicLinkAuthenticationSpec     `json:",omitempty"`
+	MFA                      *session.MFAAuthenticationSpec           `json:",omitempty"`
+	Continuation             *session.CredentialContinuationSpec      `json:",omitempty"`
+	TrustedDevice            *session.TrustedDeviceAuthenticationSpec `json:",omitempty"`
 }
 
 func encodeRecord(s session.Session) ([]byte, string, error) {
@@ -88,6 +89,12 @@ func encodeRecord(s session.Session) ([]byte, string, error) {
 		record.Schema += 4
 		record.Continuation = &continuation
 	}
+	if metadata, e := s.TrustedDeviceAuthentication().Bindings(); e == nil {
+		// Profiles 1..20 retain their historical encoding; device history
+		// selects 21/22 without borrowing a fresh-factor profile.
+		record.Schema += 20
+		record.TrustedDevice = &metadata
+	}
 	b, err := json.Marshal(record)
 	if err != nil || len(b) > maximumRecordBytes {
 		return nil, "", ErrInvalidRecord
@@ -110,6 +117,7 @@ func decodeRecord(b []byte) (session.Session, error) {
 	_, hasMagicLink := envelope["MagicLink"]
 	_, hasMFA := envelope["MFA"]
 	_, hasContinuation := envelope["Continuation"]
+	_, hasTrustedDevice := envelope["TrustedDevice"]
 	if hasCSRF {
 		keys = append(keys, "CSRF")
 	}
@@ -125,9 +133,33 @@ func decodeRecord(b []byte) (session.Session, error) {
 	if hasContinuation {
 		keys = append(keys, "Continuation")
 	}
+	if hasTrustedDevice {
+		keys = append(keys, "TrustedDevice")
+	}
 	top, ok := exactObject(b, keys...)
 	if !ok {
 		return invalid()
+	}
+	if hasTrustedDevice {
+		if hasOTP || hasMagicLink || hasMFA || hasContinuation {
+			return invalid()
+		}
+		device, valid := exactObject(top["TrustedDevice"], "TenantID", "UserID", "CommandID", "PrimaryCommandID", "ContinuationID", "ContinuationScopeDigest", "ContinuationVersion", "DeviceID", "DeviceOriginCommandID", "DeviceVersion", "FactorID", "EnrollmentVersion", "FactorAuthorityVersion", "Remember", "CheckedAt", "ValidUntil")
+		if !valid {
+			return invalid()
+		}
+		if _, valid := exactObject(device["Remember"], "Choice", "AbsoluteTTL", "IdleTTL", "RefreshAfter", "FreshFor"); !valid {
+			return invalid()
+		}
+		var digest []*uint8
+		if json.Unmarshal(device["ContinuationScopeDigest"], &digest) != nil || len(digest) != 32 {
+			return invalid()
+		}
+		for _, value := range digest {
+			if value == nil {
+				return invalid()
+			}
+		}
 	}
 	if hasContinuation {
 		if hasOTP || hasMagicLink {
@@ -276,6 +308,12 @@ func decodeRecord(b []byte) (session.Session, error) {
 			expectedSchema += 8
 		}
 	}
+	if hasTrustedDevice {
+		expectedSchema += 20
+	}
+	if hasTrustedDevice != (record.Authentication.Kind == session.AuthenticationTrustedDevice) {
+		return invalid()
+	}
 	if record.Schema != expectedSchema || hasOTP != (record.Authentication.Kind == session.AuthenticationOTP) || hasMagicLink != (record.Authentication.Kind == session.AuthenticationMagicLink) {
 		return invalid()
 	}
@@ -299,7 +337,17 @@ func decodeRecord(b []byte) (session.Session, error) {
 		}
 	}
 	var result session.Session
-	if hasContinuation {
+	if hasTrustedDevice {
+		metadata, e := session.NewTrustedDeviceAuthentication(*record.TrustedDevice)
+		if e != nil {
+			return invalid()
+		}
+		if hasCSRF {
+			result, err = session.NewSessionWithTrustedDeviceAndCSRF(spec, metadata, state)
+		} else {
+			result, err = session.NewSessionWithTrustedDevice(spec, metadata)
+		}
+	} else if hasContinuation {
 		result, err = session.NewContinuedPasswordSession(spec, state, *record.Continuation)
 	} else if hasMagicLink {
 		metadata, e := session.NewMagicLinkAuthentication(*record.MagicLink)
