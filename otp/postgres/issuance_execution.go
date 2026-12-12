@@ -244,6 +244,9 @@ func (p *issuanceContributor) applyPreparedIssuance(ctx context.Context, w kerne
 	if err := p.delivery.Stage(ctx, w, p.prepared); err != nil {
 		return bad(err)
 	}
+	if err := p.persistNativeDeliveryOrigin(ctx, w, binding, custody); err != nil {
+		return bad(err)
+	}
 	if prepared != nil {
 		// Delivery and challenge exclusion can wait. Eligibility is not a
 		// reusable proof; retain the original factor and both absolute clocks.

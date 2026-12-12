@@ -1,5 +1,29 @@
 # OTP PostgreSQL
 
+## Native delivery origins for anonymization discovery
+
+Install `UserAnonymizeDeliveryOriginsMigrationSource` after the OTP issuance
+and delivery base histories, before enabling discovery. It creates a new empty
+table and index with a two-second reference-lock timeout; it scans no existing
+challenge or delivery history. No backfill is supported. Rollback of the writer
+leaves this forward-only provenance intact.
+
+With that optional schema present, native `Send` records the genuinely resolved
+and re-admitted recipient's user, original command fingerprint/generation,
+challenge and exact effect in the same existing transaction. Anonymous commands
+and message subjects stay anonymous. Suppression and legacy recipient-free
+custody create no origin. A failed challenge, delivery or final commit leaves
+no origin; exact replay does not add one. Older schemas preserve existing Send
+behavior without projection.
+
+`ReadUserAnonymizeDeliveryOrigins` borrows a finite caller-owned transaction and
+the frozen `identity/delivery` selection. The published kernel owner admits the
+exact pending account/generation and current hold before the indexed 1..16-row
+window is read. Hold returns no origins. Ordering uses decoded binary command
+IDs; pass `NextAfter` only when `More` is true. Keep the transaction and admission
+locks until the independently owned effect finishes. No address or message
+payload is read, and discovery neither erases delivery nor acknowledges cleanup.
+
 ## Saved language for primary-email replacement
 
 `NewEmailChangeServiceWithPreferredLocale` lets the original authenticated

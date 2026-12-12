@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add optional immutable native OTP delivery origins for exact admitted
+  anonymization discovery, including anonymous sends to resolved existing
+  accounts. Preserve original command/message subjects, delivery custody and
+  replay; do not infer legacy origins or create cleanup acknowledgements.
+
 - Prove that a genuinely issued, single-factor verified-email OTP session
   can use the published native rotation adapter. Browser and persistent
   sessions retain original OTP provenance and lifetime; stale authority and

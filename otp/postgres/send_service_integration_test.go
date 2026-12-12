@@ -65,6 +65,10 @@ func testPublicSendPostgres(t *testing.T, exhausted, legacy bool, preAuthUser ..
 }
 
 func testPublicSendPostgresScenario(t *testing.T, exhausted, legacy bool, signin *publicSigninScenario, preAuthUser ...bool) {
+	testPublicSendPostgresScenarioWithOrigin(t, exhausted, legacy, signin, nil, preAuthUser...)
+}
+
+func testPublicSendPostgresScenarioWithOrigin(t *testing.T, exhausted, legacy bool, signin *publicSigninScenario, origin *nativeOTPDeliveryOriginScenario, preAuthUser ...bool) {
 	ctx, db, _ := otpDatabase(t)
 	store, original, _ := canonicalAuthenticationSendFixture(t)
 	r, _, err := store.originalPreparedSend(ctx, original)
@@ -205,6 +209,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	config := SendConfig{Store: native.ContributorConfig, Codec: codecConfig(), Session: native.Session,
 		Delivery:    deliverypg.ContributorConfig{Deployment: "deployment", CurrentDigestKeyVersion: 1, RetainedDigestKeys: map[uint32][32]byte{1: {0x72}}, ActiveEnvelopeKeyID: "issue-envelope", PreparationTimeout: time.Second, ProviderProfiles: map[uint64]deliverypg.ProviderProfile{1: {Provider: "test-sender", PolicyVersion: 1}}},
 		Coordinator: kernel.CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: 4 * time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, RequestKeys: requestKeys, Risk: riskConfig, Policy: store.send.policy, TemplateID: store.send.template, TemplateVersion: store.send.templateVersion, LocaleChain: store.send.locales, Templates: preparedSendTemplates("{{.code}}"), ProviderVersion: 1, PolicyID: "otp-policy", PolicyVersion: 7, PreAuthAction: "identity.otp.signin", IntentKey: [32]byte{0x67}, IdentifierKey: [32]byte{0x68}, Timeout: 3 * time.Second}
+	if origin != nil {
+		origin.configure(t, ctx, db, &config)
+	}
 	if signin != nil {
 		profile, checks, err := config.Policy.Bindings()
 		if err != nil {
@@ -280,6 +287,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	preAuthFlow, err := otp.NewPreAuthSendFlow(preAuthID, bearer)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if origin != nil {
+		origin.run(t, ctx, db, service, otp.SendRequest{TenantID: s.TenantID, Caller: caller, Flow: preAuthFlow, Purpose: cb.Scope.Purpose, TargetID: cb.Scope.TargetID, Network: "192.0.2.8", Device: "public-device"})
+		return
 	}
 	if signin != nil {
 		key, err := identity.NewIdempotencyKey([]byte("actual-public-signin"))
