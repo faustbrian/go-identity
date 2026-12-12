@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an opt-in browser provider-disable route with explicit drain or revoke,
+  current browser and organization custody, and safe canonical repeat results.
+
 - Opt in to browser provider lookup and pagination. Require the current
   session and shared read quota, and return only safe provider metadata.
 

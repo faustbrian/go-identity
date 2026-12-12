@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Apply the existing shared administrative budgets to exact SSO provider
+  disable attempts, with the original operation retained in denial audits.
+
 - Charge SSO provider settings updates and keyed retries to the shared
   administrative quotas. Keep the exact operation in denial audits.
 
