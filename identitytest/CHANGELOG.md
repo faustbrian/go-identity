@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read the current user's MFA inventory over verified Reference HTTPS using
+  an adopted session. Leave the native factor metadata and denial unread.
+
 - Submit keyed native administrator ban and exact-version unban operations
   using the adopted ordinary administrator session and current synchronizer.
   Leave the response and any pending cascade in the caller's custody.

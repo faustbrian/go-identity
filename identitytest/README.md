@@ -499,6 +499,14 @@ and select `TestReferencePostgresSelfSessionList` in the Reference PostgreSQL
 integration harness. The fixture obtains real browser sessions over HTTPS; the
 Reference test does not import this module.
 
+## Read the current user's MFA inventory
+
+Select MFA listing on a disposable Reference HTTPS runtime. Pass the original
+adopted ordinary session in `MFAListRequest.Session`, or use `nil` to observe
+the native anonymous denial. `IdentitytestMFAList` sends no query or mutation
+headers. Read and close the native response; a completed request does not by
+itself establish authorization.
+
 ## Read an administrator session inventory page
 
 Select the native administrator session inventory on the disposable Reference

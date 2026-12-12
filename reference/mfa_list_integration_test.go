@@ -31,6 +31,12 @@ func TestReferenceMFAListingHTTPWithoutSessionRoutes(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, mfaListing: true, mfaListHTTP: true, mfaListStandalone: true}, true)
 }
 
+func TestReferencePostgresMFAListHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, mfaListing: true, mfaListHTTP: true, passwordRecovery: true,
+	}, true)
+}
+
 func proveReferenceMFAListingHTTP(t *testing.T, ctx context.Context, client *http.Client, base string, cookie *http.Cookie, factor string, remaining uint32) {
 	t.Helper()
 	for _, mode := range []string{"missing-cookie", "query", "fresh"} {

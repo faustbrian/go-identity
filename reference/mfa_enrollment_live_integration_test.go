@@ -88,6 +88,9 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if len(cookies) != 1 {
 		t.Fatal("original primary session cookie unavailable")
 	}
+	if f.beforeMFAEnrollment != nil {
+		f.beforeMFAEnrollment()
+	}
 	if f.mfaListing {
 		proveReferenceMFAListing(t, ctx, features, cookies[0].Value, "", 0)
 		if f.mfaListHTTP {

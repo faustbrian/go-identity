@@ -83,6 +83,7 @@ type liveStores struct {
 	emailTOTPChange                    bool
 	afterEmailFactor                   func(auth.ReauthenticationProof, []*http.Cookie, string, []string)
 	afterTOTPEnrollment                func(mfa.FactorID, []byte)
+	beforeMFAEnrollment                func()
 	afterEmailFactorHTTP               func(auth.ProofID)
 	disable                            bool
 	disableAll                         bool

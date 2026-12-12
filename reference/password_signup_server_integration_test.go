@@ -4786,6 +4786,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, cookies, csrf, fixture.primarySessionID, true)
 		}
 	}
+	if extensions.mfaListHTTP && extensions.postgresBaseline {
+		f.beforeMFAEnrollment = func() {
+			assertExternalPasswordSessionConsumer(t, ctx, network, "IDENTITYTEST_REFERENCE_MFA_LIST_BINARY",
+				"^TestReferenceMFAListLoopback$", "IDENTITYTEST_REFERENCE_MFA_LIST_STDIN=1", "identitytest self MFA inventory verified")
+		}
+	}
 	policyNamespace := c.PasswordSignin.Native.Profile.PolicyNamespace
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
