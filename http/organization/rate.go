@@ -23,7 +23,7 @@ import (
 // retains the exact selected organization, directory-sync, SCIM connection,
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status,
-// session-administration, audit-get, audit-list, audit-search,
+// session-administration, SSO provider-update, audit-get, audit-list, audit-search,
 // audit-retention-policy-update or privacy archive hold place/release ID.
 // Reason is exactly limited or unavailable.
 // This event is not a protected domain audit.
@@ -73,6 +73,7 @@ type adminRateState struct {
 // finite organization profile; AdmitDirectorySync selects directory-sync start
 // and cancel. The exact SCIM create, mapping-update, token-revoke and delete
 // methods select only their named operations.
+// AdmitProviderUpdate selects only SSO provider update.
 // AdmitImpersonationApprove selects only impersonation approval,
 // AdmitImpersonationDeny selects only impersonation deny,
 // AdmitImpersonationRequest selects only impersonation request,
@@ -147,6 +148,34 @@ func (l *AdminRateLimiter) AdmitDirectorySync(ctx context.Context, facts identit
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitProviderUpdate admits only identity.sso.provider.update through this
+// owner's existing atomic actor, tenant and trusted full-IP budgets selected
+// by http/catalog.json's rate.admin. The caller must supply resolver-owned
+// HTTPS tenant facts and the actual current authenticated user; admission
+// grants no provider configuration authority. Each call charges a fresh
+// attempt, including a keyed retry. Nil error means admitted; an audited limit
+// returns ErrRateLimited and bounded ceiling seconds in retryAfter. Backend
+// ambiguity or failed denial auditing returns ErrRateUnavailable without a
+// retry hint. Invalid inputs and nil/closed owners return ErrInvalidInput
+// before backend access. Denial audits retain the exact operation without
+// broadening generic organization or directory-sync admission.
+func (l *AdminRateLimiter) AdmitProviderUpdate(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
+	if operationID != "identity.sso.provider.update" {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
 		return 0, identityhttp.ErrInvalidInput
 	}
 	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)

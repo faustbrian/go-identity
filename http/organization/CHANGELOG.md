@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge SSO provider settings updates and keyed retries to the shared
+  administrative quotas. Keep the exact operation in denial audits.
+
 - Admit exact user anonymization through the existing shared actor, tenant and
   trusted full-IP budgets, charging every attempt and retaining the exact
   operation in denial auditing without granting anonymization authority.
