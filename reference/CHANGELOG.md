@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept signed multi-audience SAML sign-in when every restriction explicitly
+  includes the configured service provider. Existing replay protection remains.
+
 - Select staged native SCIM connection-deletion finalization. Upgrade
   standalone PATCH writers before cutover, then settle the original cascade
   using native retained acknowledgements. No new HTTP route is enabled.

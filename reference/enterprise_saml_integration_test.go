@@ -35,6 +35,12 @@ func TestReferencePostgresEnterpriseSAMLJourney(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, organization: true, enterpriseSAML: true})
 }
 
+func TestReferencePostgresEnterpriseSAMLSignedAudienceRestrictionsJourney(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseSAML: true, enterpriseSAMLSignedAudienceRestrictions: true,
+	})
+}
+
 const referenceSAMLRoleClaim = "urn:example:roles:document-reader"
 
 func TestReferencePostgresEnterpriseSAMLSPLogoutJourney(t *testing.T) {
@@ -93,7 +99,7 @@ func configureReferenceEnterpriseSAML(t *testing.T, c *reference.StoreConfigurat
 }
 
 func proveReferenceEnterpriseSAMLJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, deps reference.ReferenceDependencies,
-	policy *reference.HTTPEnterpriseSAMLConfiguration, selected enterpriseProvisioned, idp referenceSAMLIdPFixture, logoutStart *reference.EnterpriseSAMLLogoutStartConfiguration) {
+	policy *reference.HTTPEnterpriseSAMLConfiguration, selected enterpriseProvisioned, idp referenceSAMLIdPFixture, logoutStart *reference.EnterpriseSAMLLogoutStartConfiguration, multipleAudienceRestrictions bool) {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -153,7 +159,7 @@ func proveReferenceEnterpriseSAMLJourney(t *testing.T, ctx context.Context, base
 	}
 	verifyReferenceSAMLRedirectSignature(t, certificate, location)
 	encoded := idp.signedPOSTResponse(t, referenceSAMLResponseInput{RequestID: requestID, Issuer: referenceSAMLIdPEntity, Audience: spEntity, ACS: origin + acsPath,
-		NameID: enterpriseProviderSubject, ResponseID: "_reference_response", AssertionID: "_reference_assertion", Now: time.Now().UTC()})
+		NameID: enterpriseProviderSubject, ResponseID: "_reference_response", AssertionID: "_reference_assertion", Now: time.Now().UTC(), MultipleAudienceRestrictions: multipleAudienceRestrictions})
 	form := url.Values{"SAMLResponse": {encoded}, "RelayState": {relay}}.Encode()
 	acs := func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

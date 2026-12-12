@@ -454,6 +454,9 @@ type signupGraphExtensions struct {
 	enterpriseSAMLIDP           bool
 	enterpriseSAMLIDPLogout     bool
 	enterpriseSAMLSPLogout      string
+
+	enterpriseSAMLSignedAudienceRestrictions bool
+
 	socialOIDC                  bool
 	socialOIDCPersistent        bool
 	socialOIDCLinkOnly          bool
@@ -3532,7 +3535,7 @@ END $$`); err != nil {
 			}
 			return
 		}
-		proveReferenceEnterpriseSAMLJourney(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP, c.EnterpriseSAML.LogoutStart)
+		proveReferenceEnterpriseSAMLJourney(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP, c.EnterpriseSAML.LogoutStart, extensions.enterpriseSAMLSignedAudienceRestrictions)
 		c.HTTPEnterpriseSAML = nil
 		nativeOnly, _ := startProvisionedEnterprise(t, ctx, c, deps, config, workerConfigs, nil)
 		for _, operation := range nativeOnly.OpenAPI().Operations() {

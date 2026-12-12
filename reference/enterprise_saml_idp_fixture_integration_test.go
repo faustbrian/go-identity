@@ -57,6 +57,7 @@ type referenceSAMLResponseInput struct {
 	NameID, ResponseID, AssertionID  string
 	Now                              time.Time
 	RoleClaim                        *bool
+	MultipleAudienceRestrictions     bool
 }
 
 // signedPOSTResponse follows go-sso/saml's released POST response fixture:
@@ -113,7 +114,13 @@ func (f referenceSAMLIdPFixture) signPOSTResponse(t *testing.T, input referenceS
 		`<a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">` +
 		fmt.Sprintf(`<a:SubjectConfirmationData%s NotOnOrAfter="%s" Recipient="%s"></a:SubjectConfirmationData>`, correlation, confirmationExpiry, escape(input.ACS)) +
 		`</a:SubjectConfirmation></a:Subject>`
-	conditions := fmt.Sprintf(`<a:Conditions NotBefore="%s" NotOnOrAfter="%s"><a:AudienceRestriction><a:Audience>%s</a:Audience></a:AudienceRestriction></a:Conditions>`, issued, assertionExpiry, escape(input.Audience))
+	audience := `<a:Audience>` + escape(input.Audience) + `</a:Audience>`
+	restrictions := `<a:AudienceRestriction>` + audience + `</a:AudienceRestriction>`
+	if input.MultipleAudienceRestrictions {
+		restrictions = `<a:AudienceRestriction><a:Audience>https://alternate.example/sp</a:Audience>` + audience + `</a:AudienceRestriction>` +
+			`<a:AudienceRestriction>` + audience + `<a:Audience>https://secondary.example/sp</a:Audience></a:AudienceRestriction>`
+	}
+	conditions := fmt.Sprintf(`<a:Conditions NotBefore="%s" NotOnOrAfter="%s">%s</a:Conditions>`, issued, assertionExpiry, restrictions)
 	authentication := fmt.Sprintf(`<a:AuthnStatement AuthnInstant="%s" SessionIndex="%s">`, issued, escape(input.AssertionID)) +
 		`<a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement>`
 	var attributes string
