@@ -216,6 +216,7 @@ func testNativePhoneResetRequestOutputErasure(t *testing.T, ctx context.Context,
 			t.Fatal("original generated output did not retain its exact pending cascade marker", err)
 		}
 		testNativePhoneResetRequestOrigins(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID, false)
+		testNativePhoneResetRequestInputOrigins(t, ctx, pool, native.primary.c.Repository, scope, pin, original.CommandID, false)
 		assertLive()
 		assertDenied()
 		assertReceipt()

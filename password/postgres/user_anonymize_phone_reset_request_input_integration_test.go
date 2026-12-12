@@ -77,6 +77,8 @@ func testNativePhoneResetRequestInputErasure(t *testing.T, ctx context.Context, 
 			t.Error("remove disposable phone request input custody comparison", err)
 		}
 	}()
+	config := fresh().read().primary.c.Repository
+	testNativePhoneResetRequestInputOrigins(t, ctx, pool, config, scope, pin, original.CommandID, true)
 	selection := kernel.UserAnonymizePhoneResetRequestInputSelection{Contract: pin.Contract, RetentionPolicyVersion: pin.RetentionPolicyVersion}
 	stage := func(commit bool, want kernel.UserAnonymizePhoneResetRequestInputStatus) {
 		t.Helper()
@@ -110,6 +112,12 @@ func testNativePhoneResetRequestInputErasure(t *testing.T, ctx context.Context, 
 	if err != nil || released.RowsAffected() != 1 {
 		t.Fatal("release only the exact pending fixture's current legal hold", err)
 	}
+	testNativePhoneResetRequestInputOrigins(t, ctx, pool, config, scope, pin, original.CommandID, false)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(string(original.CommandID))
+	if err != nil || len(raw) != 16 {
+		t.Fatal("read the genuine original for the bounded input-origin probe", err)
+	}
+	probePhoneResetRequestInputOriginPlans(t, ctx, pool, scope, raw)
 	stage(false, kernel.UserAnonymizePhoneResetRequestInputStaged)
 	a.assertSafeReceipt()
 	a.assertRetained(pool.Raw())
@@ -142,6 +150,7 @@ func testNativePhoneResetRequestInputErasure(t *testing.T, ctx context.Context, 
 	}
 	for range 2 {
 		stage(true, kernel.UserAnonymizePhoneResetRequestInputStaged)
+		testNativePhoneResetRequestInputOrigins(t, ctx, pool, config, scope, pin, original.CommandID, false)
 		a.assertSafeReceipt()
 		a.assertErased(pool.Raw())
 		denied, err := fresh().RequestPasswordReset(ctx, alternate)

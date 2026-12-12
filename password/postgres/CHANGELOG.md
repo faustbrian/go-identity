@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page original phone-reset request candidates for input erasure even if
+  their encrypted input or generated output has already been erased. The
+  exact kernel writer still owns each disposition.
+
 - Preserve the original committed receipt for an exact keyed phone-reset
   retry after input erasure. Changed intent cannot recover it or start again.
 
