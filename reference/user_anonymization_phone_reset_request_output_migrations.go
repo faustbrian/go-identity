@@ -26,12 +26,12 @@ func phoneResetRequestOutputMigrationSource() migrations.Source {
 }
 
 // UserAnonymizationPhoneResetRequestOriginMigrationSource exposes the native
-// concurrent Capability index even when only history is retained. Apply the
-// Reference transactional plan first, then its retained predecessor email
-// request index/guard, this source in its published namespace, and finally the
-// separately selected phone request output guard. It performs no disposal.
+// concurrent Capability index for input or output, including retained history.
+// Apply the Reference transactional plan first, then any selected predecessor
+// indexes/guards, this source in its published namespace, and finally the
+// selected phone request guards. It performs no disposal.
 func (s StoreSet) UserAnonymizationPhoneResetRequestOriginMigrationSource() (migrations.Source, error) {
-	if !s.phoneResetRequestOutputHistorySelected() {
+	if !s.phoneResetRequestOutputHistorySelected() && !s.phoneResetRequestInputHistorySelected() {
 		return nil, identity.UnavailableError{}
 	}
 	return phoneResetRequestOriginIndexSource()
@@ -63,11 +63,7 @@ func (s StoreSet) userAnonymizationPhoneResetRequestOutputMigrationCatalog(ctx c
 	if !s.state.features.userAnonymization.phoneResetRequestOutputHistory {
 		return catalog, nil
 	}
-	index, err := phoneResetRequestOriginIndexSource()
-	if err != nil {
-		return nil, err
-	}
-	indexSteps, err := index.Load(ctx)
+	indexHistory, err := phoneResetRequestOriginIndexHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,12 +72,7 @@ func (s StoreSet) userAnonymizationPhoneResetRequestOutputMigrationCatalog(ctx c
 		return nil, err
 	}
 	return append(catalog,
-		migrationHistory{
-			namespace: UserAnonymizationPhoneResetRequestOriginIndexNamespace,
-			history:   indexSteps, nativeOnly: true, nativeAfterReference: true,
-			owners: map[migrations.Version]ModuleID{1: "capability/postgres/identity"},
-			guards: []migrationGuard{{version: 1, schema: "public", tables: []string{"capability_identity_one_use_phone_password_reset_origin_idx"}}},
-		},
+		indexHistory,
 		migrationHistory{
 			namespace: UserAnonymizationPhoneResetRequestOutputMigrationNamespace,
 			history:   outputSteps, nativeOnly: true, nativeAfterReference: true,
@@ -91,6 +82,23 @@ func (s StoreSet) userAnonymizationPhoneResetRequestOutputMigrationCatalog(ctx c
 			}, constraints: []string{"commands.identity_phone_reset_request_output_disposition_shape"}, functions: []string{"guard_phone_reset_request_output_disposition"}}},
 		},
 	), nil
+}
+
+func phoneResetRequestOriginIndexHistory(ctx context.Context) (migrationHistory, error) {
+	index, err := phoneResetRequestOriginIndexSource()
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	steps, err := index.Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	return migrationHistory{
+		namespace: UserAnonymizationPhoneResetRequestOriginIndexNamespace,
+		history:   steps, nativeOnly: true, nativeAfterReference: true,
+		owners: map[migrations.Version]ModuleID{1: "capability/postgres/identity"},
+		guards: []migrationGuard{{version: 1, schema: "public", tables: []string{"capability_identity_one_use_phone_password_reset_origin_idx"}}},
+	}, nil
 }
 
 func (s StoreSet) requireUserAnonymizationPhoneResetRequestOutputStorage(ctx context.Context) error {

@@ -1538,6 +1538,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 			fixture.configure(&c)
 			f.phoneResetRequestOutputs = true
+			f.phoneResetRequestInputs = fixture.includeInputs
 		}
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions

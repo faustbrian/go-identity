@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to bounded phone password-reset request input erasure for an
+  admitted, unheld account, even after generated output has been erased.
+  Preserve original recovery receipts and keep lifecycle completion separate.
+
 - Opt in to bounded phone password-reset request output cleanup for an
   admitted, unheld account. Original recovery receipts are preserved.
 

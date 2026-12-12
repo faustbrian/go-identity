@@ -132,6 +132,12 @@ type UserAnonymizationConfiguration struct {
 	// index/guard and immutable predecessor histories without exposing dispatch.
 	// Keep PhonePasswordReset selected for original code-free recovery.
 	RetainPhonePasswordResetRequestOutputSweepHistory bool
+	// EnablePhonePasswordResetRequestInputSweep selects trusted Go disposal of
+	// exact keyed phone-reset inputs, independently of generated output disposal.
+	EnablePhonePasswordResetRequestInputSweep bool
+	// RetainPhonePasswordResetRequestInputSweepHistory retains all required
+	// native history without enabling the input worker.
+	RetainPhonePasswordResetRequestInputSweepHistory bool
 	// EnableSignupOutputErasure selects trusted Go disposal of the original
 	// keyed password-signup output. It does not expose a route or start jobs.
 	EnableSignupOutputErasure bool
@@ -266,6 +272,8 @@ type userAnonymizationState struct {
 	phoneResetOutputs                     *passwordpg.Repository
 	phoneResetRequestOutputHistory        bool
 	phoneResetRequestOutputs              *passwordpg.Repository
+	phoneResetRequestInputHistory         bool
+	phoneResetRequestInputs               *passwordpg.Repository
 	passwordSelection                     passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory                   bool
 	signupOutputEnabled                   bool
@@ -307,6 +315,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if err := validatePhoneResetRequestOutputSelection(c); err != nil {
 		return err
+	}
+	if c.UserAnonymization.phoneResetRequestInputHistorySelected() && c.PhonePasswordReset == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_input"}
 	}
 	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
@@ -587,6 +598,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_output"}
 		}
 	}
+	var phoneResetRequestInputs *passwordpg.Repository
+	if n.EnablePhonePasswordResetRequestInputSweep {
+		phoneResetRequestInputs = verification.proofs
+		if phoneResetRequestInputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_input"}
+		}
+	}
 	var material *passwordpg.Repository
 	if n.EnablePasswordMaterialErasure {
 		material = verification.proofs
@@ -635,9 +653,11 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		resetRequestOutputs:       resetRequestOutputs,
 		phoneResetOutputHistory:   n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
 		phoneResetRequestOutputHistory: n.phoneResetRequestOutputHistorySelected(), phoneResetRequestOutputs: phoneResetRequestOutputs,
-		signupOutputHistory:     n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
-		signupOutputEnabled:     n.EnableSignupOutputErasure,
-		signupInputHistory:      n.EnableSignupInputErasure || n.RetainSignupInputErasureHistory,
+		phoneResetRequestInputHistory: n.phoneResetRequestInputHistorySelected(), phoneResetRequestInputs: phoneResetRequestInputs,
+		signupOutputHistory: n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
+		signupOutputEnabled: n.EnableSignupOutputErasure,
+		// The phone input guard extends this history without enabling signup dispatch.
+		signupInputHistory:      n.EnableSignupInputErasure || n.RetainSignupInputErasureHistory || n.phoneResetRequestInputHistorySelected(),
 		signupInputEnabled:      n.EnableSignupInputErasure,
 		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
 		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,

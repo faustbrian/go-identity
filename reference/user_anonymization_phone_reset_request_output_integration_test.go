@@ -19,33 +19,50 @@ import (
 )
 
 func TestReferencePostgresUserAnonymizationPhoneResetRequestOutputs(t *testing.T) {
+	proveReferencePhoneResetRequestSweepGraph(t, false)
+}
+
+func TestReferencePostgresUserAnonymizationPhoneResetRequestInputs(t *testing.T) {
+	proveReferencePhoneResetRequestSweepGraph(t, true)
+}
+
+func proveReferencePhoneResetRequestSweepGraph(t *testing.T, includeInputs bool) {
+	t.Helper()
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true,
 		phonePasswordReset: true, mfaEnrollment: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, anonymizePhoneResetCompletionOutputs: true, anonymizePendingStatus: true,
-		phoneResetRequestOutputs: &referencePhoneResetRequestOutputFixture{},
+		phoneResetRequestOutputs: &referencePhoneResetRequestOutputFixture{includeInputs: includeInputs},
 	}, true)
 }
 
-type referencePhoneResetRequestOutputFixture struct{}
+type referencePhoneResetRequestOutputFixture struct{ includeInputs bool }
 
-func (*referencePhoneResetRequestOutputFixture) configure(c *reference.StoreConfiguration) {
+func (fixture *referencePhoneResetRequestOutputFixture) configure(c *reference.StoreConfiguration) {
 	c.UserAnonymization.EnablePhonePasswordResetRequestOutputSweep = true
+	c.UserAnonymization.EnablePhonePasswordResetRequestInputSweep = fixture.includeInputs
 }
 
-func (*referencePhoneResetRequestOutputFixture) install(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) {
+func (fixture *referencePhoneResetRequestOutputFixture) install(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) {
 	t.Helper()
 	// Retain the actual predecessor email guard/index; neither email dispatch
 	// nor queued delivery is selected by this phone-request worker.
 	installReferenceResetDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	installReferenceResetRequestOutputHistory(t, ctx, f, stores, features)
-	for _, selected := range []struct {
+	type nativeHistory struct {
 		source    func() (migrations.Source, error)
 		namespace string
-	}{
+	}
+	selectedHistories := []nativeHistory{
 		{stores.UserAnonymizationPhoneResetRequestOriginMigrationSource, reference.UserAnonymizationPhoneResetRequestOriginIndexNamespace},
 		{stores.UserAnonymizationPhoneResetRequestOutputMigrationSource, reference.UserAnonymizationPhoneResetRequestOutputMigrationNamespace},
-	} {
+	}
+	if fixture.includeInputs {
+		selectedHistories = append(selectedHistories, nativeHistory{
+			stores.UserAnonymizationPhoneResetRequestInputMigrationSource, reference.UserAnonymizationPhoneResetRequestInputMigrationNamespace,
+		})
+	}
+	for _, selected := range selectedHistories {
 		if err := features.Initialize(ctx); err == nil {
 			t.Fatal("phone request worker initialized before all selected native prerequisites")
 		}
@@ -271,6 +288,9 @@ func proveReferencePhoneResetRequestOutputSweep(t *testing.T, ctx context.Contex
 	assertRecoveries()
 	if observeReferenceSignupOutputAdmission(t, ctx, f, scope, false) != pending {
 		t.Fatal("draining both genuine original output pages acknowledged pending account cleanup")
+	}
+	if f.phoneResetRequestInputs {
+		proveReferencePhoneResetRequestInputSweep(t, ctx, f, features, scope, commandIDs, assertRecoveries)
 	}
 }
 
