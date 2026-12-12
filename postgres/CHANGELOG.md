@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist exact phone password reset-request output cleanup progress for
+  an admitted cascade. Keep other histories and consumer acknowledgement
+  separate.
+
 - Persist separate, generation-bound progress for admitted email password-reset
   request output erasure. Keep canonical text ordering and advance the exact
   predecessor in the same transaction as the erasure page.
