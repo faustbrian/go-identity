@@ -2857,7 +2857,9 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = referenceOAuthProxyPreviewBodyLimit
 	}
 	var server *reference.Server
-	if extensions.passwordSigninLocalization {
+	if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.browser != nil && fixture.browser.selected {
+		server, err = reference.NewServerWithPasswordTrustedDeviceSignin(config, deps, features)
+	} else if extensions.passwordSigninLocalization {
 		f.passwordSigninLocalization = true
 		server, err = reference.NewServerWithPasswordSigninLocalization(config, deps, features, *referencePasswordSigninLocalization(t))
 	} else if extensions.passwordSignupLocalization {

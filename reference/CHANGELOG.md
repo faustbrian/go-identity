@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser remembered-device signin using the existing native
+  device owner and password endpoint. Preserve TOTP when no device is
+  sent, and never deliver credentials for an uncertain completion.
+
 - Select static SAML shutdown on the existing browser provider-disable
   route. Require current authority and support drain or revoke without
   requiring a signing credential to remain usable.

@@ -125,6 +125,11 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err != nil {
 		return nil, err
 	}
+	if localization.trustedDeviceSignin {
+		if err := s.selectPasswordTrustedDeviceSignin(f, config.Signin); err != nil {
+			return nil, err
+		}
+	}
 	if localization.signin != nil && config.Signin == nil {
 		return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
 	}

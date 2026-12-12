@@ -3997,6 +3997,16 @@ continuation and browser custody. This is a direct Go API; it adds no
 device-use HTTP route. Phone and username continue to use their existing
 selected sign-in paths.
 
+To also allow the remembered cookie through the existing email/password
+signin route, construct the server with `NewServerWithPasswordTrustedDeviceSignin`
+after selecting browser password signin and native device use. The browser
+sends the same password request and its existing `__Host-identity_trusted_device`
+cookie; no new endpoint, request field, or caller retry key is accepted. An
+absent cookie leaves the normal TOTP challenge available. A rejected or
+uncertain device attempt returns no session, successor, or challenge proof.
+An attempted device completion reports its own command outcome, not the
+password primary's separate recovery projection.
+
 The native owner checks current authority and risk every time. A successful use
 before 24 hours does not renew or rotate the device. At or after 24 hours, one
 committed use can issue a successor with the original expiry. Deliver session,

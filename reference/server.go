@@ -128,9 +128,10 @@ func NewServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet) (*Serve
 }
 
 type passwordLocalizationSelection struct {
-	signin        *passwordhttp.SigninLocalizationConfig
-	signup        *passwordhttp.SignupLocalizationConfig
-	resetComplete *passwordhttp.ResetCompleteLocalizationConfig
+	signin              *passwordhttp.SigninLocalizationConfig
+	signup              *passwordhttp.SignupLocalizationConfig
+	resetComplete       *passwordhttp.ResetCompleteLocalizationConfig
+	trustedDeviceSignin bool
 }
 
 func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordLocalizationSelection) (*Server, error) {

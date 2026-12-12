@@ -56,6 +56,7 @@ func TestReferencePasswordTrustedDeviceUseFromRealIssuance(t *testing.T) {
 }
 
 type referenceTrustedDeviceUseFixture struct {
+	browser                  *referenceTrustedDeviceUseHTTPSFixture
 	historical               *referenceTrustedDeviceUseHistoricalFixture
 	faultMode                string
 	revoke, quota, completed bool
@@ -83,6 +84,9 @@ func (p referenceTrustedDeviceUsePolicy) Decide(ctx context.Context, c authoriza
 		return p.base.Decide(ctx, c)
 	}
 	deny := authorization.Decision{Outcome: authorization.Deny, Revision: 9}
+	if p.fixture != nil && p.fixture.browser != nil && p.fixture.browser.deny.Load() {
+		return deny, nil
+	}
 	if c.Validate() != nil || c.PolicyRevision != 9 || string(r.Tenant) != otpTenant || r.Subject.Kind != authorization.SubjectServiceAccount || r.Subject.ID != "AAAAAAAAAAAAAAAAAAAAAw" || p.fixture == nil {
 		return deny, nil
 	}
@@ -197,6 +201,11 @@ func (p *referenceTrustedDeviceUseFixture) prove(t *testing.T, ctx context.Conte
 	p.mu.Lock()
 	p.authorizationOwner = authorizationOwner
 	p.mu.Unlock()
+	if p.browser != nil {
+		p.browser.prove(t, ctx, stores, features, client, base, origin, factor, p)
+		p.completed = true
+		return
+	}
 	if p.historical != nil {
 		p.historical.prove(t, ctx, stores, features, client, base, origin, factor, secret, p)
 		p.completed = true
