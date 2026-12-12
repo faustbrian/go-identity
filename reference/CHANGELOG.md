@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser updates of disabled static OIDC and OAuth2 provider
+  settings. Use the existing native keyed command and shared admin quota;
+  exact retries return the original result under current authority.
+
 - Opt in to durable email password-reset completion output erasure under an
   admitted anonymization. After an interrupted page, use the stored
   predecessor to resume without touching original inputs or receipts.

@@ -313,6 +313,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	ssoProviderUpdateHTTPS                  bool
 	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
@@ -874,6 +875,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organization || extensions.enforcementAdminAdmission {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
+	if extensions.ssoProviderUpdateHTTPS {
+		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
+	}
 	if extensions.directorySync {
 		selectedAuthorization = referenceDirectoryPolicy{}
 	}
@@ -1037,6 +1041,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.enforcementAdminAdmission || extensions.anonymizeSSORecoverySessions {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
+	}
+	if extensions.ssoProviderUpdateHTTPS {
+		c.Organization = referenceOrganizationCore(t, c)
 	}
 	var scimBulkSource *referenceDirectorySCIMSource
 	if extensions.scimBulk || extensions.scimManagedCreate || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch {
@@ -3892,6 +3899,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			proveReferenceOneTapPopupTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
+		}
+	}
+	if extensions.ssoProviderUpdateHTTPS {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSSOProviderUpdateHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
 		}
 	}
 	if extensions.organization {

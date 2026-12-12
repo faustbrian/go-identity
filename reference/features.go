@@ -106,6 +106,7 @@ type featureState struct {
 	enterpriseOAuth2             *enterpriseOAuth2State
 	enterpriseSAML               *enterpriseSAMLState
 	directorySync                *directorySyncState
+	ssoProviderUpdate            *ssoProviderUpdateState
 	scimBulk                     *scimBulkState
 	httpManagedSCIMRead          *managedSCIMReadState
 	httpManagedSCIMCreate        *managedSCIMCreateState
@@ -290,6 +291,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if c.HTTPPasskeySessionRefresh && (c.Session == nil || !c.Session.Passkey || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.Passkey == nil || c.Passkey.Standalone != nil || c.PasswordSignin == nil) {
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
+	}
+	if err := validateSSOProviderUpdateSelection(c); err != nil {
+		return err
 	}
 	if c.ProviderDiscovery != nil {
 		owner, err := composeProviderDiscovery(c, s.httpRate)
@@ -881,6 +885,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if userStatusOwner != nil && userStatusOwner.http != nil {
 		adminCandidates = append(adminCandidates, userStatusOwner.http.admin)
 	}
+	ssoProviderUpdate, err := composeSSOProviderUpdate(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderUpdate.close()
+		}
+	}()
+	if ssoProviderUpdate != nil && ssoProviderUpdate.admin != nil {
+		adminCandidates = append(adminCandidates, ssoProviderUpdate.admin)
+	}
 	adminSessionList, err := composeAdminSessionList(c, d, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1427,6 +1443,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.enterpriseOAuth2 = enterpriseOAuth2Owner
 	s.features.enterpriseSAML = enterpriseSAMLOwner
 	s.features.directorySync = directorySync
+	s.features.ssoProviderUpdate = ssoProviderUpdate
 	s.features.scimBulk = scimBulk
 	s.features.scimDeletionHistory = c.SCIMDeletionHistory
 	s.features.scimConnectionDeletionFinalization = scimFinalization

@@ -218,6 +218,10 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if err != nil {
 		return nil, err
 	}
+	contributions, err = server.appendSSOProviderUpdateFeature(contributions, c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
 	if scim, err := server.scimFeature(c.HTTP.Network); err != nil {
 		return nil, err
 	} else if scim != nil {
