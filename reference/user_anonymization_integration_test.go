@@ -193,6 +193,14 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		targetPassword = referenceAnonymizationChangedPassword
 	}
 	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
+		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
+			// Registration already signs in both accounts. Only the target needs
+			// a second original sign-in for a genuine two-page sweep.
+			result, _ := referencePasswordLogin(t, ctx, f, &transport, url, origin, nil, c.PasswordSignin.Native, targetPassword, targetProfile+"@example.invalid")
+			if !result.SignedIn || result.SessionID == first.sessionID {
+				t.Fatal("second genuine signed password sign-in was not established before TOTP enrollment")
+			}
+		}
 		if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
 		}
@@ -436,6 +444,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordMaterialErasure(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationPasswordMaterial(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the current-verifier worker")
+	}
+	if c.UserAnonymization.EnablePasswordSigninRecordSweep {
+		proveReferencePasswordSigninRecordSweep(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationPasswordSigninRecords(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the signed sign-in worker")
 	}
 	if c.UserAnonymization.EnablePasswordChangeInputSweep {
 		proveReferencePasswordChangeInputSweep(t, ctx, f, features, passwordOutput, result)

@@ -1033,6 +1033,23 @@ retry the exact scope after an uncertain commit. The current credential ID
 and version, original receipts, and prepared input and output are not erased
 by this operation. It does not acknowledge the consumer or finalize the account.
 
+Completed signed password sign-in payloads use a separate rollout. Select
+`UserAnonymization.PreparePasswordSigninRecordSweepHistory` and apply the
+Reference migration plan for `identity/password/postgres`. Then clear prepare,
+select `UserAnonymization.EnablePasswordSigninRecordSweep`, and apply the
+separate cutover. Install `StoreSet.UserAnonymizationPasswordSigninRecordOriginMigrationSource()`
+with the native runner in `UserAnonymizationPasswordSigninRecordIndexNamespace`
+before initializing the enabled graph.
+
+Get `FeatureSet.UserAnonymizationPasswordSigninRecords()` and call `Sweep`
+with the admitted cascade, an empty cursor and a page size of 1–16. Continue
+with `NextAfter` while `More` is true. A hold or error does not advance the
+cursor; after an uncertain commit, retry with the previous cursor to discover
+the remaining rows. Original sign-in command receipts and session effects
+remain unchanged. To disable dispatch without removing installed history,
+select `UserAnonymization.RetainPasswordSigninRecordSweepHistory` instead.
+This worker does not acknowledge the password consumer or finalize the account.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

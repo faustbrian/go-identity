@@ -14,9 +14,16 @@ import (
 
 func composeReferencePasswordMaterialCutover(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig) (reference.StoreConfiguration, reference.StoreSet, reference.FeatureSet, reference.WorkerSet) {
 	t.Helper()
+	return composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+		selected.PreparePasswordMaterialErasureHistory = false
+		selected.EnablePasswordMaterialErasure = true
+	})
+}
+
+func composeReferencePasswordPrivacyCutover(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, selectCutover func(*reference.UserAnonymizationConfiguration)) (reference.StoreConfiguration, reference.StoreSet, reference.FeatureSet, reference.WorkerSet) {
+	t.Helper()
 	selected := *c.UserAnonymization
-	selected.PreparePasswordMaterialErasureHistory = false
-	selected.EnablePasswordMaterialErasure = true
+	selectCutover(&selected)
 	c.UserAnonymization = &selected
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {

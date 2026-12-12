@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into paged disposal of retained signed password sign-in payloads after
+  separate prepare, cutover and native index installation. Preserve original
+  command and session history and respect the current privacy hold.
+
 - Opt into bounded disposal of generated email reset-request output. Retain the
   original receipt, replay, grant and separate delivery owner under the live
   privacy hold, without enabling a job or HTTP route.

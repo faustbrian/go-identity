@@ -329,6 +329,7 @@ type signupGraphExtensions struct {
 	anonymizePhoneResetCompletionOutputs    bool
 	anonymizeSignupOutput                   bool
 	anonymizePasswordMaterial               bool
+	anonymizePasswordSigninRecords          bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -1465,6 +1466,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		c.UserAnonymization.EnableSignupOutputErasure = extensions.anonymizeSignupOutput
 		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
+		c.UserAnonymization.PreparePasswordSigninRecordSweepHistory = extensions.anonymizePasswordSigninRecords
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
@@ -2399,11 +2401,24 @@ END $$`); err != nil {
 	var materialFeatures reference.FeatureSet
 	var materialWorkers reference.WorkerSet
 	var materialConfig reference.StoreConfiguration
+	if extensions.anonymizePasswordMaterial && extensions.anonymizePasswordSigninRecords {
+		t.Fatal("this fixture selects one password privacy rollout at a time")
+	}
 	if extensions.anonymizePasswordMaterial {
 		materialConfig, materialStores, materialFeatures, materialWorkers = composeReferencePasswordMaterialCutover(t, c, deps, workerConfigs)
 		var conflict identity.ConflictError
 		if plan, err := materialStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); !errors.As(err, &conflict) || len(plan.Plan.Steps) != 0 {
 			t.Fatal("cold verifier cutover accepted a combined expansion and activation plan", err)
+		}
+	}
+	if extensions.anonymizePasswordSigninRecords {
+		materialConfig, materialStores, materialFeatures, materialWorkers = composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+			selected.PreparePasswordSigninRecordSweepHistory = false
+			selected.EnablePasswordSigninRecordSweep = true
+		})
+		var conflict identity.ConflictError
+		if plan, err := materialStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); !errors.As(err, &conflict) || len(plan.Plan.Steps) != 0 {
+			t.Fatal("cold signed-proof cutover accepted expansion and activation together", err)
 		}
 	}
 	migrationRequest := applyRequest(t, ctx, stores, modules)
@@ -2469,6 +2484,11 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordMaterial {
 		activateReferencePasswordMaterial(t, ctx, stores, features, materialStores, materialFeatures)
+		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
+		f.stores = stores
+	}
+	if extensions.anonymizePasswordSigninRecords {
+		activateReferencePasswordSigninRecords(t, ctx, f, stores, features, materialStores, materialFeatures)
 		c, stores, features, workers = materialConfig, materialStores, materialFeatures, materialWorkers
 		f.stores = stores
 	}

@@ -141,6 +141,15 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordMaterialErasureHistory keeps the cutover history after
 	// dispatch is disabled. Neither this option nor preparation enables a worker.
 	RetainPasswordMaterialErasureHistory bool
+	// PreparePasswordSigninRecordSweepHistory installs and validates the
+	// optional schema without making signed payloads nullable or enabling work.
+	PreparePasswordSigninRecordSweepHistory bool
+	// EnablePasswordSigninRecordSweep selects trusted Go disposal of retained
+	// signed sign-in payloads. It adds no routes or background dispatch.
+	EnablePasswordSigninRecordSweep bool
+	// RetainPasswordSigninRecordSweepHistory preserves the selected cutover and
+	// origin index without making the worker available.
+	RetainPasswordSigninRecordSweepHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -228,6 +237,8 @@ type userAnonymizationState struct {
 	signupOutputEnabled           bool
 	passwordMaterialHistory       passwordMaterialHistoryMode
 	passwordMaterial              *passwordpg.Repository
+	passwordSigninRecordHistory   passwordSigninRecordHistoryMode
+	passwordSigninRecords         *passwordpg.Repository
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
@@ -253,6 +264,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
+	}
+	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
 	}
 	if c.UserAnonymization.PolicyID == "" || c.PasswordVerification == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil || c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		c.OTP == nil || c.OTP.Store.UserPolicyNamespace != "identity-self" || c.MFAEnrollment == nil || c.Passkey == nil || c.Passkey.Standalone != nil ||
@@ -521,6 +535,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_material"}
 		}
 	}
+	var signinRecords *passwordpg.Repository
+	if n.EnablePasswordSigninRecordSweep {
+		signinRecords = verification.proofs
+		if signinRecords == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record"}
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -541,6 +562,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		signupOutputHistory:     n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:     n.EnableSignupOutputErasure,
 		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
+		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,
 		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil
