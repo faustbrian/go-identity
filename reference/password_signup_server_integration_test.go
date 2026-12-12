@@ -584,7 +584,9 @@ type signupGraphExtensions struct {
 	replacementContinuationDenial                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          string
 	replacementSourceMethod                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                string
 
-	scimManagedServiceProviderConfig bool
+	scimManagedServiceProviderConfig       bool
+	oauthOrganizationAPIKeyExchange        bool
+	oauthOrganizationAPIKeyExchangeUpgrade bool
 }
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
@@ -861,6 +863,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organizationKey {
 		selectedAuthorization = referenceOrganizationKeyPolicy{}
 	}
+	if extensions.oauthOrganizationAPIKeyExchange {
+		selectedAuthorization = referenceOAuthOrganizationAPIKeyExchangePolicy{}
+	}
 	if extensions.organizationTeams {
 		selectedAuthorization = referenceOrganizationTeamsPolicy{}
 	}
@@ -1041,6 +1046,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationKey && !extensions.organizationKeyUpgrade {
 		configureReferenceOrganizationKey(t, &c, origin)
+		if extensions.oauthOrganizationAPIKeyExchange {
+			configureReferenceOAuthOrganizationAPIKeySource(t, &c, origin)
+		}
 	}
 	if extensions.organizationKey && extensions.organizationKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
@@ -4014,7 +4022,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange)
+			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade)
 		}
 	}
 	if refreshFixture != nil {
@@ -4204,6 +4212,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.organizationKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.oauthOrganizationAPIKeyExchange {
+				proveReferenceOAuthOrganizationAPIKeyExchange(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
+				return
+			}
 			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate)
 		}
 	}

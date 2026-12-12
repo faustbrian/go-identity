@@ -237,6 +237,13 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if userKeyOAuthFeature != nil {
 		contributions = append(contributions, *userKeyOAuthFeature)
 	}
+	organizationKeyOAuthFeature, err := server.oauthOrganizationAPIKeyExchangeFeature(c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
+	if organizationKeyOAuthFeature != nil {
+		contributions = append(contributions, *organizationKeyOAuthFeature)
+	}
 	deviceFeatures, err := server.oauthDeviceFeatures(c.HTTP.Network)
 	if err != nil {
 		return nil, err

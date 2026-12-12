@@ -2415,6 +2415,22 @@ rollback. Repeat the same key and request to reconcile the original operation;
 an already committed exchange returns `invalid_grant` without redisclosing
 credentials. Do not use a new key to retry an unresolved exchange.
 
+For organization-owned keys, select `OAuthOrganizationAPIKeyExchange` with
+the exact fixed organization and actual organization-enabled native API-key
+owner. Install `StoreSet.OAuthOrganizationAPIKeyExchangeMigrationSource` in
+the existing `OAuthUserAPIKeyExchangeMigrationNamespace`: versions 1–8 are
+the original USER prefix; versions 9–12 extend it. Use the native migrations
+runner and explicitly bootstrap configured Basic clients before initialization.
+Only `HTTPOAuthOrganizationAPIKeyExchange` mounts the selected routes.
+
+The route uses the original request key and issues opaque access tokens
+only. Narrower descendant exchange preserves organization ownership and does
+not revive or extend the original authority. A committed retry does not
+redisclose a token. The optional typed resource verifier checks current
+authority separately. On disabling the owner, keep its complete history
+using `RetainOAuthOrganizationAPIKeyExchangeHistorySchema` rather than
+advertising only the USER prefix.
+
 Independently select `HTTPAPIKey.Get`/`List` for strict-bearer stored metadata
 without enabling mutation routes or secret-rate credentials. `APIKeys().Get`
 and `.List` retain startup, tenant and shutdown guards. Get needs no new schema;

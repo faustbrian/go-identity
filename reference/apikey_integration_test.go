@@ -140,7 +140,7 @@ func proveReferenceAPIKeyOnlyRateMigrations(t *testing.T, ctx context.Context, f
 
 // Reuse the actual registration/verification/browser baseline, then explicitly
 // select native bearer signin. No token is reclassified and no CSRF is stripped.
-func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, server *reference.Server, client *http.Client, origin string, user identity.UserID, cookies []*http.Cookie, upgrade, legacy, noExpiry, metadataRead, update, oauthUserExchange bool) {
+func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, server *reference.Server, client *http.Client, origin string, user identity.UserID, cookies []*http.Cookie, upgrade, legacy, noExpiry, metadataRead, update, oauthUserExchange, oauthOrganizationUpgrade bool) {
 	t.Helper()
 	if upgrade {
 		for _, op := range server.OpenAPI().Operations() {
@@ -283,6 +283,10 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 	apiClient.Timeout = 5 * time.Second
 	if oauthFixture != nil {
 		oauthFixture.prove(t, ctx, stores, features, apiClient, api.URL, origin, caller)
+		if oauthOrganizationUpgrade {
+			proveReferencePopulatedOrganizationExchangeUpgrade(t, ctx, c, deps, workerConfigs, config)
+			return
+		}
 		if upgrade {
 			proveReferenceRetainedOAuthUserAPIKeyExchangeHistory(t, ctx, c, deps, workerConfigs, config)
 		}

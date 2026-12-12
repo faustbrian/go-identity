@@ -213,6 +213,9 @@ type featureState struct {
 	httpRegistrationVerification *registrationVerificationHTTPState
 	// mu-protected graph progression and startup state.
 	providers, workers, composed, initializing, ready bool
+
+	oauthOrganizationAPIKeyHistorySchema string
+	oauthOrganizationAPIKey              *oauthOrganizationAPIKeyExchangeState
 }
 
 func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDependencies) error {
@@ -223,6 +226,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	resetCaptcha := profiles.resetCaptcha
 	signinCaptcha := profiles.signinCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
+	if err != nil {
+		return err
+	}
+	oauthOrganizationAPIKeySchema, err := selectedOAuthOrganizationAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
 	}
@@ -796,6 +803,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	oauthUserAPIKey, err := s.composeOAuthUserAPIKeyExchange(c, d, apiKeyOwner)
+	if err != nil {
+		return err
+	}
+	oauthOrganizationAPIKey, err := s.composeOAuthOrganizationAPIKeyExchange(c, d, apiKeyOwner, organizationOwner)
 	if err != nil {
 		return err
 	}
@@ -1386,6 +1397,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.oauthSessionAccess = oauthSessionAccess
 	s.features.oauthUserAPIKey = oauthUserAPIKey
 	s.features.oauthUserAPIKeyHistorySchema = oauthUserAPIKeySchema
+	s.features.oauthOrganizationAPIKey = oauthOrganizationAPIKey
+	s.features.oauthOrganizationAPIKeyHistorySchema = oauthOrganizationAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.httpAccountList = httpAccountList
 	s.features.oauthProxyPreview = oauthProxyPreview
@@ -1651,6 +1664,14 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if owner := s.features.oauthUserAPIKey; owner != nil {
 		if err := (StoreSet{state: s}).requireOAuthUserAPIKeyExchangeMigrations(w); err != nil {
+			return err
+		}
+		if err := owner.check(w); err != nil {
+			return err
+		}
+	}
+	if owner := s.features.oauthOrganizationAPIKey; owner != nil {
+		if err := (StoreSet{state: s}).requireOAuthOrganizationAPIKeyExchangeMigrations(w); err != nil {
 			return err
 		}
 		if err := owner.check(w); err != nil {

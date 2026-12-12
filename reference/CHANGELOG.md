@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select native organization API-key exchange for configured Basic clients.
+  Keep the original USER migration prefix and mount only selected routes.
+
 - Select native CAPTCHA for verified-email browser password sign-in and
   mount its existing route only when HTTP sign-in is explicitly enabled.
 

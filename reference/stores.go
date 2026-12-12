@@ -250,6 +250,14 @@ type StoreConfiguration struct {
 	// RetainOAuthUserAPIKeyExchangeHistorySchema keeps the original schema
 	// visible to migration checks without selecting issue or verify operations.
 	RetainOAuthUserAPIKeyExchangeHistorySchema string
+	// OAuthOrganizationAPIKeyExchange selects the distinct native organization
+	// key owner. The organization is fixed by configuration, not by requests.
+	OAuthOrganizationAPIKeyExchange *OAuthOrganizationAPIKeyExchangeConfiguration
+	// HTTPOAuthOrganizationAPIKeyExchange independently mounts selected routes.
+	HTTPOAuthOrganizationAPIKeyExchange *HTTPOAuthOrganizationAPIKeyExchangeConfiguration
+	// RetainOAuthOrganizationAPIKeyExchangeHistorySchema keeps the original
+	// combined USER prefix and organization suffix when the owner is disabled.
+	RetainOAuthOrganizationAPIKeyExchangeHistorySchema string
 	// APIKey selects native modern issuance and optional legacy human-owned keys.
 	APIKey *APIKeyConfiguration
 	// HTTPAPIKey independently selects strict-bearer management routes.
