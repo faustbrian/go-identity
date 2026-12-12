@@ -28,6 +28,23 @@ inspection and mutation; an ambiguous commit must retry the same scope and
 command. Only the original input ciphertext is erased. Its safe committed
 receipt, generated output, and other owners' data remain independent.
 
+### Find unclaimed inputs that predate recipient provenance
+
+Select `UserAnonymizePhoneResetRequestHistoricalInputSelectionMigrationSource`
+after the validated request-key disposition and the installed historical
+phone-reset writer cutoff. The forward-only index is created concurrently;
+the migration does not attribute or erase data.
+
+In a bounded transaction on the primary, call
+`ObserveUserAnonymizePhoneResetRequestHistoricalInputs` with the exact pending
+Password admission and the original native request owner. Start with the zero
+cursor. A page may contain no matches and still have more rows. A current
+legal hold or a failed page exposes no candidates or progress. End the read
+transaction before retiring each reported original in a separate transaction.
+Finish or retry those retirements before advancing to `Next`. The cursor is
+in-process only; restart at zero after a process restart. Exhaustion is not
+Password acknowledgement or account-level clearance.
+
 ## Observe legacy SCIM preparation custody
 
 Install `SCIMStandalonePreparationLegacyPresenceMigrationSource` after the

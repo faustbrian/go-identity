@@ -100,11 +100,15 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInput(ctx c
 	if err := requireHistoricalPhoneInputCutoff(call, tx); err != nil {
 		return 0, err
 	}
+	return c.observeHistoricalPhoneInput(call, tx, scope, original, owner, matcher)
+}
+
+func (c *Coordinator) observeHistoricalPhoneInput(call context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, original identity.CommandID, owner RequestKeyPreparationContributor, matcher phoneResetRequestHistoricalSubjectMatcher) (UserAnonymizePhoneResetRequestHistoricalInputObservation, error) {
 	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
 	var actor string
 	var safe, digest, prepared, namespace, input []byte
 	var version int64
-	err = tx.QueryRow(call, userAnonymizePhoneResetRequestHistoricalInputObservationSQL, key, string(scope.TenantID), c.requestKeys.Namespace).
+	err := tx.QueryRow(call, userAnonymizePhoneResetRequestHistoricalInputObservationSQL, key, string(scope.TenantID), c.requestKeys.Namespace).
 		Scan(&actor, &safe, &digest, &version, &prepared, &namespace, &input)
 	defer clear(input)
 	if errors.Is(err, pgx.ErrNoRows) && call.Err() == nil {

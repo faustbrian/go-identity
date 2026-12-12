@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover pre-cutoff unclaimed phone-reset inputs in bounded pages under the
+  exact Password admission. Return only originals authenticated by the native
+  owner; discovery neither retires inputs nor acknowledges cleanup.
+
 - Observe bounded pages of provenanced phone reset inputs under the exact
   pending Password admission. Page before inspecting global command claims;
   a current hold exposes neither candidates nor cursor progress.
