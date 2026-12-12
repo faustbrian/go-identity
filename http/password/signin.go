@@ -140,6 +140,10 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 	if captcha != nil && profile != emailSigninProfile {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	trustedDevice := selectedTrustedDeviceSignin(c.Service)
+	if trustedDevice != nil && (profile != emailSigninProfile || !c.MFAContinuation) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	action, route, identifierField := "identity.password.signin", "/v1/password/signin", "identifier"
 	switch profile {
 	case usernameSigninProfile:
@@ -191,18 +195,18 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.SessionCookie.DeletionAttributes()
-	if err != nil || cookie.Name == flowCookie.Name || cookie.Name == "__Host-identity_device" {
+	if err != nil || cookie.Name == flowCookie.Name || cookie.Name == "__Host-identity_device" || trustedDevice != nil && cookie.Name == trustedDeviceSigninCookie {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.LastLoginMethod != nil {
 		hint, err := c.LastLoginMethod.ClearAttributes()
-		if profile != emailSigninProfile || err != nil || hint.Name == cookie.Name || !c.LastLoginMethod.Allows("password") {
+		if profile != emailSigninProfile || err != nil || hint.Name == cookie.Name || trustedDevice != nil && hint.Name == trustedDeviceSigninCookie || !c.LastLoginMethod.Allows("password") {
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}
 	if csrfCookie != nil {
 		attributes, err := csrfCookie.DeletionAttributes()
-		if profile != emailSigninProfile || err != nil || attributes.Name == flowCookie.Name || attributes.Name == cookie.Name || attributes.Name == "__Host-identity_device" {
+		if profile != emailSigninProfile || err != nil || attributes.Name == flowCookie.Name || attributes.Name == cookie.Name || attributes.Name == "__Host-identity_device" || trustedDevice != nil && attributes.Name == trustedDeviceSigninCookie {
 			return nil, identityhttp.ErrInvalidInput
 		}
 		if c.LastLoginMethod != nil {
@@ -291,6 +295,12 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			s.device, err = devices.Resolve(r.Context(), c.Now(), facts.TenantID(), facts.Origin(), device.Token())
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if trustedDevice != nil {
+				s.trustedDevice, err = readTrustedDeviceSigninCookie(decoder, r)
+				if err != nil {
+					return s, err
+				}
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
 			if err != nil {
@@ -450,6 +460,14 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+				if s.trustedDevice != (session.Token{}) {
+					if err := completeTrustedDeviceSignin(r.Context(), c, csrfCookie, trustedDevice, s, q.CommandID, challenge, now); err != nil {
+						reject(w, r, err)
+						return
+					}
+					writeSigninResponse(w, http.StatusOK, &a.out)
+					return
+				}
 				if err := challenge.Proof.Transfer(r.Context(), func(_ context.Context, wire []byte) error {
 					if len(wire) < 32 || len(wire) > 4096 || strings.ContainsAny(string(wire), "\r\n") {
 						return identityhttp.ErrUnavailable
@@ -517,31 +535,35 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 }
 
 func signinDelivery(c SigninConfig, r password.SigninRequest, out password.SigninResult, now time.Time) (string, string, error) {
-	spec, err := out.Issuance.Session.Bindings()
+	return signinDeliveryForProof(c, r, out.Issuance, out.CSRFToken, auth.ProofID(out.Issuance.CommandID), "session-issue", now)
+}
+
+func signinDeliveryForProof(c SigninConfig, r password.SigninRequest, issuance session.IssueResult, synchronizer session.CSRFToken, proofID auth.ProofID, purpose auth.Purpose, now time.Time) (string, string, error) {
+	spec, err := issuance.Session.Bindings()
 	if err != nil || spec.TenantID != r.TenantID || spec.Audience != c.Audience || spec.Remember != r.Remember || spec.IssuedAt.After(now) {
 		return "", "", identityhttp.ErrUnavailable
 	}
 	p := spec.Authentication.Proof
-	if p.ID != auth.ProofID(out.Issuance.CommandID) || p.Validate(auth.ProofUse{Tenant: string(r.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.Audience, Now: now}) != nil {
+	if p.ID != proofID || p.Validate(auth.ProofUse{Tenant: string(r.TenantID), Subject: string(spec.UserID), Purpose: purpose, Audience: c.Audience, Now: now}) != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
 	if _, err = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, p.IssuedAt); err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	state, err := out.Issuance.Session.CSRFState().Bindings()
+	state, err := issuance.Session.CSRFState().Bindings()
 	if err != nil || state.Binding != (session.CSRFBinding{TenantID: r.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
 		return "", "", identityhttp.ErrUnavailable
 	}
 	attributes, err := c.SessionCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
-	issued := out.Issuance.Cookie
+	issued := issuance.Cookie
 	if err != nil || issued.Name != attributes.Name || issued.Path != attributes.Path || issued.Domain != "" || !issued.Secure || !issued.HttpOnly || issued.SameSite != attributes.SameSite || issued.Partitioned || issued.Quoted || issued.RawExpires != "" || (attributes.MaxAge == 0 && (issued.MaxAge != 0 || !issued.Expires.IsZero())) || (attributes.MaxAge > 0 && (issued.MaxAge <= 0 || issued.Expires.IsZero() || issued.Expires.After(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())))) {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	csrf, err := out.CSRFToken.Reveal()
+	csrf, err := synchronizer.Reveal()
 	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	wire, err := out.Issuance.Token.Reveal()
+	wire, err := issuance.Token.Reveal()
 	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}

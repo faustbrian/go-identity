@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to remembered-device completion through browser password signin.
+  Deliver only the original session and any due successor, preserving
+  password-only assurance and the original device expiry.
+
 - Opt email/password browser signin into a bounded write-only CAPTCHA input
   using the same configured native signin owner. The default route is unchanged.
 

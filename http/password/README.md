@@ -233,6 +233,15 @@ browser evidence and complete password lifecycle/release gates remain pending.
 
 ### Browser password signin
 
+Wrap the email/password signin owner with `WithTrustedDeviceSignin` to opt
+into an existing native remembered-device owner. The request keeps the same
+JSON and original browser admission; the separately issued cookie is optional.
+Without it, an eligible password/TOTP signin returns its ordinary challenge.
+After an attempted device completion, errors and uncertain outcomes release
+neither a session nor a challenge proof. A successful completion preserves
+password-only assurance and sends a successor cookie only when the native
+owner rotates the device. The device command has no password recovery record.
+
 Select `NewSigninFeature(SigninConfig{...})`, or `FeatureConfig.Signin` alongside
 other password operations. Supply the real `password/postgres.SigninService`,
 shared `identityhttp.AuthRateLimiter`, trusted tenant network, exact HTTPS

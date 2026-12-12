@@ -18,28 +18,31 @@ import (
 )
 
 type signinAttempt struct {
-	secret          primitive.Secret
-	captcha         []byte
-	out             SigninResponse
-	attempted       bool
-	cookie, csrf    string
-	csrfCookie      string
-	lastLoginMethod string
-	ctx             context.Context
-	child           capability.Proof
-	challenge       string
-	deliveryFresh   func() bool
+	secret              primitive.Secret
+	captcha             []byte
+	out                 SigninResponse
+	attempted           bool
+	cookie, csrf        string
+	csrfCookie          string
+	lastLoginMethod     string
+	ctx                 context.Context
+	child               capability.Proof
+	challenge           string
+	deliveryFresh       func() bool
+	commitTrustedDevice func() (string, bool)
+	trustedDeviceCookie string
 }
 type signinAttemptKey struct{}
 
 // SigninState retains immutable request-local original custody, not a user
 // principal or reusable authority. Do not retain it beyond synchronous hooks.
 type SigninState struct {
-	facts      identityhttp.NetworkFacts
-	request    password.SigninRequest
-	device     session.BrowserDevice
-	identifier string
-	attempt    *signinAttempt
+	facts         identityhttp.NetworkFacts
+	request       password.SigninRequest
+	device        session.BrowserDevice
+	trustedDevice session.Token
+	identifier    string
+	attempt       *signinAttempt
 }
 
 // Attempt returns detached safe metadata; true means native Handle entered,
@@ -142,13 +145,25 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
 	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody {
 		if a.out.SignedIn && a.ctx != nil && a.ctx.Err() == nil {
-			return passwordResponseCustody{cookie: a.cookie, csrf: a.csrf, csrfCookie: a.csrfCookie, lastLoginMethod: a.lastLoginMethod}
+			return passwordResponseCustody{cookie: a.cookie, csrf: a.csrf, csrfCookie: a.csrfCookie, lastLoginMethod: a.lastLoginMethod, trustedDevice: a.trustedDeviceCookie}
 		}
 		if a.out.ChallengeRequired && a.ctx != nil && a.ctx.Err() == nil {
 			return passwordResponseCustody{challenge: a.challenge}
 		}
 		return passwordResponseCustody{}
 	}, func(status int) int {
+		if a.commitTrustedDevice != nil && a.out.SignedIn {
+			var fresh bool
+			if status == http.StatusOK && a.ctx != nil && a.ctx.Err() == nil {
+				a.trustedDeviceCookie, fresh = a.commitTrustedDevice()
+			}
+			if !fresh {
+				a.out.SignedIn, a.out.SessionID, a.out.Error = false, "", "unavailable"
+				if status == http.StatusOK {
+					return http.StatusServiceUnavailable
+				}
+			}
+		}
 		if a.out.ChallengeRequired && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
 			a.challenge = ""
 			a.out.ChallengeRequired = false

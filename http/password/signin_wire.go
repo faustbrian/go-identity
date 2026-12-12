@@ -67,17 +67,36 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	recovery := object([]string{"commandID", "tenantID", "flowID", "actorID", "actorKind"}, map[string]any{"commandID": id, "tenantID": text(256), "flowID": id, "actorID": text(256), "actorKind": map[string]any{"const": "service-account"}})
 	codes := map[string]any{"type": "string", "enum": signinPublicErrorCodes}
+	trustedDevice := selectedTrustedDeviceSignin(c.Service) != nil
 	success := object([]string{"signedIn", "commandID", "sessionID", "commitOutcome", "recovery"}, map[string]any{"signedIn": map[string]any{"const": true}, "commandID": id, "sessionID": text(128), "commitOutcome": map[string]any{"const": "committed"}, "recovery": recovery})
 	attempt := object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{"signedIn": map[string]any{"const": false}, "commandID": id, "sessionID": text(128), "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}}, "recovery": recovery, "error": codes})
 	attempt["dependentRequired"] = map[string]any{"commandID": []string{"recovery"}, "recovery": []string{"commandID"}}
-	failure := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), attempt}}
+	failureSchemas := []any{object([]string{"error"}, map[string]any{"error": codes}), attempt}
+	if trustedDevice {
+		// A reported device command is not the password primary and cannot
+		// be used with the password-only recovery record.
+		failedDevice := object([]string{"signedIn", "commandID", "commitOutcome", "error"}, map[string]any{
+			"signedIn": map[string]any{"const": false}, "commandID": id, "commitOutcome": attempt["properties"].(map[string]any)["commitOutcome"], "error": codes,
+		})
+		if localized {
+			failedDevice["properties"].(map[string]any)["message"] = text(8192)
+		}
+		failureSchemas = append(failureSchemas, failedDevice)
+	}
+	failure := map[string]any{"oneOf": failureSchemas}
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store/nosniff original command metadata. Recovery is not permission or retry. No credentials in JSON or response trailers.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	responses := map[string]any{"200": response(success)}
 	if c.MFAContinuation {
 		challenge := object([]string{"signedIn", "commandID", "commitOutcome", "recovery", "challengeRequired", "challengeID", "challengeMethod", "challengeExpiresAt"}, map[string]any{"signedIn": map[string]any{"const": false}, "commandID": id, "commitOutcome": map[string]any{"const": "committed"}, "recovery": recovery, "challengeRequired": map[string]any{"const": true}, "challengeID": id, "challengeMethod": map[string]any{"const": "totp"}, "challengeExpiresAt": map[string]any{"type": "string", "format": "date-time"}})
-		responses["200"] = response(map[string]any{"oneOf": []any{success, challenge}})
+		successSchemas := []any{success, challenge}
+		if trustedDevice {
+			successSchemas = append(successSchemas, object([]string{"signedIn", "commandID", "sessionID", "commitOutcome"}, map[string]any{
+				"signedIn": map[string]any{"const": true}, "commandID": id, "sessionID": text(128), "commitOutcome": map[string]any{"const": "committed"},
+			}))
+		}
+		responses["200"] = response(map[string]any{"oneOf": successSchemas})
 		responses["200"].(map[string]any)["headers"] = map[string]any{"X-MFA-Token": map[string]any{"description": "Reveal-once original continuation proof, delivered only for fresh challenge-only commitment; never with session cookie/CSRF, on retry or failed delivery.", "schema": text(4096)}}
 	}
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
@@ -141,6 +160,12 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 	if requireCaptcha {
 		definition["description"] = definition["description"].(string) + " Explicit CAPTCHA selection requires the original provider response and invokes only the same configured native signin owner's CAPTCHA port, with no ordinary signin fallback."
 	}
+	if trustedDevice {
+		definition["description"] = definition["description"].(string) + " This profile also accepts the optional remembered-device cookie after original password verification. Known device completion returns a password-assurance session and, only when due, one successor with the original expiry. The device command has no password recovery projection. Absence preserves TOTP; attempted device denial, failure, or ambiguity never reveals a challenge or credentials."
+		definition["security"] = append(definition["security"].([]any), map[string]any{"PasswordSigninOriginalFlow": []string{}, "PasswordSigninBrowserDevice": []string{}, "PasswordSigninTrustedDevice": []string{}})
+		cookies := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+		cookies["description"] = cookies["description"].(string) + " A due rotation delivers one separate Secure/HttpOnly/Lax/host-only remembered-device cookie without extending its original expiry. Keep each Set-Cookie field separate."
+	}
 	if localized {
 		attempt["properties"].(map[string]any)["message"] = text(8192)
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
@@ -163,6 +188,10 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 	for _, item := range []struct{ name, cookie, description string }{{prefix + "SigninOriginalFlow", "__Host-identity_flow", "Original pre-auth browser possession, not a user session."}, {prefix + "SigninBrowserDevice", "__Host-identity_device", "Original signed correlation, never account/MFA/hardware authority or replacement issuance."}} {
 		scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": item.cookie, "description": item.description})
 		wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: item.name, Definition: scheme})
+	}
+	if trustedDevice {
+		scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": trustedDeviceSigninCookie, "description": "Optional remembered device, usable only after valid original password authentication. Never log or send it in JSON."})
+		wire.SecuritySchemes = append(wire.SecuritySchemes, identityhttp.WireComponent{Name: "PasswordSigninTrustedDevice", Definition: scheme})
 	}
 	return wire
 }
