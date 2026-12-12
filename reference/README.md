@@ -1622,6 +1622,38 @@ Retry the exact selector in the same session after an uncertain response.
 Existing users, memberships, mappings and other connections remain unchanged;
 the pending response does not establish completed cleanup.
 
+### Finalize a pending managed SCIM connection deletion in Go
+
+Set `StoreConfiguration.SCIMDeletionHistory` to
+`SCIMDeletionHistoryPrepare` to prepare an existing primary. Apply the normal
+Reference migration plan, then use `StoreSet.SCIMDeletionMigrations` in the
+order returned. Pass each source and its exact namespace to the existing
+PostgreSQL migration runner. The native runner handles concurrent indexes;
+do not apply them inside the Reference transaction.
+
+Run all Reference instances serving standalone managed User PATCH on that
+phase before applying `SCIMDeletionHistoryCutover` on the same primary.
+Upgrade any external standalone PATCH writers to native preparation
+provenance first as well. Loading a source does not prove that the fleet was
+upgraded. Cutover supports retained password-change and signup input
+disposition history. It preserves exact historical replay but rejects new
+retained PATCH input without provenance. Bulk child PATCH is a separate writer.
+
+After cutover, select `SCIMDeletionHistoryTerminal` and install the remaining
+native sources. Configure `SCIMConnectionDeletionFinalization` only if a
+trusted Go caller should finalize deletions. The finalizer consumes existing
+SCIM, organization, SSO and audit checkpoints and independently retained
+evidence keys; it does not run cleanup or other producers on the caller's
+behalf. Do not reuse key material between producers. An authorized operator
+can record the hold decision, observe material readiness, record the native
+SCIM acknowledgement and settle the exact original cascade through
+`FeatureSet.SCIMConnectionDeletionFinalization`. An observation is not an
+authorization to settle. Use the original native idempotency key after an
+uncertain commit; the terminal transaction rechecks the current hold and
+custody. Omit the finalizer configuration to disable it while retaining the
+terminal phase. No HTTP operation is added or enabled by the native history
+or finalizer selection.
+
 ## Optional session cache
 
 Set `Session.Cache` to `SessionCacheConfiguration{Codec: ..., Valkey: ...}` to

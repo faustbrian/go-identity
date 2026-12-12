@@ -229,7 +229,11 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.scimDeletionMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

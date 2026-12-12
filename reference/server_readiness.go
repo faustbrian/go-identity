@@ -100,6 +100,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if !present {
 		return deny("schema_incompatible")
 	}
+	if err := stores.requireSCIMDeletionStorage(bounded); err != nil {
+		return deny("schema_unavailable")
+	}
 	if owner := state.features.userAnonymization; owner != nil && owner.localePreferences != nil {
 		if err := stores.requireUserAnonymizationLocalePreferenceStorage(bounded); err != nil {
 			return deny("schema_unavailable")

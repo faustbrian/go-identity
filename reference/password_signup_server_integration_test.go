@@ -375,6 +375,9 @@ type signupGraphExtensions struct {
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
 
+	scimFinalization                 *referenceSCIMFinalizationJourney
+	scimStandalonePatchWriterRollout bool
+
 	scimBulk                    bool
 	scimManagedRead             bool
 	scimManagedCreate           bool
@@ -2125,6 +2128,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedConnectionDelete {
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
 	}
+	if extensions.scimFinalization != nil {
+		extensions.scimFinalization.configure(t, &c, deps)
+	}
+	if extensions.scimStandalonePatchWriterRollout {
+		c.SCIMDeletionHistory = reference.SCIMDeletionHistoryPrepare
+	}
 	if extensions.scimManagedRotation {
 		configureReferenceSCIMManagedRotation(t, &c, *scimBulkSource, origin)
 	}
@@ -2560,6 +2569,12 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if extensions.scimFinalization != nil || extensions.scimStandalonePatchWriterRollout {
+		if err := features.Initialize(ctx); err == nil {
+			t.Fatal("selected SCIM writer initialized before its native preparation histories")
+		}
+		applyReferenceSCIMDeletionNativeMigrations(t, ctx, f, stores)
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
@@ -3859,7 +3874,76 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					installed.prove(t, ctx, selected)
 				}
 			}
-			if extensions.directorySyncSCIMStart {
+			var scimBind referenceDirectorySCIMStartBinding
+			if extensions.scimFinalization != nil || extensions.scimStandalonePatchWriterRollout {
+				scimBind = func(ctx context.Context, nextConfig reference.StoreConfiguration) reference.FeatureSet {
+					graph, err := reference.ComposeStores(nextConfig, deps)
+					if err != nil {
+						t.Fatal("selected SCIM phase rebound stores", err)
+					}
+					t.Cleanup(func() {
+						bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
+						defer stop()
+						if err := graph.Close(bounded); err != nil {
+							t.Error("selected SCIM phase rebound cleanup", err)
+						}
+					})
+					plan := applyRequest(t, ctx, graph, modules)
+					if len(plan.Plan.Steps) != 0 {
+						command, err := identity.NewCommandID()
+						if err != nil {
+							t.Fatal(err)
+						}
+						plan.CommandID = command
+						key, err := identity.NewIdempotencyKey([]byte("reference-scim-phase-" + string(command)))
+						if err != nil {
+							t.Fatal(err)
+						}
+						plan.IdempotencyKey = key
+						if out, err := graph.ReferenceMigrationApply(ctx, plan); err != nil || out.Result.State() != reference.MigrationApplied {
+							t.Fatal("apply the selected SCIM phase Reference prefix", err, "state", out.Result.State(), "receipts", len(out.Result.Receipts()))
+						}
+					}
+					applyReferenceSCIMDeletionNativeMigrations(t, ctx, f, graph)
+					providers, err := reference.ComposeProviders(graph)
+					if err != nil {
+						t.Fatal(err)
+					}
+					workers, err := reference.ComposeWorkers(graph, providers, workerConfigs...)
+					if err != nil {
+						t.Fatal(err)
+					}
+					features, err := reference.ComposeFeatures(graph, providers, workers)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := features.Initialize(ctx); err != nil {
+						t.Fatal("initialize the selected SCIM phase", err)
+					}
+					if !extensions.postgresBaseline {
+						if _, err := graph.RecoverVelocity(ctx, otpTenant); err != nil {
+							t.Fatal("recover selected SCIM phase velocity coverage", err)
+						}
+					}
+					rebound, err := reference.NewServer(config, deps, features)
+					if err != nil {
+						t.Fatal("selected SCIM phase HTTPS server", err)
+					}
+					if readiness := rebound.Readiness(ctx); !readiness.Ready {
+						t.Fatal("selected SCIM phase HTTPS readiness", readiness.Failures)
+					}
+					handler := rebound.Handler()
+					organizationHandler.Store(&handler)
+					return features
+				}
+				if extensions.scimFinalization != nil {
+					extensions.scimFinalization.bind = scimBind
+				}
+			}
+			if extensions.scimStandalonePatchWriterRollout {
+				proveReferenceSCIMStandalonePatchWriterRollout(t, ctx, f, selectedConfig, deps, workerConfigs, config,
+					selected, client, network.URL, cookies, csrf, *scimBulkSource, scimBind)
+			} else if extensions.directorySyncSCIMStart {
 				bind := func(ctx context.Context, nextConfig reference.StoreConfiguration) reference.FeatureSet {
 					graph, err := reference.ComposeStores(nextConfig, deps)
 					if err != nil {
@@ -3900,7 +3984,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
 			} else if extensions.scimManagedConnectionDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
-				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimFinalization)
 			} else if extensions.scimManagedRotation {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedRotationHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())

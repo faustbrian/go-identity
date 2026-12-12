@@ -37,6 +37,14 @@ type referenceManagedConnectionDeletePolicy struct {
 	base *referenceManagedReadPolicy
 }
 
+type referenceSCIMFinalizationJourney struct {
+	configure func(*testing.T, *reference.StoreConfiguration, reference.ReferenceDependencies)
+	providers func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman) [2]string
+	ssoProof  func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman, scimpg.ConnectionDeletionBulkScope) identity.LifecycleAcknowledgementV1
+	finish    func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman, scimpg.ConnectionDeletionBulkScope, *scimpg.ManagedConnectionService, uint64, reference.FeatureSet, []byte, func() []byte)
+	bind      referenceDirectorySCIMStartBinding
+}
+
 func (p *referenceManagedConnectionDeletePolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
 	if ctx.Err() != nil || d.Validate() != nil {
 		return authorization.Decision{}, authorization.ErrDecisionUnavailable
@@ -75,8 +83,15 @@ func configureReferenceSCIMManagedConnectionDelete(t *testing.T, c *reference.St
 	c.HTTPManagedSCIMRead.Authorization = policy
 }
 
-func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, document []byte) {
+func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, document []byte, selected ...*referenceSCIMFinalizationJourney) {
 	t.Helper()
+	var finalization *referenceSCIMFinalizationJourney
+	if len(selected) > 1 {
+		t.Fatal("ambiguous connection deletion journey")
+	}
+	if len(selected) == 1 {
+		finalization = selected[0]
+	}
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +195,11 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 			}
 		}
 	}
-	for index, provider := range []string{"reference-delete-target", "reference-delete-sibling"} {
+	providers := [2]string{"reference-delete-target", "reference-delete-sibling"}
+	if finalization != nil {
+		providers = finalization.providers(t, ctx, c, source, human)
+	}
+	for index, provider := range providers {
 		input := marshal(map[string]any{"organizationID": source.config.Scope.OrganizationID, "providerID": provider, "mappings": mappings})
 		wire := call(http.MethodPost, "/v1/scim/connection-create", human.auth.Bearer.Token(), input, http.StatusOK, func(r *http.Request) {
 			r.Header.Set("Idempotency-Key", "reference-managed-connection-delete-"+provider)
@@ -434,7 +453,14 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 			t.Fatal("persisted SCIM externalId must match the original nonempty HTTPS roundtrip")
 		}
 	}
-	disposition, holdRevision := disposeReferenceSCIMMappingsAndExternalIDs(t, ctx, c, source, human, scope)
+	var disposition *scimpg.ManagedConnectionService
+	var holdRevision uint64
+	if finalization == nil {
+		disposition, holdRevision = disposeReferenceSCIMMappingsAndExternalIDs(t, ctx, c, source, human, scope)
+	} else {
+		proof := finalization.ssoProof(t, ctx, c, source, human, scope)
+		disposition, holdRevision = disposeReferenceSCIMMappingsAndExternalIDsWithSSOProof(t, ctx, c, source, human, scope, proof)
+	}
 	bulkPreparations.dispose(t, ctx, c, source, human, scope, disposition, holdRevision)
 	for index, user := range originalUsers {
 		connectionIndex := 0
@@ -519,5 +545,12 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 	readUser(1, users[1], http.StatusOK)
 	if replay := call(http.MethodPost, route, "", input, http.StatusOK, browser); !bytes.Equal(replay, deletedWire) || connectionState() != admitted {
 		t.Fatal("retention changed original browser deletion replay or finalized the pending connection")
+	}
+	if finalization != nil {
+		finalization.finish(t, ctx, c, source, human, scope, disposition, holdRevision, features, deletedWire, func() []byte {
+			return call(http.MethodPost, route, "", input, http.StatusOK, browser)
+		})
+		readUser(0, users[0], http.StatusUnauthorized)
+		readUser(1, users[1], http.StatusOK)
 	}
 }

@@ -49,7 +49,9 @@ func (b *referenceSCIMBulkPreparations) admit(t *testing.T) scim.ProtocolAdmissi
 
 func prepareReferenceSCIMBulkPreparations(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, connections [2]scimhttp.ManagedConnectionView, bearers [2]string) *referenceSCIMBulkPreparations {
 	t.Helper()
-	installReferenceSCIMManagedBulkPreparationMigrations(t, ctx, c, source)
+	if c.SCIMDeletionHistory == 0 {
+		installReferenceSCIMManagedBulkPreparationMigrations(t, ctx, c, source)
+	}
 	profile := referenceManagedSCIMNativeConfiguration(c.HTTPManagedSCIMCreate)
 	native := referenceManagedUsersNative(t, c, source, profile)
 	b := &referenceSCIMBulkPreparations{

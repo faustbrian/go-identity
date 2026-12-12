@@ -336,12 +336,16 @@ func composeManagedSCIMConnection(c StoreConfiguration, d ReferenceDependencies,
 	if n.Provisioning.GlobalAuthorityID != c.OTP.Store.GlobalAuthorityID || n.Provisioning.AuthorityNamespace != execution.Profile.PolicyNamespace {
 		return nil, scimpg.ErrInvalidConfiguration
 	}
-	return scimpg.NewManagedConnectionService(d.PostgreSQL, scimpg.ManagedConnectionServiceConfig{
+	native, err := scimpg.NewManagedConnectionService(d.PostgreSQL, scimpg.ManagedConnectionServiceConfig{
 		Sessions: sessions.reader, Authorization: n.Authorization, PolicyVersion: n.PolicyVersion,
 		MaximumDuration: n.MaximumDuration, CursorKey: n.CursorKey, Limits: n.Provisioning.Limits,
 		Writes: &scimpg.ManagedConnectionWriteConfig{SessionStorage: execution.Repository, Provisioning: n.Provisioning,
 			Keyring: keys, CredentialKey: n.CredentialKey, CredentialLifetime: n.CredentialLifetime},
 	})
+	if err != nil || c.SCIMDeletionHistory == 0 {
+		return native, err
+	}
+	return native.WithStandalonePatchPreparationProvenance()
 }
 
 func (s *storeState) composeManagedSCIMUsers(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, org *organizationState, create *managedSCIMCreateState, bulk *scimBulkState) (*managedSCIMUsersState, error) {

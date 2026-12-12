@@ -25,10 +25,10 @@ const (
 
 func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
-	if f == nil || f.httpManagedSCIMRead == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil {
+	if f == nil || f.httpManagedSCIMRead == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil && f.scimDeletionHistory == 0 {
 		return catalog, nil
 	}
-	if f.httpManagedSCIMCreate != nil || f.httpManagedSCIMUsers != nil {
+	if f.httpManagedSCIMCreate != nil || f.httpManagedSCIMUsers != nil || f.scimDeletionHistory != 0 {
 		// Managed bearer custody checks the organization's credential epoch
 		// even when Bulk or another credential owner is not selected.
 		var err error
@@ -75,7 +75,7 @@ func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog [
 		owners:    map[migrations.Version]ModuleID{scimManagedVersion: "scim/postgres"},
 		guards:    []migrationGuard{{version: scimManagedVersion, schema: "scim", tables: []string{"managed_connections"}}},
 	})
-	if f.httpManagedSCIMCreate == nil || f.httpManagedSCIMCreate.deletion == nil {
+	if f.scimDeletionHistory == 0 && (f.httpManagedSCIMCreate == nil || f.httpManagedSCIMCreate.deletion == nil) {
 		return catalog, nil
 	}
 	return appendManagedSCIMConnectionDeletionHistory(ctx, catalog)
@@ -130,7 +130,7 @@ func ensureSCIMProjectionHistory(ctx context.Context, catalog []migrationHistory
 
 func (s StoreSet) scimBulkMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
-	if f == nil || f.scimBulk == nil && (f.httpManagedSCIMUsers == nil || f.httpManagedSCIMUsers.bulk == nil) {
+	if f == nil || f.scimBulk == nil && (f.httpManagedSCIMUsers == nil || f.httpManagedSCIMUsers.bulk == nil) && f.scimDeletionHistory == 0 {
 		return catalog, nil
 	}
 	if len(catalog) == 0 || catalog[0].namespace != "" {

@@ -145,6 +145,13 @@ type StoreConfiguration struct {
 	// SCIMBulk selects the configured native SCIM executor and its two HTTPS
 	// routes. Nil selects neither routes nor Bulk migration extensions.
 	SCIMBulk *SCIMBulkConfiguration
+	// SCIMDeletionHistory selects the staged native SCIM deletion histories
+	// and upgrades every selected standalone managed SCIM User PATCH writer.
+	// It enables no HTTP operation.
+	SCIMDeletionHistory SCIMDeletionHistoryPhase
+	// SCIMConnectionDeletionFinalization selects the trusted native operator
+	// in the terminal history phase. Nil retains history without the operator.
+	SCIMConnectionDeletionFinalization *SCIMConnectionDeletionFinalizationConfiguration
 	// HTTPManagedSCIMRead opts into authenticated managed connection Get and/or
 	// List. Nil does not select the managed migration or any managed routes.
 	HTTPManagedSCIMRead *HTTPManagedSCIMReadConfiguration
@@ -562,6 +569,9 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_managed_scim_create"}
 	}
 	if err := validateManagedSCIMUsers(c); err != nil {
+		return StoreSet{}, err
+	}
+	if err := validateSCIMDeletionSelection(c); err != nil {
 		return StoreSet{}, err
 	}
 	if c.HTTPOAuthDevice != nil && c.OAuthDevice == nil {

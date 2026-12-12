@@ -25,10 +25,29 @@ func (p referenceSCIMMappingFixturePolicy) Decide(ctx context.Context, d authori
 
 func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope) (*scimpg.ManagedConnectionService, uint64) {
 	t.Helper()
+	installReferenceSCIMMappingDispositionMigrations(t, ctx, source)
+	key, err := identity.NewLifecycleAcknowledgementEvidenceKey(42, [32]byte{0x42, 0x28, 0x64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This old material-only fixture keeps its isolated SSO signer seam. The
+	// terminal fixture instead supplies evidence from the real SSO consumer.
+	proof, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{
+		CascadeID: identity.CascadeID(scope.CascadeID), Generation: scope.Generation, ConsumerID: "sso", ContractVersion: 1,
+		EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: scope.TriggerEventID, EventSchemaMajor: 1,
+		CheckpointVersion: 1, MutationVersion: 1, Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UTC().UnixMicro(),
+	}, key)
+	if err != nil {
+		t.Fatal("sign the bounded material-only SSO producer seam", err)
+	}
+	return disposeReferenceSCIMMappingsAndExternalIDsWithSSOProof(t, ctx, c, source, human, scope, proof)
+}
+
+func disposeReferenceSCIMMappingsAndExternalIDsWithSSOProof(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman, scope scimpg.ConnectionDeletionBulkScope, proof identity.LifecycleAcknowledgementV1) (*scimpg.ManagedConnectionService, uint64) {
+	t.Helper()
 	if c.HTTPManagedSCIMCreate == nil || scope.Connection.TenantID != human.auth.TenantID {
 		t.Fatal("disposition requires the selected managed owner and actual deletion administrator")
 	}
-	installReferenceSCIMMappingDispositionMigrations(t, ctx, source)
 	profile := referenceManagedSCIMNativeConfiguration(c.HTTPManagedSCIMCreate)
 	policy := func(allow func(authorization.Request) bool) authorization.Service {
 		return referenceSCIMMappingFixturePolicy(func(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -54,7 +73,8 @@ func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Contex
 		case "identity.scim.connection-delete.audit-ack", "identity.scim.connection-delete.sso-ack",
 			"identity.scim.connection-delete.bulk-progress", "identity.scim.connection-delete.organization-ack",
 			"identity.scim.connection-delete.hold-decision", "identity.scim.connection-delete.dispose-mappings",
-			"identity.scim.connection-delete.dispose-external-ids", "identity.scim.connection-delete.dispose-bulk-preparations":
+			"identity.scim.connection-delete.dispose-external-ids", "identity.scim.connection-delete.dispose-bulk-preparations",
+			"identity.scim.connection-delete.dispose-verifier":
 			return request.Resource.Type == "identity.user" && request.Resource.ID == authorization.ResourceID(human.user) ||
 				request.Resource.Type == "identity.request-admission" && request.Resource.ID == authorization.ResourceID(action)
 		default:
@@ -149,16 +169,7 @@ func disposeReferenceSCIMMappingsAndExternalIDs(t *testing.T, ctx context.Contex
 	}
 	assertReferenceSCIMMappingAcknowledgement(t, scope, "audit", auditKey, audit.Acknowledgement)
 
-	// This isolated public signer is the SSO producer seam. It exercises native
-	// signed receipt acceptance, not an external SSO provider's interoperability.
-	proof, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{
-		CascadeID: identity.CascadeID(scope.CascadeID), Generation: scope.Generation, ConsumerID: "sso", ContractVersion: 1,
-		EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: scope.TriggerEventID, EventSchemaMajor: 1,
-		CheckpointVersion: 1, MutationVersion: 1, Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UTC().UnixMicro(),
-	}, ssoKey)
-	if err != nil {
-		t.Fatal("sign the exact original SSO retirement fixture", err)
-	}
+	assertReferenceSCIMMappingAcknowledgement(t, scope, "sso", ssoKey, proof)
 	sso, err := native.ApplyConnectionDeletionSSOAcknowledgement(ctx, human.auth, scope, proof, key("sso"))
 	if err != nil || sso.CommandID == "" || sso.Acknowledgement.Record() != proof.Record() {
 		t.Fatal("accept the exact signed SSO retirement through its native receiver", err)

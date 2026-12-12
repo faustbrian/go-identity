@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select staged native SCIM connection-deletion finalization. Upgrade
+  standalone PATCH writers before cutover, then settle the original cascade
+  using native retained acknowledgements. No new HTTP route is enabled.
+
 - Select native organization API-key exchange for configured Basic clients.
   Keep the original USER migration prefix and mount only selected routes.
 

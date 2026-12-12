@@ -88,6 +88,9 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	scimDeletionHistory                SCIMDeletionHistoryPhase
+	scimConnectionDeletionFinalization *scimConnectionDeletionFinalizationState
+
 	localePreferences                   *localePreferenceState
 	retainLocalePreferenceHistory       bool
 	globalAuthorityAdvance              *kernel.GlobalAuthorityAdvanceService
@@ -853,6 +856,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := composeImpersonationAdminHTTP(c, impersonationOwner, s.httpRate, httpOrganization, directorySync, managedSCIMCreate); err != nil {
 		return err
 	}
+	scimFinalization, err := composeSCIMConnectionDeletionFinalization(c, d, sessionOwner, organizationOwner)
+	if err != nil {
+		return err
+	}
 	defer func() {
 		if !retainedResetHTTP {
 			impersonationOwner.close()
@@ -1408,6 +1415,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.enterpriseSAML = enterpriseSAMLOwner
 	s.features.directorySync = directorySync
 	s.features.scimBulk = scimBulk
+	s.features.scimDeletionHistory = c.SCIMDeletionHistory
+	s.features.scimConnectionDeletionFinalization = scimFinalization
 	s.features.httpManagedSCIMRead = managedSCIMRead
 	s.features.httpManagedSCIMCreate = managedSCIMCreate
 	s.features.httpManagedSCIMUsers = managedUsers
@@ -1641,6 +1650,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		if err := (StoreSet{state: s}).checkGlobalAuthorityAdvanceStartup(w); err != nil {
 			return err
 		}
+	}
+	if err := (StoreSet{state: s}).requireSCIMDeletionMigrations(w); err != nil {
+		return err
 	}
 	if owner := s.features.oauthWorkload; owner != nil {
 		if err := owner.initialize(w, StoreSet{state: s}); err != nil {
