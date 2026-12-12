@@ -16,6 +16,7 @@ import (
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	email "github.com/faustbrian/go-identity/email"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -162,7 +163,10 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 	}
 	mailKeys, _ := keyring.New(map[string][]byte{"reset-mail": bytes.Repeat([]byte{102}, 32)})
 	mailCrypto, _ := envelope.NewService(mailKeys)
-	proof := captureResetDelivery(t, ctx, service.pool, mail, c.Coordinator, canonical, mailCrypto)
+	var resetDeliveryService *deliverypg.EnqueueService
+	proof := captureResetDelivery(t, ctx, service.pool, mail, c.Coordinator, canonical, mailCrypto, func(configured *deliverypg.EnqueueService) {
+		resetDeliveryService = configured
+	})
 	defer proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 	secret, _ := primitive.NewSecret([]byte("synthetic-full-public-reset"))
 	defer secret.Destroy()
@@ -399,7 +403,9 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 		if _, err := previous.pool.Raw().Exec(ctx, string(wire)); err != nil {
 			t.Fatal("install the opt-in reset delivery origin index", err)
 		}
+		proveExpired := prepareUserAnonymizeExpiredResetDelivery(t, ctx, service, keys, resetDeliveryService, r)
 		retained := testUserAnonymizeResetDeliveryErasure(t, ctx, service, r)
+		t.Run("expired uncertain delivery", func(t *testing.T) { proveExpired(t, retained) })
 		testNativeResetRequestOutputErasure(t, ctx, service, keys, retained, captcha)
 	})
 }

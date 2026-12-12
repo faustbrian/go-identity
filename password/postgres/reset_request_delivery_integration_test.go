@@ -121,7 +121,7 @@ func testResetRequestDelivery(t *testing.T, ctx context.Context, repository *Rep
 	return prepared, c
 }
 
-func captureResetDelivery(t *testing.T, ctx context.Context, pool *database.Pool, c resetRequestDeliveryPreparation, coordinator kernel.CoordinatorConfig, recipient string, crypto *envelope.Service) capability.Proof {
+func captureResetDelivery(t *testing.T, ctx context.Context, pool *database.Pool, c resetRequestDeliveryPreparation, coordinator kernel.CoordinatorConfig, recipient string, crypto *envelope.Service, retain ...func(*deliverypg.EnqueueService)) capability.Proof {
 	t.Helper()
 	history, err := (deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 20, WorkerVersion: 23, PolicyVersion: 24, KeyedVersion: 25, StateVersion: 26}).Load(ctx)
 	if err != nil {
@@ -185,6 +185,9 @@ func captureResetDelivery(t *testing.T, ctx context.Context, pool *database.Pool
 	}
 	if calls != 1 {
 		t.Fatal("original reset not delivered exactly once")
+	}
+	for _, use := range retain {
+		use(service)
 	}
 	return proof
 }
