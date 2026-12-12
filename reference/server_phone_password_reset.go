@@ -26,6 +26,7 @@ type phonePasswordResetHTTPState struct {
 	config   HTTPPhonePasswordResetConfiguration
 	original *preAuthHTTPState
 	rate     *identityhttp.ChallengeVerificationRateLimiter
+	locales  *phonehttp.PasswordResetDeliveryLocaleConfig
 }
 
 func composePhonePasswordResetHTTP(c StoreConfiguration, native *phonePasswordResetState, original *preAuthHTTPState, shared *httpRateState) (*phonePasswordResetHTTPState, error) {
@@ -49,6 +50,16 @@ func composePhonePasswordResetHTTP(c StoreConfiguration, native *phonePasswordRe
 	if err != nil || !reflect.DeepEqual(privateCookie, sharedCookie) {
 		return nil, invalid
 	}
+	var locales *phonehttp.PasswordResetDeliveryLocaleConfig
+	if delivery := c.PhonePasswordReset.Request.Delivery; delivery.RequestLocales {
+		if len(delivery.Locales) == 0 || len(delivery.Locales) > 8 {
+			return nil, invalid
+		}
+		locales = &phonehttp.PasswordResetDeliveryLocaleConfig{
+			SupportedLocales: slices.Clone(delivery.Locales),
+			DefaultLocale:    delivery.Locales[0],
+		}
+	}
 	limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: shared.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 	if err != nil {
 		return nil, err
@@ -57,7 +68,7 @@ func composePhonePasswordResetHTTP(c StoreConfiguration, native *phonePasswordRe
 	device := *original.device
 	device.Keys = slices.Clone(device.Keys)
 	originalCopy.device = &device
-	return &phonePasswordResetHTTPState{config: p, original: &originalCopy, rate: limiter}, nil
+	return &phonePasswordResetHTTPState{config: p, original: &originalCopy, rate: limiter, locales: locales}, nil
 }
 
 func (h *phonePasswordResetHTTPState) close() {
@@ -76,7 +87,7 @@ func (s *Server) phonePasswordResetFeature(network identityhttp.NetworkConfig, f
 		return nil, err
 	}
 	native := s.state.features.phonePasswordReset
-	feature, err := phonehttp.NewPasswordResetFeature(phonehttp.PasswordResetConfig{Network: network, Service: owner, Risk: owner, Source: owner, NumberPolicy: native.policy, DeliveryRate: s.state.httpRate.limiter, CompletionRate: h.rate, Cookie: native.preauthConfig.Cookie, Origin: identityhttp.Origin(native.preauthConfig.Origin), Device: *h.original.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout})
+	feature, err := phonehttp.NewPasswordResetFeature(phonehttp.PasswordResetConfig{Network: network, Service: owner, Risk: owner, Source: owner, NumberPolicy: native.policy, DeliveryRate: s.state.httpRate.limiter, CompletionRate: h.rate, Cookie: native.preauthConfig.Cookie, Origin: identityhttp.Origin(native.preauthConfig.Origin), Device: *h.original.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.locales})
 	if err != nil {
 		return nil, err
 	}

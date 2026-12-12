@@ -333,6 +333,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetCompletionOutputs  bool
 	anonymizePasswordResetRequestOutputs     bool
 	anonymizePhoneResetCompletionOutputs     bool
+	phoneResetDeliveryLocales                bool
 	phoneResetRequestOutputs                 *referencePhoneResetRequestOutputFixture
 	anonymizeSignupOutput                    bool
 	anonymizeSignupInput                     bool
@@ -1752,6 +1753,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
 		calls, phoneResetScreeningCalls = configureReferencePhonePasswordReset(t, &c, origin)
+		if extensions.phoneResetDeliveryLocales {
+			configureReferencePhonePasswordResetLocales(t, &c)
+		}
 	}
 	if extensions.phoneRemoval != "" {
 		calls = configureReferencePhoneRemoval(t, &c, extensions.phoneRemoval)
@@ -2422,7 +2426,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Fatal(err)
 	}
 	if extensions.phonePasswordReset {
-		f.phoneResetConsumer = &phoneResetConsumer{workers: workers, messages: messages}
+		f.phoneResetConsumer = &phoneResetConsumer{workers: workers, messages: messages, locales: referencePhoneResetLocaleProfile(t, c)}
 		if extensions.anonymizePhoneResetCompletionOutputs {
 			f.phoneResetConsumer.anonymizationPolicy = userAnonymizationPolicy
 			f.phoneResetConsumer.screeningCalls = phoneResetScreeningCalls

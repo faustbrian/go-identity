@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use one opted-in locale policy for the code and link in phone password
+  reset. The selected HTTPS initiation accepts a language hint without
+  changing the public acknowledgment or completion.
+
 - Opt in to bounded phone password-reset request input erasure for an
   admitted, unheld account, even after generated output has been erased.
   Preserve original recovery receipts and keep lifecycle completion separate.

@@ -204,6 +204,7 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("phone reset consumer wiring absent")
 	}
 	workers, messages := f.phoneResetConsumer.workers, f.phoneResetConsumer.messages
+	locales := f.phoneResetConsumer.locales
 	call := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		data, err := json.Marshal(body)
@@ -216,6 +217,7 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
+		locales.applyRequestLanguage(r)
 		if key != "" {
 			r.Header.Set("Idempotency-Key", key)
 		}
@@ -271,6 +273,7 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 	if r.StatusCode != 202 || json.Unmarshal(wire, &accepted) != nil || !accepted.Accepted || accepted.CommandID != command || accepted.CommitOutcome != "" || len(r.Cookies()) != 0 {
 		t.Fatal("public phone reset did not preserve enumeration-safe acknowledgment", r.StatusCode, accepted.Error)
 	}
+	locales.assertAcknowledgment(t, r)
 	for range 2 {
 		out, err := workers.ProcessDeliveryOne(ctx, 1)
 		if err != nil || !out.Claimed {
@@ -282,10 +285,10 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 		select {
 		case message := <-messages:
 			switch {
-			case strings.HasPrefix(message, "Phone reset code: "):
-				code = strings.TrimPrefix(message, "Phone reset code: ")
-			case strings.HasPrefix(message, "Phone reset link: "):
-				link = strings.TrimPrefix(message, "Phone reset link: ")
+			case strings.HasPrefix(message, locales.codePrefix):
+				code = strings.TrimPrefix(message, locales.codePrefix)
+			case strings.HasPrefix(message, locales.linkPrefix):
+				link = strings.TrimPrefix(message, locales.linkPrefix)
 			default:
 				t.Fatal("phone reset emitted an unexpected message profile")
 			}
@@ -561,13 +564,13 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 			select {
 			case message := <-messages:
 				switch {
-				case strings.HasPrefix(message, "Phone reset code: "):
-					if seenCode || len(strings.TrimPrefix(message, "Phone reset code: ")) != 6 {
+				case strings.HasPrefix(message, locales.codePrefix):
+					if seenCode || len(strings.TrimPrefix(message, locales.codePrefix)) != 6 {
 						t.Fatal("second reset did not deliver exactly its original SMS code")
 					}
 					seenCode = true
-				case strings.HasPrefix(message, "Phone reset link: "):
-					link, err := url.Parse(strings.TrimPrefix(message, "Phone reset link: "))
+				case strings.HasPrefix(message, locales.linkPrefix):
+					link, err := url.Parse(strings.TrimPrefix(message, locales.linkPrefix))
 					if err != nil || seenLink || link.Scheme != "https" || link.Query().Get("token") == "" {
 						t.Fatal("second reset did not deliver exactly its canonical capability link")
 					}
@@ -611,6 +614,7 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 type phoneResetConsumer struct {
 	workers             reference.WorkerSet
 	messages            <-chan string
+	locales             referencePhoneResetDeliveryLocaleProfile
 	anonymizationPolicy *referenceUserAnonymizationPolicy
 	screeningCalls      *atomic.Int32
 }

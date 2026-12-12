@@ -36,6 +36,9 @@ import (
 // collector remain explicit. PreAuth uses actual retained password-flow keys,
 // exact origin/callback and zero Remember. Issuance selects the SMS template and
 // OTP policy; its session-key/freshness fields are unused and must be zero.
+// Request.Delivery.RequestLocales opts both SMS templates into one shared
+// locale order. The issuance and delivery locale lists must match; the first
+// locale is the default when HTTP initiation is selected.
 // If email password reset is also selected, it must use the same session schema;
 // mixed reset stores are rejected rather than rewriting installed email history.
 // No fake store, accepted factor or caller-selected account can be supplied.
@@ -127,7 +130,7 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 	}
 	store := o.Store
 	store.Codec = codec
-	sms, err := otppg.NewPhonePasswordResetIssuer(otppg.PhonePasswordResetIssuerConfig{Store: store, Delivery: owner, Policy: p.Issuance.Policy, TemplateID: p.Issuance.TemplateID, TemplateVersion: p.Issuance.TemplateVersion, ProviderVersion: p.Issuance.ProviderVersion, LocaleChain: p.Issuance.LocaleChain, Templates: c.Delivery.Templates})
+	sms, err := otppg.NewPhonePasswordResetIssuer(otppg.PhonePasswordResetIssuerConfig{Store: store, Delivery: owner, Policy: p.Issuance.Policy, TemplateID: p.Issuance.TemplateID, TemplateVersion: p.Issuance.TemplateVersion, ProviderVersion: p.Issuance.ProviderVersion, LocaleChain: p.Issuance.LocaleChain, RequestLocales: r.Delivery.RequestLocales, Templates: c.Delivery.Templates})
 	if err != nil {
 		return nil, err
 	}
