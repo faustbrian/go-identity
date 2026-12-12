@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to browser provider lookup and pagination. Require the current
+  session and shared read quota, and return only safe provider metadata.
+
 - Add an opt-in browser provider-update handler for non-secret static OIDC
   and OAuth2 settings. Require the original request key and the composed
   organization authorization and shared admin-rate owners.
