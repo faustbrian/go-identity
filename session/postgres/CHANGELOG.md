@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare and restore the active-cookie session for the exact trusted-device
+  revocation action without renewing its original authorization deadline.
+
 - Preserve the distinct historical trusted-device session projection in
   PostgreSQL without treating it as fresh MFA or enabling sign-in.
 

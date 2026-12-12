@@ -145,6 +145,16 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareDisable(ctx context.Context, r 
 	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.disable", Session: r.Session, CSRFToken: r.CSRFToken})
 }
 
+// PrepareTrustedDeviceRevoke authenticates actual native cookie/synchronizer
+// custody for the request's required stable command. It neither authenticates
+// the factor proof nor renews the original session observation.
+func (s *PasswordActiveTOTPPrimarySource) PrepareTrustedDeviceRevoke(ctx context.Context, r mfa.TrustedDeviceRevokeRequest) (mfapg.TOTPActivePrimary, session.GetResult, error) {
+	if ctx == nil || s == nil || s.sessions == nil || r.Validate() != nil {
+		return nil, session.GetResult{}, session.ErrInvalidSessionCommand
+	}
+	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.trusted-device-revoke", Session: r.Session, CSRFToken: r.CSRFToken})
+}
+
 func (s *PasswordActiveTOTPPrimarySource) prepareCurrent(ctx context.Context, r activeSessionRequest) (mfapg.TOTPActivePrimary, session.GetResult, error) {
 	zero := session.GetResult{}
 	token, err := session.ParseToken(r.Session.Token())
@@ -214,6 +224,16 @@ func (s *PasswordActiveTOTPPrimarySource) RestoreDisable(ctx context.Context, r 
 		return nil, session.ErrInvalidSessionCommand
 	}
 	return s.restoreCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.disable", Session: r.Session, CSRFToken: r.CSRFToken}, wire)
+}
+
+// RestoreTrustedDeviceRevoke checks original cookie/synchronizer possession
+// against MFA-authenticated snapshot bytes and the unchanged required command.
+// It performs no IO, grants no current authority and preserves the deadline.
+func (s *PasswordActiveTOTPPrimarySource) RestoreTrustedDeviceRevoke(ctx context.Context, r mfa.TrustedDeviceRevokeRequest, wire []byte) (mfapg.TOTPActivePrimary, error) {
+	if ctx == nil || s == nil || s.sessions == nil || r.Validate() != nil || len(wire) < 1 || len(wire) > 32768 {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	return s.restoreCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.trusted-device-revoke", Session: r.Session, CSRFToken: r.CSRFToken}, wire)
 }
 
 // RestoreReplacementForURI checks original bearer/synchronizer possession
