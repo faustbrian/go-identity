@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge exact SSO provider enablement and keyed retries to the shared
+  administrative quotas and retain exact denial attribution.
+
 - Charge organization SSO enforcement updates and retries to the existing
   shared administrative budgets, preserving exact denial attribution.
 
