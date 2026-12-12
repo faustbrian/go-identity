@@ -285,6 +285,16 @@ key with changed intent returns 400 `invalid_request`. The native owner
 retains the original command; the transport neither retries automatically
 nor creates another recovery owner.
 
+## Modern organization API-key access exchange
+
+Select `base.NewFeatureWithModernOrganizationAPIKeyExchange` or its facade
+with the actual organization-keyed native owner and `Token` enabled. The
+organization is fixed by that owner, not chosen in the HTTP request. The
+same Basic route, one original `Idempotency-Key`, narrowed resource/scope and
+opaque access-token wire rules apply. This selector does not admit USER keys,
+other grant types, or legacy keys. An exact durable replay never rediscloses
+credentials; an uncertain result is retried using the original key and intent.
+
 ## First-party session access
 
 Select `base.NewSessionTokenPrepareFeature` to expose

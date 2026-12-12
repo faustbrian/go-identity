@@ -71,6 +71,17 @@ func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
 }
 
+// NewFeatureWithModernOrganizationAPIKeyExchange selects modern organization
+// keys and their opaque descendants from configured Basic clients. Token and
+// the actual native organization source and keyed recovery must be enabled.
+// Exactly one original Idempotency-Key is required; uncertain retries retain
+// that key and identical intent. Committed replays return invalid_grant without
+// a token. USER, workload, human, legacy and other issuance remain unselected;
+// introspection and revocation are independent.
+func NewFeatureWithModernOrganizationAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithModernOrganizationAPIKeyExchange(ctx, transportConfig(c))
+}
+
 // NewFeatureWithConfidentialCode explicitly selects human authorization-code/
 // S256 and refresh grants on the existing Basic token route. Token and native
 // code/refresh discovery must be enabled. Only fresh known-committed native

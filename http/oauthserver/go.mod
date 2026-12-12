@@ -9,7 +9,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/http v0.0.0-20261212064157-2302c5488524
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261204172934-225456931669
+	github.com/faustbrian/go-oauth-server v0.0.0-20261212070031-62c633d98101
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261204173851-800afb292d23
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820

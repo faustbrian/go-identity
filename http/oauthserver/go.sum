@@ -38,6 +38,8 @@ github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEW
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-oauth-server v0.0.0-20261204172934-225456931669 h1:qEZJH7Hr1bep4nwXlRa1BhdFjXsSJeVpQhSLsJdw2DI=
 github.com/faustbrian/go-oauth-server v0.0.0-20261204172934-225456931669/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
+github.com/faustbrian/go-oauth-server v0.0.0-20261212070031-62c633d98101 h1:CmQu6CVIystwe7phNHS38C68rv0GWXQE5QgyRAT/wX8=
+github.com/faustbrian/go-oauth-server v0.0.0-20261212070031-62c633d98101/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557 h1:Z/o6/bGoCDLqLReSJDH9zzjnn/+TRSfqB2X0a4vjsao=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557/go.mod h1:LnZF60y+g1e0FBhKL9mKphKBx5G1RKlGsLot5E1CjbE=
 github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261204173851-800afb292d23 h1:BBcrWZmc/OJVKwyox9skpMhgg5kfcXOVzC4ILM3fMV4=

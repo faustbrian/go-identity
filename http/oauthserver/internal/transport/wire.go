@@ -32,7 +32,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	request := object([]string{"token"}, map[string]any{"token": text(2048), "token_type_hint": text(128)})
 	result := any(nil)
 	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
-	selectedModernUserExchange := action == "token" && profile == ModernUserAPIKeyExchangeGrantProfile
+	selectedModernAPIKeyExchange := action == "token" && profile.modernAPIKeyExchange()
 	selectedHumanCode := action == "token" && profile.humanCode()
 	switch action {
 	case "token":
@@ -73,7 +73,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 			exchangeResultFields["issued_token_type"] = map[string]any{"const": oauth.AccessTokenType}
 			result = map[string]any{"oneOf": []any{result, object(append(resultFieldsRequired, "issued_token_type"), exchangeResultFields)}}
 		}
-		if selectedModernUserExchange {
+		if selectedModernAPIKeyExchange {
 			var variants []any
 			for _, sourceType := range []string{oauth.APIKeyTokenType, oauth.AccessTokenType} {
 				subject := map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "writeOnly": true}
@@ -130,13 +130,20 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	if profile == ModernUserAPIKeyExchangeGrantProfile {
 		profileDescription = "Explicit modern USER API-key profile."
 		excludedExchange = "legacy, organization, human, workload or private exchange"
-		if selectedModernUserExchange {
+		if selectedModernAPIKeyExchange {
 			exchangeDescription = " The selected exchange accepts a modern USER key under its private source type or an opaque access descendant, from an explicitly configured API-key Basic client and exactly one resource or audience. The native owner enforces current source authority and non-expanding lineage, scopes and expiry. Client credentials are not selected."
+		}
+	}
+	if profile == ModernOrganizationAPIKeyExchangeGrantProfile {
+		profileDescription = "Explicit modern organization API-key profile."
+		excludedExchange = "USER, legacy, human, workload or private exchange"
+		if selectedModernAPIKeyExchange {
+			exchangeDescription = " The selected exchange accepts a modern organization key under its private source type or an opaque access descendant, from an explicitly configured API-key Basic client and exactly one resource or audience. The native organization owner enforces current organization source authority and non-expanding lineage, scopes and expiry. No human subject or USER-key fallback is inferred. Client credentials are not selected."
 		}
 	}
 	forbiddenInputs := "No cookies, Idempotency-Key, body/query client credentials, "
 	keyDescription := ""
-	if selectedModernUserExchange {
+	if selectedModernAPIKeyExchange {
 		forbiddenInputs = "No cookies, body/query client credentials, "
 		keyDescription = " Exactly one original bounded Idempotency-Key is required. Retry an uncertain 503 with the same key and identical intent, never a new key. A committed replay returns 400 invalid_grant without any token; changed intent returns 400 invalid_request."
 	}
@@ -156,7 +163,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": request}}},
 		"responses":   responses,
 	}
-	if selectedModernUserExchange {
+	if selectedModernAPIKeyExchange {
 		definition["parameters"] = []any{map[string]any{"name": "Idempotency-Key", "in": "header", "required": true,
 			"schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"}}}
 	}

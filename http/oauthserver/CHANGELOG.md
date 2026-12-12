@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into modern organization-owned API-key exchange on the Basic token
+  route, separate from USER exchange, with original retry-key custody.
+
 - Opt into RP-initiated logout with mixed Basic and public-none browser OIDC.
   Keep the original issuer-local confirmation and leave public introspection
   and default public logout disabled.

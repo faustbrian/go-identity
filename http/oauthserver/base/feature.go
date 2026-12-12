@@ -20,9 +20,9 @@ import (
 // request deadlines win over MaximumDuration (1ms..30s). Native RFC8414
 // configuration supplies trusted issuer/endpoint availability without storage IO.
 // Each route is independently opt-in; Token selects Basic client_credentials.
-// Human code/refresh, workload and modern USER-key exchange require their
-// explicit constructors. No device, discovery,
-// password, session or other grant endpoints are implicitly selected.
+// Human code/refresh, workload and modern USER/organization-key exchange
+// require their explicit constructors. No device, discovery, password, session
+// or other grant endpoints are implicitly selected.
 // Constructors start no goroutines and own none of the borrowed resources.
 type FeatureConfig struct {
 	Service                   *oauth.Service
@@ -73,6 +73,17 @@ func NewFeatureWithWorkloadExchange(ctx context.Context, c FeatureConfig) (ident
 // unselected.
 func NewFeatureWithModernUserAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
 	return transport.NewFeatureWithModernUserAPIKeyExchange(ctx, transportConfig(c))
+}
+
+// NewFeatureWithModernOrganizationAPIKeyExchange selects only modern
+// organization keys and their opaque descendants on the Basic token route.
+// Token and the actual native organization source and keyed recovery must be
+// enabled. Exactly one original Idempotency-Key is required; uncertain retries
+// retain that key and identical intent. Committed replays return invalid_grant
+// without a token. USER, workload, human, legacy, device and private exchange
+// remain unselected.
+func NewFeatureWithModernOrganizationAPIKeyExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithModernOrganizationAPIKeyExchange(ctx, transportConfig(c))
 }
 
 // NewFeatureWithConfidentialCode explicitly selects human authorization-code/
