@@ -799,7 +799,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner, crypto)
+	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner, phonePasswordResetOwner, crypto)
 	if err != nil {
 		return err
 	}
@@ -1858,6 +1858,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if s.features.phonePasswordReset != nil {
+		if s.features.phonePasswordReset.preparationProvenance {
+			if err := (StoreSet{state: s}).requirePhoneResetRequestProvenanceStorage(w); err != nil {
+				return err
+			}
+		}
 		if err := s.features.phonePasswordReset.sms.Initialize(w, s.pool); err != nil {
 			return err
 		}

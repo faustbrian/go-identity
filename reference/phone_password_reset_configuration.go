@@ -63,6 +63,7 @@ type phonePasswordResetState struct {
 	provider, linkProvider uint64
 	policyID               string
 	policyVersion          uint64
+	preparationProvenance  bool
 }
 
 func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, primary *passwordpg.SigninService, state *storeState) (*phonePasswordResetState, error) {
@@ -162,7 +163,7 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 		return nil, err
 	}
 	identifierKey := slices.Clone(n.IdentifierKey)
-	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, err

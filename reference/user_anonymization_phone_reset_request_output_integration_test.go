@@ -36,7 +36,10 @@ func proveReferencePhoneResetRequestSweepGraph(t *testing.T, includeInputs bool)
 	}, true)
 }
 
-type referencePhoneResetRequestOutputFixture struct{ includeInputs bool }
+type referencePhoneResetRequestOutputFixture struct {
+	includeInputs bool
+	historical    *referencePhoneResetRequestHistoricalInputFixture
+}
 
 func (fixture *referencePhoneResetRequestOutputFixture) configure(c *reference.StoreConfiguration) {
 	c.UserAnonymization.EnablePhonePasswordResetRequestOutputSweep = true
@@ -100,6 +103,9 @@ func (fixture *referencePhoneResetRequestOutputFixture) install(t *testing.T, ct
 // only profiles explicitly leave this optional request worker unselected.
 func proveReferencePhoneResetRequestOutputSweep(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, scope kernel.UserAnonymizeCascadeScope, completion identity.RecoveryQuery, caller authorization.DecisionContext) {
 	t.Helper()
+	if historical, ok := ctx.Value(referencePhoneResetRequestHistoricalInputContextKey{}).(*referencePhoneResetRequestHistoricalInputFixture); ok {
+		historical.prove(t, ctx, f, features, scope)
+	}
 	worker, err := features.UserAnonymizationPhoneResetRequestOutputs()
 	if !f.phoneResetRequestOutputs {
 		if !errors.As(err, new(identity.UnavailableError)) || worker != nil {

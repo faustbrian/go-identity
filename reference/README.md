@@ -1094,6 +1094,27 @@ durable history. Retain installed history without durable dispatch using
 `RetainPhoneResetRequestOutputDurableProgressHistory`. This does not erase
 input, acknowledge Password, or finalize the account.
 
+To retire one known, unclaimed historical phone reset-request input, first
+select `PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance`
+and apply the Reference migration plan for `identity/postgres`. Roll out the
+provenance writer to every process while retaining the existing request-key
+and envelope configuration. Then select
+`UserAnonymization.EnablePhonePasswordResetRequestHistoricalInputRetirement`.
+Apply the updated Reference plan and the required native phone origin and
+committed-input histories first. Run
+`StoreSet.UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationSource(ctx)`
+in `UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace`
+with the native runner. This installs the allocation cutoff, then the native
+retirement guards. It does not erase existing inputs by itself.
+
+Get `FeatureSet.UserAnonymizationPhoneResetRequestHistoricalInputs()` and
+call `Retire` with the exact admitted cascade and original command ID. Retry
+that same pair after an uncertain commit; a hold returns no disposition of
+the original input. This dispatch never enumerates inputs, acknowledges
+Password, or finalizes the account. To remove the worker after cutover, use
+`RetainPhonePasswordResetRequestHistoricalInputRetirementHistory` and keep
+all writers on the provenance profile. No HTTP route or job is selected.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to retirement of one exact historical phone reset-request input
+  through the native Password owner. Preserve holds, block the original
+  request permanently on commit, and keep account finalization separate.
+
 - Definitively deny fresh legacy USER-key exchange and strict token use
   when the current account owner is banned, even before invalidation is
   delivered. Unrelated owners remain unaffected.

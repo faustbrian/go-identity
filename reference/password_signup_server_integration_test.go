@@ -706,6 +706,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.historical != nil {
+		deps.PostgreSQL = fixture.historical.tracePrimary(t, ctx, f.pool)
+		ctx = context.WithValue(ctx, referencePhoneResetRequestHistoricalInputContextKey{}, fixture.historical)
+	}
 	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
 	}
@@ -2505,6 +2509,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	workers, err := reference.ComposeWorkers(stores, providers, workerConfigs...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.historical != nil {
+		fixture.historical.capture(c, deps, workerConfigs)
 	}
 	if extensions.phonePasswordReset {
 		f.phoneResetConsumer = &phoneResetConsumer{workers: workers, messages: messages, locales: referencePhoneResetLocaleProfile(t, c)}

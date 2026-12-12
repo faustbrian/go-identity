@@ -67,5 +67,5 @@ func (w *UserAnonymizationPhoneResetRequestInputWorker) Sweep(ctx context.Contex
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetRequestInputHistorySelected() bool {
-	return c != nil && (c.EnablePhonePasswordResetRequestInputSweep || c.RetainPhonePasswordResetRequestInputSweepHistory)
+	return c != nil && (c.EnablePhonePasswordResetRequestInputSweep || c.RetainPhonePasswordResetRequestInputSweepHistory || c.phoneResetHistoricalInputHistorySelected())
 }

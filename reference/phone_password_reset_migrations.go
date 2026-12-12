@@ -82,5 +82,8 @@ func (s StoreSet) phonePasswordResetMigrationCatalog(ctx context.Context, catalo
 		}
 		catalog = append(catalog, migrationHistory{namespace: item.namespace, history: []migrations.Migration{item.step}, owners: map[migrations.Version]ModuleID{item.step.Version(): item.owner}, guards: []migrationGuard{item.guard}})
 	}
+	if f.phonePasswordReset != nil && f.phonePasswordReset.preparationProvenance {
+		return appendPhoneResetRequestProvenanceHistory(ctx, catalog)
+	}
 	return catalog, nil
 }
