@@ -112,6 +112,12 @@ requires no additional migration.
   feature owners must independently enforce domain-time current authorization;
   reservation alone is not usable login or protected-use permission.
 
+- `MapCaptchaUsePasswordSignin` binds consuming custody to the existing
+  protected anonymous email/password sign-in command. It accepts only the
+  original pre-auth flow and preserves the command's password and cookie
+  custody. The sign-in owner must include the returned plan in its transaction;
+  mapping alone issues neither a session nor a durable reservation.
+
 - `Repository.ReserveCaptchaEvidence` and `RebindCaptchaEvidence` implement the
   coordinator's sealed native consuming-reservation contract. Install
   `CaptchaUseMigrationSource` before choosing consuming plans. The owner locks

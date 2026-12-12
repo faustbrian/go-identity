@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Map one-use CAPTCHA evidence into exact anonymous email/password sign-in
+  custody without replacing the typed password or original pre-auth cookie.
+  Keep durable reservation and finalization in the existing coordinator.
+
 - Add opt-in encrypted retention of the exact signed original CAPTCHA proof
   for provider-free recovery and use preparation after restart. Read legacy
   responses without inventing a proof or extending their expiry.

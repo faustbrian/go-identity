@@ -48,9 +48,35 @@ func MapCaptchaUsePasswordSignup(use risk.CaptchaEvidenceUse, command identity.C
 	return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
 }
 
+// MapCaptchaUsePasswordSignin attaches signed CAPTCHA use only to anonymous
+// email/password signin with original pre-auth flow custody. It preserves the
+// original opaque password and paired cookie; neither enters ordinary feature
+// custody. Use the same signed proof for admission and execution. This does not
+// authenticate a password, verify a provider, reserve or consume evidence.
+// Username, phone and user-subject signin profiles are not supported.
+func MapCaptchaUsePasswordSignin(use risk.CaptchaEvidenceUse, command identity.Command) (identity.Command, identitypostgres.CaptchaEvidencePlan, error) {
+	spec, ok := command.PasswordSigninFeature()
+	if !ok || !captchaPasswordSigninOperation(spec.Operation) || use.Prepared().Original.Binding.Replay.Flow.Kind != risk.FlowPreAuth {
+		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
+	}
+	secret, cookie, owned := command.PasswordSigninCustody()
+	if !owned {
+		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
+	}
+	return mapCaptchaUseCommand(use, spec, func(s identity.FeatureCommandSpec) (identity.Command, error) {
+		return identity.NewFeaturePasswordSigninCommand(s, secret, cookie)
+	})
+}
+
 func captchaPasswordSignupOperation(op identity.FeatureOperation) bool {
 	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.signup",
 		SchemaID: "password-signup", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
+		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+}
+
+func captchaPasswordSigninOperation(op identity.FeatureOperation) bool {
+	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.signin",
+		SchemaID: "password-signin", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
 		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
 }
 
@@ -91,6 +117,9 @@ func captchaUseFeature(command identity.Command) (identity.FeatureCommandSpec, b
 		return spec, true
 	}
 	if spec, ok := command.PasswordSignupFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
+		return spec, true
+	}
+	if spec, ok := command.PasswordSigninFeature(); ok && captchaPasswordSigninOperation(spec.Operation) {
 		return spec, true
 	}
 	return identity.FeatureCommandSpec{}, false
@@ -163,6 +192,11 @@ func restoreCaptchaUseCommand(command identity.Command, keys []risk.EvidenceKey,
 	p := risk.PreparedCaptchaEvidenceUse{Original: issue.Prepared(), ConsumerCommandID: string(spec.Binding.CommandID), ConsumerActor: string(spec.Binding.ActorID),
 		EvidenceDigest: [32]byte(evidence.Bytes), Signature: [32]byte(signature.Bytes), IssuedAt: issued.Time, CheckedAt: checkedAt, ExpiresAt: issue.Prepared().ExpiresAt}
 	if !captchaUseBindingMatches(p, spec) {
+		return fail()
+	}
+	// The native signin evaluator admits only original anonymous pre-auth
+	// custody. Keep that closed profile when restoring caller-built commands.
+	if _, signin := command.PasswordSigninFeature(); signin && p.Original.Binding.Replay.Flow.Kind != risk.FlowPreAuth {
 		return fail()
 	}
 	for _, key := range keys {
