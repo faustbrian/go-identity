@@ -77,13 +77,17 @@ func validateSSOProviderRegisterSAMLSelection(c StoreConfiguration) error {
 	if native == nil {
 		return nil
 	}
-	origin := string(native.TrustedOrigin)
-	u, err := url.Parse(origin)
-	if err != nil || len(origin) > 512 || strings.ContainsAny(origin, "\\#%") || u.Scheme != "https" || u.Hostname() == "" ||
-		u.Host != strings.ToLower(u.Host) || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.String() != origin {
+	if !validReferenceSAMLProviderOrigin(native.TrustedOrigin) {
 		return identity.InvalidInputError{Field: ssoProviderRegisterSAMLField}
 	}
 	return nil
+}
+
+func validReferenceSAMLProviderOrigin(trusted identityhttp.Origin) bool {
+	origin := string(trusted)
+	u, err := url.Parse(origin)
+	return err == nil && len(origin) <= 512 && !strings.ContainsAny(origin, "\\#%") && u.Scheme == "https" && u.Hostname() != "" &&
+		u.Host == strings.ToLower(u.Host) && u.User == nil && u.Opaque == "" && u.Path == "" && u.RawQuery == "" && !u.ForceQuery && u.String() == origin
 }
 
 func composeSSOProviderRegisterSAML(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter) (*ssoProviderRegisterSAMLState, error) {

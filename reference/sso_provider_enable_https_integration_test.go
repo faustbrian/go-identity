@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -22,12 +23,14 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/faustbrian/go-sso/saml"
 )
 
 func TestReferencePostgresSSOProviderEnableHTTPS(t *testing.T) {
-	for _, protocol := range []string{"oidc", "oauth2"} {
+	for _, protocol := range []string{"oidc", "oauth2", "saml"} {
 		t.Run(protocol, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderEnableHTTPS: true, ssoProviderEnableProtocol: protocol})
 		})
@@ -50,7 +53,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf, protocol string,
 ) {
 	t.Helper()
-	if protocol != "oidc" && protocol != "oauth2" {
+	if protocol != "oidc" && protocol != "oauth2" && protocol != "saml" {
 		t.Fatal("provider-enable witness requires one explicit supported protocol")
 	}
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
@@ -125,8 +128,11 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderEnable = &reference.SSOProviderEnableConfiguration{TenantID: tenant, OrganizationID: string(org), Protocol: protocol,
 			PolicyID: "reference-provider-enable", KeyReference: "issue-envelope", Authorization: policy}
-		if protocol == "oauth2" {
+		if protocol == "oauth2" || protocol == "saml" {
 			selected.SSOProviderEnable.DisableAuthorization = policy
+		}
+		if protocol == "saml" {
+			selected.SSOProviderEnable.TrustedOrigin = identityhttp.Origin(origin)
 		}
 		selected.HTTPSSOProviderEnable = nil
 		if browser {
@@ -167,9 +173,15 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	ownerFixture.organization = trusted
 	ownerFixture.activation = &referenceEnforcementActivationFixture{domain: "provider-enable-" + protocol + ".example.invalid"}
 	proof := ownerFixture.enforcementDomainProof(t, ctx, f, bearer, referenceEnforcementProvisionPolicy{owner: actor.UserID, org: trusted})
-	_, provider := referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, protocol, proof)
+	var provider string
+	var samlSetup *ssopg.ProviderService
+	if protocol == "saml" {
+		samlSetup, provider = referenceSSOProviderEnableSAMLRegister(t, ctx, f, c, deps, bearer, trusted, origin, proof.Domain)
+	} else {
+		_, provider = referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, protocol, proof)
+	}
 	var otherProvider string
-	if protocol == "oauth2" {
+	if protocol == "oauth2" || protocol == "saml" {
 		_, otherProvider = referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, trusted, "oidc", proof)
 	}
 
@@ -182,13 +194,13 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		t.Helper()
 		var found persisted
 		err := f.pool.Raw().QueryRow(ctx, `SELECT p.enabled,p.enablement_proof IS NOT NULL,p.enablement_credential_generation IS NOT NULL,
- p.metadata_version::text,c.generation::text,c.provider_version::text,
+ p.metadata_version::text,COALESCE(c.generation::text,''),COALESCE(c.provider_version::text,''),
  (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.sso.provider.enable'),
  (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND actor_id=$4 AND route_id='identity.sso.provider.enable'),
  (SELECT count(*) FROM sso_providers.command_effects WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3),
  (SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND action='identity.sso.provider.enable' AND outcome=1 AND subject_id=$3),
  (SELECT count(*) FROM public.identity_outbox_bindings b JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose='identity.sso.provider.enable')
- FROM sso_providers.providers p JOIN sso_providers.credentials c USING(tenant_id,organization_id,provider_id)
+ FROM sso_providers.providers p LEFT JOIN sso_providers.credentials c USING(tenant_id,organization_id,provider_id)
  WHERE p.tenant_id=$1 AND p.organization_id=$2 AND p.provider_id=$3`, otpTenant, string(trusted), provider, string(actor.UserID)).Scan(
 			&found.enabled, &found.proofLinked, &found.credentialLinked, &found.version, &found.generation, &found.credentialVersion,
 			&found.commands, &found.mappings, &found.effects, &found.audits, &found.events)
@@ -198,7 +210,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		return found
 	}
 	before := state()
-	if before.enabled || before.version != "2" || before.proofLinked || before.credentialLinked || before.generation != "1" || before.credentialVersion != "2" {
+	if protocol != "saml" && (before.enabled || before.version != "2" || before.proofLinked || before.credentialLinked || before.generation != "1" || before.credentialVersion != "2") {
 		t.Fatal("enablement fixture is not a disabled v2 with an installed native credential")
 	}
 	type response struct {
@@ -232,7 +244,7 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 			len(result.Header.Values("Set-Cookie")) != 0 || result.Header.Get("X-CSRF-Token") != "" || result.Header.Get("Authorization") != "" || result.Header.Get("Location") != "" {
 			t.Fatal("provider enable lost bounded TLS response or issued browser credentials")
 		}
-		for _, secret := range []string{cookies[0].Value, csrf, key, synchronizer, proof.Domain, string(proof.ClaimID), "issue-envelope", protocol + "-disable-idp.example"} {
+		for _, secret := range []string{cookies[0].Value, csrf, key, synchronizer, proof.Domain, string(proof.ClaimID), "issue-envelope", protocol + "-disable-idp.example", "saml-enable-idp.example"} {
 			if secret != "" && bytes.Contains(data, []byte(secret)) {
 				t.Fatal("provider enable disclosed cookie, key, checkpoint or private provider fields")
 			}
@@ -259,6 +271,27 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 		}
 	}
 	selected := compose(otpTenant, trusted, trustedPolicy, true, false, "selected")
+	if protocol == "saml" {
+		if before.enabled || before.version != "1" || before.proofLinked || before.credentialLinked || before.generation != "" || before.credentialVersion != "" {
+			t.Fatal("SAML registration alone unexpectedly installed credentials or enabled its predecessor")
+		}
+		registrationIntent := map[string]any{"providerID": provider, "expectedVersion": 1, "domain": proof.Domain}
+		out := post(selected, registrationIntent, "provider-enable-registration-alone", csrf)
+		// The native predecessor denies a missing installed credential as
+		// forbidden. The same browser succeeds only after real signer setup.
+		if out.status != http.StatusForbidden || !bytes.Equal(out.body, []byte("{\"error\":\"forbidden\"}\n")) || state() != before {
+			t.Fatal("SAML registration alone bypassed native signer readiness", out.status)
+		}
+		referenceSSOProviderEnableSAMLInstall(t, ctx, samlSetup, deps, trusted, provider)
+		before = state()
+		if before.enabled || before.version != "2" || before.proofLinked || before.credentialLinked || before.generation != "1" || before.credentialVersion != "2" {
+			t.Fatal("SAML enablement fixture is not a disabled v2 with a real installed native SP signing bundle")
+		}
+		untrustedSelection := map[string]any{"providerID": provider, "expectedVersion": 2, "domain": proof.Domain, "protocol": "oidc"}
+		if out := post(selected, untrustedSelection, "provider-enable-untrusted-protocol", csrf); out.status != http.StatusBadRequest || state() != before {
+			t.Fatal("browser request selected its own provider protocol or changed the existing wire contract", out.status)
+		}
+	}
 	foreignOrganization := compose(otpTenant, foreign, foreignPolicy, true, false, "foreign-organization")
 	foreignTenant := compose("provider-enable-other-tenant", trusted, trustedPolicy, true, false, "foreign-tenant")
 	unauthorized := compose(otpTenant, trusted, foreignPolicy, true, false, "unauthorized")
@@ -278,10 +311,10 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	}
 	if otherProvider != "" {
 		otherIntent := map[string]any{"providerID": otherProvider, "expectedVersion": 2, "domain": proof.Domain}
-		// A credential from another trusted profile cannot authenticate as
-		// OAuth2. The public readiness denial must not identify its protocol.
+		// A credential from another trusted profile cannot authenticate as the
+		// selected protocol. The public denial must not identify its protocol.
 		if out := post(selected, otherIntent, "provider-enable-other-protocol", csrf); out.status != http.StatusServiceUnavailable || !bytes.Equal(out.body, []byte("{\"error\":\"unavailable\"}\n")) || state() != before {
-			t.Fatal("selected OAuth2 enablement did not privately deny a foreign-profile predecessor", out.status)
+			t.Fatal("selected enablement did not privately deny a foreign-profile predecessor", out.status)
 		}
 		var enabled bool
 		var version string
@@ -335,6 +368,9 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	if retry := post(selected, intent, key, csrf); retry.status != http.StatusOK || !bytes.Equal(retry.body, first.body) || state() != after {
 		t.Fatal("exact browser enable retry changed its original response or repeated lifecycle effects", retry.status)
 	}
+	if out := post(unauthorized, intent, key, csrf); out.status != http.StatusForbidden || state() != after {
+		t.Fatal("currently denied org:sso-write authority recovered a historical enable result", out.status)
+	}
 	changed := map[string]any{"providerID": provider, "expectedVersion": 2, "domain": "different-provider-enable.example.invalid"}
 	if out := post(selected, changed, key, csrf); out.status != http.StatusConflict || state() != after {
 		t.Fatal("changed domain selector reused the original keyed enablement result", out.status)
@@ -343,6 +379,12 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	reader := referenceSSOProviderNativeSetup(t, f, c, deps, bearer)
 	if protocol == "oauth2" {
 		reader, err = reader.WithOAuthRegistration()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if protocol == "saml" {
+		reader, err = reader.WithSAMLRegistration(origin, saml.ValidateRegistration)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,5 +400,96 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	}
 	if retained, err := repository.GetDomainProof(ctx, organization.DomainProofKey(proof)); err != nil || retained != proof {
 		t.Fatal("browser enable changed the independently organization-owned domain proof", err)
+	}
+	if protocol == "saml" {
+		synchronizer, err := session.ParseCSRFToken(csrf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := enterpriseCommand(t)
+		signedOut, err := sessions.SignOut(ctx, session.SignOutRequest{TenantID: otpTenant, CommandID: command, CorrelationID: string(command), Transport: session.CredentialCookie, Credential: credential}, synchronizer)
+		if err != nil || !signedOut.SignedOut || signedOut.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("native owner did not withdraw original SAML enable browser authority", err)
+		}
+		if out := post(selected, intent, key, csrf); out.status != http.StatusForbidden || state() != after {
+			t.Fatal("withdrawn original browser recovered historical SAML enablement or repeated lifecycle effects", out.status)
+		}
+	}
+}
+
+func referenceSSOProviderEnableSAMLRegister(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	bearer auth.BearerCredential, org organization.ID, origin, domain string,
+) (*ssopg.ProviderService, string) {
+	t.Helper()
+	setup, err := referenceSSOProviderNativeSetup(t, f, c, deps, bearer).WithSAMLRegistration(origin, saml.ValidateRegistration)
+	if err != nil {
+		t.Fatal("select real native SAML registration validation", err)
+	}
+	idp := newReferenceSAMLIdPFixture(t, time.Now().UTC())
+	configuration, err := sso.NewSAMLConfiguration(sso.SAMLConfigurationSpec{EntityID: "https://saml-enable-idp.example",
+		RedirectEndpoint: "https://saml-enable-idp.example/login", SigningCertificates: [][]byte{idp.certificateDER}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping, err := sso.NewAttributeMapping(sso.AttributeMappingSpec{Version: 1, SubjectClaim: "name_id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := setup.ProviderRegisterSaml(ctx, sso.ProviderRegisterSamlRequest{OrganizationID: string(org), CommandID: enterpriseCommand(t),
+		Configuration: configuration, Mapping: mapping, Domains: []string{domain}, IdempotencyKey: enterpriseKey(t, "provider-enable-saml-register")})
+	if err != nil || registered.Completion.Outcome != identity.CommitOutcomeCommitted || registered.Provider.ID == "" || registered.Provider.Protocol != "saml" || registered.Provider.Version != 1 || registered.Provider.Enabled {
+		t.Fatal("native owner did not register the exact disabled SAML predecessor", err)
+	}
+	setup, err = setup.WithSAMLSigningCredentialValidator(saml.ValidateSPSigningCredential)
+	if err != nil {
+		t.Fatal("select real native SP signing bundle validation", err)
+	}
+	setup, err = setup.ForOrganization(string(org))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return setup, registered.Provider.ID
+}
+
+func referenceSSOProviderEnableSAMLInstall(t *testing.T, ctx context.Context, setup *ssopg.ProviderService, deps reference.ReferenceDependencies, org organization.ID, provider string) {
+	t.Helper()
+	crypto, err := envelope.NewService(deps.EnvelopeKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := ssopg.NewProviderCredentialsService(setup, ssopg.ProviderCredentialsConfig{
+		Authorization: referenceEnterpriseOIDCPolicy{allowSAML: true}, IngressKeyID: "issue-envelope", MaximumReferenceLifetime: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	bundle := referenceSAMLSPCredential(t, ctx, now)
+	defer clear(bundle)
+	binding := sso.CredentialReferenceContext{TenantID: otpTenant, OrganizationID: string(org), ProviderID: provider, Protocol: "saml",
+		Purpose: "sp-signing-key", Generation: 1, ProviderVersion: 1, Audience: "identity.sso.provider.credentials-rotate", EnvelopeKeyID: "issue-envelope",
+		IssuedAt: now, ExpiresAt: now.Add(time.Minute)}
+	aad, err := binding.EncryptionContext()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: bundle, KeyReference: "issue-envelope", Context: aad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(bundle)
+	wire, err := sealed.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(wire)
+	credential, err := sso.NewEncryptedCredentialReference(ctx, crypto, wire, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := credentials.ProviderCredentialsRotate(ctx, sso.ProviderCredentialsRotateRequest{CommandID: enterpriseCommand(t), ProviderID: provider,
+		ExpectedVersion: 1, CredentialReference: credential, OverlapPolicy: sso.NewNoCredentialOverlapPolicy()})
+	if err != nil || installed.Completion.Outcome != identity.CommitOutcomeCommitted || installed.Version != 2 || !installed.Active {
+		t.Fatal("native owner did not install the validated encrypted SAML SP signing bundle", err)
 	}
 }

@@ -33,7 +33,7 @@ func TestSSOProviderEnableProtocolSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := Server{state: &storeState{features: &featureState{}}}
-		for _, selected := range []*ssoProviderEnableState{nil, {scope: SSOProviderEnableConfiguration{Protocol: "oauth2"}}} {
+		for _, selected := range []*ssoProviderEnableState{nil, {scope: SSOProviderEnableConfiguration{Protocol: "oauth2"}}, {scope: SSOProviderEnableConfiguration{Protocol: "saml"}}} {
 			server.state.features.ssoProviderEnable = selected
 			features, err := server.appendSSOProviderEnableFeature(nil, identityhttp.NetworkConfig{})
 			if err != nil || len(features) != 0 {
@@ -41,12 +41,15 @@ func TestSSOProviderEnableProtocolSelection(t *testing.T) {
 			}
 		}
 	})
-	for _, protocol := range []string{"", "oidc", "oauth2"} {
+	for _, protocol := range []string{"", "oidc", "oauth2", "saml"} {
 		t.Run("complete-"+protocol, func(t *testing.T) {
 			c := providerEnableSelectionConfiguration()
 			c.SSOProviderEnable.Protocol = protocol
-			if protocol == "oauth2" {
+			if protocol == "oauth2" || protocol == "saml" {
 				c.SSOProviderEnable.DisableAuthorization = &selectionOnlyProviderDisableAuthorization{}
+			}
+			if protocol == "saml" {
+				c.SSOProviderEnable.TrustedOrigin = "https://sp.example"
 			}
 			if err := validateSSOProviderEnableSelection(c); err != nil {
 				t.Fatal("complete independently selected provider-enable profile was rejected", err)
@@ -72,6 +75,22 @@ func TestSSOProviderEnableProtocolSelection(t *testing.T) {
 		c.SSOProviderEnable.DisableAuthorization = owner
 		if err := validateSSOProviderEnableSelection(c); err == nil {
 			t.Fatal("OAuth2 selection admitted a typed nil disable owner")
+		}
+	})
+	t.Run("SAML requires the fixed SP origin and disable owner", func(t *testing.T) {
+		c := providerEnableSelectionConfiguration()
+		c.SSOProviderEnable.Protocol = "saml"
+		c.SSOProviderEnable.DisableAuthorization = &selectionOnlyProviderDisableAuthorization{}
+		for _, origin := range []identityhttp.Origin{"", "http://sp.example", "https://sp.example/callback"} {
+			c.SSOProviderEnable.TrustedOrigin = origin
+			if err := validateSSOProviderEnableSelection(c); err == nil {
+				t.Fatal("SAML accepted an invalid deployment SP origin")
+			}
+		}
+		c.SSOProviderEnable.TrustedOrigin = "https://sp.example"
+		c.SSOProviderEnable.DisableAuthorization = nil
+		if err := validateSSOProviderEnableSelection(c); err == nil {
+			t.Fatal("SAML admitted enablement without the separate disable owner")
 		}
 	})
 }
@@ -113,5 +132,29 @@ func TestSSOProviderEnableOAuth2PreservesInstalledMigrationPrefix(t *testing.T) 
 		if !reflect.DeepEqual(original, combined[i]) {
 			t.Fatal("co-selected enablement rewrote an existing migration history", original.namespace)
 		}
+	}
+}
+
+func TestSSOProviderEnableSAMLReusesRegistrationProtocolHistory(t *testing.T) {
+	stores := StoreSet{state: &storeState{features: &featureState{
+		ssoProviderEnable:       &ssoProviderEnableState{scope: SSOProviderEnableConfiguration{Protocol: "saml"}},
+		ssoProviderRegisterSAML: &ssoProviderRegisterSAMLState{},
+	}}}
+	registered, err := stores.ssoProviderRegisterSAMLMigrationCatalog(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := stores.ssoProviderEnableMigrationCatalog(t.Context(), slices.Clone(registered))
+	if err != nil || len(enabled) != len(registered)+1 {
+		t.Fatal("enablement added more than the verified-domain prerequisite", err)
+	}
+	for i, original := range registered {
+		if !reflect.DeepEqual(original, enabled[i]) {
+			t.Fatal("enablement changed installed registration history", original.namespace)
+		}
+	}
+	last := registered[len(registered)-1]
+	if last.namespace != "identity_enterprise_saml" || len(last.history) != 2 {
+		t.Fatal("enablement must not select SAML login or replay history")
 	}
 }

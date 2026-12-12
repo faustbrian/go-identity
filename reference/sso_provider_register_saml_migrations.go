@@ -16,7 +16,11 @@ func (s StoreSet) ssoProviderRegisterSAMLMigrationCatalog(ctx context.Context, c
 	if err != nil {
 		return nil, err
 	}
-	catalog, err = appendSSORegistrationOAuthProtocolHistory(ctx, catalog)
+	return appendSSOSAMLProviderProtocolHistory(ctx, catalog)
+}
+
+func appendSSOSAMLProviderProtocolHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	catalog, err := appendSSORegistrationOAuthProtocolHistory(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

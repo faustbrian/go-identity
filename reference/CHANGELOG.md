@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select static SAML on the existing browser provider-enable route. Use
+  the verified domain and installed SP signing credential without
+  changing the default OIDC profile or selecting SAML sign-in.
+
 - Independently select static SAML browser provider registration. The
   disabled response includes stable SP setup identifiers, not signed
   metadata or an enabled SAML sign-in route.

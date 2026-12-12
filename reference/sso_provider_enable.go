@@ -18,21 +18,25 @@ import (
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/faustbrian/go-sso/saml"
 )
 
-// SSOProviderEnableConfiguration selects static OIDC or OAuth2 enablement for one
+// SSOProviderEnableConfiguration selects static OIDC, OAuth2 or SAML enablement for one
 // configured tenant and organization. The borrowed native authorization owner
 // must supply current org:sso-write authority with its epoch and deadline.
 // Native readiness and original request custody cannot be supplied by HTTP.
 type SSOProviderEnableConfiguration struct {
 	TenantID       identity.TenantID
 	OrganizationID string
-	// Protocol is "oidc" or "oauth2"; empty preserves the original OIDC profile.
-	// OAuth2 also requires DisableAuthorization. OIDC must leave it unselected.
+	// Protocol is "oidc", "oauth2" or "saml"; empty preserves OIDC. OAuth2 and
+	// SAML require DisableAuthorization. OIDC must leave it unselected.
 	Protocol               string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderEnableAuthorization
 	DisableAuthorization   ssopg.ProviderDisableAuthorization
+	// TrustedOrigin is the deployment's fixed SP origin for SAML only. Browser
+	// origins are configured separately and cannot select the SP identity.
+	TrustedOrigin identityhttp.Origin
 }
 
 // HTTPSSOProviderEnableConfiguration separately opts into the original-cookie
@@ -91,11 +95,15 @@ func validateSSOProviderEnableSelection(c StoreConfiguration) error {
 	}
 	switch n.Protocol {
 	case "", "oidc":
-		if n.DisableAuthorization != nil {
+		if n.DisableAuthorization != nil || n.TrustedOrigin != "" {
 			return invalid
 		}
 	case "oauth2":
-		if nilServerDependency(n.DisableAuthorization) {
+		if nilServerDependency(n.DisableAuthorization) || n.TrustedOrigin != "" {
+			return invalid
+		}
+	case "saml":
+		if nilServerDependency(n.DisableAuthorization) || !validReferenceSAMLProviderOrigin(n.TrustedOrigin) {
 			return invalid
 		}
 	default:
@@ -182,16 +190,23 @@ func (s *ssoProviderEnableState) EnableProvider(ctx context.Context, b ssohttp.P
 	request := ssopg.ProviderEnableBrowserRequest{
 		ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion, Domain: r.Domain, Key: r.Key,
 	}
-	if s.scope.Protocol == "oauth2" {
-		native, err := ssopg.NewProviderEnableOAuth2BrowserService(s.pool, s.provider, ssopg.ProviderEnableOAuth2BrowserConfig{
+	var native *ssopg.ProviderEnableBrowserService
+	var err error
+	switch s.scope.Protocol {
+	case "oidc":
+		native, err = ssopg.NewProviderEnableBrowserService(s.pool, s.provider, browser)
+	case "oauth2":
+		native, err = ssopg.NewProviderEnableOAuth2BrowserService(s.pool, s.provider, ssopg.ProviderEnableOAuth2BrowserConfig{
 			Browser: browser, DisableAuthority: s.scope.DisableAuthorization,
 		})
-		if err != nil {
-			return sso.ProviderEnableResult{}, err
-		}
-		return native.ProviderEnable(ctx, request)
+	case "saml":
+		native, err = ssopg.NewProviderEnableSAMLBrowserService(s.pool, s.provider, ssopg.ProviderEnableSAMLBrowserConfig{
+			Browser: browser, DisableAuthority: s.scope.DisableAuthorization, TrustedOrigin: string(s.scope.TrustedOrigin),
+			RegistrationValidator: saml.ValidateRegistration, SigningCredentialValidator: saml.ValidateSPSigningCredential,
+		})
+	default:
+		return sso.ProviderEnableResult{}, sso.ErrForbidden
 	}
-	native, err := ssopg.NewProviderEnableBrowserService(s.pool, s.provider, browser)
 	if err != nil {
 		return sso.ProviderEnableResult{}, err
 	}

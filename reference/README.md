@@ -1895,12 +1895,13 @@ the same registration while the original browser still has authority.
 
 Select `SSOProviderEnable` for one configured tenant and organization to
 enable a disabled provider. The default profile is static OIDC. To select
-static OAuth2 instead, set `Protocol` to `oauth2` and supply the dedicated
-native `DisableAuthorization` owner. Both profiles require the current
-native `org:sso-write` enable authorization owner. Apply the selected
-Reference migration plan before initialization; OAuth2 only adds the
-protocol registry, not OAuth2 login. Select `HTTPSSOProviderEnable` separately
-to expose
+static OAuth2 or SAML instead, set `Protocol` to `oauth2` or `saml` and supply
+the dedicated native `DisableAuthorization` owner. SAML also requires the
+deployment's fixed HTTPS `TrustedOrigin`, an installed SP signing credential
+and a verified domain. Every profile requires current native `org:sso-write`
+enable authority. Apply the selected Reference migration plan before
+initialization; the OAuth2 and SAML prefixes do not select login. Select
+`HTTPSSOProviderEnable` separately to expose
 `POST /v1/sso/provider/enable` with trusted HTTPS origins and the shared
 administrative quota.
 

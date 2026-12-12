@@ -3,9 +3,6 @@ package reference
 import (
 	"context"
 	"slices"
-
-	migrations "github.com/faustbrian/go-migrations/v3"
-	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
 func (s StoreSet) ssoProviderEnableMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
@@ -32,15 +29,11 @@ func (s StoreSet) ssoProviderEnableMigrationCatalog(ctx context.Context, catalog
 		}
 		catalog = append(catalog, providers)
 	}
-	if s.state.features.ssoProviderEnable.scope.Protocol == "oauth2" && !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oauth2" }) {
-		// Keep the installed protocol prefix shared with metadata updates;
-		// later sign-in may append its unchanged login-only suffix.
-		protocol := migrationHistory{namespace: "identity_enterprise_oauth2", owners: map[migrations.Version]ModuleID{}}
-		if err := appendEnterpriseMigration(ctx, &protocol, "sso/postgres", ssopg.ProviderProtocolMigrationSource{Version: 1, ValidationVersion: 2},
-			migrationGuard{version: 1, schema: "sso_providers", columns: []string{"providers.protocol"}, constraints: []string{"providers.sso_providers_protocol_check"}}); err != nil {
-			return nil, err
-		}
-		catalog = append(catalog, protocol)
+	switch s.state.features.ssoProviderEnable.scope.Protocol {
+	case "oauth2":
+		return appendSSORegistrationOAuthProtocolHistory(ctx, catalog)
+	case "saml":
+		return appendSSOSAMLProviderProtocolHistory(ctx, catalog)
 	}
 	return catalog, nil
 }
