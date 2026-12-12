@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let admitted Password anonymization atomically retire one exact unclaimed
+  historical phone-reset request and erase its input. Recovery of the same
+  retirement does not open the erased input or acknowledge Password cleanup.
+
 - Observe one original unclaimed phone reset input under locked Password
   anonymization admission. Require the installed native cutoff and
   authenticated owner before returning a match or different recipient.

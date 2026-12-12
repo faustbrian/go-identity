@@ -113,25 +113,13 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInput(ctx c
 	if err != nil || call.Err() != nil {
 		return 0, readFailure(call, err)
 	}
-	requestScope := RequestKeyScope{TenantID: scope.TenantID, ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectServiceAccount, Method: "POST", RouteID: phoneResetRequestOutputPurpose}
-	if !validRequestKeyScope(requestScope) || c.validateRequestPreparation(requestScope, phoneResetRequestInputRegistration, owner) != nil {
-		return 0, invalid
-	}
-	expectedNamespace := c.requestNamespaceIdentity()
-	if version < 1 || version > math.MaxUint32 || len(digest) != 32 || len(input) < 1 || len(input) > 1048576 ||
-		!hmac.Equal(prepared, phoneResetRequestInputIdentity[:]) || !hmac.Equal(namespace, expectedNamespace[:]) {
+	if len(input) < 1 || len(input) > 1048576 {
 		return 0, identity.UnavailableError{}
 	}
-	if retained, ok := c.keys.retained[uint32(version)]; !ok || retained == ([32]byte{}) {
-		return 0, identity.UnavailableError{}
-	}
-	policy, err := preparationRequestPolicy(requestScope, safe)
+	binding, err := c.historicalPhoneInputBinding(scope.TenantID, original, owner, actor, safe, digest, version, prepared, namespace)
 	if err != nil {
 		return 0, err
 	}
-	binding := RequestKeyPreparationBinding{Namespace: c.requestKeys.Namespace, Scope: requestScope,
-		Admission: RequestKeyAdmission{CommandID: original, FingerprintKeyVersion: uint32(version)},
-		Feature:   phoneResetRequestInputRegistration, PolicyVersion: policy, IntentDigest: [32]byte(digest)}
 	matched, err := matchHistoricalPhoneInputSubject(call, matcher, binding, input, scope.UserID)
 	if err != nil {
 		return 0, err
@@ -140,6 +128,28 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInput(ctx c
 		return UserAnonymizePhoneResetRequestHistoricalInputMatch, nil
 	}
 	return UserAnonymizePhoneResetRequestHistoricalInputOther, nil
+}
+
+func (c *Coordinator) historicalPhoneInputBinding(tenant identity.TenantID, original identity.CommandID, owner RequestKeyPreparationContributor, actor string, safe, digest []byte, version int64, prepared, namespace []byte) (RequestKeyPreparationBinding, error) {
+	var zero RequestKeyPreparationBinding
+	requestScope := RequestKeyScope{TenantID: tenant, ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectServiceAccount, Method: "POST", RouteID: phoneResetRequestOutputPurpose}
+	if !validRequestKeyScope(requestScope) || c.validateRequestPreparation(requestScope, phoneResetRequestInputRegistration, owner) != nil {
+		return zero, identity.InvalidInputError{Field: "user_anonymize_phone_reset_request_historical_input"}
+	}
+	expectedNamespace := c.requestNamespaceIdentity()
+	if version < 1 || version > math.MaxUint32 || len(digest) != 32 || !hmac.Equal(prepared, phoneResetRequestInputIdentity[:]) || !hmac.Equal(namespace, expectedNamespace[:]) {
+		return zero, identity.UnavailableError{}
+	}
+	if retained, ok := c.keys.retained[uint32(version)]; !ok || retained == ([32]byte{}) {
+		return zero, identity.UnavailableError{}
+	}
+	policy, err := preparationRequestPolicy(requestScope, safe)
+	if err != nil {
+		return zero, err
+	}
+	return RequestKeyPreparationBinding{Namespace: c.requestKeys.Namespace, Scope: requestScope,
+		Admission: RequestKeyAdmission{CommandID: original, FingerprintKeyVersion: uint32(version)},
+		Feature:   phoneResetRequestInputRegistration, PolicyVersion: policy, IntentDigest: [32]byte(digest)}, nil
 }
 
 func matchHistoricalPhoneInputSubject(ctx context.Context, owner phoneResetRequestHistoricalSubjectMatcher, binding RequestKeyPreparationBinding, input []byte, subject identity.UserID) (matched bool, err error) {
