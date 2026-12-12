@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an explicit phone reset-request preparation cutoff after all active
+  writers record subject provenance. Keep original historical mappings and
+  their retries intact; do not erase or attribute older input.
+
 - Opt in to storing authenticated phone reset-request recipients alongside
   original keyed input. Fence late preparation against pending anonymization
   while preserving historical mappings and existing retries.
