@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an explicit trusted-device timing policy and safe metadata projection.
+  Preserve original expiry; report rotation due without granting device use.
+
 - Adopt authentication v3 proof, assurance and opaque code values while
   retaining v2 bearer credentials. Existing MFA policy, original proof age,
   scope bindings, replay behavior and token formats remain unchanged.

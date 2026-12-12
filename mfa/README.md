@@ -1,5 +1,15 @@
 # MFA (in development)
 
+## Trusted-device timing
+
+`NewTrustedDevicePolicy` selects the lifetime and rotation threshold explicitly.
+`Evaluate` uses the actual original issuance and stored expiry; an expired
+device is denied, and a shorter original expiry is not extended. At the exact
+rotation threshold the result requires the native owner to attempt rotation.
+This calculation does not authenticate a device, authorize use, or create a
+successor. Issuance, risk checks, revocation and atomic rotation remain native
+responsibilities. `TrustedDevice` carries secret-free metadata only.
+
 ## Explicit passkey primary continuation
 
 `ContinuationSpec.PasskeyCommandID` selects the original native UV-passkey
