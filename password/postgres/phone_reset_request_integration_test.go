@@ -30,6 +30,16 @@ import (
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
+// Keep the pending target in its own genuine issuance fixture. The ordinary
+// keyed-request controls must still test factor withdrawal from an active user.
+const phoneResetAnonymizationPendingProfile nativePhoneResetProfile = phoneResetWrongTOTPProfile + 1
+
+func TestNativePhonePasswordRecoveryKeyedRequestAnonymizationPending(t *testing.T) {
+	t.Run("anonymization-pending-denies-original", func(t *testing.T) {
+		testNativePhonePasswordRecoveryRequest(t, false, phoneResetAnonymizationPendingProfile)
+	})
+}
+
 // Actual recovery browser, verified phone, password, enrolled TOTP and committed
 // original risk precede this request. All consuming, SMS, canonical capability,
 // delivery, audit and outbox effects use real owners and one kernel Work.
@@ -217,6 +227,61 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		}
 		if _, err = restored.prepared.Plan(); err != nil {
 			t.Fatal("completion did not restore real SMS preparation", err)
+		}
+		if complete == phoneResetAnonymizationPendingProfile {
+			metadata, err := selected.factor.Metadata()
+			if err != nil {
+				t.Fatal(err)
+			}
+			custody := func() []byte {
+				t.Helper()
+				var digest []byte
+				if err := pool.Raw().QueryRow(ctx, `SELECT sha256(convert_to(jsonb_build_object(
+ 'command',to_jsonb(j),
+ 'claim',(SELECT to_jsonb(c) FROM identity.identity_command_id_claims c WHERE c.tenant_id=$1 AND c.command_id=$2),
+ 'input',(SELECT to_jsonb(k) FROM identity.request_key_mappings k WHERE k.tenant_id=$1 AND k.command_id=$2),
+ 'challenge',(SELECT to_jsonb(o) FROM phone_codes.challenges o WHERE o.tenant_id=$1 AND o.issue_command_id=$2),
+ 'factor',(SELECT to_jsonb(f) FROM identity_mfa.totp_factors f WHERE f.tenant_id=$1 AND f.user_id=$3 AND f.factor_id=$4),
+ 'factor_authority',(SELECT to_jsonb(a) FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$3),
+ 'grant',(SELECT to_jsonb(g) FROM public.capability_identity_one_use g WHERE g.tenant_id=$1 AND g.subject_id=$3 AND g.origin_command_id=$5)
+ )::text,'UTF8')) FROM identity.commands j
+ WHERE j.tenant_id=$1 AND j.command_id=$2 AND j.purpose='identity.phone.password-reset-request'`,
+					string(origin.TenantID), raw, string(origin.UserID), metadata.FactorID, string(result.CommandID)).Scan(&digest); err != nil || len(digest) != 32 {
+					t.Fatal("read only an opaque digest of genuine original request, challenge, factor and grant custody", err)
+				}
+				return digest
+			}
+			assertLive := func() {
+				t.Helper()
+				var live bool
+				if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()<$1::timestamptz`, origin.ExpiresAt).Scan(&live); err != nil || !live {
+					t.Fatal("pending-account denial must use the same still-live original reset", err)
+				}
+			}
+			assertLive()
+			before := custody()
+			// Only the lifecycle state below is fixture-owned; the reset's live
+			// browser, grant, challenge and original factor come from real issuance.
+			scope, _ := userAnonymizeMaterialPendingFixture(t, ctx, pool, password.CredentialKey{TenantID: origin.TenantID, SubjectID: origin.UserID}, raw)
+			var pending bool
+			if err := pool.Raw().QueryRow(ctx, `SELECT u.status='suspended' AND u.privacy_disposition='anonymization-pending' AND g.state='pending'
+ FROM identity.users u JOIN identity.user_anonymize_cascades g USING(tenant_id,user_id)
+ WHERE u.tenant_id=$1 AND u.user_id=$2 AND g.cascade_id=$3 AND g.generation=$4::bigint`,
+				string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), scope.Generation).Scan(&pending); err != nil || !pending {
+				t.Fatal("disposable pending fixture did not suspend the actual reset target", err)
+			}
+			if !bytes.Equal(custody(), before) {
+				t.Fatal("pending-state setup changed the original generated request, challenge, factor or grant")
+			}
+			denied, err := restore.restoreIssuedRequest(ctx, origin, completionCaller, input.Flow)
+			if !errors.As(err, new(identity.ForbiddenError)) || denied != nil {
+				t.Fatal("pending-account restoration returned original reset custody instead of typed denial", err)
+			}
+			assertLive()
+			if !bytes.Equal(custody(), before) {
+				t.Fatal("denied pending-account read changed original generated request, challenge, factor or grant")
+			}
+			return
 		}
 		testPhoneResetCompletionRateSource(t, ctx, pool, fresh, proof, input.Flow, completionCaller, origin)
 		foreign := origin
