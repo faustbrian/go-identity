@@ -442,7 +442,7 @@ type signupGraphExtensions struct {
 	directoryGroupRoleApply     bool
 	directoryUserApply          bool
 	directoryMixedApply         bool
-	directoryMixedRetained      bool
+	directoryMixedRecovery      referenceDirectoryMixedRecovery
 	sessionCache                *referenceSessionCacheProof
 	sessionEnrichment           *referenceSessionEnrichmentProof
 	sessionLastLoginMethod      *referenceLastLoginMethodProof
@@ -4312,7 +4312,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.directoryMixedApply {
 					mixedJourney = func(owner organizationTestHuman, generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection) [32]byte {
 						member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
-						return proveReferenceDirectoryMixedJourney(t, ctx, f, selectedConfig, deps, workerConfigs, selected, owner, member, *directoryGroupSource, generation, predecessor, status, extensions.directoryMixedRetained)
+						return proveReferenceDirectoryMixedJourney(t, ctx, f, selectedConfig, deps, workerConfigs, selected, owner, member, *directoryGroupSource, generation, predecessor, status, extensions.directoryMixedRecovery)
 					}
 				}
 				proveReferenceDirectorySyncHTTPS(t, ctx, f, selected, client, network.URL, origin, cookies, csrf, extensions.directorySyncStandalone,

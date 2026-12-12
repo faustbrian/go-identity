@@ -22,11 +22,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type referenceDirectoryMixedRecovery uint8
+
+const (
+	referenceDirectoryMixedExplicit referenceDirectoryMixedRecovery = iota
+	referenceDirectoryMixedByID
+	referenceDirectoryMixedByProvider
+)
+
 func TestReferencePostgresDirectoryMixedRetainedOriginal(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
-		postgresBaseline: true, organization: true, directorySync: true,
-		directorySyncStandalone: true, directoryMixedApply: true, directoryMixedRetained: true,
-	})
+	for _, mode := range []struct {
+		name     string
+		recovery referenceDirectoryMixedRecovery
+	}{
+		{name: "generation-id", recovery: referenceDirectoryMixedByID},
+		{name: "provider-only", recovery: referenceDirectoryMixedByProvider},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+				postgresBaseline: true, organization: true, directorySync: true,
+				directorySyncStandalone: true, directoryMixedApply: true, directoryMixedRecovery: mode.recovery,
+			})
+		})
+	}
 }
 
 // The shared mixed journey supplies its genuine configured User, Group and
@@ -35,15 +53,22 @@ func proveReferenceDirectoryMixedRetainedJourney(t *testing.T, ctx context.Conte
 	selected reference.StoreConfiguration, deps reference.ReferenceDependencies, configs []deliverypg.WorkerConfig,
 	apply reference.DirectoryMixedApplyConfiguration, explicit *reference.DirectoryMixedApplyService,
 	request ssopg.DirectoryMixedApplyRequest, status func() referenceDirectoryProjection,
-	permission func(*reference.OrganizationService, authorization.Outcome)) [32]byte {
+	permission func(*reference.OrganizationService, authorization.Outcome), recovery referenceDirectoryMixedRecovery) [32]byte {
 	t.Helper()
 	if len(request.Deltas) != 4 {
 		t.Fatal("retained witness requires the original interleaved User, Group, role and User batch")
 	}
 	before := status()
-	if _, err := explicit.ResumeGeneration(ctx, request.GenerationID); !errors.Is(err, sso.ErrForbidden) {
-		t.Fatal("default explicit-input graph exposed retained-generation recovery", err)
+	assertDefaultDenied := func() {
+		t.Helper()
+		if _, err := explicit.ResumeGeneration(ctx, request.GenerationID); !errors.Is(err, sso.ErrForbidden) {
+			t.Fatal("default explicit-input graph exposed retained-generation recovery", err)
+		}
+		if _, err := explicit.ResumePendingGeneration(ctx, request.ProviderID); !errors.Is(err, sso.ErrForbidden) {
+			t.Fatal("default explicit-input graph exposed retained-provider recovery", err)
+		}
 	}
+	assertDefaultDenied()
 	if status() != before {
 		t.Fatal("unselected recovery changed the generation")
 	}
@@ -130,9 +155,7 @@ func proveReferenceDirectoryMixedRetainedJourney(t *testing.T, ctx context.Conte
 			t.Fatal("pending original exposed a configured source identity")
 		}
 	}
-	if _, err := explicit.ResumeGeneration(ctx, request.GenerationID); !errors.Is(err, sso.ErrForbidden) {
-		t.Fatal("installed custody implicitly enabled recovery on the default graph", err)
-	}
+	assertDefaultDenied()
 	var unchanged []byte
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT pending_original FROM sso_providers.directory_sync_generations WHERE generation_id=$1`,
 		string(request.GenerationID)).Scan(&unchanged); err != nil || !bytes.Equal(unchanged, original) {
@@ -140,12 +163,24 @@ func proveReferenceDirectoryMixedRetainedJourney(t *testing.T, ctx context.Conte
 	}
 	assertEffects(1, 0, 0, 1)
 
-	generationID, predecessor := request.GenerationID, request.PredecessorCheckpoint
+	generationID, predecessor, provider := request.GenerationID, request.PredecessorCheckpoint, request.ProviderID
 	request = ssopg.DirectoryMixedApplyRequest{}
 	rebound, restarted := bindReferenceDirectoryMixedGraph(t, ctx, selected, deps, configs, apply)
-	result, err := restarted.ResumeGeneration(ctx, generationID)
+	resume := func() (sso.DirectoryApplyResult, error) {
+		if recovery == referenceDirectoryMixedByProvider {
+			return restarted.ResumePendingGeneration(ctx, provider)
+		}
+		return restarted.ResumeGeneration(ctx, generationID)
+	}
+	if recovery == referenceDirectoryMixedByProvider {
+		if _, err := restarted.ResumePendingGeneration(ctx, "another-directory-provider"); !errors.Is(err, sso.ErrForbidden) {
+			t.Fatal("fresh worker found an unrelated provider's retained work", err)
+		}
+		assertEffects(1, 0, 0, 1)
+	}
+	result, err := resume()
 	if err != nil || len(result.ChildOutcomes) != len(childIDs) || result.Checkpoint == ([32]byte{}) || result.Checkpoint == predecessor {
-		t.Fatal("fresh service-account graph did not resume the retained original suffix by generation ID alone", err)
+		t.Fatal("fresh service-account graph did not resume the retained original suffix", err)
 	}
 	for i, receipt := range result.ChildOutcomes {
 		operation := sso.DirectoryTeamMembershipOperation()
@@ -156,7 +191,7 @@ func proveReferenceDirectoryMixedRetainedJourney(t *testing.T, ctx context.Conte
 			receipt.Binding.CommandID != childIDs[i] || receipt.Binding.UserID != users[i] || receipt.Binding.OperationID != operation.OperationID ||
 			receipt.Binding.TenantID != otpTenant || receipt.Binding.ActorKind != authorization.SubjectServiceAccount ||
 			receipt.Binding.ActorID != referenceDirectorySCIMActor || receipt.Feature == nil || receipt.Feature.Operation != operation {
-			t.Fatal("ID-only resume reordered or replaced an original source-account child receipt", i)
+			t.Fatal("retained resume reordered or replaced an original source-account child receipt", i)
 		}
 	}
 	assertEffects(2, 2, 1, 4)
@@ -175,8 +210,8 @@ func proveReferenceDirectoryMixedRetainedJourney(t *testing.T, ctx context.Conte
 		string(generationID)).Scan(&cleared); err != nil || !cleared {
 		t.Fatal("settlement retained confidential original batch input", err)
 	}
-	if _, err := restarted.ResumeGeneration(ctx, generationID); !errors.Is(err, sso.ErrForbidden) {
-		t.Fatal("settled custody exposed a second ID-only resume", err)
+	if _, err := resume(); !errors.Is(err, sso.ErrForbidden) {
+		t.Fatal("settled custody exposed a second retained resume", err)
 	}
 	if !reflect.DeepEqual(status(), after) {
 		t.Fatal("settled resume advanced the original checkpoint twice")

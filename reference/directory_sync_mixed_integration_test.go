@@ -36,7 +36,7 @@ func TestReferencePostgresDirectoryMixedApplyHTTPS(t *testing.T) {
 func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f liveStores,
 	selected reference.StoreConfiguration, deps reference.ReferenceDependencies, configs []deliverypg.WorkerConfig,
 	features reference.FeatureSet, owner, member organizationTestHuman, source referenceDirectorySCIMSource,
-	generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection, retained bool) [32]byte {
+	generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection, recovery referenceDirectoryMixedRecovery) [32]byte {
 	t.Helper()
 	if _, err := features.DirectoryMixedApply(); err == nil {
 		t.Fatal("schema-only mixed selection exposed a worker without an explicit mapping")
@@ -211,8 +211,8 @@ func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f li
 		MappingVersion: generation.MappingVersion, PredecessorCheckpoint: predecessor,
 		Deltas: []sso.DirectoryDelta{first, group, roleDelta, second},
 	}
-	if retained {
-		return proveReferenceDirectoryMixedRetainedJourney(t, ctx, f, selected, deps, configs, apply, worker, request, status, permission)
+	if recovery != referenceDirectoryMixedExplicit {
+		return proveReferenceDirectoryMixedRetainedJourney(t, ctx, f, selected, deps, configs, apply, worker, request, status, permission, recovery)
 	}
 	type previewState struct {
 		generation referenceDirectoryProjection

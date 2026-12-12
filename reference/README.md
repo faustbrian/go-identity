@@ -3067,6 +3067,11 @@ is involved. To disable the worker's ID-only recovery while preserving
 migrations, unset `RetainPendingInput` and select
 `Mixed.RetainPendingInputHistory`.
 
+When only the provider is known, the same opted-in Go worker can call
+`ResumePendingGeneration(ctx, providerID)`. It selects the retained original
+for that provider on the configured connection and uses the same authority and
+cancellation checks. The default worker cannot use either recovery method.
+
 Call `ObserveBatchDrift` on the same Go worker to inspect 1–128 mapped User,
 Group and role children at the current running checkpoint. Grant the source
 account `identity.sso.directory-sync-inspect-mixed-drift` separately from

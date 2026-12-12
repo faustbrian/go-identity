@@ -161,18 +161,35 @@ func (s *DirectoryMixedApplyService) Apply(ctx context.Context, request ssopg.Di
 // native executor rechecks current service-account authority and uses the
 // original child receipts. Disabled or settled custody returns ErrForbidden.
 func (s *DirectoryMixedApplyService) ResumeGeneration(ctx context.Context, id identity.CommandID) (sso.DirectoryApplyResult, error) {
-	if s == nil || s.executor == nil {
-		return sso.DirectoryApplyResult{}, identity.InvalidInputError{Field: "reference_directory_mixed_resume"}
-	}
-	if !s.retained {
-		return sso.DirectoryApplyResult{}, sso.ErrForbidden
-	}
-	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	bounded, done, err := s.beginRetainedRecovery(ctx)
 	if err != nil {
 		return sso.DirectoryApplyResult{}, err
 	}
 	defer done()
 	return s.executor.ResumeGeneration(bounded, id)
+}
+
+// ResumePendingGeneration recovers the open retained original for a known
+// provider on this configured connection without a caller-retained generation
+// ID. It uses the same current authority and recovery limits as ResumeGeneration
+// and does not list providers, return generation IDs, or accept replacement input.
+func (s *DirectoryMixedApplyService) ResumePendingGeneration(ctx context.Context, provider sso.ProviderID) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	return s.executor.ResumePendingGeneration(bounded, provider)
+}
+
+func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
+	if s == nil || s.executor == nil {
+		return nil, nil, identity.InvalidInputError{Field: "reference_directory_mixed_resume"}
+	}
+	if !s.retained {
+		return nil, nil, sso.ErrForbidden
+	}
+	return (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
 }
 
 // ObserveBatchDrift previews the current state of the mapped children at the

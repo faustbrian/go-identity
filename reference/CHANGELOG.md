@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resume an opted-in mixed directory batch by known provider and configured
+  connection when a freshly composed worker lacks the original generation ID.
+
 - Opt in to verified-phone single-factor OTP refresh using the existing
   cookie route. Preserve the exact phone verification and original session
   expiry and remember choice.
