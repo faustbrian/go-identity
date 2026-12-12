@@ -1,5 +1,14 @@
 # Session
 
+## Trusted-device cookie attributes
+
+The trusted-device cookie is separate from the ordinary session cookie.
+`TrustedDeviceCookieAttributes` returns fixed credential-free attributes
+bounded by the device's original expiry, not the session's remember policy.
+The transport writes the credential only after a known successful issuance.
+`TrustedDeviceCookieDeletionAttributes` clears the same host scope without
+changing a session cookie or replacing server-side revocation.
+
 ## Signed and encrypted stateless compatibility sessions
 
 Select `NewStatelessSessionCodec` only for read-only compatibility endpoints

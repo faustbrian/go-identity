@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add fixed, credential-free trusted-device host-cookie attributes and matching
+  deletion attributes, without changing ordinary session cookie behavior.
+
 - Add a separate, account-bound lookup digest for 32-byte trusted-device
   credentials. The lookup does not enable MFA trust or session issuance.
 
