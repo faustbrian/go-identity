@@ -12,6 +12,14 @@ and your bounded transaction. A successful false applies only to that
 transaction's snapshot; the read does not attribute a row to a connection,
 return custody data, authorize erasure, or establish settlement readiness.
 
+On the protected native SCIM acknowledgement and settlement paths, call
+`Work.ReadSCIMStandalonePatchLegacyPreparationPresence` with the original
+feature command during its synchronous apply or commit check. It borrows
+that Work's existing snapshot and admitted tenant; it never begins a
+transaction or grants acknowledgement authority. The native owner must
+still establish current authority and fence legacy writes before relying
+on absence for retirement.
+
 ## Destructive user privacy fence
 
 `UserAnonymizeFenceMigrationSource` appends to the native status and privacy

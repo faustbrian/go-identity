@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the protected native SCIM acknowledgement and settlement participants
+  read legacy standalone PATCH custody in their existing transaction. The read
+  never attributes custody or authorizes an acknowledgement.
+
 - Add an optional indexed tenant-snapshot check for retained legacy SCIM
   standalone PATCH preparation with unknown connection provenance.
 
