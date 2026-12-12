@@ -267,6 +267,9 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 	if historical, ok := ctx.Value(referencePhoneResetRequestHistoricalInputContextKey{}).(*referencePhoneResetRequestHistoricalInputFixture); ok {
 		historical.prepare(t, ctx, f, start, call)
 	}
+	if modern, ok := ctx.Value(referencePhoneResetRequestModernInputContextKey{}).(*referencePhoneResetRequestModernInputFixture); ok {
+		modern.prepare(t, ctx, f, start, call)
+	}
 	flow, browser := start("phone-reset")
 	command, _ := identity.NewCommandID()
 	issuance, _ := identity.NewCommandID()

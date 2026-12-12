@@ -1115,6 +1115,24 @@ Password, or finalizes the account. To remove the worker after cutover, use
 `RetainPhonePasswordResetRequestHistoricalInputRetirementHistory` and keep
 all writers on the provenance profile. No HTTP route or job is selected.
 
+For **modern** provenanced but unclaimed originals, select
+`UserAnonymization.EnablePhonePasswordResetRequestModernInputRetirement`.
+Keep the provenance writer selected and apply the same prerequisites and
+historical native history; this does not enable the historical worker. Then
+run `StoreSet.UserAnonymizationPhoneResetRequestModernInputRetirementMigrationSource(ctx)`
+in `UserAnonymizationPhoneResetRequestModernInputRetirementMigrationNamespace`
+with the native runner. Its concurrent recipient index is nontransactional.
+Initialize the graph and get `FeatureSet.UserAnonymizationPhoneResetRequestModernInputs()`.
+
+Call `Observe` with the exact admitted cascade, an empty initial cursor, and
+limit 1–32. A hold hides the page. Observe finishes its transaction before
+returning; retire each returned original separately with `Retire` and reconcile
+uncertain outcomes using the same scope and original before moving to
+`NextAfter`. A page may contain no candidates and still have more rows to
+inspect. Neither exhausting this scan nor retiring one original acknowledges
+Password or finalizes the account. To remove the worker after cutover, select
+`RetainPhonePasswordResetRequestModernInputRetirementHistory` instead.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the

@@ -81,7 +81,12 @@ func (w *UserAnonymizationPhoneResetRequestHistoricalInputWorker) Retire(ctx con
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetHistoricalInputHistorySelected() bool {
-	return c != nil && (c.EnablePhonePasswordResetRequestHistoricalInputRetirement || c.RetainPhonePasswordResetRequestHistoricalInputRetirementHistory)
+	return c != nil && (c.EnablePhonePasswordResetRequestHistoricalInputRetirement || c.RetainPhonePasswordResetRequestHistoricalInputRetirementHistory ||
+		c.phoneResetModernInputHistorySelected())
+}
+
+func (c *UserAnonymizationConfiguration) phoneResetModernInputHistorySelected() bool {
+	return c != nil && (c.EnablePhonePasswordResetRequestModernInputRetirement || c.RetainPhonePasswordResetRequestModernInputRetirementHistory)
 }
 
 func validatePhoneResetHistoricalInputSelection(c StoreConfiguration) error {

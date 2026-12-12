@@ -98,6 +98,14 @@ func (p *referencePhoneResetRequestHistoricalInputFixture) prepare(t *testing.T,
 	if p.config.PhonePasswordReset == nil || p.config.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance {
 		t.Fatal("historical input must be prepared by the actual pre-provenance writer")
 	}
+	p.prepareSealedInput(t, ctx, f, start, call, "historical-phone-reset-input")
+}
+
+func (p *referencePhoneResetRequestHistoricalInputFixture) prepareSealedInput(t *testing.T, ctx context.Context, f liveStores,
+	start func(string) (sessionhttp.PreAuthResponse, []*http.Cookie),
+	call func(string, any, string, []*http.Cookie) (*http.Response, []byte), requestKey string,
+) {
+	t.Helper()
 	flow, browser := start("phone-reset")
 	attempt, err := identity.NewCommandID()
 	if err != nil {
@@ -111,7 +119,7 @@ func (p *referencePhoneResetRequestHistoricalInputFixture) prepare(t *testing.T,
 	call("/v1/phone/password-reset-request", map[string]any{
 		"commandID": attempt, "riskIssuanceCommandID": issuance,
 		"flowID": flow.FlowID, "number": "+12025550123",
-	}, "historical-phone-reset-input", browser)
+	}, requestKey, browser)
 	p.armed.Store(false)
 	if !p.prepared.Load() || !p.hit.Load() {
 		t.Fatal("historical fixture did not interrupt the mapping-following native admission read")

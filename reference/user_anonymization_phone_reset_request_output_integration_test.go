@@ -39,9 +39,16 @@ func proveReferencePhoneResetRequestSweepGraph(t *testing.T, includeInputs bool)
 type referencePhoneResetRequestOutputFixture struct {
 	includeInputs bool
 	historical    *referencePhoneResetRequestHistoricalInputFixture
+	modern        *referencePhoneResetRequestModernInputFixture
 }
 
 func (fixture *referencePhoneResetRequestOutputFixture) configure(c *reference.StoreConfiguration) {
+	if fixture.modern != nil {
+		c.UserAnonymization.RetainPhonePasswordResetRequestOutputSweepHistory = true
+		c.UserAnonymization.RetainPhonePasswordResetRequestInputSweepHistory = true
+		c.UserAnonymization.RetainPhonePasswordResetRequestHistoricalInputRetirementHistory = true
+		return
+	}
 	c.UserAnonymization.EnablePhonePasswordResetRequestOutputSweep = true
 	c.UserAnonymization.EnablePhonePasswordResetRequestInputSweep = fixture.includeInputs
 }
@@ -95,6 +102,13 @@ func (fixture *referencePhoneResetRequestOutputFixture) install(t *testing.T, ct
 			t.Fatal("install exact native phone request prerequisite", err)
 		}
 	}
+	if fixture.modern != nil {
+		source, err := stores.UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationSource(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installReferencePhoneHistoricalInputHistory(t, ctx, f, source, reference.UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace)
+	}
 }
 
 // Invoke after the genuine HTTPS completion proof has admitted its real held
@@ -103,6 +117,10 @@ func (fixture *referencePhoneResetRequestOutputFixture) install(t *testing.T, ct
 // only profiles explicitly leave this optional request worker unselected.
 func proveReferencePhoneResetRequestOutputSweep(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, scope kernel.UserAnonymizeCascadeScope, completion identity.RecoveryQuery, caller authorization.DecisionContext) {
 	t.Helper()
+	if modern, ok := ctx.Value(referencePhoneResetRequestModernInputContextKey{}).(*referencePhoneResetRequestModernInputFixture); ok {
+		modern.prove(t, ctx, f, features, scope)
+		return
+	}
 	if historical, ok := ctx.Value(referencePhoneResetRequestHistoricalInputContextKey{}).(*referencePhoneResetRequestHistoricalInputFixture); ok {
 		historical.prove(t, ctx, f, features, scope)
 	}

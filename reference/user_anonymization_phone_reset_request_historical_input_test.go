@@ -46,9 +46,31 @@ func TestPhoneResetHistoricalInputLedgerNamesAcceptedByNativeRunner(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{phoneResetPreparationHistory, UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace} {
+	for _, name := range []string{
+		phoneResetPreparationHistory,
+		UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace,
+		UserAnonymizationPhoneResetRequestModernInputRetirementMigrationNamespace,
+	} {
 		if _, err := backend.ForNamespace(name); err != nil {
 			t.Errorf("native runner rejected migration namespace %q: %v", name, err)
+		}
+	}
+}
+
+func TestPhoneResetModernInputSelectionRetainsPredecessorsWithoutLegacyDispatch(t *testing.T) {
+	n := &UserAnonymizationConfiguration{EnablePhonePasswordResetRequestModernInputRetirement: true}
+	c := StoreConfiguration{UserAnonymization: n, PhonePasswordReset: &PhonePasswordResetConfiguration{}}
+	if err := validatePhoneResetHistoricalInputSelection(c); !errors.As(err, new(identity.InvalidInputError)) {
+		t.Fatalf("modern dispatch accepted a legacy writer: %v", err)
+	}
+	c.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+	for _, enable := range []bool{true, false} {
+		n.EnablePhonePasswordResetRequestModernInputRetirement = enable
+		n.RetainPhonePasswordResetRequestModernInputRetirementHistory = !enable
+		if err := validatePhoneResetHistoricalInputSelection(c); err != nil || !n.phoneResetModernInputHistorySelected() ||
+			!n.phoneResetHistoricalInputHistorySelected() || !n.phoneResetRequestInputHistorySelected() ||
+			n.EnablePhonePasswordResetRequestHistoricalInputRetirement || n.EnablePhonePasswordResetRequestInputSweep {
+			t.Fatalf("modern profile silently selected legacy work or dropped required history: %v", err)
 		}
 	}
 }

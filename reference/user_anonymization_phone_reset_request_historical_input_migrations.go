@@ -69,7 +69,7 @@ func appendPhoneResetRequestProvenanceHistory(ctx context.Context, catalog []mig
 	}), nil
 }
 
-func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catalog []migrationHistory, includeModern bool) ([]migrationHistory, error) {
 	var provenance, base []migrations.Migration
 	for _, h := range catalog {
 		switch h.namespace {
@@ -93,7 +93,7 @@ func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catal
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{
+	catalog = append(catalog, migrationHistory{
 		namespace: UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace,
 		history:   []migrations.Migration{cutoff[len(cutoff)-1], full[len(full)-2], full[len(full)-1]},
 		owners: map[migrations.Version]ModuleID{
@@ -105,7 +105,11 @@ func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catal
 			{version: phoneResetRetirementVersion, schema: "identity", columns: []string{"identity_command_id_claims.phone_reset_request_preparation_retired_by"},
 				constraints: []string{"identity_command_id_claims.identity_phone_historical_preparation_retirement_shape"}},
 		},
-	}), nil
+	})
+	if includeModern {
+		return appendPhoneResetModernInputRetirementHistory(ctx, catalog, full, provenance)
+	}
+	return catalog, nil
 }
 
 func (s StoreSet) requirePhoneResetRequestProvenanceStorage(ctx context.Context) error {

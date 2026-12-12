@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to bounded observation and exact retirement of modern provenanced
+  unclaimed phone reset inputs. Preserve holds, prior native histories, and
+  account finalization as a separate operation.
+
 - Select static SAML on the existing browser provider-enable route. Use
   the verified domain and installed SP signing credential without
   changing the default OIDC profile or selecting SAML sign-in.

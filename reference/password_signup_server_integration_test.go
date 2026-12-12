@@ -711,6 +711,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		deps.PostgreSQL = fixture.historical.tracePrimary(t, ctx, f.pool)
 		ctx = context.WithValue(ctx, referencePhoneResetRequestHistoricalInputContextKey{}, fixture.historical)
 	}
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.modern != nil {
+		deps.PostgreSQL = fixture.modern.tracePrimary(t, ctx, f.pool)
+		ctx = context.WithValue(ctx, referencePhoneResetRequestModernInputContextKey{}, fixture.modern)
+	}
 	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
 	}
@@ -1624,8 +1628,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 			fixture.configure(&c)
 			c.UserAnonymization.EnablePhoneResetRequestOutputDurableProgress = extensions.anonymizePhoneResetRequestOutputDurable != nil
-			f.phoneResetRequestOutputs = true
-			f.phoneResetRequestInputs = fixture.includeInputs
+			f.phoneResetRequestOutputs = fixture.modern == nil
+			f.phoneResetRequestInputs = fixture.includeInputs && fixture.modern == nil
 		}
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
@@ -1839,6 +1843,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
 		calls, phoneResetScreeningCalls = configureReferencePhonePasswordReset(t, &c, origin)
+		if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.modern != nil {
+			c.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+		}
 		if extensions.phoneResetDeliveryLocales {
 			configureReferencePhonePasswordResetLocales(t, &c)
 		}
@@ -2513,6 +2520,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.historical != nil {
 		fixture.historical.capture(c, deps, workerConfigs)
+	}
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.modern != nil {
+		fixture.modern.capture(c, deps, workerConfigs)
 	}
 	if extensions.phonePasswordReset {
 		f.phoneResetConsumer = &phoneResetConsumer{workers: workers, messages: messages, locales: referencePhoneResetLocaleProfile(t, c)}
