@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage each native password-change output erasure page and its durable
+  predecessor advancement in one admitted transaction. Reject stale steps
+  without altering original inputs, receipts, or account state.
+
 - Opt in to one request-selected effective locale chain for both native phone
   password-reset SMS artifacts. Retain the original locale, code, link and safe
   receipt on exact retries; reject changed language without new effects.
