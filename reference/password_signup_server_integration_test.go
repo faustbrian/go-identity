@@ -527,6 +527,7 @@ type signupGraphExtensions struct {
 	passkeySessionHTTP          bool
 	passkeyKeyed                bool
 	passkeyHTTP                 bool
+	passkeySessionRefresh       bool
 	passkeyInventoryToolkit     bool
 	passkeyRenameToolkit        bool
 	passkeyRemovalToolkit       bool
@@ -588,7 +589,7 @@ type signupGraphExtensions struct {
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	budget := 60 * time.Second
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
 		budget = 120 * time.Second
 	}
 	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh {
@@ -764,7 +765,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCookieLabel {
 		selectedAuthorization = referenceCookieLabelPolicy{}
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
 	}
 	if extensions.sessionTransfer {
@@ -1128,11 +1129,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected := referenceOrganizationSelectionBearerConfiguration(t, c)
 		organizationSelectionConfig = &selected
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
 	}
 	c.HTTPMagicLinkSessionRefresh = extensions.magicLinkSessionRefresh
 	c.HTTPEmailOTPSessionRefresh = extensions.emailOTPSessionRefresh
+	c.HTTPPasskeySessionRefresh = extensions.passkeySessionRefresh
 	if extensions.sessionTransfer {
 		configureReferenceSessionTransfer(t, &c)
 	}
@@ -1937,6 +1939,20 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		invalid.HTTPUserAnonymization = nil
 		if extensions.passkeyTOTP && extensions.passkeyHTTP {
 			invalid.HTTPMFA = nil
+		}
+		if invalid.HTTPPasskeySessionRefresh {
+			graph, err := reference.ComposeStores(invalid, deps)
+			if err == nil {
+				bounded, stop := context.WithTimeout(context.Background(), time.Second)
+				_ = graph.Close(bounded)
+				stop()
+				t.Fatal("passkey refresh selected without a native passkey owner")
+			}
+			var input identity.InvalidInputError
+			if !errors.As(err, &input) || input.Field != "reference_http_session_refresh" {
+				t.Fatal("missing passkey owner did not reach the refresh selection guard", err)
+			}
+			invalid.HTTPPasskeySessionRefresh = false
 		}
 		graph, err := reference.ComposeStores(invalid, deps)
 		if err == nil {
@@ -2757,7 +2773,7 @@ END $$`); err != nil {
 			wantOperations += 3
 		}
 	}
-	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh
+	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh
 	if seen["identity.session.refresh"] != refreshSelected {
 		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
 	}

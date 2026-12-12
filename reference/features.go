@@ -275,6 +275,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := validateOneTapSelection(c); err != nil {
 		return err
 	}
+	if c.HTTPPasskeySessionRefresh && (c.Session == nil || !c.Session.Passkey || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.Passkey == nil || c.Passkey.Standalone != nil || c.PasswordSignin == nil) {
+		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
+	}
 	if c.ProviderDiscovery != nil {
 		owner, err := composeProviderDiscovery(c, s.httpRate)
 		if err != nil {

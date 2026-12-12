@@ -406,6 +406,11 @@ type StoreConfiguration struct {
 	// OTP sessions on the existing cookie refresh route. It needs the matching
 	// native email OTP issuer; phone and secondary-factor OTP remain excluded.
 	HTTPEmailOTPSessionRefresh bool
+	// HTTPPasskeySessionRefresh additionally admits identified single-factor UV
+	// passkey sessions on the existing cookie refresh route. It requires the
+	// retained graph's actual common-session passkey reader and native issuer;
+	// MFA, organization and credential-continuation sessions remain excluded.
+	HTTPPasskeySessionRefresh bool
 	// HTTPMFA explicitly selects native TOTP completion transport, not other MFA
 	// routes. Original pre-auth/device, TOTP and strict rate owners are required.
 	HTTPMFA *HTTPMFAConfiguration

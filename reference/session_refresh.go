@@ -18,7 +18,7 @@ type sessionRefreshState struct {
 	csrfCookie session.CSRFCookiePolicy
 }
 
-func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig) (*sessionRefreshState, error) {
+func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig, passkey *sessionpg.PasskeySessionAdmission) (*sessionRefreshState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.Refresh == nil {
 		return nil, nil
 	}
@@ -58,10 +58,35 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 			return nil, invalid
 		}
 	}
+	if c.HTTPPasskeySessionRefresh {
+		if !c.Session.Passkey || c.Passkey == nil || c.Passkey.Standalone != nil || passkey == nil || passkey.Authority == nil {
+			return nil, invalid
+		}
+		expected := sessionpg.PasskeyAdmissionConfig{
+			GlobalAuthorityID: n.Execution.Profile.GlobalAuthorityID,
+			PolicyNamespace:   n.Execution.Profile.PolicyNamespace,
+			Audience:          n.Execution.Profile.Audience,
+			RPNamespace:       c.Passkey.RPNamespace,
+		}
+		// Reuse the admission already installed in this exact primary reader;
+		// configuration alone cannot supply its native current-RP authority.
+		if passkey.Profile != expected || !sessionIssuanceMatches(*c.Session, c.Passkey.Issuer, c.Passkey.CSRF) {
+			return nil, invalid
+		}
+	}
 	config := sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader}
 	var executor *sessionpg.RotationExecutor
 	var err error
 	switch {
+	case c.HTTPPasskeySessionRefresh:
+		profiles := sessionpg.SelectedSingleFactorRotationProfiles{Passkey: passkey}
+		if c.HTTPMagicLinkSessionRefresh {
+			profiles.MagicLink = admission.MagicLink
+		}
+		if c.HTTPEmailOTPSessionRefresh {
+			profiles.OTP = admission.OTP
+		}
+		executor, err = sessionpg.NewSelectedSingleFactorRotationExecutor(d.PostgreSQL, config, profiles)
 	case c.HTTPMagicLinkSessionRefresh && c.HTTPEmailOTPSessionRefresh:
 		executor, err = sessionpg.NewSingleFactorRotationExecutor(d.PostgreSQL, config, *admission.MagicLink, *admission.OTP)
 	case c.HTTPMagicLinkSessionRefresh:

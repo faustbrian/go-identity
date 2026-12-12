@@ -762,6 +762,10 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 		})
 		return
 	}
+	if c.HTTPPasskeySessionRefresh {
+		proveReferencePasskeySessionRefresh(t, ctx, c, features, client, server.URL, origin, user, issued, signed.header.Get("X-CSRF-Token"))
+		return
+	}
 	proveReferencePasskeySessionHTTP(t, ctx, handler, c, user, issued[0].Value, signed.header.Get("X-CSRF-Token"), func() bool {
 		out, err := common.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 		return err == nil && out.Authenticated

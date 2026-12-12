@@ -5,6 +5,9 @@
 - Opt public OIDC clients into RP-initiated logout without mounting routes
   by default. Confirm locally before revoking the original session and grants.
 
+- Optionally rotate identified, single-factor user-verified passkey sessions
+  on the original browser refresh route with existing passkey authority.
+
 - Optionally refresh verified-email single-factor OTP sessions on the existing
   cookie route. OTP and magic-link can be enabled together; the original
   session method keeps its own native authority and remembered lifetime.

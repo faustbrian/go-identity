@@ -554,6 +554,15 @@ single-factor OTP sessions. These two selections can be enabled together;
 each session retains its own original authentication and the same absolute
 lifetime. Neither selection enables phone OTP or MFA rotation.
 
+Set `StoreConfiguration.HTTPPasskeySessionRefresh` to refresh sessions from
+identified, single-factor, user-verified passkey sign-in in the retained
+password/browser graph. Select the matching native passkey issuer and common
+session reader. The existing cookie route preserves the original RP and
+credential binding, current factor fence, assurance and absolute lifetime.
+Passkey refresh can coexist with explicitly selected email OTP and magic-link
+refresh. It does not enable standalone passkey refresh, MFA, organization
+sessions or credential continuations.
+
 ## Production OAuth preview callback
 
 Use `NewOAuthProxyProduction` with a dedicated production PostgreSQL pool,
