@@ -1101,6 +1101,17 @@ remains. Disposed credentials no longer supply a usable proof. Exact
 historical verification recovery returns only committed outcome metadata.
 This does not acknowledge the password consumer or settle anonymization.
 
+After the three disposition phases, install the optional concurrent index
+from `UserAnonymizeReauthenticationRecordOriginsMigrationSource` to find
+retained originals by proof subject. In the same finite primary transaction,
+list 1–32 IDs using `ListUserAnonymizeReauthenticationRecordOrigins`, then
+stage exact erasure as needed. Start with an empty `After`. `NextCursor`
+is the last returned binary command ID and is only a traversal hint; retain
+it after commit when `HasMore` is true. Holds do not inspect originals or
+advance the cursor. An incomplete index fails closed for unheld discovery.
+The original proof subject is not the target of an operation that consumed
+the proof. An empty page does not acknowledge the password consumer.
+
 Signature bytes, full-width versions and original nanosecond timestamps retain
 their exact values. Closed canonical bytes reject duplicate/unknown fields,
 foreign scope and corrupt or oversized payloads. No private signing key, raw

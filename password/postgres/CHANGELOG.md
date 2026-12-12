@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Discover retained native password reauthentication originals in bounded
+  pages for an admitted, unheld proof subject. No proof bytes are returned.
+
 - Add explicit native CAPTCHA admission for verified-email browser password
   signin. Bind original flow and consume with session issuance; recovery does
   not call the provider or disclose credentials again.
