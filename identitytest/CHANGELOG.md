@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Revoke a target's session set through the native administrator route with
+  its original administrator session and synchronizer. Leave the confirmed
+  count and session-only version unread, including on an intentional repeat.
+
 - Revoke one explicit target session through the native administrator route
   using the adopted ordinary administrator cookie and current synchronizer.
   Leave the response unread and the server's admission and retry policy intact.

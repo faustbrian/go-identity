@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -75,6 +76,10 @@ func proveReferenceAdminSessionRevokeAllHTTP(t *testing.T, ctx context.Context, 
 	}
 	transport := *client
 	transport.Jar = nil
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_ADMIN_SESSION_REVOKE_ALL_BINARY"); binary != "" {
+		proveExternalReferenceAdminSessionRevokeAll(t, ctx, f, features, workers, config, policy, &transport, base, origin, messages, binary)
+		return
+	}
 	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-all-administrator")
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
 	otherCookies, otherCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-all-unauthorized")
