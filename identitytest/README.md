@@ -333,6 +333,17 @@ The helper does not look up or advance the expected version. It returns the
 original response, including a version conflict. An intentional retry uses the
 same key, expected version, name and slug. Do not log the response request.
 
+## Select or clear the active organization for one session
+
+Read the current selection with `IdentitytestOrganizationActiveGet` using the
+verified HTTP/1.1 fixture client without an HTTP/2 opt-in. To
+change it, pass `NewOrganizationActiveSelection(id)` or
+`ClearOrganizationActiveSelection()` to `IdentitytestOrganizationActiveSet`
+with the original bearer and a caller-owned request key. Use the same key
+and intent only for an intentional retry. These calls affect the selected
+session, not membership or other sessions; read and close each native
+response to verify the result.
+
 ## Add a member to a fixture organization
 
 Select member admission on the disposable Reference graph. Use two already

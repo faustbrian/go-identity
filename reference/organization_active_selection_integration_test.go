@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -123,6 +125,20 @@ func proveReferenceOrganizationActiveSelection(t *testing.T, ctx context.Context
 		if want == "" && (out.Selected || out.Organization != nil) || want != "" && (!out.Selected || out.Organization == nil || out.Organization.ID != want) {
 			t.Fatal("read returned a different session selection")
 		}
+	}
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_ACTIVE_SELECTION_BINARY"); binary != "" {
+		if api.Certificate() == nil || !referenceAdminInventoryLoopbackOrigin(api.URL) {
+			t.Fatal("external organization selection requires the disposable HTTPS server")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})
+		input := struct {
+			Origin, Certificate, FirstBearer, SecondBearer, FirstOrganization, SecondOrganization string
+		}{api.URL, string(certificate), a, b, string(one), string(two)}
+		runExternalAdminConsumer(t, ctx, binary, input, "TestReferenceOrganizationActiveSelectionLoopback",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_ACTIVE_SELECTION_STDIN", "identitytest organization active selection verified", "reference_organization_active_selection_test.go:")
+		expect(a, "")
+		expect(b, one)
+		return
 	}
 	set := func(token string, id organization.ID, key string) organizationhttp.MutationResponse {
 		t.Helper()

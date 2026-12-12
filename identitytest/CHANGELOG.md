@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read and change one session's active organization using the original bearer
+  over verified Reference HTTPS. Clearing is explicit; replies remain unread.
+
 - Drive native passkey removal and explicit recovery requests using the
   original session and caller-produced fresh verification assertion.
 
