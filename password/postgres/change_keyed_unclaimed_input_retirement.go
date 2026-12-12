@@ -27,20 +27,40 @@ import (
 // no Password family or account lifecycle. It creates no execution authority
 // and requires no current request, bearer or reauthentication proof.
 func (s *KeyedPasswordChangeService) StageUnclaimedPasswordChangeInputRetirement(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, original identity.CommandID) (kernel.UserAnonymizePasswordChangeUnclaimedInputRetirement, error) {
-	var zero kernel.UserAnonymizePasswordChangeUnclaimedInputRetirement
-	if ctx == nil || s == nil {
-		return zero, password.ErrPasswordWork
-	}
-	if err := ctx.Err(); err != nil {
-		return zero, err
-	}
-	if s.native == nil || s.native.source == nil || s.config == nil || s.crypto == nil {
-		return zero, password.ErrPasswordWork
-	}
-	owner := &keyedPasswordChangePhase{service: s, retireCookieInput: s.csrf == nil}
-	coordinator, _, err := s.coordinator(owner)
+	coordinator, owner, err := s.unclaimedInputOwner(ctx)
 	if err != nil {
-		return zero, password.ErrPasswordWork
+		return 0, err
 	}
 	return coordinator.StageUserAnonymizePasswordChangeUnclaimedInputRetirement(ctx, tx, scope, selection, original, owner)
+}
+
+// ListUnclaimedPasswordChangeInputCandidates authenticates a bounded page of
+// original sealed bearer or browser inputs for the exact pending Password
+// admission. The caller owns the finite primary transaction. End it before
+// retiring any candidate. An exhausted page neither acknowledges Password
+// nor establishes account clearance; no request payload can escape.
+func (s *KeyedPasswordChangeService) ListUnclaimedPasswordChangeInputCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, after identity.CommandID, limit int) (kernel.UserAnonymizePasswordChangeUnclaimedInputCandidates, error) {
+	coordinator, owner, err := s.unclaimedInputOwner(ctx)
+	if err != nil {
+		return kernel.UserAnonymizePasswordChangeUnclaimedInputCandidates{}, err
+	}
+	return coordinator.ListUserAnonymizePasswordChangeUnclaimedInputCandidates(ctx, tx, scope, selection, after, limit, owner)
+}
+
+func (s *KeyedPasswordChangeService) unclaimedInputOwner(ctx context.Context) (*kernel.Coordinator, *keyedPasswordChangePhase, error) {
+	if ctx == nil || s == nil {
+		return nil, nil, password.ErrPasswordWork
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if s.native == nil || s.native.source == nil || s.config == nil || s.crypto == nil {
+		return nil, nil, password.ErrPasswordWork
+	}
+	owner := &keyedPasswordChangePhase{service: s, cleanupCookieInput: s.csrf == nil}
+	coordinator, _, err := s.coordinator(owner)
+	if err != nil {
+		return nil, nil, password.ErrPasswordWork
+	}
+	return coordinator, owner, nil
 }

@@ -24,15 +24,15 @@ import (
 // Request and recovered input are frozen before execution, never shared with
 // another request. Closures keep borrowed secret custody out of reflection.
 type keyedPasswordChangePhase struct {
-	service           *KeyedPasswordChangeService
-	request           func() PasswordChangeRequest
-	input             func() keyedPasswordChangeInput
-	command           identity.Command
-	plan              kernel.CommandPlan
-	retained          func() keyedPasswordChangeRetained
-	arm               func(time.Time) error
-	csrfToken         func() session.CSRFToken
-	retireCookieInput bool
+	service            *KeyedPasswordChangeService
+	request            func() PasswordChangeRequest
+	input              func() keyedPasswordChangeInput
+	command            identity.Command
+	plan               kernel.CommandPlan
+	retained           func() keyedPasswordChangeRetained
+	arm                func(time.Time) error
+	csrfToken          func() session.CSRFToken
+	cleanupCookieInput bool
 }
 
 type keyedPasswordChangeRetained struct {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Authenticate bounded discovery of retained bearer and browser password
+  changes that never acquired an execution claim.
+
 - Authenticate and stage exact retirement of an unclaimed, sealed password
   change through the original native owner for bearer or browser input. The
   caller still owns commit.

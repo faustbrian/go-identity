@@ -137,7 +137,7 @@ func TestPasswordChangeRequestKeySubjectMatcherRetiresNativeBrowserCustody(t *te
 		opened.clearTemporaryCustody()
 		t.Fatal("ordinary browser open accepted bearer custody")
 	}
-	retirement := &keyedPasswordChangePhase{service: bearer.service, retireCookieInput: true}
+	retirement := &keyedPasswordChangePhase{service: bearer.service, cleanupCookieInput: true}
 	for _, wire := range [][]byte{cookieWire, bearerWire} {
 		matched, err := retirement.MatchPasswordChangeRequestKeySubject(t.Context(), k, wire, input.Binding.UserID)
 		if err != nil || !matched {
