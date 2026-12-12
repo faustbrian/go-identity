@@ -177,7 +177,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','mfa-user',2,1,dec
 		t.Fatal(err)
 	}
 	crypto, factorID := testTOTPStorage(t, ctx, pool)
-	for _, mode := range []string{"wrong-origin", "wrong-parent", "wrong-remember", "empty-factor", "stale-factor", "commit", "late-denial", "recovery-absent", "recovery-identity", "recovery-replay", "recovery-origin", "native-completion-denied", "native-completion"} {
+	for _, mode := range []string{"wrong-origin", "wrong-parent", "wrong-remember", "empty-factor", "stale-factor", "commit", "late-denial", "recovery-absent", "recovery-identity", "recovery-replay", "recovery-origin", "native-completion-denied", "native-completion", "native-trusted-device-denied", "native-trusted-device"} {
 		t.Run(mode, func(t *testing.T) {
 			id, err := identity.NewCommandID()
 			if err != nil {
@@ -208,6 +208,11 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','mfa-user',2,1,dec
 				t.Fatal(err)
 			}
 			parent := capability.Payload{Version: 1, Issuer: "https://identity.example.test", Audiences: []string{"identity"}, Subject: "mfa-user", Tenant: "tenant-a", ID: "parent-" + string(id), Resource: "identity.magiclink/email-id", Operation: b.OperationID, IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(10 * time.Minute), MaxUses: 1, Caveats: map[string]string{"magiclink.identifier": "email-id"}}
+			if strings.HasPrefix(mode, "native-trusted-device") {
+				// These cases bootstrap canonical password-shaped historical
+				// metadata, not an actual password authentication journey.
+				parent.ID = string(id)
+			}
 			token, err := capability.Issue(ctx, parent, signer, capability.DefaultLimits())
 			if err != nil {
 				t.Fatal(err)
@@ -480,13 +485,15 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','mfa-user',2,1,dec
 			if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Binding != b {
 				t.Fatal("durable child receipt lost", err)
 			}
-			if mode == "commit" || strings.HasPrefix(mode, "native-completion") {
+			if mode == "commit" || strings.HasPrefix(mode, "native-completion") || strings.HasPrefix(mode, "native-trusted-device") {
 				childProof, e := capability.ParseProof(childToken, capability.DefaultLimits())
 				if e != nil {
 					t.Fatal(e)
 				}
 				defer childProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
-				if strings.HasPrefix(mode, "native-completion") {
+				if strings.HasPrefix(mode, "native-trusted-device") {
+					testNativeTrustedDeviceIssue(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, factorID, crypto, id, mode == "native-trusted-device-denied")
+				} else if strings.HasPrefix(mode, "native-completion") {
 					testNativeTOTPCompletion(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, factorID, crypto, id, mode == "native-completion-denied")
 				} else {
 					testNativeTOTPAttempt(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, factorID, crypto, issue.Grants[0])

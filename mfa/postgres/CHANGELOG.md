@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage one opted-in trusted device only after the actual password/TOTP
+  session was written in the same Work. Retain the scoped digest and original
+  expiry; ambiguous outcomes and historical replay cannot reveal a device.
+
 - Retire admitted account recovery-code sets and erase their digests after
   hold release while preserving original creation and consumption history.
 
