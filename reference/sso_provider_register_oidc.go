@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"time"
 
@@ -17,10 +18,11 @@ import (
 	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
+	ssooidc "github.com/faustbrian/go-sso/oidc"
 	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
-// SSOProviderRegisterOIDCConfiguration selects static registration for one
+// SSOProviderRegisterOIDCConfiguration selects registration for one
 // trusted tenant and organization. The native authorization owner supplies
 // the current registration decision, not a bypass for another lifecycle step.
 type SSOProviderRegisterOIDCConfiguration struct {
@@ -28,6 +30,32 @@ type SSOProviderRegisterOIDCConfiguration struct {
 	OrganizationID         string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderRegistrationAuthorization
+	Discovery              *SSOProviderRegisterOIDCDiscoveryConfiguration
+}
+
+// SSOProviderRegisterOIDCDiscoveryConfiguration explicitly permits discovery
+// registration using one exact deployment-approved issuer and source. Both
+// values are configuration, never browser inputs. A nil Resolver selects
+// Golib's public-HTTPS metadata fetcher. A trusted override must implement the
+// same bounded resolution policy and remain available for the StoreSet's life.
+type SSOProviderRegisterOIDCDiscoveryConfiguration struct {
+	Issuer       string
+	DiscoveryURL url.URL
+	Resolver     ssopg.ProviderRegistrationMetadataResolver
+}
+
+func (c SSOProviderRegisterOIDCDiscoveryConfiguration) registrationResolver() (ssopg.ProviderRegistrationMetadataResolver, error) {
+	canonical, err := ssooidc.NewRegistrationMetadataFetcher(c.Issuer, c.DiscoveryURL)
+	if err != nil {
+		return nil, err
+	}
+	if c.Resolver == nil {
+		return canonical, nil
+	}
+	if nilServerDependency(c.Resolver) {
+		return nil, sso.ErrInvalidInput
+	}
+	return c.Resolver, nil
 }
 
 // HTTPSSOProviderRegisterOIDCConfiguration separately exposes the browser
@@ -83,6 +111,11 @@ func validateSSOProviderRegisterOIDCSelection(c StoreConfiguration) error {
 		!validDirectorySelector(native.PolicyID) || !validDirectorySelector(native.KeyReference) || nilServerDependency(native.Authorization) {
 		return invalid
 	}
+	if native.Discovery != nil {
+		if _, err := native.Discovery.registrationResolver(); err != nil {
+			return invalid
+		}
+	}
 	if browser != nil && (c.HTTPRate == nil || len(browser.Origins) < 1 || len(browser.Origins) > 128) {
 		return invalid
 	}
@@ -122,6 +155,14 @@ func composeSSOProviderRegisterOIDC(c StoreConfiguration, d ReferenceDependencie
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	scope := *c.SSOProviderRegisterOIDC
+	if scope.Discovery != nil {
+		discovery := *scope.Discovery
+		discovery.Resolver, err = discovery.registrationResolver()
+		if err != nil {
+			return nil, invalid
+		}
+		scope.Discovery = &discovery
+	}
 	native := &ssoProviderRegisterOIDCState{
 		scope: scope, pool: d.PostgreSQL, csrf: slices.Clone(c.Session.CSRFKeys),
 		provider: ssopg.ProviderServiceConfig{
@@ -150,14 +191,22 @@ func composeSSOProviderRegisterOIDC(c StoreConfiguration, d ReferenceDependencie
 	return native, nil
 }
 
-func (s *ssoProviderRegisterOIDCState) RegisterOIDCProvider(ctx context.Context, b ssohttp.ProviderRegisterOIDCBrowser, r ssohttp.ProviderRegisterOIDCRequest) (sso.ProviderRegisterOidcResult, error) {
+func (s *ssoProviderRegisterOIDCState) registrationBrowser(b ssohttp.ProviderRegisterOIDCBrowser) (ssopg.ProviderRegistrationBrowserConfig, error) {
 	if b.TenantID != s.scope.TenantID || !b.Network.IsValid() {
-		return sso.ProviderRegisterOidcResult{}, sso.ErrForbidden
+		return ssopg.ProviderRegistrationBrowserConfig{}, sso.ErrForbidden
 	}
-	native, err := ssopg.NewProviderRegistrationBrowserService(s.pool, s.provider, ssopg.ProviderRegistrationBrowserConfig{
+	return ssopg.ProviderRegistrationBrowserConfig{
 		TenantID: b.TenantID, Network: b.Network.String(), OrganizationID: s.scope.OrganizationID,
 		Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Authority: s.scope.Authorization,
-	})
+	}, nil
+}
+
+func (s *ssoProviderRegisterOIDCState) RegisterOIDCProvider(ctx context.Context, b ssohttp.ProviderRegisterOIDCBrowser, r ssohttp.ProviderRegisterOIDCRequest) (sso.ProviderRegisterOidcResult, error) {
+	browser, err := s.registrationBrowser(b)
+	if err != nil {
+		return sso.ProviderRegisterOidcResult{}, err
+	}
+	native, err := ssopg.NewProviderRegistrationBrowserService(s.pool, s.provider, browser)
 	if err != nil {
 		return sso.ProviderRegisterOidcResult{}, err
 	}
@@ -166,13 +215,38 @@ func (s *ssoProviderRegisterOIDCState) RegisterOIDCProvider(ctx context.Context,
 	})
 }
 
+func (s *ssoProviderRegisterOIDCState) RegisterDiscoveredOIDCProvider(ctx context.Context, b ssohttp.ProviderRegisterOIDCBrowser, r ssohttp.ProviderRegisterOIDCDiscoveryRequest) (sso.ProviderRegisterOidcResult, error) {
+	selected := s.scope.Discovery
+	if selected == nil {
+		return sso.ProviderRegisterOidcResult{}, sso.ErrForbidden
+	}
+	browser, err := s.registrationBrowser(b)
+	if err != nil {
+		return sso.ProviderRegisterOidcResult{}, err
+	}
+	native, err := ssopg.NewProviderRegistrationDiscoveredBrowserService(s.pool, s.provider, browser, selected.Resolver)
+	if err != nil {
+		return sso.ProviderRegisterOidcResult{}, err
+	}
+	return native.ProviderRegisterOidc(ctx, ssopg.ProviderRegistrationDiscoveredBrowserRequest{
+		Issuer: selected.Issuer, DiscoveryURL: selected.DiscoveryURL, Domains: r.Domains, Mapping: r.Mapping, Key: r.Key,
+	})
+}
+
+func (s *ssoProviderRegisterOIDCState) browserFeature(c ssohttp.ProviderRegisterOIDCConfig) (identityhttp.Feature, error) {
+	if s.scope.Discovery != nil {
+		return ssohttp.NewProviderRegisterOIDCFeatureWithDiscovery(c, s)
+	}
+	return ssohttp.NewProviderRegisterOIDCFeature(c)
+}
+
 func (s *Server) appendSSOProviderRegisterOIDCFeature(contributions []identityhttp.Feature, network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
 	f := s.state.features
 	if f == nil || f.ssoProviderRegisterOIDC == nil || f.ssoProviderRegisterOIDC.admin == nil {
 		return contributions, nil
 	}
 	native := f.ssoProviderRegisterOIDC
-	feature, err := ssohttp.NewProviderRegisterOIDCFeature(ssohttp.ProviderRegisterOIDCConfig{
+	feature, err := native.browserFeature(ssohttp.ProviderRegisterOIDCConfig{
 		Network: network, TrustedOrigins: native.origins, TrustedOrganizationID: native.scope.OrganizationID,
 		Cookie: f.session.config.Cookie, Sessions: f.session.reader, Owner: native, AdminRate: native.admin,
 		Now: time.Now, MaximumDuration: native.provider.MaximumDuration,
@@ -219,4 +293,5 @@ func (s StoreSet) ssoProviderRegisterOIDCMigrationCatalog(ctx context.Context, c
 }
 
 var _ ssohttp.ProviderRegisterOIDCOwner = (*ssoProviderRegisterOIDCState)(nil)
+var _ ssohttp.ProviderRegisterOIDCDiscoveryOwner = (*ssoProviderRegisterOIDCState)(nil)
 var _ ssohttp.ProviderRegisterOIDCAdminRate = (*organizationhttp.AdminRateLimiter)(nil)

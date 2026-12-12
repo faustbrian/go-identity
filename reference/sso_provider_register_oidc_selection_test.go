@@ -2,11 +2,13 @@ package reference
 
 import (
 	"context"
+	"net/url"
 	"testing"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
@@ -65,4 +67,40 @@ func TestSSOProviderRegisterOIDCSelection(t *testing.T) {
 			t.Fatal("typed nil registration owner was accepted")
 		}
 	})
+}
+
+type registrationSelectionResolver struct{}
+
+func (*registrationSelectionResolver) ResolveOIDCRegistrationMetadata(context.Context, string, url.URL) (sso.OIDCStaticMetadata, error) {
+	panic("registration configuration selection must not resolve metadata")
+}
+
+func TestSSOProviderRegisterOIDCDiscoverySelection(t *testing.T) {
+	const issuer = "https://idp.example.test/issuer"
+	source := url.URL{Scheme: "https", Host: "idp.example.test", Path: "/.well-known/openid-configuration"}
+	var typedNil *registrationSelectionResolver
+	for _, tc := range []struct {
+		name     string
+		issuer   string
+		source   url.URL
+		resolver ssopg.ProviderRegistrationMetadataResolver
+		valid    bool
+	}{
+		{"default Golib resolver", issuer, source, nil, true},
+		{"trusted resolver override", issuer, source, &registrationSelectionResolver{}, true},
+		{"typed nil dependency", issuer, source, typedNil, false},
+		{"empty issuer", "", source, nil, false},
+		{"empty source", issuer, url.URL{}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := staticOIDCRegistrationSelection()
+			c.SSOProviderRegisterOIDC.Discovery = &SSOProviderRegisterOIDCDiscoveryConfiguration{
+				Issuer: tc.issuer, DiscoveryURL: tc.source, Resolver: tc.resolver,
+			}
+			err := validateSSOProviderRegisterOIDCSelection(c)
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid discovery selection = %v, want %v (err %v)", err == nil, tc.valid, err)
+			}
+		})
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -45,6 +46,14 @@ func (p *referenceSSOProviderRegistrationAuthorization) ObserveProviderRegistrat
 		return ssopg.ProviderRegistrationAuthorizationEvidence{}, sso.ErrUnavailable
 	}
 	return current.ObserveProviderUpdateAuthorization(ctx, dc, epoch)
+}
+
+// Only metadata resolution is controlled. Browser authority, native prepared
+// custody, PostgreSQL effects and reconstruction use the actual owners below.
+type referenceSSOProviderRegistrationMetadataFunc func(context.Context, string, url.URL) (sso.OIDCStaticMetadata, error)
+
+func (resolve referenceSSOProviderRegistrationMetadataFunc) ResolveOIDCRegistrationMetadata(ctx context.Context, issuer string, source url.URL) (sso.OIDCStaticMetadata, error) {
+	return resolve(ctx, issuer, source)
 }
 
 func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
@@ -111,6 +120,8 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 	withdrawnPolicy := referenceSSOProviderUpdatePolicy(t, actor.UserID, foreign, authority.Authorization.Version, now.Add(2*time.Minute))
 	policy := &referenceSSOProviderRegistrationAuthorization{}
 	policy.current.Store(&trustedPolicy)
+	var discoveryConfiguration *reference.SSOProviderRegisterOIDCDiscoveryConfiguration
+	var discoveryPrivate []string
 	type graph struct {
 		client       *http.Client
 		base, origin string
@@ -124,7 +135,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		selected := c
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderRegisterOIDC = &reference.SSOProviderRegisterOIDCConfiguration{TenantID: tenant, OrganizationID: string(org),
-			PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy}
+			PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, Discovery: discoveryConfiguration}
 		selected.HTTPSSOProviderRegisterOIDC = nil
 		if browser {
 			selected.HTTPSSOProviderRegisterOIDC = &reference.HTTPSSOProviderRegisterOIDCConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
@@ -218,7 +229,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 			len(result.Header.Values("Set-Cookie")) != 0 || result.Header.Get("X-CSRF-Token") != "" || result.Header.Get("Authorization") != "" || result.Header.Get("Location") != "" {
 			t.Fatal("registration lost bounded TLS response or issued browser/login authority")
 		}
-		for _, secret := range []string{cookies[0].Value, csrf, key, synchronizer, issuer, domains[0], domains[1], "issue-envelope", "checkpoint", "recoveryGrant"} {
+		for _, secret := range append([]string{cookies[0].Value, csrf, key, synchronizer, issuer, domains[0], domains[1], "issue-envelope", "checkpoint", "recoveryGrant"}, discoveryPrivate...) {
 			if secret != "" && bytes.Contains(data, []byte(secret)) {
 				t.Fatal("registration disclosed custody, static configuration or recovery material")
 			}
@@ -262,7 +273,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal("static registration selection exposed a login operation", out.status)
 	}
 	first := post(selected, path, intent, key, csrf)
-	var reply struct {
+	type registrationReply struct {
 		ProviderID                   string `json:"providerID"`
 		Version                      uint64 `json:"version"`
 		Enabled                      bool   `json:"enabled"`
@@ -273,6 +284,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 			Outcome   string `json:"outcome"`
 		} `json:"completion"`
 	}
+	var reply registrationReply
 	var projection map[string]json.RawMessage
 	decoder := json.NewDecoder(bytes.NewReader(first.body))
 	decoder.DisallowUnknownFields()
@@ -363,5 +375,124 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 	}
 	if json.Unmarshal(plain, &retained) != nil || retained.Metadata != metadata || retained.Mapping != mapping || !reflect.DeepEqual(retained.Domains, domains) || state() != after {
 		t.Fatal("native encrypted metadata or pending domains differ from the original static input")
+	}
+
+	// Discovery is a separate explicit selection, not an implicit change to the
+	// completed static graph above. Successful variants use different keys and
+	// issuers; native uniqueness and original-key custody remain authoritative.
+	const discoveredIssuer = "https://reference-discovered-idp.example.invalid/tenant"
+	source := url.URL{Scheme: "https", Host: "reference-approved-metadata.example.invalid", Path: "/selected.json", RawQuery: "revision=original"}
+	discoveredMetadata := sso.OIDCStaticMetadataSpec{Issuer: discoveredIssuer, AuthorizationEndpoint: discoveredIssuer + "/authorize", TokenEndpoint: discoveredIssuer + "/token", JWKSURI: discoveredIssuer + "/keys"}
+	resolved, err := sso.NewOIDCStaticMetadata(discoveredMetadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resolveCalls atomic.Int32
+	resolver := referenceSSOProviderRegistrationMetadataFunc(func(call context.Context, selectedIssuer string, selectedSource url.URL) (sso.OIDCStaticMetadata, error) {
+		resolveCalls.Add(1)
+		if selectedIssuer != discoveredIssuer || selectedSource.String() != source.String() {
+			t.Error("Reference reselected the deployment-approved issuer/source tuple")
+			return sso.OIDCStaticMetadata{}, sso.ErrUnavailable
+		}
+		if _, ok := call.Deadline(); !ok {
+			t.Error("Reference resolver call has no native bounded deadline")
+			return sso.OIDCStaticMetadata{}, sso.ErrUnavailable
+		}
+		return resolved, call.Err()
+	})
+	discoveryConfiguration = &reference.SSOProviderRegisterOIDCDiscoveryConfiguration{Issuer: discoveredIssuer, DiscoveryURL: source, Resolver: resolver}
+	discoveryPrivate = []string{discoveredIssuer, source.String()}
+	discoveredIntent := map[string]any{"mode": "discovery", "domains": domains, "mapping": intent["mapping"]}
+	const discoveredKey = "reference-register-oidc-discovered-original"
+	discoveryBefore := state()
+	if out := post(reconstructed, path, discoveredIntent, discoveredKey, csrf); out.status != http.StatusBadRequest || state() != discoveryBefore || resolveCalls.Load() != 0 {
+		t.Fatal("unchanged static Reference graph accepted discovery or resolved metadata", out.status)
+	}
+	policy.current.Store(&trustedPolicy)
+	discovered := compose(otpTenant, trusted, true, false, "discovered")
+	discoveredForeign := compose(otpTenant, foreign, true, false, "discovered-foreign-org")
+	discoveredForeignTenant := compose("register-other-tenant", trusted, true, false, "discovered-foreign-tenant")
+	for _, denial := range []struct {
+		name   string
+		target graph
+		csrf   string
+	}{
+		{"missing-synchronizer", discovered, ""}, {"foreign-organization", discoveredForeign, csrf}, {"foreign-tenant", discoveredForeignTenant, csrf},
+	} {
+		if out := post(denial.target, path, discoveredIntent, "discovery-denied-"+denial.name, denial.csrf); out.status != http.StatusForbidden || state() != discoveryBefore || resolveCalls.Load() != 0 {
+			t.Fatal("discovered registration without original current custody reached metadata or effects", denial.name, out.status)
+		}
+	}
+	policy.current.Store(&withdrawnPolicy)
+	if out := post(discovered, path, discoveredIntent, "discovery-denied-current-policy", csrf); out.status != http.StatusForbidden || state() != discoveryBefore || resolveCalls.Load() != 0 {
+		t.Fatal("withdrawn current ACL grant reached discovery preparation", out.status)
+	}
+	policy.current.Store(&trustedPolicy)
+	discoveredFirst := post(discovered, path, discoveredIntent, discoveredKey, csrf)
+	var discoveredReply registrationReply
+	discoveredProjection := make(map[string]json.RawMessage)
+	discoveredDecoder := json.NewDecoder(bytes.NewReader(discoveredFirst.body))
+	discoveredDecoder.DisallowUnknownFields()
+	if discoveredFirst.status != http.StatusOK || discoveredDecoder.Decode(&discoveredReply) != nil || json.Unmarshal(discoveredFirst.body, &discoveredProjection) != nil || len(discoveredProjection) != 6 ||
+		discoveredReply.ProviderID == "" || discoveredReply.ProviderID == reply.ProviderID || discoveredReply.Version != 1 || discoveredReply.Enabled || discoveredReply.MappingVersion != 1 || discoveredReply.VerificationRequirementCount != 2 ||
+		discoveredReply.Completion.CommandID == "" || discoveredReply.Completion.CommandID == reply.Completion.CommandID || discoveredReply.Completion.Outcome != "committed" || resolveCalls.Load() != 1 {
+		t.Fatal("discovered Reference registration did not commit one distinct safe disabled v1", discoveredFirst.status)
+	}
+	discoveryAfter := state()
+	if discoveryAfter != (effects{discoveryBefore.providers + 1, discoveryBefore.commands + 1, discoveryBefore.mappings + 1, discoveryBefore.effects + 1, discoveryBefore.audits + 1, discoveryBefore.events + 1}) {
+		t.Fatal("discovered Reference registration did not retain exactly one genuine native effect set")
+	}
+	var discoveredNativeEffects int64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM sso_providers.command_effects WHERE command_id=$1 AND tenant_id=$2 AND organization_id=$3 AND provider_id=$4`, discoveredReply.Completion.CommandID, otpTenant, string(trusted), discoveredReply.ProviderID).Scan(&discoveredNativeEffects); err != nil || discoveredNativeEffects != 1 {
+		t.Fatal("discovered receipt did not identify its original trusted native provider effect", err)
+	}
+	discovered.close()
+	changedRemote := discoveredMetadata
+	changedRemote.AuthorizationEndpoint += "?revision=changed"
+	resolved, err = sso.NewOIDCStaticMetadata(changedRemote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discoveredReconstructed := compose(otpTenant, trusted, true, false, "discovered-reconstructed")
+	if retry := post(discoveredReconstructed, path, discoveredIntent, discoveredKey, csrf); retry.status != http.StatusOK || !bytes.Equal(retry.body, discoveredFirst.body) || state() != discoveryAfter || resolveCalls.Load() != 1 {
+		t.Fatal("Reference reconstruction refetched metadata or lost original discovered custody/effects", retry.status)
+	}
+	if out := post(discoveredReconstructed, path, discoveredIntent, key, csrf); out.status != http.StatusConflict || state() != discoveryAfter || resolveCalls.Load() != 1 {
+		t.Fatal("discovery reused an original static registration key", out.status)
+	}
+	if out := post(discoveredReconstructed, path, intent, discoveredKey, csrf); out.status != http.StatusConflict || state() != discoveryAfter || resolveCalls.Load() != 1 {
+		t.Fatal("static registration reused original discovered custody", out.status)
+	}
+	policy.current.Store(&withdrawnPolicy)
+	for _, deniedKey := range []string{discoveredKey, "discovered-registration-after-withdrawal"} {
+		if out := post(discoveredReconstructed, path, discoveredIntent, deniedKey, csrf); out.status != http.StatusForbidden || state() != discoveryAfter || resolveCalls.Load() != 1 {
+			t.Fatal("withdrawn current authority disclosed or re-prepared discovered registration", out.status)
+		}
+	}
+	var discoveredEnabled bool
+	var discoveredVersion, discoveredMappingVersion string
+	var discoveredPending int
+	var discoveredSealed []byte
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT enabled,metadata_version::text,mapping_version::text,pending_domains,configuration_envelope
+ FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(trusted), discoveredReply.ProviderID).Scan(&discoveredEnabled, &discoveredVersion, &discoveredMappingVersion, &discoveredPending, &discoveredSealed); err != nil || discoveredEnabled || discoveredVersion != "1" || discoveredMappingVersion != "1" || discoveredPending != len(domains) || len(discoveredSealed) == 0 {
+		t.Fatal("persisted discovered provider gained activation or lost original v1 requirements", err)
+	}
+	defer clear(discoveredSealed)
+	discoveredBinding, err := envelope.NewContext(map[string]string{"owner": "sso/provider", "tenant": otpTenant, "organization": string(trusted), "provider": discoveredReply.ProviderID,
+		"protocol": "oidc", "purpose": "static-configuration", "version": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	discoveredEnvelope, err := envelope.ParseEnvelope(discoveredSealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discoveredPlain, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: discoveredEnvelope, Context: discoveredBinding})
+	if err != nil {
+		t.Fatal("read genuine encrypted discovered registration configuration", err)
+	}
+	defer clear(discoveredPlain)
+	if json.Unmarshal(discoveredPlain, &retained) != nil || retained.Metadata != discoveredMetadata || retained.Mapping != mapping || !reflect.DeepEqual(retained.Domains, domains) || state() != discoveryAfter || resolveCalls.Load() != 1 {
+		t.Fatal("discovered provider did not retain original approved metadata independently of remote change")
 	}
 }

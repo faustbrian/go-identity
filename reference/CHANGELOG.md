@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optionally register a disabled OIDC provider from deployment-approved
+  discovery metadata on the existing browser route. Authorized retries return
+  the original result without resolving metadata again.
+
 - Opt in to legacy USER OAuth exchange for imported bare keys. Require the
   actual verify-only owner and current bootstrapped Basic client authority;
   modern USER exchange and issuance remain unchanged.

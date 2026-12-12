@@ -1837,9 +1837,17 @@ migration plan, then select `HTTPSSOProviderRegisterOIDC` separately to expose
 administrative quota. The original password-session cookie, CSRF synchronizer,
 and one `Idempotency-Key` are required. Registration stores explicitly supplied
 static metadata and mappings as a disabled initial version; domains remain
-pending. It neither performs discovery nor installs credentials, verifies
-domains, or enables sign-in. Under current authorization an exact retry
-returns the original result, without creating another provider.
+pending. It does not install credentials, verify domains, or enable sign-in.
+Under current authorization an exact retry returns the original result without
+creating another provider.
+
+To also accept discovery registration on that route, set `Discovery` with
+the exact approved issuer and discovery URL. The discovery request includes
+`"mode":"discovery"`, `domains`, and `mapping` only. By default Golib resolves
+the configured HTTPS source directly over public addresses without redirects
+or credentials. Native registration keeps the approved metadata from the
+original keyed request and does not resolve it again on exact retries. Without
+`Discovery`, the route and OpenAPI remain static-only.
 
 Select `SSOProviderEnable` for one configured tenant and organization to
 enable a disabled provider. The default profile is static OIDC. To select
