@@ -229,7 +229,7 @@ func proveReferencePasskeyHTTPPrimarySelection(t *testing.T, c reference.StoreCo
 // Only authenticator bytes are controlled. The actual graph owns registration,
 // verification delivery, password sessions, signed proofs, ceremony, rate,
 // mapping, inventory and passkey session effects. No SQL or fake workflow seam.
-func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename string) {
+func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval string) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -453,6 +453,37 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	if json.Unmarshal(registrationReplay.body, &replayedRegistration) != nil || replayedRegistration.Registered || len(registrationReplay.cookies) != 0 {
 		t.Fatal("enrollment replay repeated verification")
 	}
+	var siblingKey *ecdsa.PrivateKey
+	var siblingID []byte
+	if externalRemoval != "" {
+		siblingKey, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal("cannot generate second fixture authenticator")
+		}
+		siblingID = make([]byte, 32)
+		if _, err := rand.Read(siblingID); err != nil {
+			t.Fatal("cannot generate second fixture credential identifier")
+		}
+		second := options("/v1/passkey/register-options", map[string]any{"proofID": proof("identity.passkey.register-options")}, "reference-http-retained-enrollment", cookies, csrfWire)
+		siblingCreation := creation
+		siblingCreation.PublicKey.Challenge, siblingCreation.PublicKey.User.ID = "", ""
+		if err := json.Unmarshal(second.Options, &siblingCreation); err != nil || siblingCreation.PublicKey.Challenge == "" || siblingCreation.PublicKey.Challenge == creation.PublicKey.Challenge || siblingCreation.PublicKey.User.ID != creation.PublicKey.User.ID {
+			t.Fatal("native sibling enrollment returned an unexpected challenge or user binding")
+		}
+		siblingCommand, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal("cannot allocate second fixture enrollment command")
+		}
+		sibling := request(http.MethodPost, "/v1/passkey/register-verify", map[string]any{
+			"proofID": proof("identity.passkey.register-verify"), "commandID": siblingCommand, "ceremonyID": second.CommandID,
+			"label": "HTTP retained key", "response": json.RawMessage(referencePasskeyRegistration(t, siblingKey, siblingID, siblingCreation.PublicKey.Challenge)),
+		}, "", csrfWire, cookies, origin)
+		var result = registeredOut
+		result.Registered, result.CommitOutcome = false, ""
+		if sibling.code != 200 || json.Unmarshal(sibling.body, &result) != nil || !result.Registered || result.CommitOutcome != "committed" || len(sibling.cookies) != 0 {
+			t.Fatal("native sibling enrollment did not commit", sibling.code)
+		}
+	}
 	signinBody := map[string]any{"mode": "identified", "flowID": flowOut.FlowID, "identifier": "registered@example.invalid"}
 	if discoverable {
 		signinBody["mode"] = "discoverable"
@@ -518,6 +549,52 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 		runExternalPasskeyRename(t, ctx, externalRename, input, func(challenge string) []byte {
 			return referencePasskeyAssertion(t, key, id, userHandle, challenge, 2)
 		})
+		return
+	}
+	if externalRemoval != "" {
+		input := externalPasskeyConsumerInput(t, server, origin, signinBody, flowCookies, deviceCookie)
+		defer clear(input.Assertion)
+		runExternalPasskeyMutation(t, ctx, externalRemoval, input, func(challenge string) []byte {
+			return referencePasskeyAssertion(t, key, id, userHandle, challenge, 2)
+		}, "TestReferencePasskeyDeleteLoopback", "IDENTITYTEST_REFERENCE_PASSKEY_DELETE_STDIN", "identitytest passkey removal verified", "reference_passkey_delete_test.go:")
+		nextFlow := request(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "passkey", "remember": false}, "", "", nil, origin)
+		var nextFlowOut = flowOut
+		nextFlowOut.Issued, nextFlowOut.FlowID = false, ""
+		if nextFlow.code != 200 || json.Unmarshal(nextFlow.body, &nextFlowOut) != nil || !nextFlowOut.Issued || nextFlowOut.FlowID == "" || nextFlowOut.FlowID == flowOut.FlowID {
+			t.Fatal("post-removal native sibling flow unavailable", nextFlow.code)
+		}
+		flowCookies = nil
+		for _, cookie := range nextFlow.cookies {
+			if cookie.Name == "__Host-identity_flow" {
+				flowCookies = append(flowCookies, cookie)
+			}
+		}
+		if len(flowCookies) != 1 {
+			t.Fatal("post-removal original sibling flow custody absent")
+		}
+		body := map[string]any{"mode": "identified", "flowID": nextFlowOut.FlowID, "identifier": "registered@example.invalid"}
+		next := options("/v1/passkey/signin-options", body, "reference-http-retained-signin", flowCookies, "")
+		challenge := referencePasskeyChallenge(t, ctx, func(ctx context.Context, consume func(context.Context, []byte) error) error {
+			return consume(ctx, next.Options)
+		})
+		command, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal("cannot allocate native sibling signin command")
+		}
+		body["commandID"], body["ceremonyID"], body["response"] = command, next.CommandID, json.RawMessage(referencePasskeyAssertion(t, siblingKey, siblingID, userHandle, challenge))
+		sibling := request(http.MethodPost, "/v1/passkey/signin-verify", body, "", "", flowCookies, origin)
+		var signed struct {
+			SignedIn      bool   `json:"signedIn"`
+			CommitOutcome string `json:"commitOutcome"`
+		}
+		if sibling.code != 200 || json.Unmarshal(sibling.body, &signed) != nil || !signed.SignedIn || signed.CommitOutcome != "committed" || len(sibling.cookies) != 1 {
+			t.Fatal("surviving sibling could not sign in after removal", sibling.code)
+		}
+		page := request(http.MethodGet, "/v1/passkey/list", nil, "", "", sibling.cookies, "")
+		var result passkeyhttp.InventoryResponse
+		if page.code != 200 || json.Unmarshal(page.body, &result) != nil || len(result.Credentials) != 1 || result.Credentials[0].Label != "HTTP retained key" {
+			t.Fatal("surviving session did not observe only the retained passkey", page.code)
+		}
 		return
 	}
 	signed := request(http.MethodPost, "/v1/passkey/signin-verify", signinBody, "", "", flowCookies, origin)

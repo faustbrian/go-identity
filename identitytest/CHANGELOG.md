@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive native passkey removal and explicit recovery requests using the
+  original session and caller-produced fresh verification assertion.
+
 - Read one organization-owned key or one page of key metadata over verified
   Reference HTTPS using the original caller's bearer and explicit organization.
 

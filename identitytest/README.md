@@ -525,6 +525,14 @@ then complete using the returned ceremony ID and a caller-produced fresh
 assertion. Options and completion use distinct request keys. Read and close
 each original native response; the helpers do not retry or interpret it.
 
+For removal, use `IdentitytestPasskeyDeleteOptions` and then
+`IdentitytestPasskeyDeleteComplete` under the same original session and relying
+party. Pass the original reference and version with the completed assertion.
+`IdentitytestPasskeyDeleteRecover` submits an explicit recovery for the native
+command; the server still checks current authority, so a session revoked by
+the deletion cannot use it to recover the result. None of the helpers changes
+the adopted session or silently retries a response.
+
 ## Read the current user's MFA inventory
 
 Select MFA listing on a disposable Reference HTTPS runtime. Pass the original
