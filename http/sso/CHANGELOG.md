@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in browser provider-update handler for non-secret static OIDC
+  and OAuth2 settings. Require the original request key and the composed
+  organization authorization and shared admin-rate owners.
+
 - Validate delivered session proofs with authentication v3 while retaining
   stable v2 browser and session bearer custody. Explicit SSO route profiles,
   callback scope, original proof expiry and failure mapping remain unchanged.

@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261122231844-ccde5544845d
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
-	github.com/faustbrian/go-sso v0.0.0-20261122221900-3b3d0d840b54
+	github.com/faustbrian/go-sso v0.0.0-20261212125907-bac46238f8dd
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7
 	github.com/faustbrian/go-sso/saml v0.0.0-20261124050240-ba56864140ba
 	github.com/felixge/httpsnoop v1.1.0
