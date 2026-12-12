@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve an original linked-member SAML login through an authorized drain.
+  Revoke still withholds the session, and callback retries disclose nothing.
+
 - Opt in to bounded discovery of prepared, unclaimed legacy phone reset
   requests through the actual Password owner. Retire each authorized original
   separately; exhaustion never acknowledges account cleanup.

@@ -316,6 +316,7 @@ type signupGraphExtensions struct {
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderDisableHTTPS                 string
+	ssoProviderDisableSAMLDispositionHTTPS  string
 	ssoProviderEnableHTTPS                  bool
 	ssoProviderEnableProtocol               string
 	ssoProviderRegisterOIDCHTTPS            bool
@@ -3989,6 +3990,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if mode := extensions.ssoProviderDisableSAMLDispositionHTTPS; mode != "" {
+				proveReferenceEnterpriseSAMLDispositionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, cookies, csrf, mode)
+				return
+			}
 			proveReferenceSSOProviderDisableHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf, protocol)
 		}
 	}

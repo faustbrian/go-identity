@@ -22,14 +22,22 @@ import (
 )
 
 func referenceSSOProviderDisableSAMLEnable(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
-	bearer auth.BearerCredential, org organization.ID, origin string, domain organization.DomainProof,
+	bearer auth.BearerCredential, org organization.ID, origin string, domain organization.DomainProof, selectedIDP ...referenceSAMLIdPFixture,
 ) (*ssopg.ProviderService, string) {
 	t.Helper()
 	setup, err := referenceSSOProviderNativeSetup(t, f, c, deps, bearer).WithSAMLRegistration(origin, saml.ValidateRegistration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	idp := newReferenceSAMLIdPFixture(t, time.Now().UTC())
+	if len(selectedIDP) > 1 {
+		t.Fatal("SAML enable accepts at most one retained IdP signer")
+	}
+	var idp referenceSAMLIdPFixture
+	if len(selectedIDP) == 1 {
+		idp = selectedIDP[0]
+	} else {
+		idp = newReferenceSAMLIdPFixture(t, time.Now().UTC())
+	}
 	configuration, err := sso.NewSAMLConfiguration(sso.SAMLConfigurationSpec{EntityID: "https://saml-enable-idp.example",
 		RedirectEndpoint: "https://saml-enable-idp.example/login", SigningCertificates: [][]byte{idp.certificateDER}})
 	if err != nil {
