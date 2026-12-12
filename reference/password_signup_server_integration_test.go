@@ -332,6 +332,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordMaterial               bool
 	anonymizePasswordSigninRecords          bool
 	anonymizePasswordMFAPrimaries           bool
+	mfaRecoveryToolkit                      bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -4629,6 +4630,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			proveReferenceOAuthSessionAccessHTTPS(t, ctx, features, client, origin, cookies, csrf, user)
 		}
+	}
+	if extensions.mfaRecoveryToolkit {
+		proveReferenceMFARecoveryToolkit(t, ctx, features, workers, client, network.URL, origin, messages)
+		return
 	}
 	if extensions.adminSessionListHTTP {
 		proveReferenceAdminSessionListHTTP(t, ctx, f, features, workers, c, adminSessionListPolicy, client, network.URL, origin, messages)

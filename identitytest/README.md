@@ -516,6 +516,15 @@ the native anonymous denial. `IdentitytestMFAList` sends no query or mutation
 headers. Read and close the native response; a completed request does not by
 itself establish authorization.
 
+## Replace recovery codes
+
+Use `IdentitytestMFARecoveryStepUp` with the original session, synchronizer
+and active TOTP factor for the recovery-code replacement action. Pass the
+verified original proof ID and a distinct command ID to
+`IdentitytestMFARecoveryRegenerate`. The native server owns proof freshness,
+replacement and session effects. Read the native reveal-once response only
+in the caller's private test fixture, and do not log it or retry implicitly.
+
 ## Read an administrator session inventory page
 
 Select the native administrator session inventory on the disposable Reference

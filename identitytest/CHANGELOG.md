@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Submit the selected TOTP step-up and recovery-code replacement requests
+  using original session custody, without generating credentials or reading
+  reveal-once responses.
+
 - Read one native passkey inventory page over verified Reference HTTPS using
   an adopted session. Preserve the native keyset selection and unread response.
 

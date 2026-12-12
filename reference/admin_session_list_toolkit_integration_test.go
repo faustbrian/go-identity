@@ -27,6 +27,7 @@ type referenceAdminSigninContinuation struct {
 	Response                                                 *http.Response
 	FlowCookies                                              []*http.Cookie
 	CommandID, PreAuthID, ChallengeID, FactorID, Token, Code string
+	NextCode                                                 string
 }
 
 type referenceExternalAdminContinuation struct {

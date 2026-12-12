@@ -45,6 +45,11 @@ func referenceImpersonationAdminPreparedPassword(t *testing.T, ctx context.Conte
 
 func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
+	return referenceAdminThroughMFAWithStepUp(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, false, afterRegistration...)
+}
+
+func referenceAdminThroughMFAWithStepUp(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
@@ -151,7 +156,29 @@ func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "factorID": enrollment.EnrollmentID, "code": passwordMFAFixtureCode(secret, time.Now())}, approver.cookies, approver.csrf, "", "enrollment")
+	fixtureTime := time.Now()
+	enrollmentTime := fixtureTime
+	if stepUp {
+		// In the dedicated external fixture, use the three adjacent valid
+		// observations around real time. All still traverse native skew and
+		// strictly increasing replay checks; do not rewrite factor state.
+		const period = 30 * time.Second
+		boundary := fixtureTime.Truncate(period).Add(period)
+		// Keep the previous-step code valid for the entire four-second
+		// activation request, even when setup ends near a boundary.
+		if remainder := boundary.Sub(fixtureTime); remainder <= 6*time.Second {
+			timer := time.NewTimer(remainder)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				fixtureTime = time.Now()
+			case <-ctx.Done():
+				t.Fatal("recovery fixture deadline waiting for the next TOTP step")
+			}
+		}
+		enrollmentTime = fixtureTime.Add(-period)
+	}
+	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "factorID": enrollment.EnrollmentID, "code": passwordMFAFixtureCode(secret, enrollmentTime)}, approver.cookies, approver.csrf, "", "enrollment")
 	var activated struct {
 		Activated     bool
 		CommitOutcome string
@@ -191,10 +218,15 @@ func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Cl
 	// the next step without waiting or mutating the real factor's replay state.
 	code := passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
 	if external != nil {
+		nextCode := ""
+		if stepUp {
+			code = passwordMFAFixtureCode(secret, fixtureTime)
+			nextCode = passwordMFAFixtureCode(secret, fixtureTime.Add(30*time.Second))
+		}
 		// Only the isolated external consumer completes this native challenge.
 		external(referenceAdminSigninContinuation{Response: response, FlowCookies: flowCookies,
 			CommandID: string(command), PreAuthID: string(flow.FlowID), ChallengeID: string(challenge.ChallengeID),
-			FactorID: string(activated.FactorID), Token: response.Header.Get("X-MFA-Token"), Code: code})
+			FactorID: string(activated.FactorID), Token: response.Header.Get("X-MFA-Token"), Code: code, NextCode: nextCode})
 		return nil, ""
 	}
 	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": activated.FactorID, "token": response.Header.Get("X-MFA-Token"), "code": code, "callbackURL": origin + "/reset", "trustDevice": false}, flowCookies, "", "", "password")
