@@ -40,6 +40,9 @@ func (s *Server) oauthUserAPIKeyExchangeFeature(network identityhttp.NetworkConf
 	build := oauthhttp.NewFeature
 	if h.Token {
 		build = oauthhttp.NewFeatureWithModernUserAPIKeyExchange
+		if n.legacy {
+			build = oauthhttp.NewFeatureWithLegacyUserAPIKeyExchange
+		}
 	}
 	feature, err := build(context.Background(), oauthhttp.FeatureConfig{
 		Service: n.service, Token: h.Token, Introspect: h.Introspect, Revoke: h.Revoke, Network: network,

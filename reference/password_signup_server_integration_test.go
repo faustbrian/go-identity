@@ -594,6 +594,8 @@ type signupGraphExtensions struct {
 	phoneRemoval                string
 	phoneChange                 bool
 
+	oauthLegacyUserAPIKeyExchange bool
+
 	emailSignin                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            string
 	usernameTOTPOnly                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       bool
 	usernameTOTPPersistent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 bool
@@ -892,6 +894,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.oauthUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthUserAPIKeyExchangePolicy{}
+	}
+	if extensions.oauthLegacyUserAPIKeyExchange {
+		selectedAuthorization = referenceOAuthLegacyUserAPIKeyExchangePolicy{}
 	}
 	if extensions.organization || extensions.enforcementAdminAdmission {
 		selectedAuthorization = referenceOrganizationPolicy{}
@@ -4278,7 +4283,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade)
+			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthLegacyUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade)
 		}
 	}
 	if refreshFixture != nil {

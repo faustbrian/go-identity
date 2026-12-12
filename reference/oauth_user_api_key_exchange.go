@@ -15,8 +15,10 @@ import (
 )
 
 // OAuthUserAPIKeyExchangeConfiguration selects configured Basic exchange
-// clients in one explicit tenant. The actual modern USER key authority and
-// protected counters come from the selected Reference APIKey owner. OAuth must
+// clients in one explicit tenant. The selected Reference APIKey owner supplies
+// USER-key authority and protected counters. Modern is the default profile;
+// Protocol.APIKeyExchange.LegacySHA256 requires the owner's independently
+// selected verify-only legacy configuration. OAuth must
 // use a dedicated schema and client namespace. Authentication, lineage and
 // durable effects remain native; no transport input can select a tenant or
 // change the authority ceiling. ResourceVerification optionally selects a
@@ -47,8 +49,8 @@ func (OAuthUserAPIKeyExchangeConfiguration) MarshalText() ([]byte, error) {
 }
 
 // HTTPOAuthUserAPIKeyExchangeConfiguration selects only the named HTTPS routes
-// at the configured issuer. Token supports the explicit modern USER profile,
-// not the workload, web or device grants. Namespace selects the shared native
+// at the configured issuer. Token uses the independently selected modern or
+// legacy USER profile, not workload, web or device grants. Namespace selects the shared native
 // HTTP admission budget; introspection needs native owning-client selection.
 type HTTPOAuthUserAPIKeyExchangeConfiguration struct {
 	Token, Introspect, Revoke bool
@@ -65,6 +67,7 @@ type oauthUserAPIKeyExchangeState struct {
 	timeout     time.Duration
 	http        *HTTPOAuthUserAPIKeyExchangeConfiguration
 	rateTimeout time.Duration
+	legacy      bool
 }
 
 func selectedOAuthUserAPIKeyExchangeSchema(c StoreConfiguration) (string, error) {
@@ -110,9 +113,17 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		return nil, invalid
 	}
 	protocol, err := p.Protocol.Validated()
-	if err != nil || protocol.APIKeyExchange == nil || protocol.APIKeyExchange.LegacySHA256 || protocol.ManagedClients != nil ||
+	if err != nil || protocol.APIKeyExchange == nil || protocol.ManagedClients != nil ||
 		protocol.HumanCodeExchange != nil || protocol.WorkloadExchange != nil || len(protocol.OIDCScopes.Scopes()) != 0 {
 		return nil, invalid
+	}
+	source := c.APIKey.Configuration
+	legacy := protocol.APIKeyExchange.LegacySHA256
+	if legacy {
+		if !keys.legacy {
+			return nil, invalid
+		}
+		source = c.APIKey.LegacyConfiguration
 	}
 	clientIDs := make([]string, 0, len(protocol.Clients))
 	for _, client := range protocol.Clients {
@@ -122,7 +133,7 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		}
 		clientIDs = append(clientIDs, client.ID)
 	}
-	state := &oauthUserAPIKeyExchangeState{clientIDs: clientIDs, issuer: protocol.Issuer.String(), tenant: p.TenantID, timeout: protocol.MaximumDuration}
+	state := &oauthUserAPIKeyExchangeState{clientIDs: clientIDs, issuer: protocol.Issuer.String(), tenant: p.TenantID, timeout: protocol.MaximumDuration, legacy: legacy}
 	if selected := c.HTTPOAuthUserAPIKeyExchange; selected != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || !(selected.Token || selected.Introspect || selected.Revoke) ||
 			selected.Namespace == "" || selected.Introspect && !protocol.OwningClientIntrospection {
@@ -148,7 +159,7 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: coordinator, RequestKeys: requestKeys,
 		PolicyID: "reference-oauth-user-api-key", Counters: c.APIKey.Counters,
 		APIKeyExchange: &oauthpg.APIKeyExchangeConfig{
-			TenantID: p.TenantID, Configuration: c.APIKey.Configuration, Source: keys.selfOnly, ClientPolicyNamespace: p.ClientPolicyNamespace,
+			TenantID: p.TenantID, Configuration: source, Source: keys.selfOnly, ClientPolicyNamespace: p.ClientPolicyNamespace,
 		},
 	}
 	state.store, err = oauthpg.NewStore(d.PostgreSQL, native, keyringProvider)
@@ -160,14 +171,18 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		return nil, invalid
 	}
 	state.service, err = oauth.NewService(protocol, oauth.Dependencies{Store: state.store, Sessions: sessions})
-	if err != nil || !state.service.ModernUserAPIKeyExchangeEnabled() {
+	if err != nil || legacy && !state.service.LegacyUserAPIKeyExchangeRecoveryEnabled() || !legacy && !state.service.ModernUserAPIKeyExchangeEnabled() {
 		return nil, invalid
 	}
 	if p.ResourceVerification != nil {
 		if _, ok := p.ResourceVerification.Clock.(clock.System); !ok {
 			return nil, invalid
 		}
-		state.verifier, err = oauthpg.NewUserAPIKeyResourceVerifier(d.PostgreSQL, native, keyringProvider, *p.ResourceVerification)
+		newVerifier := oauthpg.NewUserAPIKeyResourceVerifier
+		if legacy {
+			newVerifier = oauthpg.NewLegacyUserAPIKeyResourceVerifier
+		}
+		state.verifier, err = newVerifier(d.PostgreSQL, native, keyringProvider, *p.ResourceVerification)
 		if err != nil {
 			return nil, invalid
 		}
@@ -176,8 +191,12 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 }
 
 func (n *oauthUserAPIKeyExchangeState) check(ctx context.Context) error {
+	checkClient := n.store.CheckModernUserAPIKeyExchangeClient
+	if n.legacy {
+		checkClient = n.store.CheckLegacyUserAPIKeyExchangeClient
+	}
 	for _, clientID := range n.clientIDs {
-		if err := n.store.CheckModernUserAPIKeyExchangeClient(ctx, clientID); err != nil {
+		if err := checkClient(ctx, clientID); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

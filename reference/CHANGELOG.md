@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to legacy USER OAuth exchange for imported bare keys. Require the
+  actual verify-only owner and current bootstrapped Basic client authority;
+  modern USER exchange and issuance remain unchanged.
+
 - Opt in to browser registration of a disabled static OIDC provider for one
   configured organization. Apply native authorization and the shared
   administrative quota; exact retries recover only the original result.

@@ -2493,7 +2493,7 @@ authority and original bounded evidence; HTTPS rotation creates a finite modern
 successor. Default legacy and all modern issuance remain expiry-bound. See the
 [API-key walkthrough](APIKEY.md).
 
-### Exchange a modern user API key for OAuth access
+### Exchange a user API key for OAuth access
 
 Select `StoreConfiguration.OAuthUserAPIKeyExchange` over the existing
 `APIKey` configuration. Match the OAuth issuer, environment, audience and
@@ -2502,6 +2502,15 @@ clients for this profile; do not reuse their authority namespace for another
 client or subject class. Use a dedicated schema. The configured issuer may
 carry static protocol metadata, but Reference does not mount authorization,
 discovery or device routes for this selection.
+
+For imported bare SHA-256 USER keys, select
+`OAuthUserAPIKeyExchange.Protocol.APIKeyExchange.LegacySHA256` and configure
+the actual verify-only `APIKey.LegacyConfiguration` with that exact OAuth
+issuer, environment, audience and tenant scope. This selects only the legacy
+USER source and its opaque descendants; it does not change modern issuance or
+enable modern-key fallback. Use the same native installation and explicit
+Basic client bootstrap steps. The HTTPS form preserves the decoded bare
+UTF-8 key, bounded to 4096 bytes.
 
 1. Apply the ordinary Reference identity and API-key histories. Install the
    source from `StoreSet.OAuthUserAPIKeyExchangeMigrationSource` with the
@@ -2513,8 +2522,8 @@ discovery or device routes for this selection.
    selected Basic registration, then initialize the feature graph. Missing
    migration history or client authority keeps the selection unready.
 3. Opt into the required token, introspection and revocation routes with
-   `HTTPOAuthUserAPIKeyExchange`. The token route exchanges an explicit modern
-   USER key or its opaque access descendant. It cannot infer a tenant or
+   `HTTPOAuthUserAPIKeyExchange`. The token route exchanges a key from the
+   selected USER profile or its opaque access descendant. It cannot infer a tenant or
    expand the source scope. Send one `Idempotency-Key` for each issuance
    operation. Allow `identity.oauth-server.token` for the configured Basic
    client's service account on the same-named `identity.request-admission`
