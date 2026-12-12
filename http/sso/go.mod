@@ -10,6 +10,7 @@ require (
 	github.com/faustbrian/go-identity/http v0.0.0-20261124071221-dafd67018bd2
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261122231844-ccde5544845d
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
+	github.com/faustbrian/go-organization v0.0.0-20261130092222-d9230fe5626b
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-sso v0.0.0-20261212125907-bac46238f8dd
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7
@@ -33,7 +34,6 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820 // indirect
-	github.com/faustbrian/go-organization v0.0.0-20261130092222-d9230fe5626b // indirect
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.4 // indirect

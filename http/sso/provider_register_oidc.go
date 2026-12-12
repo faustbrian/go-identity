@@ -80,6 +80,36 @@ type ProviderRegisterOIDCOwner interface {
 	RegisterOIDCProvider(context.Context, ProviderRegisterOIDCBrowser, ProviderRegisterOIDCRequest) (sso.ProviderRegisterOidcResult, error)
 }
 
+// ProviderRegisterOIDCDiscoveryRequest carries only the original keyed domain
+// and mapping selection. The owner selects the approved issuer and discovery
+// URL from deployment configuration, never from this request. Domains remain
+// pending verification. The owner borrows the domain slice until return.
+type ProviderRegisterOIDCDiscoveryRequest struct {
+	Domains []string
+	Mapping sso.AttributeMapping
+	Key     identity.IdempotencyKey
+}
+
+func (ProviderRegisterOIDCDiscoveryRequest) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("ssohttp.ProviderRegisterOIDCDiscoveryRequest(redacted)"))
+}
+func (ProviderRegisterOIDCDiscoveryRequest) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (ProviderRegisterOIDCDiscoveryRequest) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// ProviderRegisterOIDCDiscoveryOwner selects one deployment-approved discovery
+// issuer and source for the same fixed organization as the static owner.
+// The native owner authenticates the original browser, checks current
+// org:sso-write authority before discovery and on recovery, and retains the
+// original metadata snapshot through the existing keyed coordinator. Calls
+// honor ctx and support concurrency. The transport grants no egress authority.
+type ProviderRegisterOIDCDiscoveryOwner interface {
+	RegisterDiscoveredOIDCProvider(context.Context, ProviderRegisterOIDCBrowser, ProviderRegisterOIDCDiscoveryRequest) (sso.ProviderRegisterOidcResult, error)
+}
+
 // ProviderRegisterOIDCAdminRate enters the shared canonical rate.admin counters
 // with the current primary session user, never a caller-selected actor. It must
 // fail closed when unavailable. Retry-After is valid only with ErrRateLimited.
@@ -107,11 +137,12 @@ type ProviderRegisterOIDCConfig struct {
 }
 
 type providerRegisterOIDCHTTP struct {
-	config  ProviderRegisterOIDCConfig
-	network *identityhttp.NetworkResolver
-	decoder *identityhttp.RequestDecoder
-	csrf    *identityhttp.CSRFDecoder
-	cookie  string
+	config    ProviderRegisterOIDCConfig
+	discovery ProviderRegisterOIDCDiscoveryOwner
+	network   *identityhttp.NetworkResolver
+	decoder   *identityhttp.RequestDecoder
+	csrf      *identityhttp.CSRFDecoder
+	cookie    string
 }
 
 type providerRegisterOIDCHTTPState struct {
@@ -121,12 +152,28 @@ type providerRegisterOIDCHTTPState struct {
 	read       session.GetResult
 	user       identity.UserID
 	request    ProviderRegisterOIDCRequest
+	discovered *ProviderRegisterOIDCDiscoveryRequest
 }
 
 // NewProviderRegisterOIDCFeature selects only the canonical keyed static OIDC
 // registration operation and closed wire. It adds no discovery, credential,
 // enablement, domain verification or sign-in operation.
 func NewProviderRegisterOIDCFeature(c ProviderRegisterOIDCConfig) (identityhttp.Feature, error) {
+	return newProviderRegisterOIDCFeature(c, nil)
+}
+
+// NewProviderRegisterOIDCFeatureWithDiscovery explicitly adds a discovered
+// body variant to the existing static operation, not a second route. Both
+// variants use the original cookie, CSRF, operation key and administrative
+// quota. This constructor does no discovery or native work.
+func NewProviderRegisterOIDCFeatureWithDiscovery(c ProviderRegisterOIDCConfig, discovery ProviderRegisterOIDCDiscoveryOwner) (identityhttp.Feature, error) {
+	if !configuredOwner(discovery) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newProviderRegisterOIDCFeature(c, discovery)
+}
+
+func newProviderRegisterOIDCFeature(c ProviderRegisterOIDCConfig, discovery ProviderRegisterOIDCDiscoveryOwner) (identityhttp.Feature, error) {
 	invalid := func() (identityhttp.Feature, error) { return identityhttp.Feature{}, identityhttp.ErrInvalidInput }
 	if !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !validProviderID(c.TrustedOrganizationID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
 		return invalid()
@@ -151,7 +198,7 @@ func NewProviderRegisterOIDCFeature(c ProviderRegisterOIDCConfig) (identityhttp.
 	if err != nil {
 		return invalid()
 	}
-	h := providerRegisterOIDCHTTP{c, network, decoder, csrf, cookie.Name}
+	h := providerRegisterOIDCHTTP{config: c, discovery: discovery, network: network, decoder: decoder, csrf: csrf, cookie: cookie.Name}
 	handler, err := h.pipeline()
 	if err != nil {
 		return invalid()
@@ -160,7 +207,7 @@ func NewProviderRegisterOIDCFeature(c ProviderRegisterOIDCConfig) (identityhttp.
 	if err != nil {
 		return invalid()
 	}
-	op.Wire = providerRegisterOIDCWire(cookie.Name)
+	op.Wire = providerRegisterOIDCWire(cookie.Name, discovery != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -230,6 +277,14 @@ func (h providerRegisterOIDCHTTP) decode(r *http.Request) (providerRegisterOIDCH
 	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
+	if _, hasMode := body["mode"]; hasMode && h.discovery != nil {
+		discovered, err := providerRegisterOIDCDiscoveryDecode(body, key)
+		if err != nil {
+			return s, err
+		}
+		s.discovered = &discovered
+		return s, nil
+	}
 	s.request, err = providerRegisterOIDCDecode(body, key)
 	return s, err
 }
@@ -242,8 +297,8 @@ func providerRegisterOIDCDecode(body map[string]json.RawMessage, key identity.Id
 	if len(body) != 4 || !providerUpdateString(body, "issuer", &request.Issuer, true) || key == (identity.IdempotencyKey{}) {
 		return invalid()
 	}
-	var metadata, mapping map[string]json.RawMessage
-	if json.Unmarshal(body["staticMetadata"], &metadata) != nil || len(metadata) != 4 || json.Unmarshal(body["mapping"], &mapping) != nil {
+	var metadata map[string]json.RawMessage
+	if json.Unmarshal(body["staticMetadata"], &metadata) != nil || len(metadata) != 4 {
 		return invalid()
 	}
 	var spec sso.OIDCStaticMetadataSpec
@@ -263,11 +318,37 @@ func providerRegisterOIDCDecode(body map[string]json.RawMessage, key identity.Id
 	if err != nil {
 		return invalid()
 	}
-	if json.Unmarshal(body["domains"], &request.Domains) != nil || len(request.Domains) < 1 || len(request.Domains) > 128 {
+	request.Domains, request.Mapping, err = providerRegisterOIDCFields(body)
+	if err != nil {
 		return invalid()
 	}
-	seen := make(map[string]bool, len(request.Domains))
-	for _, domain := range request.Domains {
+	request.Key = key
+	return request, nil
+}
+
+func providerRegisterOIDCDiscoveryDecode(body map[string]json.RawMessage, key identity.IdempotencyKey) (ProviderRegisterOIDCDiscoveryRequest, error) {
+	var mode string
+	if len(body) != 3 || key == (identity.IdempotencyKey{}) || !providerUpdateString(body, "mode", &mode, true) || mode != "discovery" {
+		return ProviderRegisterOIDCDiscoveryRequest{}, identityhttp.ErrInvalidInput
+	}
+	domains, mapping, err := providerRegisterOIDCFields(body)
+	if err != nil {
+		return ProviderRegisterOIDCDiscoveryRequest{}, err
+	}
+	return ProviderRegisterOIDCDiscoveryRequest{Domains: domains, Mapping: mapping, Key: key}, nil
+}
+
+func providerRegisterOIDCFields(body map[string]json.RawMessage) ([]string, sso.AttributeMapping, error) {
+	invalid := func() ([]string, sso.AttributeMapping, error) {
+		return nil, sso.AttributeMapping{}, identityhttp.ErrInvalidInput
+	}
+	var domains []string
+	var mapping map[string]json.RawMessage
+	if json.Unmarshal(body["domains"], &domains) != nil || len(domains) < 1 || len(domains) > 128 || json.Unmarshal(body["mapping"], &mapping) != nil {
+		return invalid()
+	}
+	seen := make(map[string]bool, len(domains))
+	for _, domain := range domains {
 		canonical, err := organization.CanonicalDomain(domain)
 		if err != nil || canonical != domain || seen[domain] {
 			return invalid()
@@ -293,12 +374,11 @@ func providerRegisterOIDCDecode(body map[string]json.RawMessage, key identity.Id
 	if len(mapping) != want || json.Unmarshal(mapping["version"], &mappingSpec.Version) != nil {
 		return invalid()
 	}
-	request.Mapping, err = sso.NewAttributeMapping(mappingSpec)
+	attributes, err := sso.NewAttributeMapping(mappingSpec)
 	if err != nil {
 		return invalid()
 	}
-	request.Key = key
-	return request, nil
+	return domains, attributes, nil
 }
 
 func (h providerRegisterOIDCHTTP) execute(w http.ResponseWriter, r *http.Request, s providerRegisterOIDCHTTPState) {
@@ -306,7 +386,13 @@ func (h providerRegisterOIDCHTTP) execute(w http.ResponseWriter, r *http.Request
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
-	out, err := h.config.Owner.RegisterOIDCProvider(r.Context(), s.browser, s.request)
+	var out sso.ProviderRegisterOidcResult
+	var err error
+	if s.discovered != nil {
+		out, err = h.discovery.RegisterDiscoveredOIDCProvider(r.Context(), s.browser, *s.discovered)
+	} else {
+		out, err = h.config.Owner.RegisterOIDCProvider(r.Context(), s.browser, s.request)
+	}
 	if err != nil {
 		writeSigninError(w, r, err)
 		return
@@ -321,8 +407,12 @@ func (h providerRegisterOIDCHTTP) execute(w http.ResponseWriter, r *http.Request
 
 func providerRegisterOIDCResultValid(s providerRegisterOIDCHTTPState, out sso.ProviderRegisterOidcResult, organizationID string) bool {
 	p, receipt := out.Provider, out.Completion
-	mapping, err := s.request.Mapping.Spec()
-	if err != nil || !validProviderID(p.ID) || p.OrganizationID != organizationID || p.Protocol != "oidc" || p.Enabled || p.Version != 1 || p.MappingVersion != mapping.Version || len(p.VerifiedDomains) != 0 || out.VerificationRequirementCount != uint32(len(s.request.Domains)) {
+	domains, attributes := s.request.Domains, s.request.Mapping
+	if s.discovered != nil {
+		domains, attributes = s.discovered.Domains, s.discovered.Mapping
+	}
+	mapping, err := attributes.Spec()
+	if err != nil || !validProviderID(p.ID) || p.OrganizationID != organizationID || p.Protocol != "oidc" || p.Enabled || p.Version != 1 || p.MappingVersion != mapping.Version || len(p.VerifiedDomains) != 0 || out.VerificationRequirementCount != uint32(len(domains)) {
 		return false
 	}
 	if receipt.Validate() != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {

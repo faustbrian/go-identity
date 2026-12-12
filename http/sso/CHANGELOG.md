@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Allow the existing OIDC registration route to accept discovery metadata
+  when expressly selected. Deployment configuration owns the issuer and
+  source; the browser supplies only domains, mapping, and the original key.
+  The static-only constructor and its wire contract are unchanged.
+
 - Add opt-in keyed browser registration for one organization's static OIDC
   providers. Return the committed disabled provider and pending verification
   count without exposing metadata, credentials, or domain proofs.

@@ -88,6 +88,7 @@ func TestProviderRegisterOIDCWireMatchesClosedStaticHTTP(t *testing.T) {
 
 func FuzzProviderRegisterOIDCDecode(f *testing.F) {
 	f.Add(providerRegisterOIDCBody)
+	f.Add(`{"mode":"discovery","domains":["example.test"],"mapping":{"version":1,"subjectClaim":"sub"}}`)
 	f.Add(`{}`)
 	f.Add(`{"issuer":null,"staticMetadata":null,"domains":null,"mapping":null}`)
 	key, _ := identity.NewIdempotencyKey([]byte("registration-parser-seed"))
@@ -97,6 +98,17 @@ func FuzzProviderRegisterOIDCDecode(f *testing.F) {
 		}
 		var fields map[string]json.RawMessage
 		if json.Unmarshal([]byte(body), &fields) != nil {
+			return
+		}
+		if _, discovery := fields["mode"]; discovery {
+			request, err := providerRegisterOIDCDiscoveryDecode(fields, key)
+			if err != nil {
+				return
+			}
+			mapping, mappingErr := request.Mapping.Spec()
+			if mappingErr != nil || mapping.Version == 0 || len(request.Domains) < 1 || len(request.Domains) > 128 || request.Key != key || len(fields) != 3 || fields["domains"] == nil || fields["mapping"] == nil {
+				t.Fatal("successful discovery parse has invalid typed shape")
+			}
 			return
 		}
 		request, err := providerRegisterOIDCDecode(fields, key)
