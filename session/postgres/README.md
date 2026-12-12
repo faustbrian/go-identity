@@ -1325,6 +1325,12 @@ retires the old credential and CSRF only when the successor commits. An exact
 retry or recovery does not reveal the new credential or CSRF again. This
 selection adds no HTTP route and does not enable phone OTP or MFA rotation.
 
+When both verified-email methods are selected, use
+`NewSingleFactorRotationExecutor` with their two matching profiles and the
+same reader. The original session method selects its own native authority;
+neither method borrows the other's admission. Existing password and
+standalone selections are unchanged.
+
 Compose `NewRotationExecutor(pool, RotationExecutorConfig{Execution: nativeConfig,
 Sessions: authenticatingReader})` with the core `session.NewSessionRotator`.
 The reader must be the exact trusted service that authenticated the original

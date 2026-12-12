@@ -83,6 +83,26 @@ func NewOTPRotationExecutor(pool *database.Pool, c RotationExecutorConfig, profi
 	return executor, nil
 }
 
+// NewSingleFactorRotationExecutor explicitly composes both single-factor
+// verified-email magic-link and OTP rotation on the same native repository,
+// retaining Execution.Profile's verified-credential behavior. Both profiles
+// must match its deployment, namespace and audience; neither may be omitted.
+// Each original method uses only its own admission, without a fallback. This
+// enables no phone, MFA or passkey profile. Borrowed dependencies, exact reader
+// custody and migration requirements match NewRotationExecutor.
+func NewSingleFactorRotationExecutor(pool *database.Pool, c RotationExecutorConfig, magicLink MagicLinkAdmissionConfig, otp OTPAdmissionConfig) (*RotationExecutor, error) {
+	base := c.Execution.Profile
+	if !otp.valid() || otp.GlobalAuthorityID != base.GlobalAuthorityID || otp.PolicyNamespace != base.PolicyNamespace || otp.Audience != base.Audience {
+		return nil, session.ErrInvalidInput
+	}
+	executor, err := NewMagicLinkRotationExecutor(pool, c, magicLink)
+	if err != nil {
+		return nil, err
+	}
+	executor.owned.native.rotationOTP = &otp
+	return executor, nil
+}
+
 // ExecuteRotation checks original opaque admission and current policy before
 // reservation, then locks all native owners and performs one source CAS with
 // digest retirement, successor, audit, lifecycle and receipt in the sole Work.

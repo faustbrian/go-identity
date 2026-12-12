@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose native single-factor magic-link and verified-email OTP rotation
+  together in one repository, without method fallback or default changes.
+
 - Add explicit native rotation for selected, verified-email single-factor OTP
   sessions. Preserve OTP authority, remember choice and original lifetime; the
   credential and CSRF successor are revealed only once.
