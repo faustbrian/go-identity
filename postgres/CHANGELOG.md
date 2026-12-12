@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist separate, generation-bound progress for admitted email password-reset
+  request output erasure. Keep canonical text ordering and advance the exact
+  predecessor in the same transaction as the erasure page.
+
 - Persist a separate generation-bound phone password reset completion output
   cursor for the admitted Password consumer, with atomic page progress and
   no account-level acknowledgement.
