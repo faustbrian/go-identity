@@ -26,7 +26,7 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *database.Pool, policy primitive.Policy, crypto *primitive.Service, hash primitive.EncodedHash, storage sessionpg.Config, profile sessionpg.IdentifierAdmissionConfig) {
+func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *database.Pool, policy primitive.Policy, crypto *primitive.Service, hash primitive.EncodedHash, storage sessionpg.Config, profile sessionpg.IdentifierAdmissionConfig, disposePrimary bool) {
 	t.Helper()
 	_, c := publicSigninFixture(t, pool, policy, crypto, hash, storage, profile)
 	base := mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}
@@ -191,6 +191,10 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 	foreign.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{94}, 32)))
 	if denied, err := restarted.RecoverSignin(ctx, foreign); err == nil || denied.Challenge != (password.MFAChallengeResult{}) {
 		t.Fatal("foreign browser acquired challenge history")
+	}
+	if disposePrimary {
+		testUserAnonymizeMFAPrimaryRecovery(t, ctx, pool, restarted, result, recovery, foreign, continuation, flow)
+		return
 	}
 	fault := &signinCommitFault{marker: "identity_password.mfa_primary_records("}
 	faultPool, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(pc *database.PoolConfig) error { pc.ConnConfig.DialFunc = fault.dial; return nil }})

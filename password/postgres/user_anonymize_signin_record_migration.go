@@ -64,16 +64,9 @@ func (s UserAnonymizeSigninRecordMigrationSource) Load(ctx context.Context) ([]m
 		return nil, password.ErrPasswordWork
 	}
 	result := append([]migrations.Migration(nil), history...)
-	for _, step := range []struct {
-		version migrations.Version
-		name    string
-		sql     string
-	}{
-		{s.AddVersion, "identity_password_user_anonymize_signin_record_add", userAnonymizeSigninRecordAddSQL},
-		{s.ValidateVersion, "identity_password_user_anonymize_signin_record_validate", userAnonymizeSigninRecordValidateSQL},
-		{s.CutoverVersion, "identity_password_user_anonymize_signin_record_cutover", userAnonymizeSigninRecordCutoverSQL},
-	} {
-		migration, err := migrations.NewMigration(step.version, step.name, migrations.TransactionModeDefault, step.sql, "")
+	versions := [...]migrations.Version{s.AddVersion, s.ValidateVersion, s.CutoverVersion}
+	for i, step := range userAnonymizeSigninRecordPhases() {
+		migration, err := migrations.NewMigration(versions[i], step.name, migrations.TransactionModeDefault, step.sql, "")
 		if err != nil {
 			return nil, password.ErrPasswordWork
 		}
@@ -83,6 +76,16 @@ func (s UserAnonymizeSigninRecordMigrationSource) Load(ctx context.Context) ([]m
 		return nil, err
 	}
 	return result, nil
+}
+
+// Keep the published migration identity and later predecessor verification
+// tied to the same immutable name, mode and SQL.
+func userAnonymizeSigninRecordPhases() [3]struct{ name, sql string } {
+	return [3]struct{ name, sql string }{
+		{"identity_password_user_anonymize_signin_record_add", userAnonymizeSigninRecordAddSQL},
+		{"identity_password_user_anonymize_signin_record_validate", userAnonymizeSigninRecordValidateSQL},
+		{"identity_password_user_anonymize_signin_record_cutover", userAnonymizeSigninRecordCutoverSQL},
+	}
 }
 
 func validUserAnonymizeSigninRecordPredecessors(ctx context.Context, history []migrations.Migration, before migrations.Version) bool {

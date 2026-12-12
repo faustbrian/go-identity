@@ -160,7 +160,7 @@ func TestNativeSigninPhaseIntegration(t *testing.T) {
 	// Public services and low-level phases each own a fresh database. Their
 	// independent migrations and zero-effect assertions cannot share the state
 	// left by a preceding service journey, including after a fatal assertion.
-	for _, scenario := range []string{"public native service", "public native lifecycle position", "password MFA challenge", "native signup material", "native signup prepared input", "phase"} {
+	for _, scenario := range []string{"public native service", "public native lifecycle position", "password MFA challenge", "password MFA primary disposition", "native signup material", "native signup prepared input", "phase"} {
 		t.Run(scenario, func(t *testing.T) { testNativeSigninPhaseIntegration(t, scenario) })
 	}
 }
@@ -346,8 +346,8 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		testPublicNativeSigninTransport(t, ctx, pool, policy, crypto, hash, sessionConfig, profile, password.BearerSignin)
 		return
 	}
-	if scenario == "password MFA challenge" {
-		testPublicPasswordMFAChallenge(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+	if scenario == "password MFA challenge" || scenario == "password MFA primary disposition" {
+		testPublicPasswordMFAChallenge(t, ctx, pool, policy, crypto, hash, sessionConfig, profile, scenario == "password MFA primary disposition")
 		return
 	}
 	if scenario == "native signup material" {

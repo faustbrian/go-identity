@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose an exact committed non-final password-MFA primary under the
+  admitted retention generation and live hold. The original browser can
+  recover its challenge metadata without reissuing a proof or a session.
+
 - Let the admitted password retention worker page retained sign-in commands
   and erase an exact committed signed payload when not held. Keep the original
   command and session history recoverable without returning a disposed proof.
