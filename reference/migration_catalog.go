@@ -225,6 +225,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 			return nil, err
 		}
 	}
+	catalog, err = s.ssoProviderInventoryMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.ssoRecoveryAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

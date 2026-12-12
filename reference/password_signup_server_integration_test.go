@@ -313,6 +313,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
 	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
@@ -878,6 +879,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderUpdateHTTPS {
 		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
 	}
+	if extensions.ssoProviderInventoryHTTPS {
+		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: true}
+	}
 	if extensions.directorySync {
 		selectedAuthorization = referenceDirectoryPolicy{}
 	}
@@ -1043,6 +1047,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
 	if extensions.ssoProviderUpdateHTTPS {
+		c.Organization = referenceOrganizationCore(t, c)
+	}
+	if extensions.ssoProviderInventoryHTTPS {
 		c.Organization = referenceOrganizationCore(t, c)
 	}
 	var scimBulkSource *referenceDirectorySCIMSource
@@ -3904,6 +3911,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderUpdateHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderUpdateHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
+		}
+	}
+	if extensions.ssoProviderInventoryHTTPS {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSSOProviderInventoryHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, cookies, csrf)
 		}
 	}
 	if extensions.organization {

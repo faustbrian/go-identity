@@ -147,6 +147,11 @@ type StoreConfiguration struct {
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
 	// HTTPSSOProviderUpdate independently selects only the keyed update route.
 	HTTPSSOProviderUpdate *HTTPSSOProviderUpdateConfiguration
+	// SSOProviderInventory selects safe native provider Get/List custody and
+	// its installed histories without exposing an HTTP operation.
+	SSOProviderInventory *SSOProviderInventoryConfiguration
+	// HTTPSSOProviderInventory independently selects only provider Get/List.
+	HTTPSSOProviderInventory *HTTPSSOProviderInventoryConfiguration
 	// SCIMBulk selects the configured native SCIM executor and its two HTTPS
 	// routes. Nil selects neither routes nor Bulk migration extensions.
 	SCIMBulk *SCIMBulkConfiguration
@@ -889,6 +894,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
+		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
 		state.features.httpManagedSCIMRead.close()
 		state.features.httpManagedSCIMCreate.close()

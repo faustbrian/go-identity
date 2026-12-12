@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to browser provider lookup and pagination. Report each provider's
+  actual enforcement revision under current organization read authority.
+
 - Opt in to browser updates of disabled static OIDC and OAuth2 provider
   settings. Use the existing native keyed command and shared admin quota;
   exact retries return the original result under current authority.

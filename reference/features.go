@@ -107,6 +107,7 @@ type featureState struct {
 	enterpriseSAML               *enterpriseSAMLState
 	directorySync                *directorySyncState
 	ssoProviderUpdate            *ssoProviderUpdateState
+	ssoProviderInventory         *ssoProviderInventoryState
 	scimBulk                     *scimBulkState
 	httpManagedSCIMRead          *managedSCIMReadState
 	httpManagedSCIMCreate        *managedSCIMCreateState
@@ -293,6 +294,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
 	if err := validateSSOProviderUpdateSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderInventorySelection(c); err != nil {
 		return err
 	}
 	if c.ProviderDiscovery != nil {
@@ -1302,6 +1306,16 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			httpAPIKey.close()
 		}
 	}()
+	ssoProviderInventory, err := composeSSOProviderInventory(c, d, crypto, sessionOwner, organizationOwner, s.httpRate,
+		ssoProviderInventoryExistingSafe(httpOrganization, directorySync, httpSession, httpMFAList, httpEmailAddresses, httpPasskey, httpAPIKey, httpLocalePreferences, managedSCIMRead))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderInventory.close()
+		}
+	}()
 	httpEmailRequests, err := composeEmailRequestsHTTP(c, emailOwner, passwordVerificationOwner, s.httpRate, httpPasswordChange, httpRegistrationVerification)
 	if err != nil {
 		return err
@@ -1444,6 +1458,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.enterpriseSAML = enterpriseSAMLOwner
 	s.features.directorySync = directorySync
 	s.features.ssoProviderUpdate = ssoProviderUpdate
+	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk
 	s.features.scimDeletionHistory = c.SCIMDeletionHistory
 	s.features.scimConnectionDeletionFinalization = scimFinalization
