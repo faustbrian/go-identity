@@ -193,7 +193,26 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("foreign browser acquired challenge history")
 	}
 	if disposePrimary {
-		testUserAnonymizeMFAPrimaryRecovery(t, ctx, pool, restarted, result, recovery, foreign, continuation, flow)
+		sibling := r
+		siblingBinding := b
+		siblingBinding.ID, err = identity.NewPreAuthTransactionID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sibling.PreAuthID = siblingBinding.ID
+		siblingDigest, err := token.PreAuthDigest(c.FlowKeys[0], siblingBinding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		siblingFlow, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: siblingBinding, Cookie: siblingDigest, Version: 1})
+		if err != nil || sessionpg.InsertPreAuth(ctx, signinTestTx{pool}, storage, siblingFlow) != nil {
+			t.Fatal("cannot install the independent native browser flow", err)
+		}
+		other, err := service.Signin(ctx, sibling)
+		if err != nil || other.State != auth.SignInStateChallengeRequired || other.Validate() != nil || other.Issuance.CommandID == result.Issuance.CommandID {
+			t.Fatal("second original password MFA challenge did not commit", err)
+		}
+		testUserAnonymizeMFAPrimaryRecovery(t, ctx, pool, restarted, result, other.Issuance.CommandID, recovery, foreign, continuation, flow)
 		return
 	}
 	fault := &signinCommitFault{marker: "identity_password.mfa_primary_records("}

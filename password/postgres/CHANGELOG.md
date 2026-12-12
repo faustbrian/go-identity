@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page retained non-final password-MFA primary command IDs for an admitted
+  account using a separately installed concurrent index. A live hold returns
+  no page, and the result carries no proof or cleanup acknowledgement.
+
 - Dispose an exact committed non-final password-MFA primary under the
   admitted retention generation and live hold. The original browser can
   recover its challenge metadata without reissuing a proof or a session.
