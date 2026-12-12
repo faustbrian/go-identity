@@ -6,6 +6,14 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+For the opt-in saved-locale profile, use
+`IdentitytestLocalePreferenceGet` with the adopted original password session.
+`IdentitytestLocalePreferenceSet` also takes the native sign-in CSRF value,
+the caller's original command ID, the exact selected locale and both versions.
+An expected version of zero selects creation only. Inspect and close each
+unread native response; a completed HTTP request does not imply a commit.
+On an intentional retry, preserve the original command and preference fields.
+
 ## Drive a real password sign-in
 
 Use only a caller-owned disposable Reference fixture, a canonical HTTPS

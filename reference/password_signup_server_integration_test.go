@@ -4488,6 +4488,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
 				if extensions.localePreferencesHTTP {
 					proveReferenceHTTPSLocalePreferences(t, ctx, client, network.URL, origin, cookies, csrf)
+					assertExternalPasswordSessionConsumer(t, ctx, network, "IDENTITYTEST_REFERENCE_LOCALE_PREFERENCE_BINARY",
+						"^TestReferenceLocalePreferenceLoopback$", "IDENTITYTEST_REFERENCE_LOCALE_PREFERENCE_STDIN=1", "identitytest saved locale verified")
 					return
 				}
 				if extensions.localeEmailHints {

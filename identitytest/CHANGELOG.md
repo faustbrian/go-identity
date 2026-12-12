@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add typed helpers for reading and updating the saved locale through the
+  original password session on Reference HTTPS. Preserve the native response
+  and original command so callers can distinguish conflicts from exact replay.
+
 - Read the selected linked account's safe provider metadata over Reference
   HTTPS using the original ordinary session; no provider credentials are read.
 
