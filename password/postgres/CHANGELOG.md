@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the original committed receipt for an exact keyed phone-reset
+  retry after input erasure. Changed intent cannot recover it or start again.
+
 - Page bounded candidate origins for retained phone-reset request output.
   Cursor progress counts inspected originals even when their output has already
   been erased. The exact kernel eraser still owns every disposition decision.

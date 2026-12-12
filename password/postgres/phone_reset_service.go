@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -235,9 +236,21 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, Method: "POST", RouteID: op.OperationID}
 	caller := r.Caller.Clone()
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(op.OperationID)}
-	k, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p)
+	feature := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}
+	k, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, feature, p)
 	defer clear(wire)
 	if err != nil {
+		if _, conflict := errors.AsType[identity.ConflictError](err); conflict {
+			// A disposed input cannot drive preparation again. The exact
+			// initiating key can read only the original committed receipt.
+			history, replayErr := coordinator.QueryDisposedPhoneResetRequestByKey(ctx, scope, r.IdempotencyKey, intent, caller, feature, p)
+			if replayErr != nil {
+				return out, replayErr
+			}
+			return phone.PasswordResetRequestResult{
+				CommandID: history.Binding.CommandID, Outcome: history.Outcome, RetryAfter: history.RetryAfter,
+			}, nil
+		}
 		return out, err
 	}
 	stored, err := native.openInput(ctx, k, wire, intent)

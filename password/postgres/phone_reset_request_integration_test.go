@@ -34,6 +34,12 @@ import (
 // keyed-request controls must still test factor withdrawal from an active user.
 const phoneResetAnonymizationPendingProfile nativePhoneResetProfile = phoneResetWrongTOTPProfile + 1
 
+const phoneResetAnonymizationInputPendingProfile nativePhoneResetProfile = phoneResetAnonymizationPendingProfile + 1
+
+func phoneResetAnonymizationPending(profile nativePhoneResetProfile) bool {
+	return profile == phoneResetAnonymizationPendingProfile || profile == phoneResetAnonymizationInputPendingProfile
+}
+
 func TestNativePhonePasswordRecoveryKeyedRequestAnonymizationPending(t *testing.T) {
 	t.Run("anonymization-pending-denies-original", func(t *testing.T) {
 		testNativePhonePasswordRecoveryRequest(t, false, phoneResetAnonymizationPendingProfile)
@@ -228,7 +234,7 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 		if _, err = restored.prepared.Plan(); err != nil {
 			t.Fatal("completion did not restore real SMS preparation", err)
 		}
-		if complete == phoneResetAnonymizationPendingProfile {
+		if phoneResetAnonymizationPending(complete) {
 			user, credential, challenge, lifetime, err := fresh().PasswordResetCompletionRateSource(ctx, proof, input.Flow, completionCaller)
 			if err != nil || user != origin.UserID || credential != origin.CredentialID || challenge != origin.Phone.OTPChallengeID || lifetime <= 0 {
 				t.Fatal("original reset did not expose its bounded completion rate source while active", err)
@@ -293,7 +299,11 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			if !bytes.Equal(custody(), before) {
 				t.Fatal("denied pending-account read changed original generated request, challenge, factor or grant")
 			}
-			testNativePhoneResetRequestOutputErasure(t, ctx, pool, fresh, signup.Screening, crypto, scope, pin, r, result, assertDenied, assertLive)
+			if complete == phoneResetAnonymizationInputPendingProfile {
+				testNativePhoneResetRequestInputErasure(t, ctx, pool, fresh, signup.Screening, crypto, scope, pin, r, result, assertDenied, assertLive)
+			} else {
+				testNativePhoneResetRequestOutputErasure(t, ctx, pool, fresh, signup.Screening, crypto, scope, pin, r, result, assertDenied, assertLive)
+			}
 			return
 		}
 		testPhoneResetCompletionRateSource(t, ctx, pool, fresh, proof, input.Flow, completionCaller, origin)

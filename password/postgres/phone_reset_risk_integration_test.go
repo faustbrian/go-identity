@@ -150,8 +150,8 @@ func testPhonePasswordRecoveryRisk(t *testing.T, ctx context.Context, pool *data
 	input.RiskEvidence = issued.Evidence.Reference
 	testPhonePasswordRecoveryRequest(t, ctx, pool, config, selected, input, restarted, original, use, signup, keys, rollback, keyed, numbers, c, complete, totpSecret)
 	if keyed {
-		if complete == phoneResetAnonymizationPendingProfile {
-			// The pending-only fixture issues the genuine request, then stops
+		if phoneResetAnonymizationPending(complete) {
+			// Each pending-only profile issues the genuine request, then stops
 			// after denied restoration without evaluating completion risk.
 			observations += 4
 		} else {
