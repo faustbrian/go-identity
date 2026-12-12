@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,14 +33,12 @@ func TestReferencePostgresAdminSessionRevokeHTTPS(t *testing.T) {
 
 type referenceAdminSessionRevokePolicy struct {
 	actor, target identity.UserID
-	calls         atomic.Int64
 }
 
 func (p *referenceAdminSessionRevokePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if c.Request.Action != "identity.admin.session-revoke" {
 		return (referenceRegistrationPolicy{}).Decide(ctx, c)
 	}
-	p.calls.Add(1)
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
 	}
@@ -76,13 +74,19 @@ func proveReferenceAdminSessionRevokeHTTP(t *testing.T, ctx context.Context, f l
 	}
 	transport := *client
 	transport.Jar = nil
-	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-administrator")
-	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
-	otherCookies, otherCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-unauthorized")
-	other := organizationHumanFromSession(t, ctx, sessions, otherCookies, otherCSRF)
+	binary := os.Getenv("IDENTITYTEST_REFERENCE_ADMIN_SESSION_REVOKE_BINARY")
+	var actor, other organizationTestHuman
+	var actorCookies, otherCookies []*http.Cookie
+	var actorCSRF, otherCSRF string
+	if binary == "" {
+		actorCookies, actorCSRF = referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-administrator")
+		actor = organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
+		otherCookies, otherCSRF = referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-unauthorized")
+		other = organizationHumanFromSession(t, ctx, sessions, otherCookies, otherCSRF)
+	}
 	target := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "session-revoke-target")
 	sibling, siblingToken := referencePasswordLogin(t, ctx, f, &transport, base, origin, nil, config.PasswordSignin.Native, "synthetic-registration-password", "session-revoke-target@example.invalid")
-	if actor.user == other.user || actor.user == target.user || other.user == target.user || !sibling.SignedIn || sibling.SessionID == target.sessionID {
+	if (binary == "" && (actor.user == other.user || actor.user == target.user || other.user == target.user)) || !sibling.SignedIn || sibling.SessionID == target.sessionID {
 		t.Fatal("administrator revoke requires independent genuine actors and two target sessions")
 	}
 	siblingWire, err := siblingToken.Reveal()
@@ -114,7 +118,15 @@ func proveReferenceAdminSessionRevokeHTTP(t *testing.T, ctx context.Context, f l
 		return binding.Version
 	}
 	originalVersion := assertAuthentication(originalToken, target.user, target.sessionID, true)
-	assertAuthentication(siblingToken, target.user, sibling.SessionID, true)
+	siblingVersion := assertAuthentication(siblingToken, target.user, sibling.SessionID, true)
+	if binary != "" {
+		proveExternalReferenceAdminSessionRevoke(t, ctx, f, features, workers, config, policy, &transport, base, origin, messages, binary, target, originalVersion)
+		assertAuthentication(originalToken, target.user, target.sessionID, false)
+		if assertAuthentication(siblingToken, target.user, sibling.SessionID, true) != siblingVersion {
+			t.Fatal("external administrator revoke modified a sibling session")
+		}
+		return
+	}
 	actorToken, err := session.ParseToken(actorCookies[0].Value)
 	if err != nil {
 		t.Fatal("original administrator credential unavailable")
@@ -288,4 +300,37 @@ func proveReferenceAdminSessionRevokeHTTP(t *testing.T, ctx context.Context, f l
 	assertAuthentication(siblingToken, target.user, sibling.SessionID, true)
 	assertAuthentication(actorToken, actor.user, actor.sessionID, true)
 	proveReferenceAdminSessionRevokeFinalFreshness(t, ctx, f, config, actor.user, actor.sessionID, target.user, sibling.SessionID, actorCookies[0].Value, actorCSRF, policy)
+}
+
+func proveExternalReferenceAdminSessionRevoke(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, policy *referenceAdminSessionRevokePolicy, client *http.Client, base, origin string, messages <-chan string, binary string, target organizationTestHuman, beforeVersion uint64) {
+	t.Helper()
+	referenceAdminThroughMFA(t, ctx, client, base, origin, features, workers, messages,
+		"session-revoke-external-administrator", "synthetic-registration-password", nil,
+		func(challenge referenceAdminSigninContinuation) {
+			input := struct {
+				referenceExternalAdminContinuation
+				TargetSubjectID, TargetSessionID string
+				ExpectedVersion                  uint64
+			}{captureExternalAdminContinuation(t, challenge, base), string(target.user), target.sessionID, beforeVersion + 1}
+			runExternalAdminConsumer(t, ctx, binary, input, "TestReferenceAdminSessionRevokeLoopback", "IDENTITYTEST_REFERENCE_ADMIN_SESSION_REVOKE_STDIN",
+				"identitytest admin session revoke verified", "reference_admin_session_revoke_test.go:")
+		}, func(h organizationTestHuman) {
+			if h.user == target.user {
+				t.Fatal("external administrator must be a distinct native account")
+			}
+			policy.actor, policy.target = h.user, target.user
+		})
+	schema := config.Session.Native.Execution.Repository.Schema
+	journal := pgx.Identifier{schema, "session_revocations"}.Sanitize()
+	var count int64
+	query := `SELECT count(*) FROM ` + journal + ` j
+		JOIN identity.commands c ON c.command_id=j.command_id AND c.purpose=j.purpose
+		JOIN audit.identity_command_bindings b ON b.command_id=c.command_id
+		JOIN audit.records a ON a.record_id=b.event_id AND a.outcome=$1
+		JOIN public.identity_outbox_bindings o ON o.command_id=c.command_id
+		WHERE j.tenant_id=$2 AND j.user_id=$3 AND j.session_id=$4 AND j.before_version::text=$5 AND j.after_version::text=$6
+		AND j.purpose='identity.admin.session-revoke'`
+	if err := f.pool.Raw().QueryRow(ctx, query, int64(audit.OutcomeSucceeded), otpTenant, string(target.user), target.sessionID, strconv.FormatUint(beforeVersion, 10), strconv.FormatUint(beforeVersion+1, 10)).Scan(&count); err != nil || count != 1 {
+		t.Fatal("external administrator revoke did not retain one correlated native command, revocation, audit and event", err)
+	}
 }

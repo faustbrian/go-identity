@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Revoke one explicit target session through the native administrator route
+  using the adopted ordinary administrator cookie and current synchronizer.
+  Leave the response unread and the server's admission and retry policy intact.
+
 - Request one native administrator session page for an explicit subject using
   an adopted original session, without interpreting the response or expanding
   the server's authorization.
