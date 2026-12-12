@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define self-service trusted-device revocation with exact command custody,
+  active factor proof and typed propagation. Native revocation remains a
+  separate operation; request validation grants no authority.
+
 - Add optional, non-serializable trusted-device delivery custody to TOTP
   verification results. Use keyed result literals. The core result creates
   no credential and does not enable a login profile.

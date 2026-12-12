@@ -15,7 +15,9 @@ import (
 // TOTPAuthenticatedStepUp borrows the current authenticated browser session and
 // synchronizer for active-factor verification. It creates no login continuation
 // or trusted-device bypass. The purpose selects exactly recovery-code
-// regeneration, factor update, MFA disable or explicitly enabled email change.
+// regeneration, factor update, MFA disable, trusted-device revocation or
+// explicitly enabled email change. Structural purpose admission does not select
+// a native or HTTP profile; each owner must independently permit the action.
 // These actions are not interchangeable: the native owner must verify current
 // session/primary/factor
 // authority, current policy/risk, the submitted TOTP and replay advancement in
@@ -35,7 +37,7 @@ func (r TotpVerifyRequest) validateAuthenticatedStepUp() error {
 
 func authenticatedStepUpPurpose(p auth.Purpose) bool {
 	switch p {
-	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request":
+	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke":
 		return true
 	default:
 		return false
