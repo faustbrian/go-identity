@@ -35,6 +35,10 @@ func (c *Coordinator) readPreparedRequestKey(ctx context.Context, scope RequestK
 // The registered generic feature and typed owner entry points validate their
 // exact owner before selecting this shared immutable read.
 func (c *Coordinator) readAuthorizedPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
+	return c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, feature, canonicalLookup, validateFeature, false)
+}
+
+func (c *Coordinator) readAuthorizedPreparedRequestKeyMode(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error, correlationOnly bool) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
 	defer func() {
 		if recover() != nil {
 			err = identity.UnavailableError{}
@@ -122,7 +126,7 @@ WHERE r.namespace=$1 AND r.tenant_id=$2 AND r.actor_id=$3 AND r.actor_kind=$4 AN
 		return binding, nil, false, readFailure(w, err)
 	}
 	found = true
-	if len(raw) != 16 || len(digest) != 32 || version < 1 || version > 4294967295 || len(safe) == 0 || len(safe) > 65536 || len(wire) == 0 || len(wire) > maximumPreparationCiphertext {
+	if len(raw) != 16 || len(digest) != 32 || version < 1 || version > 4294967295 || len(safe) == 0 || len(safe) > 65536 || !correlationOnly && len(wire) == 0 || len(wire) > maximumPreparationCiphertext {
 		return binding, wire, true, identity.UnavailableError{}
 	}
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(raw))

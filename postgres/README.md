@@ -31,6 +31,20 @@ configured version and fingerprint for every `identity.UserAnonymizeConsumers`
 entry. The digest identifies the required snapshot; it does not report
 consumer health, authorizations, or completed cleanup.
 
+### Erase one committed password-signup input
+
+Install `UserAnonymizeSignupInputMigrationSource` after the shared request-key
+disposition validation and password-change input disposition histories.
+Upgrade all native signup recovery readers before enabling cleanup; older
+binaries cannot read an erased signup's replacement proof.
+
+The password owner first observes original ciphertext in a bounded admitted
+transaction, then closes it before sealing the historical proof. In a separate
+bounded transaction, stage the replacement with the exact source digest.
+Staging rechecks the current hold, frozen generation and original source
+before it removes the input. It never issues a session or acknowledges the
+password consumer. Retain the migration when disabling the writer.
+
 ### Erase one committed password-change output
 
 Install `UserAnonymizePasswordChangeOutputMigrationSource` after the native

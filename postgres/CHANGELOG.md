@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage erasure of an admitted original password-signup input together with
+  a separately sealed historical browser proof. Preserve exact request-key
+  correlation and committed history without retaining the signup payload.
+
 - Lend the exact original committed password MFA challenge association to an
   admitted, unheld password-retention worker in its existing transaction.
   The read returns no proof or current authentication authority.
