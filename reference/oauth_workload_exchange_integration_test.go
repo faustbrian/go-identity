@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -384,6 +386,18 @@ WHERE c.workload_exchange AND NOT p.workload_exchange
  AND (c.payload->'Exchange'->>'SourceValidUntil')::timestamptz>(c.payload->'Exchange'->>'SourceReadStartedAt')::timestamptz
  AND (c.payload->'Exchange'->>'SourceValidUntil')::timestamptz<=(c.payload->'Exchange'->>'SourceReadStartedAt')::timestamptz+interval '20 seconds'`).Scan(&lineage); err != nil || lineage != 1 {
 		t.Fatal("native lineage did not preserve actual parent, root and freshness ceiling", err)
+	}
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_WORKLOAD_EXCHANGE_BINARY"); binary != "" {
+		if network.Certificate() == nil || network.URL != origin || !referenceAdminInventoryLoopbackOrigin(origin) {
+			t.Fatal("invalid isolated workload exchange consumer endpoint")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: network.Certificate().Raw})
+		// The child borrows real configured client/source custody only through
+		// the shared private stdin bridge; it returns no issued token to us.
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceOAuthWorkloadExchangeLoopback$",
+			"IDENTITYTEST_REFERENCE_OAUTH_WORKLOAD_EXCHANGE_STDIN=1", "identitytest workload exchange verified", struct {
+				Origin, Certificate, ClientID, ClientSecret, SubjectToken, Scope, Resource string
+			}{origin, string(certificate), "reference-machine", secret, root, "workload:read", "https://resource.example"})
 	}
 	before = counts()
 	call("reference-machine", "token", exchangeForm(child, "workload:write"), http.StatusBadRequest)

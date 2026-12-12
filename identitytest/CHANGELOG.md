@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive the native username rename, SCIM User Get and workload token exchange
+  over verified Reference HTTPS with their original credentials and bindings.
+  Return native responses unread, without redirects or automatic retries.
+
 - Add a typed native organization member-list caller. Preserve the original
   bearer, optional page size, native user-ID cursor and unread response.
 - Add a typed current-user team inventory caller with the original bearer,

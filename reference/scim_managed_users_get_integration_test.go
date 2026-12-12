@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"testing"
 
@@ -143,6 +145,9 @@ func proveReferenceSCIMUsersGetTLS(t *testing.T, ctx context.Context, client *ht
 				}
 			}
 		}
+		if method == http.MethodGet && path == resourcePath && status == http.StatusOK {
+			assertExternalSCIMUserGetConsumer(t, ctx, response, base, bearer, original.ID)
+		}
 		return wire, response.Header.Clone()
 	}
 	for _, query := range []scim.Query{{}, {Attributes: "userName"}, {ExcludedAttributes: "userName"}} {
@@ -198,4 +203,34 @@ func proveReferenceSCIMUsersGetTLS(t *testing.T, ctx context.Context, client *ht
 			call(absent.method, absent.path, bearer, http.StatusNotFound, false)
 		}
 	}
+}
+
+func assertExternalSCIMUserGetConsumer(t *testing.T, ctx context.Context, response *http.Response, origin, bearer, resourceID string) {
+	t.Helper()
+	binary := os.Getenv("IDENTITYTEST_REFERENCE_SCIM_USER_GET_BINARY")
+	if binary == "" {
+		return
+	}
+	if !referenceAdminInventoryLoopbackOrigin(origin) || bearer == "" || resourceID == "" || response == nil || response.StatusCode != http.StatusOK ||
+		response.Request == nil || response.Request.URL == nil || response.Request.Method != http.MethodGet || response.Request.URL.String() != origin+"/scim/v2/Users/"+resourceID ||
+		response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 || len(response.TLS.VerifiedChains[0]) == 0 || response.TLS.VerifiedChains[0][0] == nil {
+		t.Fatal("external SCIM User Get requires its original successful verified loopback response")
+	}
+	certificate := response.TLS.VerifiedChains[0][0]
+	if len(certificate.Raw) == 0 || certificate.VerifyHostname("127.0.0.1") != nil {
+		t.Fatal("external SCIM User Get requires its verified loopback peer certificate")
+	}
+	certificatePEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
+	input := struct {
+		Origin, Certificate, Bearer, ResourceID string
+	}{origin, string(certificatePEM), bearer, resourceID}
+	private, err := json.Marshal(input)
+	defer clear(private)
+	if err != nil || len(private) > 16384 {
+		t.Fatal("invalid private SCIM User Get consumer envelope")
+	}
+	// Retain the shared runner's bounded output and redacted failure reporting;
+	// the child accepts only this smaller four-string stdin envelope.
+	runExternalAdminConsumer(t, ctx, binary, json.RawMessage(private), "TestReferenceSCIMUserGetLoopback",
+		"IDENTITYTEST_REFERENCE_SCIM_USER_GET_STDIN", "identitytest SCIM User GET verified", "reference_scim_user_get_test.go:")
 }

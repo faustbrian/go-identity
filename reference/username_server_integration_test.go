@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -273,6 +275,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		t.Fatal("username original verification", r.StatusCode)
 	}
 	r, signed, browser := login("STRASSE", true)
+	originalSignin := r
 	currentCookies, currentCSRF := append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token")
 	if f.usernameTOTP {
 		proveReferenceMFAEnrollment(t, ctx, f, features, client, base, origin, r.Cookies(), currentCSRF, signed.SessionID, false)
@@ -320,18 +323,49 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	if identifier == "" {
 		t.Fatal("public native username metadata absent")
 	}
+	const renameKey = "username-rename-original"
 	rename := map[string]any{"proofID": proof.Proof.ProofID, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": "renamed-name"}
-	r, _ = call("POST", "/v1/username/update", rename, "username-rename-original", "", currentCookies)
+	r, _ = call("POST", "/v1/username/update", rename, renameKey, "", currentCookies)
 	if r.StatusCode != 403 {
 		t.Fatal("username rename bypassed CSRF", r.StatusCode)
 	}
-	r, data = call("POST", "/v1/username/update", rename, "username-rename-original", currentCSRF, currentCookies)
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_USERNAME_RENAME_BINARY"); binary != "" {
+		// Transfer only the original ordinary cookie from genuine username
+		// signin, never the preauth flow/device cookies or reconstructed custody.
+		if originalSignin.TLS == nil || !originalSignin.TLS.HandshakeComplete || len(originalSignin.TLS.VerifiedChains) == 0 || len(originalSignin.TLS.PeerCertificates) == 0 ||
+			originalSignin.Request == nil || originalSignin.Request.URL == nil || originalSignin.Request.Method != http.MethodPost ||
+			originalSignin.Request.URL.String() != base+"/v1/username/signin" || originalSignin.Request.Header.Get("Origin") != origin {
+			t.Fatal("external username rename lacks genuine verified signin custody")
+		}
+		originalHeaders := originalSignin.Header.Values("Set-Cookie")
+		if len(originalHeaders) != 1 {
+			t.Fatal("external username rename requires one original ordinary cookie")
+		}
+		ordinary, err := http.ParseSetCookie(originalHeaders[0])
+		if err != nil || ordinary.Name != "__Host-session" || ordinary.Value == "" {
+			t.Fatal("external username rename selected a non-session cookie")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: originalSignin.TLS.PeerCertificates[0].Raw})
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceUsernameRenameLoopback$",
+			"IDENTITYTEST_REFERENCE_USERNAME_RENAME_STDIN=1", "identitytest username rename verified", struct {
+				Origin, ReferenceOrigin, Certificate, OriginalCookie, CSRF string
+				RequestKey, ProofID, IdentifierID, Username                string
+				ExpectedIdentifierVersion, ExpectedVerificationVersion     uint64
+			}{
+				Origin: base, ReferenceOrigin: origin, Certificate: string(certificate), OriginalCookie: originalHeaders[0], CSRF: currentCSRF,
+				RequestKey: renameKey, ProofID: string(proof.Proof.ProofID), IdentifierID: string(identifier), Username: "renamed-name",
+				ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification,
+			})
+	}
+	// Without a child this is the first commit; with one it reads that exact
+	// original committed result using the now-invalidated original cookie.
+	r, data = call("POST", "/v1/username/update", rename, renameKey, currentCSRF, currentCookies)
 	var changed passwordhttp.UsernameRenameResponse
 	if r.StatusCode != 200 || json.Unmarshal(data, &changed) != nil || !changed.Changed || changed.IdentifierVersion != version+1 || len(r.Cookies()) != 0 {
 		t.Fatal("username protected rename", r.StatusCode, changed.Error)
 	}
 	readSession(currentCookies, false)
-	r, data = call("POST", "/v1/username/update", rename, "username-rename-original", currentCSRF, currentCookies)
+	r, data = call("POST", "/v1/username/update", rename, renameKey, currentCSRF, currentCookies)
 	var replay passwordhttp.UsernameRenameResponse
 	if r.StatusCode != 200 || json.Unmarshal(data, &replay) != nil || !replay.Changed || replay.CommandID != changed.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("username original rename recovery", r.StatusCode, replay.Error)

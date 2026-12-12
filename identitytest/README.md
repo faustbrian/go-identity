@@ -26,6 +26,15 @@ Use `IdentitytestOrganizationMyTeams` for the caller's own native teams in
 one organization. Set the required limit explicitly and never substitute a
 different user's authority for a continuation.
 
+Use `IdentitytestUsernameRename` with the original session, CSRF value,
+request key, reauthentication proof and both native identifier versions.
+Use `IdentitytestSCIMUserGet` with the existing managed bearer, exact User ID
+and any required SCIM attribute projection. Use `IdentitytestOAuthWorkloadExchange`
+with the configured Basic client, original workload access token, and exact
+scope and resource. Each helper returns the native response unread. Close it
+promptly and assert the native outcome; never log a request or response that
+retains the original credential or a newly issued token.
+
 ## Drive a real password sign-in
 
 Use only a caller-owned disposable Reference fixture, a canonical HTTPS
