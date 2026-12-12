@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select static SAML shutdown on the existing browser provider-disable
+  route. Require current authority and support drain or revoke without
+  requiring a signing credential to remain usable.
+
 - Opt in to bounded observation and exact retirement of modern provenanced
   unclaimed phone reset inputs. Preserve holds, prior native histories, and
   account finalization as a separate operation.

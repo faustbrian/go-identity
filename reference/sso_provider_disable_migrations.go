@@ -42,13 +42,35 @@ func (s StoreSet) ssoProviderDisableMigrationCatalog(ctx context.Context, catalo
 			return nil, err
 		}
 	}
-	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oauth2" }) {
-		return catalog, nil
-	}
-	protocol := migrationHistory{namespace: "identity_enterprise_oauth2", owners: map[migrations.Version]ModuleID{}}
-	if err := appendEnterpriseMigration(ctx, &protocol, "sso/postgres", ssopg.ProviderProtocolMigrationSource{Version: 1, ValidationVersion: 2},
-		migrationGuard{version: 1, schema: "sso_providers", columns: []string{"providers.protocol"}, constraints: []string{"providers.sso_providers_protocol_check"}}); err != nil {
+	catalog, err = appendSSORegistrationOAuthProtocolHistory(ctx, catalog)
+	if err != nil {
 		return nil, err
 	}
-	return append(catalog, protocol), nil
+	if s.state.features.ssoProviderDisable.scope.Protocol != "saml" {
+		return catalog, nil
+	}
+
+	// SAML login custody replaces the exact OAuth2 predecessor checks. Keep
+	// their original namespace/versions without selecting token-vault history.
+	oauth := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oauth2" })
+	if !slices.ContainsFunc(catalog[oauth].history, func(m migrations.Migration) bool { return m.Version() == 3 }) {
+		if err := appendEnterpriseMigration(ctx, &catalog[oauth], "sso/postgres", ssopg.LoginTransactionProtocolMigrationSource{Version: 3, ValidationVersion: 4}, migrationGuard{
+			version: 3, schema: "sso_providers", constraints: []string{"login_transactions.login_transactions_protocol_check"}, constraintValue: "oauth2",
+		}); err != nil {
+			return nil, err
+		}
+	}
+	catalog, err = appendSSOSAMLProviderProtocolHistory(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	saml := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_saml" })
+	if !slices.ContainsFunc(catalog[saml].history, func(m migrations.Migration) bool { return m.Version() == 3 }) {
+		if err := appendEnterpriseMigration(ctx, &catalog[saml], "sso/postgres", ssopg.LoginTransactionSAMLProtocolMigrationSource{Version: 3, ValidationVersion: 4}, migrationGuard{
+			version: 3, schema: "sso_providers", constraints: []string{"login_transactions.login_transactions_saml_lifetime_check"},
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return catalog, nil
 }

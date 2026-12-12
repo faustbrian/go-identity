@@ -1932,6 +1932,16 @@ freshness data. Success exposes only the original committed provider ID,
 version, enabled flag and completion. Authorization withdrawal hides the
 outcome until a currently authorized retry.
 
+Select `SSOProviderDisable` with `Protocol: "saml"` and the dedicated native
+disable authorization owner. Apply the selected Reference migration plan and
+opt into `HTTPSSOProviderDisable` for `POST /v1/sso/provider/disable`. The
+same browser cookie and CSRF synchronizer are required, and no caller
+idempotency key is accepted. Send the exact provider ID, predecessor version,
+reason and drain or revoke disposition. The native owner refuses new sign-ins
+without checking for a usable signer. An exact authorized retry returns its
+original disposition count without issuing credentials. OIDC and OAuth2
+remain independently selectable. This selection does not enable SAML sign-in.
+
 For a Reference graph using native required SSO, select
 `ssopg.EnforcementSigninPolicy{}` (`github.com/faustbrian/go-sso/postgres`) in
 `PasswordSignin.Native.SigninPolicy`. Keep the common session and OTP sending

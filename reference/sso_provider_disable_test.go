@@ -54,7 +54,7 @@ func TestSSOProviderDisableSelection(t *testing.T) {
 			t.Fatal("native-only selection exposed a provider operation", err)
 		}
 	})
-	for _, missing := range []string{"native", "session", "request-custody", "password-profile", "organization", "authority", "typed-nil-authority", "tenant", "organization-id", "policy-id", "envelope-key", "rate", "origins", "cookie-transport", "discovery-profile", "workload-profile", "standalone-passkey", "empty-protocol", "saml-protocol", "protocol-alias"} {
+	for _, missing := range []string{"native", "session", "request-custody", "password-profile", "organization", "authority", "typed-nil-authority", "tenant", "organization-id", "policy-id", "envelope-key", "rate", "origins", "cookie-transport", "discovery-profile", "workload-profile", "standalone-passkey", "empty-protocol", "protocol-alias"} {
 		t.Run(missing, func(t *testing.T) {
 			c := providerDisableSelectionConfiguration()
 			c.HTTPRate = &HTTPRateConfiguration{}
@@ -97,8 +97,6 @@ func TestSSOProviderDisableSelection(t *testing.T) {
 				c.Passkey = &PasskeyConfiguration{Standalone: &PasskeyStandaloneConfiguration{}}
 			case "empty-protocol":
 				c.SSOProviderDisable.Protocol = ""
-			case "saml-protocol":
-				c.SSOProviderDisable.Protocol = "saml"
 			case "protocol-alias":
 				c.SSOProviderDisable.Protocol = "OIDC"
 			}

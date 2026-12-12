@@ -30,7 +30,7 @@ import (
 )
 
 func TestReferencePostgresSSOProviderDisableHTTPS(t *testing.T) {
-	for _, protocol := range []string{"oidc", "oauth2"} {
+	for _, protocol := range []string{"oidc", "oauth2", "saml"} {
 		t.Run(protocol, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderDisableHTTPS: protocol})
 		})
@@ -49,7 +49,7 @@ func (referenceSSOProviderDisableSetupPolicy) Decide(ctx context.Context, dc aut
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
-	return (referenceEnterpriseOIDCPolicy{allowOAuth2: true}).Decide(ctx, dc)
+	return (referenceEnterpriseOIDCPolicy{allowOAuth2: true, allowSAML: true}).Decide(ctx, dc)
 }
 
 type referenceSSOProviderDisableAuthorization struct {
@@ -97,13 +97,19 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		client *http.Client
 		base   string
 	}
-	compose := func(org organization.ID, authorization referenceSSOProviderDisableAuthorization, browser, migrate bool, suffix string) graph {
+	var samlProfile *ssopg.StaticSAMLLoginProfile
+	compose := func(org organization.ID, authorization referenceSSOProviderDisableAuthorization, browser, migrate bool, suffix string, api *httptest.Server) graph {
 		t.Helper()
-		api := httptest.NewUnstartedServer(nil)
-		t.Cleanup(api.Close)
+		if api == nil {
+			api = httptest.NewUnstartedServer(nil)
+			t.Cleanup(api.Close)
+		}
 		selectedOrigin := "https://" + api.Listener.Addr().String()
 		selected := c
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
+		if samlProfile != nil {
+			referenceSSOProviderDisableSAMLSelection(t, &selected, samlProfile.TrustedOrigin, *samlProfile)
+		}
 		selected.SSOProviderDisable = &reference.SSOProviderDisableConfiguration{TenantID: otpTenant, OrganizationID: string(org), Protocol: protocol,
 			PolicyID: "reference-provider-disable", KeyReference: "issue-envelope", Authorization: authorization}
 		selected.HTTPSSOProviderDisable = nil
@@ -116,7 +122,11 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		}
 		stores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workers)
 		if migrate {
-			apply := applyRequest(t, ctx, stores, []reference.ModuleID{"organization/postgres", "sso/postgres"})
+			modules := []reference.ModuleID{"organization/postgres", "sso/postgres"}
+			if samlProfile != nil {
+				modules = append(modules, "identity/postgres", "identity/session/postgres", "identity/risk/postgres")
+			}
+			apply := applyRequest(t, ctx, stores, modules)
 			apply.CommandID = enterpriseCommand(t)
 			apply.IdempotencyKey = enterpriseKey(t, "provider-disable-migrations-"+suffix)
 			if out, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || out.Result.State() != reference.MigrationApplied {
@@ -131,7 +141,8 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 			t.Fatal("compose actual browser provider-disable server", err)
 		}
 		if ready := server.Readiness(ctx); !ready.Ready {
-			t.Fatal("provider-disable graph is not ready", ready.Failures)
+			status, statusErr := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"organization/postgres", "sso/postgres", "identity/postgres", "identity/session/postgres", "identity/risk/postgres"}})
+			t.Fatalf("provider-disable graph %s is not ready: %v; migration compatibility: %+v (%v)", suffix, ready.Failures, status.Statuses, statusErr)
 		}
 		api.Config.Handler = server.Handler()
 		api.StartTLS()
@@ -213,11 +224,23 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 			t.Fatal(err)
 		}
 		policy := referenceSSOProviderDisableAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute))}
-		nativeOnly := compose(created.OrganizationID, policy, false, true, suffix+"-native")
+		nativeOnly := compose(created.OrganizationID, policy, false, true, suffix+"-native", nil)
 		ownerFixture.organization = created.OrganizationID
 		ownerFixture.activation = &referenceEnforcementActivationFixture{domain: suffix + ".example.invalid"}
 		domain := ownerFixture.enforcementDomainProof(t, ctx, f, bearer, referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID})
-		setup, provider := referenceSSOProviderDisableEnable(t, ctx, f, c, deps, bearer, created.OrganizationID, protocol, domain)
+		var setup *ssopg.ProviderService
+		var provider string
+		var samlServer *httptest.Server
+		if protocol == "saml" {
+			samlServer = httptest.NewUnstartedServer(nil)
+			t.Cleanup(samlServer.Close)
+			spOrigin := "https://" + samlServer.Listener.Addr().String()
+			setup, provider = referenceSSOProviderDisableSAMLEnable(t, ctx, f, c, deps, bearer, created.OrganizationID, spOrigin, domain)
+			samlProfile = &ssopg.StaticSAMLLoginProfile{OrganizationID: created.OrganizationID, ProviderID: sso.ProviderID(provider), Domain: domain.Domain,
+				TrustedOrigin: spOrigin, ProviderVersion: 3, CredentialGeneration: 1, MappingVersion: 1}
+		} else {
+			setup, provider = referenceSSOProviderDisableEnable(t, ctx, f, c, deps, bearer, created.OrganizationID, protocol, domain)
+		}
 		intent := func(version uint64, reason string, disposition sso.ActiveTransactionDispositionMode) []byte {
 			t.Helper()
 			body, err := json.Marshal(map[string]any{"providerID": provider, "expectedVersion": version, "reason": reason, "activeTransactionDisposition": disposition})
@@ -236,7 +259,25 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 				t.Fatal("default-off or native-only composition exposed browser disable", out.status)
 			}
 		}
-		selected := compose(created.OrganizationID, policy, true, false, suffix)
+		selected := compose(created.OrganizationID, policy, true, protocol == "saml", suffix, samlServer)
+		if protocol == "saml" {
+			_, otherProvider := referenceSSOProviderDisableEnable(t, ctx, f, c, deps, bearer, created.OrganizationID, "oidc", domain)
+			otherBefore := referenceSSOProviderDisableState(t, ctx, f, otherProvider)
+			crossProtocol, err := json.Marshal(map[string]any{"providerID": otherProvider, "expectedVersion": 3,
+				"reason": "Retire this provider from new enterprise sign-ins", "activeTransactionDisposition": mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The native owner refuses to open OIDC metadata as SAML and does
+			// not disclose the reason for the envelope authentication failure.
+			if out := post(selected, csrf, crossProtocol); out.status != http.StatusServiceUnavailable || string(bytes.TrimSpace(out.body)) != `{"error":"unavailable"}` {
+				t.Fatal("SAML browser selection did not refuse an OIDC provider with the redacted native result", out.status)
+			}
+			if otherAfter := referenceSSOProviderDisableState(t, ctx, f, otherProvider); !reflect.DeepEqual(otherBefore, otherAfter) {
+				t.Fatal("cross-protocol disable changed the OIDC control or protected effects")
+			}
+			before = referenceSSOProviderDisableState(t, ctx, f, provider)
+		}
 		wrong, err := session.NewCSRFToken()
 		if err != nil {
 			t.Fatal(err)
@@ -253,7 +294,7 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 			t.Fatal(err)
 		}
 		deniedPolicy := referenceSSOProviderDisableAuthorization{referenceSSOProviderUpdatePolicy(t, identity.UserID(otherActor), created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute))}
-		denied := compose(created.OrganizationID, deniedPolicy, true, false, suffix+"-denied")
+		denied := compose(created.OrganizationID, deniedPolicy, true, false, suffix+"-denied", nil)
 		if out := post(denied, csrf, body); out.status != http.StatusForbidden {
 			t.Fatal("browser without selected org:sso-write authority obtained disablement", out.status)
 		}
@@ -262,6 +303,11 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		}
 		if after := referenceSSOProviderDisableState(t, ctx, f, provider); !reflect.DeepEqual(before, after) {
 			t.Fatal("denied custody, owner or predecessor changed provider state or protected effects")
+		}
+		var activeTransactions uint32
+		if protocol == "saml" {
+			referenceSSOProviderDisableSAMLStart(t, ctx, f, selected.client, selected.base, provider, true)
+			activeTransactions = 1
 		}
 		first := post(selected, csrf, body)
 		var reply struct {
@@ -276,7 +322,7 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		var projection map[string]json.RawMessage
 		var completion map[string]json.RawMessage
 		if first.status != http.StatusOK || json.Unmarshal(first.body, &reply) != nil || json.Unmarshal(first.body, &projection) != nil || len(projection) != 4 ||
-			!reply.Disabled || reply.Deleted || reply.ActiveTransactionCount != 0 || reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
+			!reply.Disabled || reply.Deleted || reply.ActiveTransactionCount != activeTransactions || reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
 			t.Fatal("real browser disable did not return its exact safe committed result", first.status)
 		}
 		for _, field := range []string{"deleted", "disabled", "activeTransactionCount", "completion"} {
@@ -305,8 +351,11 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		var count int
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT mode,provider_version::text,command_id,active_transaction_count
 			FROM sso_providers.provider_login_dispositions WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(created.OrganizationID), provider).
-			Scan(&storedMode, &predecessor, &command, &count); err != nil || storedMode != string(mode) || predecessor != "3" || command != string(reply.Completion.CommandID) || count != 0 {
-			t.Fatal("durable browser disposition lost exact owner, predecessor, selected mode or original zero count", err)
+			Scan(&storedMode, &predecessor, &command, &count); err != nil || storedMode != string(mode) || predecessor != "3" || command != string(reply.Completion.CommandID) || count != int(activeTransactions) {
+			t.Fatal("durable browser disposition lost exact owner, predecessor, selected mode or original active count", err)
+		}
+		if protocol == "saml" {
+			referenceSSOProviderDisableSAMLStart(t, ctx, f, selected.client, selected.base, provider, false)
 		}
 		if retry := post(selected, csrf, body); retry.status != http.StatusOK || !bytes.Equal(first.body, retry.body) {
 			t.Fatal("canonical browser repeat changed original committed disablement", retry.status)

@@ -21,11 +21,12 @@ import (
 )
 
 // SSOProviderDisableConfiguration selects native static-provider disablement
-// for one trusted tenant, organization and exact Protocol ("oidc" or "oauth2").
+// for one trusted tenant, organization and exact Protocol ("oidc", "oauth2" or "saml").
 // The request cannot replace these selectors. Authorization must supply current
 // native org:sso-write evidence, including the fenced actor epoch and exclusive
 // deadline. Borrowed dependencies must outlive the graph and support concurrent,
-// bounded calls. This adds no enablement, deletion, SAML or provider network I/O.
+// bounded calls. This adds no enablement, deletion or provider network I/O.
+// SAML shutdown does not require a current signer or usable IdP.
 type SSOProviderDisableConfiguration struct {
 	TenantID               identity.TenantID
 	OrganizationID         string
@@ -88,7 +89,7 @@ func validateSSOProviderDisableSelection(c StoreConfiguration) error {
 		!validDirectorySelector(n.PolicyID) || !validDirectorySelector(n.KeyReference) || nilServerDependency(n.Authorization) {
 		return invalid
 	}
-	if n.Protocol != "oidc" && n.Protocol != "oauth2" {
+	if n.Protocol != "oidc" && n.Protocol != "oauth2" && n.Protocol != "saml" {
 		return invalid
 	}
 	if h != nil && (c.HTTPRate == nil || len(h.Origins) == 0 || len(h.Origins) > 128) {
@@ -175,6 +176,8 @@ func (s *ssoProviderDisableState) DisableProvider(ctx context.Context, b ssohttp
 		return native.ProviderDisable(ctx, r)
 	case "oauth2":
 		return native.ProviderDisableOAuth2(ctx, r)
+	case "saml":
+		return native.ProviderDisableSAML(ctx, r)
 	default:
 		return sso.ProviderDisableResult{}, sso.ErrInvalidInput
 	}
