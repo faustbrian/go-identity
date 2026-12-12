@@ -17,6 +17,22 @@ recovery-code, continuation and other retained material still need their own
 disposition. This operation neither acknowledges the MFA consumer nor
 transitions the account to a terminal state.
 
+## Erase native recovery-code material after account anonymization admission
+
+Install the optional forward-only `UserAnonymizeRecoveryCodeErasureMigrationSource`
+after the selected MFA history. It preserves populated code rows and makes an
+erased digest an explicit, irreversible absence on a retired set. Existing
+writers continue to store complete digests for live recovery.
+
+In a bounded primary transaction, call `EraseUserAnonymizeRecoveryPage` with the
+original admitted scope and frozen MFA selection. A live hold does no work. A
+released call visits at most one set, retiring it and clearing code digests while
+keeping original creation and consumption history, code count and key version.
+It does not change the active-factor count or acknowledge any consumer. Start
+with an empty `AfterSetID`, roll back on every error, and retain `NextSetID` only
+after a successful commit. When `More` is false, this recovery-set traversal is
+finished; broader MFA cleanup and account finalization remain separate.
+
 ## Enterprise OAuth 2.0 single-factor sessions
 
 Use `ReadSSOOAuth2SigninFactors` to observe the selected existing account's

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retire admitted account recovery-code sets and erase their digests after
+  hold release while preserving original creation and consumption history.
+
 - Revoke and erase bounded native TOTP material for an admitted, unheld
   anonymization target, preserving retained factor history and other methods.
 
