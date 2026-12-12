@@ -140,3 +140,102 @@ func TestRequestKeyPreparationCallbackBoundsAndRedaction(t *testing.T) {
 		t.Fatal("cancelled preparation accepted")
 	}
 }
+
+type phoneRequestPreparationParticipant struct {
+	phoneReservationProbe
+	prepare func(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, identity.UserID, error)
+}
+
+func (*phoneRequestPreparationParticipant) PrepareRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error) {
+	return nil, errors.New("legacy preparation must not run in the selected phone lane")
+}
+
+func (p *phoneRequestPreparationParticipant) PreparePhonePasswordResetRequestKey(ctx context.Context, b RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
+	return p.prepare(ctx, b, intent)
+}
+
+func TestPhoneRequestPreparationPreservesSameInvocationSubject(t *testing.T) {
+	intent, _ := identity.NewRequestIntent(nil)
+	binding := RequestKeyPreparationBinding{Scope: RequestKeyScope{TenantID: "tenant", ActorID: "not-the-recipient"}}
+	wire := []byte{1, 2, 3}
+	for _, subject := range []identity.UserID{"recipient"} {
+		calls := 0
+		owner := &phoneRequestPreparationParticipant{prepare: func(_ context.Context, b RequestKeyPreparationBinding, got identity.RequestIntent) ([]byte, identity.UserID, error) {
+			calls++
+			if b != binding {
+				t.Fatal("original preparation binding changed")
+			}
+			return wire, subject, nil
+		}}
+		got, recipient, err := generatePhonePasswordResetRequestPreparation(t.Context(), owner, binding, intent)
+		if err != nil || recipient != subject || calls != 1 || len(got) != 3 {
+			t.Fatal("ciphertext and original recipient were not obtained together", err)
+		}
+		got[0] = 9
+		if wire[0] != 1 {
+			t.Fatal("native ciphertext was not copied")
+		}
+	}
+	for _, mode := range []string{"panic", "error", "empty", "large", "missing-subject", "invalid-subject", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			owner := &phoneRequestPreparationParticipant{prepare: func(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, identity.UserID, error) {
+				switch mode {
+				case "panic":
+					panic("private phone preparation")
+				case "error":
+					return wire, "recipient", errors.New("private phone preparation")
+				case "empty":
+					return nil, "recipient", nil
+				case "large":
+					return make([]byte, maximumPreparationCiphertext+1), "recipient", nil
+				case "invalid-subject":
+					return wire, "not a subject", nil
+				case "missing-subject":
+					return wire, "", nil
+				case "cancel":
+					cancel()
+				}
+				return wire, "recipient", nil
+			}}
+			got, subject, err := generatePhonePasswordResetRequestPreparation(ctx, owner, binding, intent)
+			if err == nil || got != nil || subject != "" || err.Error() == "private phone preparation" {
+				t.Fatal("failed callback disclosed subject or ciphertext", err)
+			}
+		})
+	}
+}
+
+func TestPhoneRequestPreparationSelectionRequiresNativeOwner(t *testing.T) {
+	owner := &phoneRequestPreparationParticipant{}
+	registry, err := NewContributorRegistry([]Contributor{owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	feature := FeatureRegistration{Operation: owner.FeatureOperations()[0], Contributor: owner.Descriptor()}
+	scope := RequestKeyScope{TenantID: "tenant", ActorID: "actor", Method: "POST", RouteID: feature.Operation.OperationID}
+	c := &Coordinator{registry: registry, requestKeys: &RequestKeyConfig{PhonePasswordResetRequestPreparationProvenance: true}}
+	if err := c.validateRequestPreparation(scope, feature, owner); err != nil {
+		t.Fatal("exact native phone owner rejected", err)
+	}
+	legacy := &legacyPhonePreparationParticipant{}
+	registry, err = NewContributorRegistry([]Contributor{legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.registry = registry
+	if err := c.validateRequestPreparation(scope, feature, legacy); err == nil {
+		t.Fatal("selected new writer silently fell back to the legacy callback")
+	}
+	c.requestKeys.PhonePasswordResetRequestPreparationProvenance = false
+	if err := c.validateRequestPreparation(scope, feature, legacy); err != nil {
+		t.Fatal("unselected legacy owner stopped working", err)
+	}
+}
+
+type legacyPhonePreparationParticipant struct{ phoneReservationProbe }
+
+func (*legacyPhonePreparationParticipant) PrepareRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error) {
+	return []byte{1}, nil
+}

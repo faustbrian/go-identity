@@ -2003,6 +2003,16 @@ input without treating it as current authority, and verify bearer possession
 separately. Unknown acknowledgement returns no usable input. This kernel seam
 does not itself implement the public OTP Send service.
 
+Phone password-reset request writers can select
+`RequestKeyConfig.PhonePasswordResetRequestPreparationProvenance` after
+applying both phases of
+`PhonePasswordResetRequestPreparationProvenanceMigrationSource`. The exact
+registered Password owner supplies the authenticated recipient with the same
+prepared ciphertext. New selected writes require that subject to be active
+and not pending anonymization. Existing mappings and exact retries are
+unchanged. Unselected writers remain compatible, so historical or unselected
+rows without a subject cannot establish that cleanup is complete.
+
 Protocol-canonical DELETE preparation uses
 `NewCoordinatorWithCanonicalRequestKeys` with its own trusted request namespace.
 Append `CanonicalRequestMigrationSource{Base, Version}` after the existing

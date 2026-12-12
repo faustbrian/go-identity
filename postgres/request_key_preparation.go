@@ -25,6 +25,20 @@ type RequestKeyPreparationContributor interface {
 	PrepareRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error)
 }
 
+// PhonePasswordResetRequestKeyPreparationContributor is the opt-in exact native
+// phone request owner. Its callback performs the same authenticated code-free
+// preparation as PrepareRequestKey and returns the original recipient from that
+// very invocation, after native authentication. Empty or invalid recipients
+// fail without retaining new preparation; legacy unknown replays remain unknown.
+// Never derive this result from the initiating actor or unauthenticated wire.
+// The coordinator stores the subject with the winning ciphertext and command
+// mapping; it does not invoke a separate lookup or callback for provenance.
+// This does not retire legacy input or prove consumer/family cleanup.
+type PhonePasswordResetRequestKeyPreparationContributor interface {
+	RequestKeyPreparationContributor
+	PreparePhonePasswordResetRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, identity.UserID, error)
+}
+
 type requestKeyPreparer interface {
 	PrepareRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error)
 }
@@ -66,6 +80,8 @@ type requestKeyPreparation struct {
 	canonicalLookup                              *[32]byte
 	canonicalAlias                               *[32]byte
 	scimProvenance                               *SCIMStandalonePatchPreparationProvenance
+	phoneProvenance                              bool
+	phoneSubject                                 identity.UserID
 }
 
 // ResolvePreparedRequestKey retains original native code-free ciphertext in
@@ -90,6 +106,7 @@ func (c *Coordinator) resolvePreparedRequestKey(ctx context.Context, scope Reque
 		return RequestKeyPreparationBinding{}, nil, err
 	}
 	p := &requestKeyPreparation{owner: owner, feature: feature, identity: requestPreparationIdentity(feature), scimProvenance: scimProvenance}
+	p.phoneProvenance = c.requestKeys != nil && c.requestKeys.PhonePasswordResetRequestPreparationProvenance && scope.RouteID == phoneResetRequestOutputPurpose
 	_, err := c.resolveRequestKey(ctx, scope, key, intent, caller, p)
 	clear(p.ciphertext)
 	if err != nil {
@@ -117,6 +134,12 @@ func (c *Coordinator) validateRequestPreparation(scope RequestKeyScope, feature 
 	entry, err := c.registry.selectFeatureOperation(feature)
 	if err != nil || !sameParticipant(entry.contributor, owner) {
 		return invalidRequestKey()
+	}
+	if c.requestKeys != nil && c.requestKeys.PhonePasswordResetRequestPreparationProvenance && scope.RouteID == phoneResetRequestOutputPurpose {
+		_, native := owner.(PhonePasswordResetRequestKeyPreparationContributor)
+		if !native || scope.Method != "POST" || feature != phoneResetRequestInputRegistration {
+			return invalidRequestKey()
+		}
 	}
 	return nil
 }
@@ -159,4 +182,29 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 		return nil, identity.UnavailableError{}
 	}
 	return bytes.Clone(out), nil
+}
+
+// This per-invocation adapter reuses the established callback bounds, panic and
+// cancellation handling without introducing a second native preparation call.
+type phonePasswordResetRequestPreparer struct {
+	owner   PhonePasswordResetRequestKeyPreparationContributor
+	subject identity.UserID
+}
+
+func (p *phonePasswordResetRequestPreparer) PrepareRequestKey(ctx context.Context, b RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	wire, subject, err := p.owner.PreparePhonePasswordResetRequestKey(ctx, b, intent)
+	if err != nil || !queryScopeText(string(subject)) {
+		return nil, identity.UnavailableError{}
+	}
+	p.subject = subject
+	return wire, nil
+}
+
+func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner PhonePasswordResetRequestKeyPreparationContributor, b RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
+	preparer := &phonePasswordResetRequestPreparer{owner: owner}
+	wire, err := generateRequestPreparation(ctx, preparer, b, intent)
+	if err != nil {
+		return nil, "", err
+	}
+	return wire, preparer.subject, nil
 }

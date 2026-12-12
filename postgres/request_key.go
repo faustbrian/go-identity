@@ -31,7 +31,14 @@ import (
 type RequestKeyConfig struct {
 	Namespace string
 	Policy    CommandQueryPolicy
-	lookupKey func() [32]byte
+	// PhonePasswordResetRequestPreparationProvenance selects the exact native
+	// phone reset-request owner callback for new preparation. Install both
+	// PhonePasswordResetRequestPreparationProvenanceMigrationSource phases
+	// first. False preserves legacy writers without reading the new column.
+	// True rejects an unprepared allocation on that route; matching prepared
+	// legacy replays still retain their original bytes and unknown subject.
+	PhonePasswordResetRequestPreparationProvenance bool
+	lookupKey                                      func() [32]byte
 }
 
 // NewRequestKeyConfig validates and copies a nonzero lookup key and trusted
@@ -109,6 +116,10 @@ func (c *Coordinator) ResolveRequestKey(ctx context.Context, scope RequestKeySco
 
 func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, preparation *requestKeyPreparation) (RequestKeyAdmission, error) {
 	if ctx == nil || c == nil || c.pool == nil || c.pool.Raw() == nil || c.requestKeys == nil || !validRequestKeyConfig(*c.requestKeys) || !validRequestKeyScope(scope) || c.maximumDuration <= 0 || c.keys.current == 0 {
+		return RequestKeyAdmission{}, invalidRequestKey()
+	}
+	if c.requestKeys.PhonePasswordResetRequestPreparationProvenance && scope.RouteID == phoneResetRequestOutputPurpose &&
+		(preparation == nil || !preparation.phoneProvenance) {
 		return RequestKeyAdmission{}, invalidRequestKey()
 	}
 	lookupKey := c.requestKeys.lookupKey()
@@ -229,7 +240,14 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 				}
 				preparation.candidate = RequestKeyAdmission{CommandID: candidate, FingerprintKeyVersion: c.keys.current}
 				binding := c.requestPreparationBinding(scope, preparation.candidate, preparation.feature, digest)
-				wire, err := generateRequestPreparation(w, preparation.owner, binding, intent)
+				var wire []byte
+				var err error
+				if preparation.phoneProvenance {
+					wire, preparation.phoneSubject, err = generatePhonePasswordResetRequestPreparation(w,
+						preparation.owner.(PhonePasswordResetRequestKeyPreparationContributor), binding, intent)
+				} else {
+					wire, err = generateRequestPreparation(w, preparation.owner, binding, intent)
+				}
 				if err != nil {
 					return RequestKeyAdmission{}, err
 				}
@@ -248,6 +266,11 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 			query += `,request_preparation_identity,request_preparation_ciphertext`
 			selection += `,$12,$13`
 			insert = append(insert, preparation.identity[:], preparation.ciphertext)
+			if preparation.phoneProvenance {
+				query += `,phone_reset_request_preparation_subject_id`
+				selection += `,$14`
+				insert = append(insert, string(preparation.phoneSubject))
+			}
 			if provenance := preparation.scimProvenance; provenance != nil {
 				query += `,scim_preparation_organization_id,scim_preparation_provider_id,scim_preparation_connection_id,
  scim_preparation_profile,scim_preparation_policy_version`

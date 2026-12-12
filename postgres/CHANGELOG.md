@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to storing authenticated phone reset-request recipients alongside
+  original keyed input. Fence late preparation against pending anonymization
+  while preserving historical mappings and existing retries.
+
 - Observe retained keyed password-change input under the admitted cascade.
   Fence late preparation and use an optional live-input index without
   acknowledging the Password consumer.
