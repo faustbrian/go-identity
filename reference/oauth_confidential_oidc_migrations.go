@@ -14,6 +14,9 @@ const oauthConfidentialOIDCLogoutMigrationVersion = 7
 const oauthConfidentialOIDCPairwiseMigrationVersion = 7
 const oauthPublicOIDCMigrationVersion = 7
 const oauthPublicOIDCSilentMigrationVersion = 8
+const oauthPublicOIDCLogoutMigrationVersion = 8
+
+const oauthPublicOIDCLogoutHistory = "identity_oauth_public_oidc_logout"
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -105,6 +108,35 @@ func oauthConfidentialOIDCPairwiseMigrationHistory(ctx context.Context, schema s
 	}, nil
 }
 
+func oauthPublicOIDCLogoutMigrationHistory(ctx context.Context, selected *oauthConfidentialOIDCState) (migrationHistory, error) {
+	// The native suffix follows the immutable public-client prefix. Optional
+	// consent expiry has a separately installed v8 in the issuer ledger and must
+	// not change this independent logout migration's original identity.
+	publicBase := *selected
+	publicBase.silent, publicBase.logout = false, nil
+	base, err := oauthConfidentialOIDCSelectedMigrationHistory(ctx, &publicBase)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	steps, err := (oauthpg.EndSessionMigrationSource{
+		Base: fixedMigrationSource(base.history), Schema: selected.schema, Version: oauthPublicOIDCLogoutMigrationVersion,
+	}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	// Public-client v7 and optional silent v8 already own their issuer history.
+	// Keep native logout in its own suffix ledger, as for pairwise subjects, so
+	// enabling it cannot rewrite either published prefix or reuse silent's slot.
+	return migrationHistory{
+		namespace: oauthPublicOIDCLogoutHistory,
+		history:   steps[len(base.history):],
+		owners:    map[migrations.Version]ModuleID{oauthPublicOIDCLogoutMigrationVersion: "oauth-server/postgres"},
+		guards: []migrationGuard{{version: oauthPublicOIDCLogoutMigrationVersion, schema: selected.schema,
+			tables:  []string{"issued_id_token_hints", "end_session_original"},
+			columns: []string{"issued_id_token_hints.digest", "issued_id_token_hints.grant_id", "issued_id_token_hints.tenant_id", "issued_id_token_hints.client_id", "issued_id_token_hints.command_id", "issued_id_token_hints.projection"}}},
+	}, nil
+}
+
 func oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
 	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == enterpriseOIDCLogoutSessionHistory })
 	if index < 0 {
@@ -145,6 +177,13 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 		return nil, err
 	}
 	catalog = append(catalog, history)
+	if f.oauthConfidentialOIDC.public && f.oauthConfidentialOIDC.logout != nil {
+		logout, err := oauthPublicOIDCLogoutMigrationHistory(ctx, f.oauthConfidentialOIDC)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, logout)
+	}
 	if f.oauthConfidentialOIDC.pairwise != nil {
 		subjects, err := oauthConfidentialOIDCPairwiseMigrationHistory(ctx, f.oauthConfidentialOIDC.schema)
 		if err != nil {
@@ -170,7 +209,11 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	}
 	if selected.logout != nil {
 		modules = append(modules, "identity/session/postgres")
-		version = oauthConfidentialOIDCLogoutMigrationVersion
+		if selected.public {
+			version = oauthPublicOIDCLogoutMigrationVersion
+		} else {
+			version = oauthConfidentialOIDCLogoutMigrationVersion
+		}
 	}
 	if selected.pairwise != nil {
 		version = max(version, oauthConfidentialOIDCPairwiseMigrationVersion)
@@ -193,17 +236,26 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 		return err
 	}
 	required := []migrationHistory{history}
+	if selected.public && selected.logout != nil {
+		logout, err := oauthPublicOIDCLogoutMigrationHistory(ctx, selected)
+		if err != nil {
+			return err
+		}
+		required = append(required, logout)
+	}
 	if selected.logout != nil {
 		catalog, err := s.migrationCatalog(ctx)
 		if err != nil {
 			return err
 		}
+		var sharedSessionHistory bool
 		for _, h := range catalog {
 			if h.namespace == enterpriseOIDCLogoutSessionHistory {
 				required = append(required, h)
+				sharedSessionHistory = true
 			}
 		}
-		if len(required) != 2 {
+		if !sharedSessionHistory {
 			return identity.UnavailableError{}
 		}
 	}

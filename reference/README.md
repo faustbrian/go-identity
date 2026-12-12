@@ -2144,6 +2144,17 @@ method. A fresh OIDC access bearer retrieves only its subject, which must
 match the independently verified ID token.
 See the [real PostgreSQL and HTTPS journey](oauth_public_oidc_integration_test.go).
 
+Select `ComposeStoresWithOAuthPublicOIDCLogout` to add RP-initiated logout to
+this issuer. Apply the public issuer history, independent native logout
+suffix and shared session migration before traffic. Keep the continuation
+key available for at least the two-minute handoff. Register exact HTTPS
+post-logout redirect URIs through the existing public-client administrator.
+Only `HTTPOAuthPublicOIDC` mounts browser routes. Arriving at the end-session
+endpoint does not revoke anything; an issuer-local confirmation with the
+original session and synchronizer revokes that session and its grants without
+affecting other sessions. Public introspection remains disabled.
+See the [public-client logout journey](oauth_public_rp_logout_integration_test.go).
+
 Opt into silent sign-in with `ComposeStoresWithOAuthPublicOIDCSilent` and an
 explicit `ConsentReuseTTL` between one second and 24 hours. Before selecting
 it, pause writers, apply the native consent-expiry history through the normal

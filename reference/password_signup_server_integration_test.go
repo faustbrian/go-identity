@@ -370,6 +370,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
+	oauthPublicOIDCLogout              bool
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
 
@@ -811,7 +812,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
@@ -1167,7 +1168,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthSessionAccess {
 		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
 	}
-	if publicOIDCSelected {
+	if extensions.oauthPublicOIDCLogout {
+		oidcLogout = configureReferencePublicRPLogout(t, &c, origin)
+	} else if publicOIDCSelected {
 		configureReferencePublicOIDC(t, &c, origin)
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
@@ -2253,7 +2256,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if extensions.oauthPublicOIDCFresh {
+	if extensions.oauthPublicOIDCLogout {
+		stores, err = reference.ComposeStoresWithOAuthPublicOIDCLogout(c, deps, oidcLogout)
+	} else if extensions.oauthPublicOIDCFresh {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
 	} else if extensions.oauthPublicOIDCSilent {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCSilent(c, deps, publicSilent)
@@ -2671,7 +2676,11 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if extensions.oauthPublicOIDCFresh {
+		if extensions.oauthPublicOIDCLogout {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthPublicOIDCLogout(c, d, oidcLogout)
+			}
+		} else if extensions.oauthPublicOIDCFresh {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, d, publicBrowser)
 			}
@@ -3230,9 +3239,9 @@ END $$`); err != nil {
 		{"identity.oauth-server.consent-list", consentReadsSelected},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
-		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout},
-		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout},
-		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout},
+		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
+		{"identity.oauth-server.end-session-form", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
+		{"identity.oauth-server.end-session-continue", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
 		{"identity.oauth-server.session-token-prepare", extensions.oauthSessionAccess},
 		{"identity.oauth-server.session-token", extensions.oauthSessionAccess},
 	} {
@@ -4590,6 +4599,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthPublicOIDCLogout {
+				proveReferencePublicRPLogoutHTTPS(t, ctx, c, oidcLogout, features, client, origin, cookies, csrf, fresh, readSession)
+				return
+			}
 			if extensions.oauthPublicOIDCFresh {
 				proveReferencePublicOIDCFreshHTTPS(t, ctx, c, features, client, origin, cookies, csrf, fresh)
 				return
@@ -4884,7 +4897,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	policyNamespace := c.PasswordSignin.Native.Profile.PolicyNamespace
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}

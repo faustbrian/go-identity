@@ -77,13 +77,13 @@ func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
 	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
-func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration) bool {
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool) bool {
 	m := p.ManagedClients
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||
 		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates ||
 		!slices.Equal(p.OIDCScopes.Scopes(), []string{"openid"}) || len(m.PublicOIDCScopes) != 0 ||
 		m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
-		len(m.PostLogoutRedirects) != 0 || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
+		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
 		return false
 	}
@@ -128,10 +128,15 @@ func (f FeatureSet) OAuthPublicOIDCAdministration() (OAuthPublicOIDCAdministrati
 // the original request and manager authorization to the native issuer.
 func (a OAuthPublicOIDCAdministration) CreateClient(ctx context.Context, req oauth.ClientManagementRequest) (oauth.ClientManagementResult, error) {
 	if !req.Public || !slices.Equal(req.Scopes, []string{"openid"}) || req.DeviceAuthorization ||
-		req.SubjectRegistration != nil || req.Workload != nil || len(req.PostLogoutRedirects) != 0 {
+		req.SubjectRegistration != nil || req.Workload != nil || (len(req.PostLogoutRedirects) != 0 && !a.logoutSelected()) {
 		return oauth.ClientManagementResult{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc.client_class"}
 	}
 	return a.native.CreateClient(ctx, req)
+}
+
+func (a OAuthPublicOIDCAdministration) logoutSelected() bool {
+	s := a.native.state
+	return s != nil && s.features != nil && s.features.oauthConfidentialOIDC != nil && s.features.oauthConfidentialOIDC.public && s.features.oauthConfidentialOIDC.logout != nil
 }
 
 // InstallSigningKey registers a key without publishing or selecting it.

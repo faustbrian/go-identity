@@ -104,13 +104,17 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		SafeRate: safe, Rate: rate, MaximumDuration: n.maximum,
 	}
 	var read identityhttp.Feature
-	if n.public {
-		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
-	} else if n.logout != nil {
-		read, err = oauthhttp.NewOIDCReadFeatureWithLogout(context.Background(), readConfig, oauthhttp.OIDCLogoutConfig{
+	if n.logout != nil {
+		readWithLogout := oauthhttp.NewOIDCReadFeatureWithLogout
+		if n.public {
+			readWithLogout = oauthhttp.NewPublicOIDCReadFeatureWithLogout
+		}
+		read, err = readWithLogout(context.Background(), readConfig, oauthhttp.OIDCLogoutConfig{
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
 		})
+	} else if n.public {
+		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
 	} else if n.pairwise != nil {
 		read, err = oauthhttp.NewPairwiseOIDCReadFeature(context.Background(), readConfig)
 	} else if n.claims == confidentialOIDCEmail {

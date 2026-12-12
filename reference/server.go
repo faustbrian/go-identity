@@ -254,7 +254,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if privateSessionAccess != nil {
 		contributions = append(contributions, *privateSessionAccess)
 	}
-	if n := server.state.features.oauthConfidentialOIDC; n != nil && n.logout != nil {
+	if n := server.state.features.oauthConfidentialOIDC; n != nil && n.transport != nil && n.logout != nil {
 		c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), identityhttp.CORSRoutePolicy{
 			Method:      http.MethodPost,
 			Path:        "/oauth2/end-session",

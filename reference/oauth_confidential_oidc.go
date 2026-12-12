@@ -105,6 +105,11 @@ type OAuthConfidentialOIDCLogoutConfiguration struct {
 	ContinuationKeyReference string
 }
 
+// OAuthPublicOIDCLogoutConfiguration selects the same host-only readable Lax
+// synchronizer and retained continuation key for the explicitly selected managed
+// public issuer. It does not enable logout on the default public profile.
+type OAuthPublicOIDCLogoutConfiguration = OAuthConfidentialOIDCLogoutConfiguration
+
 func (OAuthConfidentialOIDCLogoutConfiguration) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("reference.OAuthConfidentialOIDCLogoutConfiguration(redacted)"))
 }
@@ -127,6 +132,21 @@ type oauthConfidentialOIDCLogoutState struct {
 func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d ReferenceDependencies, selection OAuthConfidentialOIDCLogoutConfiguration) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
+}
+
+// ComposeStoresWithOAuthPublicOIDCLogout explicitly selects RP-initiated logout
+// for the managed public openid issuer and ordinary password sign-in graph.
+// Managed public clients remain secretless. Arrival only selects issuer-local
+// confirmation; the original session and grants terminate through native logout
+// after explicit confirmation. Apply the public issuer, appended logout and shared
+// session migrations before traffic. Retain the selected continuation key for at
+// least the two-minute handoff window. HTTP is independently selected; default
+// public composition is unchanged.
+func ComposeStoresWithOAuthPublicOIDCLogout(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCLogoutConfiguration) (StoreSet, error) {
+	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil || (c.HTTPOAuthPublicOIDC != nil && c.HTTPPasswordSignin == nil) {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_logout"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
 }
@@ -208,7 +228,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			ownedHTTP := HTTPOAuthConfidentialOIDCConfiguration(*c.HTTPOAuthPublicOIDC)
 			httpConfig = &ownedHTTP
 		}
-		if profiles.oidcLogout != nil || profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcProfile != nil ||
+		if profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcProfile != nil ||
 			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
 			return nil, invalid
 		}
@@ -257,7 +277,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	if public {
-		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout) {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil) {
 			return nil, invalid
 		}
 	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims) {
