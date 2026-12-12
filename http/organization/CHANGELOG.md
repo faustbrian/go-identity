@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the shared administrative budgets and exact denial audit for static
+  OIDC provider registration.
+
 - Charge exact SSO provider enablement and keyed retries to the shared
   administrative quotas and retain exact denial attribution.
 

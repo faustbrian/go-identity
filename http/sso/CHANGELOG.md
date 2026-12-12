@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in keyed browser registration for one organization's static OIDC
+  providers. Return the committed disabled provider and pending verification
+  count without exposing metadata, credentials, or domain proofs.
+
 - Allow the existing keyed browser enable route to select static OAuth2
   through trusted configuration. The request contract and OIDC default
   remain unchanged.
