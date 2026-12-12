@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Page email password-reset completion output and advance the exact durable
+  cursor in one admitted transaction. Preserve original inputs and receipts.
+
 - Stage each native password-change output erasure page and its durable
   predecessor advancement in one admitted transaction. Reject stale steps
   without altering original inputs, receipts, or account state.
