@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase expired in-flight native email/password signup delivery using the
+  original registration binding. Preserve provider uncertainty, original
+  signup recovery, and unrelated or unexpired messages.
+
 - Erase expired in-flight native email/password-reset delivery using the
   original Capability origin. Preserve uncertain provider outcomes, original
   reset recovery, and unexpired messages.

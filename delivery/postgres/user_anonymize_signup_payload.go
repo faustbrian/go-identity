@@ -43,10 +43,14 @@ const queuedSignupPayloadCandidateSQL = `WITH original AS MATERIALIZED (
  ) i ON true`
 
 func (s *UserAnonymizePayloadCleaner) lockedSignupPayload(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) ([]payloadBinding, bool, error) {
+	return s.lockedOriginalSignupPayload(ctx, tx, scope, queuedSignupPayloadCandidateSQL)
+}
+
+func (s *UserAnonymizePayloadCleaner) lockedOriginalSignupPayload(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, candidateSQL string) ([]payloadBinding, bool, error) {
 	var effect string
 	var commandKey, aad []byte
 	var envelope kernel.DeliveryEnvelope
-	err := tx.QueryRow(ctx, queuedSignupPayloadCandidateSQL, s.custody.deployment, string(scope.TenantID), string(scope.UserID)).Scan(&effect, &commandKey, &aad, &envelope.KeyID, &envelope.Ciphertext)
+	err := tx.QueryRow(ctx, candidateSQL, s.custody.deployment, string(scope.TenantID), string(scope.UserID)).Scan(&effect, &commandKey, &aad, &envelope.KeyID, &envelope.Ciphertext)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}

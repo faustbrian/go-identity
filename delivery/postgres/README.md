@@ -344,6 +344,14 @@ receipt, provider outcome and reconciliation custody unchanged. A live hold
 leaves the page unchanged. Neither `More=false` nor an empty page acknowledges
 the delivery consumer or closes the account.
 
+For native email/password signup, call `EraseExpiredUncertainSignup` with the
+admitted account scope. The original registration binding identifies the
+committed signup and its single verification message; no cursor or additional
+expiry index is required. The cleaner matches only an expired submitted or
+outcome-unknown effect and preserves original signup replay, provider
+uncertainty and reconciliation. Held and still-live messages remain unchanged.
+No delivery acknowledgement is produced.
+
 ## Custody and security
 
 Select `EnqueueConfig.Cancellation=true` with `StateTracking=true` and install
