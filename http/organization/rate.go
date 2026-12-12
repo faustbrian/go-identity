@@ -23,7 +23,8 @@ import (
 // retains the exact selected organization, directory-sync, SCIM connection,
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status,
-// session-administration, SSO provider-register-oidc/register-oauth/update/enable/disable,
+// session-administration, SSO provider-register-oidc/register-oauth/register-saml,
+// provider-update/enable/disable,
 // SSO enforcement-update,
 // audit-get, audit-list, audit-search, audit-retention-policy-update or privacy
 // archive hold place/release ID.
@@ -77,6 +78,7 @@ type adminRateState struct {
 // methods select only their named operations.
 // AdmitProviderRegisterOIDC selects only SSO provider OIDC registration.
 // AdmitProviderRegisterOAuth selects only static SSO provider OAuth2 registration.
+// AdmitProviderRegisterSAML selects only static SSO provider SAML registration.
 // AdmitProviderUpdate selects only SSO provider update.
 // AdmitProviderEnable selects only SSO provider enable.
 // AdmitProviderDisable selects only SSO provider disable.
@@ -182,17 +184,7 @@ func (l *AdminRateLimiter) AdmitProviderRegisterOIDC(ctx context.Context, facts 
 	if operationID != "identity.sso.provider.register-oidc" {
 		return 0, identityhttp.ErrInvalidInput
 	}
-	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
-		return 0, identityhttp.ErrInvalidInput
-	}
-	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
-	if err != nil {
-		return out.RetryAfter, err
-	}
-	if !out.Allowed {
-		return 0, identityhttp.ErrRateUnavailable
-	}
-	return 0, nil
+	return l.admitProviderRegistration(ctx, facts, operationID, user)
 }
 
 // AdmitProviderRegisterOAuth admits only identity.sso.provider.register-oauth
@@ -209,6 +201,27 @@ func (l *AdminRateLimiter) AdmitProviderRegisterOAuth(ctx context.Context, facts
 	if operationID != "identity.sso.provider.register-oauth" {
 		return 0, identityhttp.ErrInvalidInput
 	}
+	return l.admitProviderRegistration(ctx, facts, operationID, user)
+}
+
+// AdmitProviderRegisterSAML admits only identity.sso.provider.register-saml
+// through this owner's existing atomic actor, tenant and trusted full-IP budgets
+// selected by http/catalog.json's rate.admin. The caller must supply resolver-owned
+// HTTPS tenant facts and the actual current authenticated user; admission grants no
+// provider registration authority. Every attempt, including a keyed retry, uses a
+// fresh debit. Nil error means admitted; an audited limit returns ErrRateLimited
+// with bounded ceiling seconds in retryAfter. Backend ambiguity or failed auditing
+// returns ErrRateUnavailable without a retry hint. Invalid inputs and nil/closed
+// owners return ErrInvalidInput before backend access. Denial audits retain this
+// exact operation without broadening OIDC, OAuth2 or other admission methods.
+func (l *AdminRateLimiter) AdmitProviderRegisterSAML(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
+	if operationID != "identity.sso.provider.register-saml" {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	return l.admitProviderRegistration(ctx, facts, operationID, user)
+}
+
+func (l *AdminRateLimiter) admitProviderRegistration(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (time.Duration, error) {
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
 		return 0, identityhttp.ErrInvalidInput
 	}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit exact static SAML provider registration through the existing shared
+  administrative budgets, retaining its exact operation in denial audits.
+
 - Admit exact static OAuth2 provider registration through the existing shared
   administrative budgets, retaining its exact operation in denial audits.
 
