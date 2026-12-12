@@ -20,15 +20,18 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-type referenceSessionRefreshPolicy struct{}
+type referenceSessionRefreshPolicy struct{ fallback authorization.Service }
 
-func (referenceSessionRefreshPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+func (p referenceSessionRefreshPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
 	}
 	r := c.Request
 	if string(r.Tenant) == otpTenant && c.PolicyRevision == 9 && r.Subject.Kind == authorization.SubjectUser && r.Action == "identity.session.refresh" && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+	}
+	if p.fallback != nil {
+		return p.fallback.Decide(ctx, c)
 	}
 	return (referenceRegistrationPolicy{}).Decide(ctx, c)
 }

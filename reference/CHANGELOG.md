@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to verified-phone single-factor OTP refresh using the existing
+  cookie route. Preserve the exact phone verification and original session
+  expiry and remember choice.
+
 - Resume an opted-in mixed directory batch by generation ID after
   rebuilding Reference. Current service authority remains required.
 

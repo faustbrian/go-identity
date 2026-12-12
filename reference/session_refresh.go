@@ -18,7 +18,7 @@ type sessionRefreshState struct {
 	csrfCookie session.CSRFCookiePolicy
 }
 
-func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig, passkey *sessionpg.PasskeySessionAdmission) (*sessionRefreshState, error) {
+func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig, passkey *sessionpg.PasskeySessionAdmission, phoneOTP bool) (*sessionRefreshState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.Refresh == nil {
 		return nil, nil
 	}
@@ -48,7 +48,7 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 			return nil, invalid
 		}
 	}
-	if c.HTTPEmailOTPSessionRefresh {
+	if c.HTTPEmailOTPSessionRefresh || phoneOTP {
 		if admission.OTP == nil || c.OTP == nil || c.OTP.Signin == nil {
 			return nil, invalid
 		}
@@ -78,6 +78,18 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 	var executor *sessionpg.RotationExecutor
 	var err error
 	switch {
+	case phoneOTP:
+		profiles := sessionpg.SelectedSingleFactorRotationProfiles{}
+		if c.HTTPMagicLinkSessionRefresh {
+			profiles.MagicLink = admission.MagicLink
+		}
+		if c.HTTPEmailOTPSessionRefresh {
+			profiles.OTP = admission.OTP
+		}
+		if c.HTTPPasskeySessionRefresh {
+			profiles.Passkey = passkey
+		}
+		executor, err = sessionpg.NewSelectedSingleFactorRotationExecutorWithPhoneOTP(d.PostgreSQL, config, profiles, *admission.OTP)
 	case c.HTTPPasskeySessionRefresh:
 		profiles := sessionpg.SelectedSingleFactorRotationProfiles{Passkey: passkey}
 		if c.HTTPMagicLinkSessionRefresh {

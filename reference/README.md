@@ -572,6 +572,12 @@ single-factor OTP sessions. These two selections can be enabled together;
 each session retains its own original authentication and the same absolute
 lifetime. Neither selection enables phone OTP or MFA rotation.
 
+Use `ComposeStoresWithPhoneOTPSessionRefresh` with that refresh route and
+the native `PhoneOTPSignin` owner to rotate verified-phone single-factor SMS
+sessions. The successor preserves the exact phone verification, original
+absolute expiry and remember choice. Plain `ComposeStores` does not enable
+phone rotation, even when email OTP refresh is selected.
+
 Set `StoreConfiguration.HTTPPasskeySessionRefresh` to refresh sessions from
 identified, single-factor, user-verified passkey sign-in in the retained
 password/browser graph. Select the matching native passkey issuer and common

@@ -54,7 +54,7 @@ func configureReferencePhoneOTPSignin(t *testing.T, c *reference.StoreConfigurat
 // This begins only after public registration/email confirmation/password proof
 // and real SMS phone enrollment. No phone, account or factor eligibility is
 // seeded to make login pass. Capture replaces only the external sender seam.
-func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool) {
+func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool, afterSignin func([]*http.Cookie, string, string)) {
 	t.Helper()
 	call := func(path string, body any, cookies []*http.Cookie, key, requestOrigin, csrf string) (*http.Response, []byte) {
 		t.Helper()
@@ -207,6 +207,10 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	r, _ = call("/v1/phone/signin", body, browser, "", origin, "")
 	if r.StatusCode == 200 || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != committed {
 		t.Fatal("phone OTP replay reissued or recharged")
+	}
+	if afterSignin != nil {
+		afterSignin(cookies, csrf, signed.SessionID)
+		return
 	}
 	r, _ = call("/v1/session/signout", map[string]any{}, cookies, "", origin, csrf)
 	if r.StatusCode != 200 || readSession(cookies) {

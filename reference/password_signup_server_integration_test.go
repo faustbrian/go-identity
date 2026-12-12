@@ -455,6 +455,8 @@ type signupGraphExtensions struct {
 	sessionRefresh              bool
 	magicLinkSessionRefresh     bool
 	emailOTPSessionRefresh      bool
+	phoneOTPRefreshCheck        bool
+	phoneOTPSessionRefresh      bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
@@ -630,8 +632,9 @@ type signupGraphExtensions struct {
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
+	refreshConfigured := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh || extensions.phoneOTPRefreshCheck
 	budget := 60 * time.Second
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
+	if refreshConfigured {
 		budget = 120 * time.Second
 	}
 	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh {
@@ -839,7 +842,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCookieLabel {
 		selectedAuthorization = referenceCookieLabelPolicy{}
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
+	if refreshConfigured {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
 	}
 	if extensions.sessionTransfer {
@@ -1044,6 +1047,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
+	if extensions.phoneOTPRefreshCheck {
+		// Phone signin and cookie refresh are separately authorized actions in
+		// this graph. Keep the genuine phone policy when adding refresh.
+		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
+	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
 	var socialIssuer *referenceSocialOIDCIssuer
@@ -1241,7 +1249,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected := referenceOrganizationSelectionBearerConfiguration(t, c)
 		organizationSelectionConfig = &selected
 	}
-	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh {
+	if refreshConfigured {
 		configureReferenceSessionRefresh(t, &c)
 	}
 	c.HTTPMagicLinkSessionRefresh = extensions.magicLinkSessionRefresh
@@ -2444,6 +2452,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentReads(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
+	} else if extensions.phoneOTPSessionRefresh {
+		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -2971,11 +2981,10 @@ END $$`); err != nil {
 			wantOperations += 3
 		}
 	}
-	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh
-	if seen["identity.session.refresh"] != refreshSelected {
+	if seen["identity.session.refresh"] != refreshConfigured {
 		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
 	}
-	if refreshSelected {
+	if refreshConfigured {
 		wantOperations++
 	}
 	if seen["identity.session.select-active"] != extensions.sessionAccountSets {
@@ -4597,7 +4606,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					if prior != nil {
 						prior()
 					}
-					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, extensions.phoneOTP == "persistent")
+					remember := extensions.phoneOTP == "persistent"
+					var afterSignin func([]*http.Cookie, string, string)
+					if extensions.phoneOTPRefreshCheck {
+						afterSignin = func(cookies []*http.Cookie, csrf, sessionID string) {
+							proveReferencePhoneOTPRefresh(t, ctx, features, client, network.URL, origin, c.HTTPSession.Refresh.CSRFCookie, cookies, csrf, sessionID, remember, extensions.phoneOTPSessionRefresh)
+						}
+					}
+					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin)
 				}
 			}
 			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
@@ -4867,7 +4883,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, network.Certificate(), cookies, csrf)
 		}
 	}
-	if extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh {
+	if extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.phoneOTPRefreshCheck {
 		f.config = c
 	}
 	if extensions.sessionSelfDeviceList {
@@ -5829,7 +5845,7 @@ CREATE TRIGGER session_fixture_fail BEFORE INSERT ON public.identity_outbox_bind
 	decodeErr := json.Unmarshal(p, &logout)
 	deletions := r.Cookies()
 	cleared := len(deletions) == 1 && deletions[0].MaxAge == -1
-	if f.config.HTTPMagicLinkSessionRefresh || f.config.HTTPEmailOTPSessionRefresh {
+	if f.config.HTTPSession != nil && f.config.HTTPSession.Refresh != nil {
 		// The shared signout route now owns the additional refresh cookie
 		// scope, even when the baseline password session did not rotate.
 		sessionCookie, err := f.config.Session.Native.Cookie.DeletionAttributes()
