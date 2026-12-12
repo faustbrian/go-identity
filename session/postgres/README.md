@@ -1339,6 +1339,12 @@ committing. It preserves original user-verification assurance and lifetime.
 This does not select passkey MFA, add a browser route or share authority
 with another profile.
 
+Use `NewSelectedSingleFactorRotationExecutor` when composing any explicit
+combination of these additional methods. Supply the matching native reader
+and exact passkey authority for selected passkey rotation. Unset methods do
+not acquire another method's admission, and the original verified-credential
+behavior remains available.
+
 Compose `NewRotationExecutor(pool, RotationExecutorConfig{Execution: nativeConfig,
 Sessions: authenticatingReader})` with the core `session.NewSessionRotator`.
 The reader must be the exact trusted service that authenticated the original

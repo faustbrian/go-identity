@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose explicitly selected passkey, magic-link and verified-email OTP
+  profiles on one native rotation executor without cross-method fallback.
+
 - Add opt-in rotation for identified single-factor passkey sessions.
   Fence the original verified credential, RP mapping and known-empty
   factor generation in the original Work and final commit check.
