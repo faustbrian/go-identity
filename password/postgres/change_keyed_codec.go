@@ -37,6 +37,17 @@ type keyedPasswordChangeInput struct {
 	RequestInput []identity.FeatureField
 }
 
+func (input *keyedPasswordChangeInput) clearTemporaryCustody() {
+	clear(input.Proof)
+	for _, field := range input.Session {
+		clear(field.Value.Bytes)
+	}
+	for _, field := range input.RequestInput {
+		clear(field.Value.Bytes)
+	}
+	*input = keyedPasswordChangeInput{}
+}
+
 func (p *keyedPasswordChangePhase) inputAAD(k kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
 	if p == nil || p.service == nil || k.Namespace != p.service.config().RequestKeys.Namespace || k.Scope.RouteID != replacementOperation().OperationID || k.Scope.Method != "POST" || k.Feature.Contributor != p.Descriptor() || k.Feature.Operation != replacementOperation() || k.PolicyVersion != p.service.config().RequestKeys.Policy.PolicyVersion || k.IntentDigest == ([32]byte{}) || k.Admission.FingerprintKeyVersion == 0 {
 		return envelope.Context{}, password.ErrPasswordWork
@@ -108,7 +119,7 @@ func decodeKeyedPasswordJSON(plain []byte, target any) error {
 	return nil
 }
 
-func (p *keyedPasswordChangePhase) restoreInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (keyedPasswordChangeInput, error) {
+func (p *keyedPasswordChangePhase) openOriginalInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (keyedPasswordChangeInput, error) {
 	bad := func(err error) (keyedPasswordChangeInput, error) { return keyedPasswordChangeInput{}, err }
 	aad, err := p.inputAAD(k)
 	if err != nil {
@@ -121,7 +132,20 @@ func (p *keyedPasswordChangePhase) restoreInput(ctx context.Context, k kernel.Re
 	defer clear(plain)
 	var input keyedPasswordChangeInput
 	if decodeKeyedPasswordJSON(plain, &input) != nil || input.Schema != 1 || input.Binding.CommandID != k.Admission.CommandID || input.Binding.TenantID != k.Scope.TenantID || input.Binding.ActorID != k.Scope.ActorID || input.Binding.ActorKind != k.Scope.ActorKind || input.Binding.ValidateFor(k.Feature.Operation) != nil || input.OccurredAt.IsZero() {
+		input.clearTemporaryCustody()
 		return bad(password.ErrPasswordWork)
+	}
+	return input, nil
+}
+
+func (p *keyedPasswordChangePhase) restoreInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (keyedPasswordChangeInput, error) {
+	input, err := p.openOriginalInput(ctx, k, wire)
+	if err != nil {
+		return keyedPasswordChangeInput{}, err
+	}
+	bad := func(err error) (keyedPasswordChangeInput, error) {
+		input.clearTemporaryCustody()
+		return keyedPasswordChangeInput{}, err
 	}
 	r := p.request()
 	intent, err := p.service.requestIntent(ctx, r, p.csrfToken())
