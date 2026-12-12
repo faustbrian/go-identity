@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in keyed browser enablement for an exact static OIDC provider
+  and verified domain. Keep readiness checkpoints inside the native owner.
+
 - Add an opt-in browser enforcement update handler for an exact OIDC
   activation and ordinary disablement. Require the original request key and
   delegate current authority and lockout safety to the native owner.
