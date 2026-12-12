@@ -99,6 +99,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeOutputSweepHistory keeps the cleanup migrations
 	// selected after dispatch is disabled. It does not expose a worker.
 	RetainPasswordChangeOutputSweepHistory bool
+	// EnablePasswordChangeOutputDurableProgress selects cursor persistence for
+	// the explicitly enabled password-change output worker. It does not change
+	// the compatibility Sweep, add a route, or acknowledge the consumer.
+	EnablePasswordChangeOutputDurableProgress bool
+	// RetainPasswordChangeOutputDurableProgressHistory keeps installed progress
+	// and its predecessor migrations without selecting durable dispatch.
+	RetainPasswordChangeOutputDurableProgressHistory bool
 	// EnablePasswordChangeInputSweep selects trusted Go disposal of committed
 	// keyed password-change input. It starts no jobs and adds no HTTP routes.
 	EnablePasswordChangeInputSweep bool
@@ -261,6 +268,8 @@ type userAnonymizationState struct {
 	expiredDeliveryHistory                bool
 	expiredDeliveryEnabled                bool
 	passwordChangeOutputHistory           bool
+	passwordChangeOutputDurableHistory    bool
+	passwordChangeOutputDurable           bool
 	passwordChangeOutputs                 *passwordpg.Repository
 	passwordChangeInputHistory            bool
 	passwordChangeInputs                  *passwordpg.Repository
@@ -556,6 +565,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	resetDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableEmailReset
 	magicLinkDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableMagicLink
 	expiredDeliveryHistory := n.RetainExpiredDeliveryHistory || expiredDelivery
+	if n.EnablePasswordChangeOutputDurableProgress && !n.EnablePasswordChangeOutputSweep {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output_progress"}
+	}
+	durableOutputHistory := n.EnablePasswordChangeOutputDurableProgress || n.RetainPasswordChangeOutputDurableProgressHistory
 	var passwordChangeOutputs *passwordpg.Repository
 	if n.EnablePasswordChangeOutputSweep {
 		passwordChangeOutputs = verification.proofs
@@ -642,11 +655,12 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
-		passwordChangeOutputHistory: n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory,
-		passwordChangeInputHistory:  n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
-		passwordChangeInputs:        passwordChangeInputs,
-		passwordResetOutputHistory:  n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
-		passwordResetOutputs:        passwordResetOutputs,
+		passwordChangeOutputHistory:        n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory || durableOutputHistory,
+		passwordChangeOutputDurableHistory: durableOutputHistory, passwordChangeOutputDurable: n.EnablePasswordChangeOutputDurableProgress,
+		passwordChangeInputHistory: n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
+		passwordChangeInputs:       passwordChangeInputs,
+		passwordResetOutputHistory: n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
+		passwordResetOutputs:       passwordResetOutputs,
 		// The phone guard requires this existing email-request guard/index as
 		// immutable predecessors; retaining them never enables email dispatch.
 		resetRequestOutputHistory: n.resetRequestOutputHistorySelected() || n.phoneResetRequestOutputHistorySelected(),

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable password-change output erasure under actual admitted
+  anonymization. Exact cursor recovery does not erase input or acknowledge
+  the Password consumer. The existing non-durable sweep remains available.
+
 - Opt in to native one/all trusted-device self-revocation and original outcome
   recovery. The graph requires the staged native indexes and real current
   session and TOTP owners. No HTTP route or device-based sign-in is enabled.

@@ -331,6 +331,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeRecoveryCodeErasure bool
 
 	anonymizePasswordChangeOutputs           bool
+	anonymizePasswordChangeOutputDurable     bool
 	anonymizePasswordChangeInputs            bool
 	anonymizePasswordResetCompletionOutputs  bool
 	anonymizePasswordResetRequestOutputs     bool
@@ -1543,6 +1544,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory = extensions.anonymizePasswordReauthenticationRecords
 		c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory = extensions.anonymizePasswordMFAPrimaries
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
+		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs

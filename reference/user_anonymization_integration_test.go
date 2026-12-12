@@ -204,8 +204,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var archive referenceLocalErasureArchive
 	var locale referenceLocaleAnonymization
 	var passwordOutput referenceAnonymizationPasswordChangeOutput
+	var durablePasswordOutput referenceAnonymizationPasswordChangeOutputDurable
 	targetPassword := registrationPassword
-	if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
+	if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
+		targetPassword = referenceAnonymizationDurableChangedPassword
+	} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 		targetPassword = referenceAnonymizationChangedPassword
 	}
 	targetTransport := transport
@@ -231,7 +234,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 				t.Fatal("second genuine signed password sign-in was not established before TOTP enrollment")
 			}
 		}
-		if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
+		if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
+			durablePasswordOutput = prepareReferenceAnonymizationPasswordChangeOutputDurable(t, ctx, f, features, first)
+		} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
 		}
 		if withArchive {
@@ -470,7 +475,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the queued delivery worker")
 	}
-	if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+	if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
+		durablePasswordOutput.prove(t, ctx, f, features, result)
+	} else if c.UserAnonymization.EnablePasswordChangeOutputSweep {
 		passwordOutput.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the password-change output worker")
