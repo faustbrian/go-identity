@@ -26,6 +26,8 @@ const (
 	PasswordSigninPolicyTOTP
 	// PasswordSigninPolicyOtherMFA names OTP or recovery-code completion.
 	PasswordSigninPolicyOtherMFA
+	// PasswordSigninPolicyTrustedDevice names reuse without a fresh factor.
+	PasswordSigninPolicyTrustedDevice
 )
 
 // PasswordSigninPolicyIntent is a detached observation of the exact native
@@ -97,7 +99,7 @@ func typedNilPasswordSigninPolicy(policy PasswordSigninPolicy) bool {
 }
 
 // RequireSigninPolicy applies this service's configured policy to the exact
-// native password or password-primary MFA completion invocation. Supply the
+// native password, password-primary MFA or trusted-device invocation. Supply the
 // internally authenticated recipient, never the request actor or a caller
 // selector. No selected policy preserves the original behavior; a nil service
 // or supplied typed-nil policy is invalid. Errors must abort the owning Work.
@@ -192,6 +194,8 @@ func passwordSigninPolicyRecipient(owner kernel.FeatureExecutionContributor, com
 		record, err = sessionpg.MFAOTPCompletionSession(command)
 	case "identity.mfa.recovery-use":
 		record, err = sessionpg.MFARecoveryCompletionSession(command)
+	case "identity.mfa.trusted-device-use":
+		record, err = sessionpg.TrustedDeviceCompletionSession(command)
 	default:
 		return deny()
 	}
@@ -199,7 +203,16 @@ func passwordSigninPolicyRecipient(owner kernel.FeatureExecutionContributor, com
 		return deny()
 	}
 	spec, err := record.Bindings()
-	if err != nil || spec.TenantID != binding.TenantID || spec.UserID != user || spec.Authentication.Kind != session.AuthenticationVerified || spec.Authentication.Proof.Method != "password" || spec.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose {
+	if err != nil || spec.TenantID != binding.TenantID || spec.UserID != user || spec.Authentication.Proof.Method != "password" || spec.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose {
+		return deny()
+	}
+	if feature.Operation.OperationID == "identity.mfa.trusted-device-use" {
+		if spec.Authentication.Kind != session.AuthenticationTrustedDevice {
+			return deny()
+		}
+		return PasswordSigninPolicyIntent{Stage: PasswordSigninPolicyTrustedDevice}, true
+	}
+	if spec.Authentication.Kind != session.AuthenticationVerified {
 		return deny()
 	}
 	metadata, err := record.MFAAuthentication().Bindings()

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fence remembered-device completion against the exact currently valid
+  password and its signed historical issuing credential version.
+
 - Commit generated phone reset-completion output erasure and its separate
   progress cursor together. Preserve exact original receipts, retained
   inputs, other workflow families, and the pending account lifecycle.
