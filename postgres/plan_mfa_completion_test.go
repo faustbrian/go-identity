@@ -27,7 +27,7 @@ func mfaCompletionPlanFixture(t *testing.T, method string) (identity.CommandBind
 }
 
 func TestMFACompletionPlanRoundTripRetainsNamedFactorOperation(t *testing.T) {
-	for _, method := range []string{"totp-verify", "otp-verify", "recovery-use", "security-key-assert-verify"} {
+	for _, method := range []string{"totp-verify", "otp-verify", "recovery-use", "security-key-assert-verify", "trusted-device-use"} {
 		t.Run(method, func(t *testing.T) {
 			b, p := mfaCompletionPlanFixture(t, method)
 			fp := [32]byte{1}

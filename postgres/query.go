@@ -172,7 +172,8 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 	relayIssue := ssoSAMLLogoutRelayIssueClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	transfer := feature != nil && (*feature == SessionTransferGenerateRegistration().Operation || *feature == SessionTransferConsumeRegistration().Operation)
 	resetCaptcha := feature != nil && *feature == PasswordResetRequestCaptchaOperation()
-	selected := refreshPending || relayIssue || transfer || resetCaptcha || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
+	trustedDevice := feature != nil && feature.OperationID == "identity.mfa.trusted-device-use" && mfaCompletionOperation(*feature)
+	selected := refreshPending || relayIssue || transfer || resetCaptcha || trustedDevice || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
 	}
@@ -480,6 +481,13 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 			// report CAPTCHA consumption, capability issuance or delivery.
 			if err != nil || *observed.preparationProfile != 4 || !validResetRequestCaptchaPlan(binding, plan) ||
 				plan.CaptchaEvidence != nil || plan.CapabilityIssuance != nil {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
+		if feature.OperationID == "identity.mfa.trusted-device-use" {
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || !validMFACompletionPlan(binding, plan) || plan.Feature.Operation != *feature || plan.CommandCounters == nil {
 				return CommandPlan{}, false, identity.UnavailableError{}
 			}
 			return plan, true, nil

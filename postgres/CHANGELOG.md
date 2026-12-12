@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the distinct trusted-device completion command through the existing
+  prepared journal. Bind its original browser, child and counters, and retain
+  safe history without restoring a device credential.
+
 - Install optional durable progress for email password-reset completion
   output erasure under its original anonymization admission. A native page
   can commit erasure and exact cursor advancement in one transaction.

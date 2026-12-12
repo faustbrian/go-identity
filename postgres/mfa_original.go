@@ -8,7 +8,7 @@ import (
 )
 
 // Keep submitted intent and server-prepared counter state separate only for
-// the closed native anonymous TOTP/OTP/recovery profiles. Generic codecs stay exact.
+// the closed native anonymous factor/device profiles. Generic codecs stay exact.
 // Native counter validation and the complete frozen plan still bind every
 // prepared counter field; nothing permits replacing an existing declaration.
 func (c *Coordinator) originalMFAClaim(original, prepared identity.Command, plan *admittedKernelPlan) (claimRequest, *admittedKernelPlan, error) {
@@ -78,6 +78,11 @@ func (c *Coordinator) originalMFAClaim(original, prepared identity.Command, plan
 			return fail()
 		}
 		stripped, err = identity.NewFeatureRecoveryCodePreAuthCommand(filtered, code, cookie)
+	case "identity.mfa.trusted-device-use":
+		if !mfaTrustedDeviceCommand(original) || !mfaTrustedDeviceCommand(prepared) {
+			return fail()
+		}
+		stripped, err = identity.NewFeaturePreAuthCommand(filtered, cookie)
 	default:
 		return fail()
 	}

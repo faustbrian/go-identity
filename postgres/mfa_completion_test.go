@@ -82,7 +82,7 @@ func TestMFACompletionCustodyRequiresProtectedConsumedInvocation(t *testing.T) {
 }
 
 func TestMFACompletionPreparationRequiresNativeScopeAndConservesVersions(t *testing.T) {
-	for _, method := range []string{"totp-verify", "otp-verify", "recovery-use"} {
+	for _, method := range []string{"totp-verify", "otp-verify", "recovery-use", "trusted-device-use"} {
 		t.Run(method, func(t *testing.T) { testMFACompletionPreparation(t, method) })
 	}
 }
@@ -101,6 +101,14 @@ func testMFACompletionPreparation(t *testing.T, method string) {
 		code, _ := auth.NewRecoveryCode("synthetic-recovery-code")
 		var err error
 		command, err = identity.NewFeatureRecoveryCodePreAuthCommand(spec, code, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if method == "trusted-device-use" {
+		spec, _ := command.Feature()
+		var err error
+		command, err = identity.NewFeaturePreAuthCommand(spec, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
 		if err != nil {
 			t.Fatal(err)
 		}

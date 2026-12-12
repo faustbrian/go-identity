@@ -52,10 +52,10 @@ func (c *Coordinator) queryMFACommand(ctx context.Context, command identity.Comm
 	return c.withMFACommandObservation(ctx, command, caller, operation, func(_ context.Context, spec identity.FeatureCommandSpec, _ [32]byte, observed commandObservation) (identity.CommandResult, error) {
 		query := creationRecoveryQuery(spec.Binding)
 		query.AnonymousFlowID = spec.Binding.AnonymousFlowID
-		// An acknowledged OTP preparation may precede final-plan attachment.
+		// An acknowledged OTP/device preparation may precede final-plan attachment.
 		// Original fingerprint/scope still permit only a pending receipt, never
 		// inference of rollback, new entropy or a completed authentication.
-		if operation == "identity.mfa.otp-verify" && observed.plan == nil && observed.declaration == nil && observed.state != nil && *observed.state == "pending" && observed.resultVersion == nil && observed.class == nil && observed.result == nil {
+		if (operation == "identity.mfa.otp-verify" || operation == "identity.mfa.trusted-device-use") && observed.plan == nil && observed.declaration == nil && observed.state != nil && *observed.state == "pending" && observed.resultVersion == nil && observed.class == nil && observed.result == nil {
 			if observed.until == nil || !postgresExactTime(*observed.until) || !postgresExactTime(observed.now) {
 				return identity.CommandResult{}, identity.UnavailableError{}
 			}
@@ -86,6 +86,8 @@ func (c *Coordinator) withMFACommandObservation(ctx context.Context, command ide
 		_, opaque = command.OneTimeCode()
 	case "identity.mfa.recovery-use":
 		_, opaque = command.RecoveryCode()
+	case "identity.mfa.trusted-device-use":
+		opaque = mfaTrustedDeviceCommand(command)
 	}
 	if !ok || !opaque || spec.Operation.OperationID != operation || !mfaCompletionOperation(spec.Operation) {
 		return identity.CommandResult{}, false, invalidPlan()

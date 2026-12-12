@@ -10,7 +10,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// MFACompletionPlan binds a named factor operation to the original partial
+// MFACompletionPlan binds a named factor or remembered-device operation to the original partial
 // authentication scope. It is metadata, not a factor proof or permission to
 // issue a session. The native owner must authenticate the original scope,
 // verify the selected factor, fence these versions and persist completion with
@@ -51,6 +51,8 @@ func mfaCompletionOperation(op identity.FeatureOperation) bool {
 		method = "recovery-use"
 	case "identity.mfa.security-key-assert-verify":
 		method = "security-key-assert-verify"
+	case "identity.mfa.trusted-device-use":
+		method = "trusted-device-use"
 	default:
 		return false
 	}
@@ -59,7 +61,7 @@ func mfaCompletionOperation(op identity.FeatureOperation) bool {
 
 func mfaCompletionPurpose(operation string) bool {
 	switch operation {
-	case "identity.mfa.totp-verify", "identity.mfa.otp-verify", "identity.mfa.recovery-use", "identity.mfa.security-key-assert-verify":
+	case "identity.mfa.totp-verify", "identity.mfa.otp-verify", "identity.mfa.recovery-use", "identity.mfa.security-key-assert-verify", "identity.mfa.trusted-device-use":
 		return true
 	}
 	return false

@@ -7,11 +7,12 @@ import (
 )
 
 // MFACompletionContributor is the native owner of the session-producing
-// alternative of a named factor operation. Validation is pure and bounded and
+// alternative of a named factor or remembered-device operation. Validation is pure and bounded and
 // must match the real verified continuation, original primary/browser/remember
 // scope and immutable factor submission to this command and declaration. Apply
 // must fence current authority and shared attempts, verify/consume the selected
-// factor, advance the continuation and persist the original-primary session
+// factor (or authenticate native remembered-device custody without claiming a
+// fresh factor), advance the continuation and persist the original-primary session
 // effects in this same Work. CheckFeatureCommit rechecks current validity and
 // absolute expiry. No method or scalar declaration itself authenticates a factor.
 type MFACompletionContributor interface {

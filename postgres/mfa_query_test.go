@@ -26,12 +26,25 @@ func TestQueryMFAOTPCommandRetainsDenialWithoutCurrentContinuation(t *testing.T)
 	testQueryMFACommandRetainsDenial(t, "otp-verify")
 }
 
+func TestQueryMFATrustedDeviceCommandRetainsHistoryWithoutCurrentDevice(t *testing.T) {
+	testQueryMFACommandRetainsDenial(t, "trusted-device-use")
+}
+
 func testQueryMFACommandRetainsDenial(t *testing.T, method string) {
 	t.Helper()
 	c, _, _ := coordinatorFixture(t)
 	b, p := mfaCompletionPlanFixture(t, method)
 	spec := identity.FeatureCommandSpec{Binding: b, Operation: p.Feature.Operation, Fields: []identity.FeatureField{{Name: "proof-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.Capability.CapabilityID}}}}
 	makeCommand := func(value string) identity.Command {
+		if method == "trusted-device-use" {
+			copy := spec
+			copy.Fields = append(append([]identity.FeatureField(nil), spec.Fields...), identity.FeatureField{Name: "device.lookup", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: []byte{value[0]}}})
+			command, err := identity.NewFeaturePreAuthCommand(copy, bearerauth.NewBearerCredential(strings.Repeat("A", 43)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return command
+		}
 		if method == "totp-verify" || method == "otp-verify" {
 			return codeCodecCommand(t, spec, value)
 		}
@@ -50,6 +63,8 @@ func testQueryMFACommandRetainsDenial(t *testing.T, method string) {
 		query = c.QueryMFARecoveryCommand
 	} else if method == "otp-verify" {
 		query = c.QueryMFAOTPCommand
+	} else if method == "trusted-device-use" {
+		query = c.QueryMFATrustedDeviceCommand
 	}
 	command := makeCommand("123456")
 	claim, err := prepareClaim(command, c.keys.retained[c.keys.current])
@@ -89,7 +104,7 @@ func testQueryMFACommandRetainsDenial(t *testing.T, method string) {
 	if !found || got.Outcome != identity.CommitOutcomeConflict || !errors.As(err, &conflict) {
 		t.Fatal("changed code adopted denial", found, err)
 	}
-	if method == "otp-verify" {
+	if method == "otp-verify" || method == "trusted-device-use" {
 		t.Run("aborted-before-final-attachment", func(t *testing.T) {
 			declaration := p
 			declaration.CommandCounters = &CommandCounterPlan{PolicyVersion: 3, Fingerprint: [32]byte{9}}
@@ -100,6 +115,9 @@ func testQueryMFACommandRetainsDenial(t *testing.T, method string) {
 				{Name: "counter.key-versions", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: []byte{0, 0, 0, 1}}},
 			}}
 			wire, err := encodeMFAOTPPreparedMetadata(metadata, fp, declaration)
+			if method == "trusted-device-use" {
+				wire, err = encodeFeaturePlan(b, fp, declaration)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
