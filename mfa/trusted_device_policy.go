@@ -23,7 +23,7 @@ type TrustedDevice struct {
 }
 
 // NewTrustedDevice constructs the catalogue's safe metadata shell. It validates
-// canonical nonzero identifiers, a positive version and a representable expiry,
+// the device ID, exact directory subject, positive version and representable expiry,
 // but performs no lookup, authorization, time renewal or credential validation.
 // An expired projection can still describe a retained record. Invalid metadata
 // returns InvalidInputError without retaining or disclosing the supplied values.
@@ -31,7 +31,7 @@ func NewTrustedDevice(id TrustedDeviceID, subject identity.SubjectID, expiresAt 
 	if _, err := identity.ParseCommandID(string(id)); err != nil {
 		return TrustedDevice{}, identity.InvalidInputError{Field: "trusted_device"}
 	}
-	if _, err := identity.ParseSubjectID(string(subject)); err != nil {
+	if _, err := identity.ParseIdentifierID(string(subject)); err != nil {
 		return TrustedDevice{}, identity.InvalidInputError{Field: "trusted_device"}
 	}
 	if !trustedDeviceTime(expiresAt) || version == 0 {

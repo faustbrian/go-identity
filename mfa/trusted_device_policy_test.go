@@ -62,6 +62,19 @@ func TestTrustedDevicePolicyOriginalWindowBoundaries(t *testing.T) {
 	}
 }
 
+func TestTrustedDevicePolicyPreservesImportedSubject(t *testing.T) {
+	policy, device, issuedAt := trustedDevicePolicyFixture(t)
+	const imported identity.SubjectID = "Imported.User-42"
+	projection, err := mfa.NewTrustedDevice(device.ID, imported, device.ExpiresAt, device.Version)
+	if err != nil || projection.SubjectID != imported {
+		t.Fatal("device metadata must preserve the existing directory subject exactly", err)
+	}
+	result, err := policy.Evaluate(issuedAt, issuedAt, projection)
+	if err != nil || result.ExpiresAt != device.ExpiresAt || result.RotationDue {
+		t.Fatal("existing imported subject did not retain the original timing policy", err)
+	}
+}
+
 func TestTrustedDevicePolicyRejectsInvalidConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name             string
@@ -121,7 +134,7 @@ func TestTrustedDevicePolicyRejectsMalformedOriginal(t *testing.T) {
 		{name: "zero device", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { *d = mfa.TrustedDevice{} }},
 		{name: "invalid device id", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { d.ID = "not-an-id" }},
 		{name: "empty owner", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { d.SubjectID = "" }},
-		{name: "invalid owner", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { d.SubjectID = "not-an-id" }},
+		{name: "invalid owner", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { d.SubjectID = "invalid owner" }},
 		{name: "zero version", change: func(_ *mfa.TrustedDevicePolicy, d *mfa.TrustedDevice, _, _ *time.Time) { d.Version = 0 }},
 		{name: "zero now", change: func(_ *mfa.TrustedDevicePolicy, _ *mfa.TrustedDevice, n, _ *time.Time) { *n = time.Time{} }},
 		{name: "invalid now", change: func(_ *mfa.TrustedDevicePolicy, _ *mfa.TrustedDevice, n, _ *time.Time) {
@@ -177,7 +190,7 @@ func TestTrustedDeviceProjectionRejectsInvalidConstruction(t *testing.T) {
 		func(d *mfa.TrustedDevice) { d.ID = "AAAAAAAAAAAAAAAAAAAAAA" },
 		func(d *mfa.TrustedDevice) { d.ID += "=" },
 		func(d *mfa.TrustedDevice) { d.SubjectID = "" },
-		func(d *mfa.TrustedDevice) { d.SubjectID = "AAAAAAAAAAAAAAAAAAAAAA" },
+		func(d *mfa.TrustedDevice) { d.SubjectID = "invalid\x7fowner" },
 		func(d *mfa.TrustedDevice) { d.Version = 0 },
 		func(d *mfa.TrustedDevice) { d.ExpiresAt = time.Time{} },
 		func(d *mfa.TrustedDevice) { d.ExpiresAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) },
