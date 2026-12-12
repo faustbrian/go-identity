@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify the exact stored continuation for an original committed password MFA
+  challenge in a caller-owned transaction. This historical check does not
+  establish current factor authority or issue credentials.
+
 - Fence the original administrator's confirmed TOTP enrollment and factor
   generation inside anonymization password-proof issuance and use. Neither
   step modifies MFA records or borrows the target's factor authority.
