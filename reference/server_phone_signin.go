@@ -16,7 +16,7 @@ func composePhoneSigninHTTP(c StoreConfiguration, native *phoneSigninState, orig
 		return nil, identity.InvalidInputError{Field: "reference_http_phone_signin"}
 	}
 	selected, profile := c, *c.PasswordSignin
-	profile.MFA, profile.TOTP, profile.Recovery, profile.OTP = nil, nil, nil, nil
+	profile.MFA, profile.TOTP, profile.Recovery, profile.OTP, profile.TrustedDevice = nil, nil, nil, nil, nil
 	selected.PasswordSignin = &profile
 	selected.HTTPPasswordSignin = c.HTTPPhoneSignin
 	return composePasswordSigninHTTP(selected, original)

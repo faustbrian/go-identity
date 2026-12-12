@@ -346,6 +346,7 @@ type signupGraphExtensions struct {
 	signinCaptcha    *referenceSigninCaptchaJourney
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
+	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
 	enforcementAdminAdmission      bool
 	enforcementActivation          bool
 	enforcementCrossover           bool
@@ -1492,6 +1493,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
+	}
+	if extensions.passwordTOTPTrustedDevice != nil {
+		extensions.passwordTOTPTrustedDevice.configure(t, &c)
+		ctx = context.WithValue(ctx, referencePasswordTOTPTrustedDeviceContextKey{}, extensions.passwordTOTPTrustedDevice)
 	}
 	if extensions.passwordMFALatePolicy != nil {
 		c.PasswordSignin.Native.SigninPolicy = extensions.passwordMFALatePolicy
@@ -3081,6 +3086,11 @@ END $$`); err != nil {
 			if !seen[id] {
 				t.Fatal("selected username route missing", id)
 			}
+		}
+	} else if c.HTTPUsername != nil && c.HTTPUsername.Signin {
+		wantOperations++
+		if !seen["identity.username.signin"] {
+			t.Fatal("selected username sign-in route missing")
 		}
 	}
 	for action, selected := range map[string]bool{"identity.email.verification-send": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.VerificationSend, "identity.email.change-request": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.ChangeRequest, "identity.email.change-confirm": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.ChangeConfirm, "identity.email.address-remove": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.AddressRemove} {

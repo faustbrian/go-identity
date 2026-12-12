@@ -81,6 +81,8 @@ func passwordMFAFixtureCode(secret []byte, at time.Time) string {
 // through public native/HTTP owners. No identity/factor/session row is seeded.
 func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, profile ...string) {
 	t.Helper()
+	trustedDevice, _ := ctx.Value(referencePasswordTOTPTrustedDeviceContextKey{}).(*referencePasswordTOTPTrustedDeviceFixture)
+	trustedDevice.assertCount(t, ctx, f, 0)
 	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok && fixture.activation != nil && (fixture.activation.crossover != nil || fixture.activation.recoveryOwnerSignin) {
 		// Leave the tenant's real completion quota available for the additional
 		// required-mode check. The standalone cases retain the faults.
@@ -173,6 +175,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	command, _ := identity.NewCommandID()
 	code := passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
 	body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": proof, "code": code, "callbackURL": origin + "/reset", "trustDevice": false}
+	body["trustDevice"] = trustedDevice.requested()
 	if method == "username" {
 		response, _ = invoke("/v1/mfa/totp-verify", body, cookies, "password")
 		want := http.StatusForbidden
@@ -280,6 +283,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM session_store.sessions),(SELECT count(*) FROM public.identity_outbox_bindings WHERE command_id=$3),last_step FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor), commandBytes).Scan(&sessionsAfter, &lifecycle, &stepAfter); err != nil || sessionsAfter != sessionsBefore || lifecycle != 0 || stepBefore == nil != (stepAfter == nil) || stepBefore != nil && stepAfter != nil && *stepBefore != *stepAfter {
 		t.Fatal("rollback leaked session, lifecycle or factor replay advancement")
 	}
+	trustedDevice.assertCount(t, ctx, f, 0)
 	owner, err := features.PasswordTOTP()
 	if method == "username" {
 		owner, err = features.UsernameTOTP()
@@ -291,7 +295,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	query := identity.RecoveryQuery{TenantID: otpTenant, CommandID: command, AnonymousFlowID: string(flow.FlowID), ActorID: "AAAAAAAAAAAAAAAAAAAAAw", ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.mfa.totp-verify"}
 	recovered, err := owner.RecoverTotpVerify(ctx, query, caller)
 	var unavailable identity.UnavailableError
-	if !errors.As(err, &unavailable) || recovered.Outcome != identity.CommitOutcomeNotCommitted || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) {
+	if !errors.As(err, &unavailable) || recovered.Outcome != identity.CommitOutcomeNotCommitted || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) || recovered.TrustedDevice != (mfa.TrustedDeviceCredential{}) {
 		t.Fatal("failed completion recovery lost outcome or exposed custody", recovered.Outcome, fmt.Sprintf("%T", err))
 	}
 	command, _ = identity.NewCommandID()
@@ -326,9 +330,10 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		if !f.completionFault.hit.Load() || response.StatusCode != http.StatusServiceUnavailable || decodeErr != nil || result.SignedIn || result.CommitOutcome != "unknown" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("lost commit acknowledgement did not withhold credentials", response.StatusCode, result.CommitOutcome, "fault hit", f.completionFault.hit.Load())
 		}
+		trustedDevice.assertIssued(t, ctx, f, command, factor, challenge.ChallengeID, "", nil)
 		query.CommandID = command
 		recovered, err := owner.RecoverTotpVerify(ctx, query, caller)
-		if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Session.Replayed || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) {
+		if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Session.Replayed || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) || recovered.TrustedDevice != (mfa.TrustedDeviceCredential{}) {
 			t.Fatal("ambiguous completion cannot reconcile without credentials", fmt.Sprintf("%T", err), recovered.Outcome)
 		}
 		var newSessions, uses, lifecycle int
@@ -340,12 +345,14 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		if response.StatusCode == http.StatusOK || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("ambiguous retry redelivered credentials")
 		}
+		trustedDevice.assertIssued(t, ctx, f, command, factor, challenge.ChallengeID, "", nil)
 		return
 	}
-	if response.StatusCode != 200 || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || result.SessionID == "" || len(response.Cookies()) != 1 || response.Header.Get("X-CSRF-Token") == "" {
+	if response.StatusCode != 200 || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || result.SessionID == "" || len(response.Cookies()) != trustedDevice.expectedCookieCount() || response.Header.Get("X-CSRF-Token") == "" {
 		t.Fatal("password TOTP did not create usable session", response.StatusCode, result.Error, "outcome", result.CommitOutcome, "command present", result.CommandID != "")
 	}
 	completedCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	completedCookies = trustedDevice.assertDelivery(t, ctx, f, command, factor, challenge.ChallengeID, result.SessionID, response, data)
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
@@ -374,9 +381,10 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	}
 	query.CommandID = command
 	recovered, err = owner.RecoverTotpVerify(ctx, query, caller)
-	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Session.Replayed || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) {
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Session.Replayed || recovered.Session.Token != (session.Token{}) || recovered.CSRFToken != (session.CSRFToken{}) || recovered.TrustedDevice != (mfa.TrustedDeviceCredential{}) {
 		t.Fatal("completed password MFA recovery redelivered or lost outcome")
 	}
+	trustedDevice.assertIssued(t, ctx, f, command, factor, challenge.ChallengeID, result.SessionID, nil)
 	foreignCaller := caller.Clone()
 	foreignCaller.Request.Subject.ID = "AAAAAAAAAAAAAAAAAAAABA"
 	if _, err := owner.RecoverTotpVerify(ctx, query, foreignCaller); err == nil {

@@ -29,7 +29,7 @@ require (
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261204121710-c70be0396b39
-	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261130100206-37ef49012e02
+	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212102104-36a85beaa9c7
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261204114509-5b9f8790f30b
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261212072158-dd4443086a92
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261205022101-dc2076a5c82a
@@ -45,8 +45,8 @@ require (
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261204121231-633213d99d6b
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261211164915-7708fa5393c7
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212090111-793988bfc646
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261212101122-47d1831e7977
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261212102949-94a52247f523
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261130021044-8a62cfb5d973
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261204114509-5b9f8790f30b
@@ -67,7 +67,7 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261212064457-c52688c5298e
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a
-	github.com/faustbrian/go-identity/session v0.0.0-20261203093527-b6f1f088e417
+	github.com/faustbrian/go-identity/session v0.0.0-20261212095552-ec6d515c460f
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212070057-083b77166b10
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c

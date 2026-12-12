@@ -109,6 +109,7 @@ type magicLinkTOTPState struct {
 	recoveryKeys   mfapg.RecoveryVerificationKeys
 	recoveryEffect *sessionpg.MFARecoveryCompletionEffect
 	history        *kernel.Coordinator
+	trustedDevice  *passwordTOTPTrustedDevice
 }
 
 func invalidTOTPCompletion() error {
@@ -436,7 +437,7 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if r.totp != nil && r.totp.TrustDevice || r.Caller.PolicyRevision != authorization.Revision(state.config.Coordinator.AdmissionPolicy.PolicyVersion) {
+	if r.totp != nil && r.totp.TrustDevice && state.trustedDevice == nil || r.Caller.PolicyRevision != authorization.Revision(state.config.Coordinator.AdmissionPolicy.PolicyVersion) {
 		return nil, identity.ForbiddenError{}
 	}
 	grant, primaryID, replayVersion, err := state.issuer.ReadIssuanceOrigin(ctx, state.pool, r.Proof, "identity.mfa.complete")
@@ -725,7 +726,11 @@ func (s *magicLinkTOTPState) originalCommand(r mfa.TotpVerifyRequest, proof [32]
 		return identity.Command{}, invalidTOTPCompletion()
 	}
 	intent := sha256.Sum256(frame)
-	return identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{{Name: "mfa.input", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(intent[:])}}}}, r.Code, r.Cookie)
+	fields := []identity.FeatureField{{Name: "mfa.input", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(intent[:])}}}
+	if r.TrustDevice {
+		fields = append(fields, identity.FeatureField{Name: "mfa.trust-device", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: true}})
+	}
+	return identity.NewFeatureOneTimeCodePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, r.Code, r.Cookie)
 }
 
 func magicTOTPCompletionOperation() identity.FeatureOperation {
@@ -773,4 +778,5 @@ func clearTOTPDelivery(result *mfa.TotpVerifyResult) {
 	result.Session.Token = session.Token{}
 	result.Session.Cookie = http.Cookie{}
 	result.CSRFToken = session.CSRFToken{}
+	result.TrustedDevice = mfa.TrustedDeviceCredential{}
 }

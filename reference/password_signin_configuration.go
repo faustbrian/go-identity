@@ -31,6 +31,9 @@ type PasswordSigninConfiguration struct {
 	// TOTP selects the graph-owned second-factor completion pipeline, not HTTP.
 	// MFA must be selected too; a magic-link request owner is not required.
 	TOTP *PasswordTOTPConfiguration
+	// TrustedDevice independently selects issuance during the exact password
+	// and TOTP completion. It does not enable device use or a new HTTP route.
+	TrustedDevice *PasswordTOTPTrustedDeviceConfiguration
 	// Recovery selects password-origin recovery completion, independently of
 	// TOTP completion or HTTP. MFA must also be selected.
 	Recovery *PasswordRecoveryConfiguration

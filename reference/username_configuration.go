@@ -97,7 +97,7 @@ func composeUsername(c StoreConfiguration, d ReferenceDependencies, evaluation r
 		}
 		selected, profile := c, *c.PasswordSignin
 		profile.Native.Username = u.Policy
-		profile.MFA, profile.TOTP, profile.Recovery, profile.OTP = nil, nil, nil, nil
+		profile.MFA, profile.TOTP, profile.Recovery, profile.OTP, profile.TrustedDevice = nil, nil, nil, nil, nil
 		if u.TOTP != nil {
 			challenge, completion := u.TOTP.Challenge, u.TOTP.Completion
 			profile.MFA, profile.TOTP = &challenge, &completion

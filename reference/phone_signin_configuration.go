@@ -80,7 +80,7 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 	policy := *c.PhoneSignin.Policy
 	selected, profile := c, *c.PasswordSignin
 	profile.Native.Phone = &policy
-	profile.MFA, profile.TOTP, profile.Recovery, profile.OTP = nil, nil, nil, nil
+	profile.MFA, profile.TOTP, profile.Recovery, profile.OTP, profile.TrustedDevice = nil, nil, nil, nil, nil
 	if c.PhoneSignin.TOTP != nil {
 		challenge, completion := c.PhoneSignin.TOTP.Challenge, c.PhoneSignin.TOTP.Completion
 		profile.MFA, profile.TOTP = &challenge, &completion

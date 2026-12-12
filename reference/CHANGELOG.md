@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to trusted-device issuance during original password/TOTP completion.
+  Known fresh commits can deliver a dedicated host-only cookie; retries and
+  unknown outcomes retain only original outcome history.
+
 - Select bounded native password reauthentication cleanup after an admitted
   account hold is released, preserving original outcome-only recovery.
 

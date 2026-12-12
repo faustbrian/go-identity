@@ -73,7 +73,7 @@ func composeUsernameHTTP(c StoreConfiguration, native *usernameState, original *
 			return nil, invalid
 		}
 		selected, profile := c, *c.PasswordSignin
-		profile.MFA, profile.TOTP, profile.Recovery, profile.OTP = nil, nil, nil, nil
+		profile.MFA, profile.TOTP, profile.Recovery, profile.OTP, profile.TrustedDevice = nil, nil, nil, nil, nil
 		if c.Username.TOTP != nil {
 			challenge, completion := c.Username.TOTP.Challenge, c.Username.TOTP.Completion
 			profile.MFA, profile.TOTP = &challenge, &completion

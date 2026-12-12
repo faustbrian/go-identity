@@ -3819,6 +3819,17 @@ general multi-factor replacement, trusted devices and administrative recovery
 remain unfinished. The reference acceptance crosses disable and actual emailed
 password reset/delivery/completion into replacement-password login.
 
+## Select trusted-device issuance during password/TOTP completion
+
+Select `PasswordSignin.TrustedDevice` alongside the existing password/TOTP
+owner. Supply a deployment identifier, an independent trusted-device lookup key,
+and explicit lifetime and rotation threshold (30 days and 24 hours for the
+reference policy). Use the normal migration plan for the optional native device
+table. If `HTTPMFA.PasswordTOTPVerify` is also selected, a first known committed
+login that requests `trustDevice` returns a separate host-only cookie. Replay,
+receipt recovery and uncertain outcomes do not return that credential.
+Issuance alone does not enable trusted-device login, rotation, or revocation.
+
 ## Selected MFA inventory
 
 Set `MFAEnrollmentConfiguration.Listing = true` for guarded native

@@ -67,6 +67,7 @@ type passwordTOTPHTTPProfile struct {
 	origin, callback, audience string
 	cookie                     session.CookiePolicy
 	timeout                    time.Duration
+	trustedDevice              bool
 }
 
 func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRateState) (*mfaHTTPState, error) {
@@ -128,7 +129,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		if p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
 			return nil, invalid
 		}
-		out.password = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PasswordSignin.TOTP.MaximumDuration}
+		out.password = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PasswordSignin.TOTP.MaximumDuration, trustedDevice: c.PasswordSignin.TrustedDevice != nil}
 		if h.TOTPVerify && (p.Origin != out.preauth.Origin || p.CallbackURL != out.preauth.CallbackURL || n.Profile.Audience != out.audience) {
 			return nil, invalid
 		}
@@ -256,7 +257,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_mfa"}
 		}
 		p := h.password
-		selection := mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+		selection := mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice}
 		config.PasswordTOTPVerify = &selection
 	}
 	if h != nil && h.verification != nil {

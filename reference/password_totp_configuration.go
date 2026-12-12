@@ -36,10 +36,16 @@ func (PasswordTOTPConfiguration) LogValue() slog.Value {
 }
 
 func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary *passwordpg.SigninService, evaluator risk.Evaluator) (*magicLinkTOTPService, error) {
-	if c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil {
+	if c.PasswordSignin == nil {
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_password_totp"}
+	if c.PasswordSignin.TOTP == nil {
+		if c.PasswordSignin.TrustedDevice != nil {
+			return nil, invalid
+		}
+		return nil, nil
+	}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || primary == nil || c.PasswordSignin.MFA == nil || c.OTP == nil {
 		return nil, invalid
@@ -69,7 +75,21 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 	}
 	config := MagicLinkTOTPCompletionConfig{MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Coordinator: p.Coordinator, Issuer: m.Issuer, Session: p.Session, Profile: sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: p.Profile.GlobalAuthorityID, PolicyNamespace: p.Profile.PolicyNamespace, Audience: p.Profile.Audience}, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, CookieKeys: flowKeys, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys}, Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID}
 	if p.Phone != nil {
+		if c.PasswordSignin.TrustedDevice != nil {
+			return nil, invalid
+		}
 		return newPhonePasswordTOTPService(d.PostgreSQL, primary, config, p.Profile, keys)
 	}
-	return newPasswordTOTPService(d.PostgreSQL, primary, config, p.Profile, keys)
+	service, err := newPasswordTOTPService(d.PostgreSQL, primary, config, p.Profile, keys)
+	if err != nil {
+		return nil, err
+	}
+	if selection := c.PasswordSignin.TrustedDevice; selection != nil {
+		trusted, err := newPasswordTOTPTrustedDevice(*selection, config.Session.Schema, config.MaximumDuration)
+		if err != nil {
+			return nil, err
+		}
+		service.state().trustedDevice = trusted
+	}
+	return service, nil
 }

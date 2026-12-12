@@ -112,9 +112,10 @@ func totpReceipt(id identity.CommandID, receipt identity.CommandResult) mfa.Totp
 }
 
 type nativeMFACompletionResult struct {
-	Outcome   identity.CommitOutcome
-	Session   session.IssueResult
-	CSRFToken session.CSRFToken
+	Outcome       identity.CommitOutcome
+	Session       session.IssueResult
+	CSRFToken     session.CSRFToken
+	TrustedDevice mfa.TrustedDeviceCredential
 }
 
 func nativeMFAReceipt(id identity.CommandID, receipt identity.CommandResult) nativeMFACompletionResult {
@@ -145,7 +146,7 @@ func (s *magicLinkTOTPService) TotpVerify(ctx context.Context, request mfa.TotpV
 	}
 	defer input.destroy()
 	completed, err := executeNativeMFA(ctx, state, input)
-	return mfa.TotpVerifyResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken}, err
+	return mfa.TotpVerifyResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken, TrustedDevice: completed.TrustedDevice}, err
 }
 
 func executeNativeMFA(ctx context.Context, state *magicLinkTOTPState, input *magicTOTPInput) (out nativeMFACompletionResult, err error) {
@@ -224,6 +225,13 @@ func executeNativeMFA(ctx context.Context, state *magicLinkTOTPState, input *mag
 	out.Outcome = out.Session.CommitOutcome
 	if err == nil && out.Session.Token != (session.Token{}) {
 		out.CSRFToken, err = bound.CSRFToken()
+		if err == nil && input.request.TrustDevice {
+			device, token, releaseErr := p.deviceReceipt.Release(receipt)
+			if releaseErr != nil {
+				return out, releaseErr
+			}
+			out.TrustedDevice, err = mfa.NewTrustedDeviceCredential(token, device.ExpiresAt)
+		}
 	}
 	return out, err
 }

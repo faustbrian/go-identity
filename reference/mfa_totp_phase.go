@@ -35,6 +35,7 @@ type magicTOTPPhase struct {
 	delivery       *magicTOTPDelivery
 	recovery       bool
 	recoverySet    mfapg.RecoverySetMetadata
+	deviceReceipt  mfapg.TrustedDeviceIssueReceipt
 }
 
 func (*magicTOTPPhase) Descriptor() kernel.ContributorDescriptor {
@@ -313,6 +314,9 @@ func (p *magicTOTPPhase) ApplyFeature(ctx context.Context, w kernel.Work, comman
 		}
 	} else {
 		receipt, err = p.state.effect.Apply(ctx, w, p, command, p.input.recipient, locked)
+		if err == nil && p.input.request.TrustDevice {
+			err = p.stageTrustedDevice(ctx, w, command, locked)
+		}
 	}
 	if err == nil {
 		p.applied = true
