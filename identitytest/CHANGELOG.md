@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read one exact audit record or one bounded native investigation page over
+  verified Reference HTTPS using the original ordinary session. Leave the
+  permission-filtered response, denial and continuation in caller custody.
+
 - Read and change one session's active organization using the original bearer
   over verified Reference HTTPS. Clearing is explicit; replies remain unread.
 

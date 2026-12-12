@@ -99,6 +99,19 @@ exact deletion cookie. If it returns an error, the server may already have
 committed; do not retry automatically. This profile does not cover bearer,
 federated or multiple active account signout.
 
+## Read a native audit investigation
+
+`IdentitytestAuditGet` takes the exact native audit record ID.
+`IdentitytestAuditList` takes an inclusive UTC recorded-time range, a native
+page limit and the opaque continuation returned by the prior page. Use the
+ordinary session adopted from the real Reference sign-in; the helpers do not
+grant investigation authority or access storage. A nil list session selects
+an explicit anonymous check.
+
+Both helpers require a verified HTTPS loopback client accepting HTTP/1.1.
+They send a single bodyless request and leave the native response unread.
+Check the native status and close the response body; do not log its request.
+
 ## Capture an actual verification email
 
 Adopt the private, task-owned file mailbox already used by the Reference

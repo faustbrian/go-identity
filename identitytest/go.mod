@@ -3,7 +3,7 @@ module github.com/faustbrian/go-identity/identitytest
 go 1.27.0
 
 require (
-	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
+	github.com/faustbrian/go-identity v0.0.0-20261205082907-133b39edc2dd
 	github.com/faustbrian/go-identity/session v0.0.0-20261203053924-348d03c255d7
 )
 

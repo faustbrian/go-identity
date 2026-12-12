@@ -179,12 +179,6 @@ func proveReferenceAuditGet(t *testing.T, ctx context.Context, f liveStores, fea
 	assertReferenceAuditGetPrivileges(t, ctx, selected)
 	transport := *client
 	transport.Jar = nil
-	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "audit-get-investigator")
-	sessions, err := features.Sessions()
-	if err != nil {
-		t.Fatal("resolve genuine session reader")
-	}
-	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
 	credential := func(cookies []*http.Cookie) session.Credential {
 		t.Helper()
 		if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly {
@@ -199,13 +193,6 @@ func proveReferenceAuditGet(t *testing.T, ctx context.Context, f liveStores, fea
 			t.Fatal("construct genuine audit investigator credential")
 		}
 		return credential
-	}
-	selected.mu.Lock()
-	selected.actor = actor.user
-	selected.mu.Unlock()
-	reader, err := features.AuditInvestigation(credential(cookies))
-	if err != nil {
-		t.Fatal("resolve selected authenticated AuditGet consumer")
 	}
 	sink, err := auditpg.New(f.pool.Raw(), auditpg.Config{})
 	if err != nil {
@@ -254,6 +241,27 @@ func proveReferenceAuditGet(t *testing.T, ctx context.Context, f liveStores, fea
 		identity.AuditID(deniedEvent.ID()): true, identity.AuditID(absent): true,
 	}
 	selected.mu.Unlock()
+	const profile = "audit-get-investigator"
+	admit := func(user identity.UserID) {
+		selected.mu.Lock()
+		selected.actor = user
+		selected.mu.Unlock()
+	}
+	if c.HTTPAuditGet != nil && proveExternalReferenceAuditRead(t, ctx, features, workers, &transport, base, origin, messages,
+		profile, time.Time{}, time.Time{}, []identity.AuditID{identity.AuditID(target.ID())}, admit) {
+		return
+	}
+	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, profile)
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal("resolve genuine session reader")
+	}
+	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+	admit(actor.user)
+	reader, err := features.AuditInvestigation(credential(cookies))
+	if err != nil {
+		t.Fatal("resolve selected authenticated AuditGet consumer")
+	}
 	accessCount := func() int {
 		t.Helper()
 		var count int

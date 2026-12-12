@@ -47,23 +47,6 @@ func proveReferenceAuditListHTTPS(t *testing.T, ctx context.Context, f liveStore
 	assertReferenceAuditGetPrivileges(t, ctx, pools)
 	transport := *client
 	transport.Jar = nil
-	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "audit-list-http-investigator")
-	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly {
-		t.Fatal("audit list HTTPS requires one genuine password/TOTP ordinary session cookie")
-	}
-	sessions, err := features.Sessions()
-	if err != nil {
-		t.Fatal("resolve genuine investigator session reader", err)
-	}
-	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-	policy.mu.Lock()
-	if policy.actors == nil {
-		policy.actors = make(map[identity.UserID]bool)
-	}
-	policy.actors[actor.user] = true
-	policy.firstDecisionTime, policy.subjectVisibleAt = time.Time{}, time.Time{}
-	policy.mu.Unlock()
-
 	sink, err := auditpg.New(f.pool.Raw(), auditpg.Config{})
 	if err != nil {
 		t.Fatal("construct migrated audit fixture writer", err)
@@ -103,6 +86,30 @@ func proveReferenceAuditListHTTPS(t *testing.T, ctx context.Context, f liveStore
 	first := seed(otpTenant, "identity.session.create", from.Add(time.Minute))
 	foreign := seed("audit-list-http-foreign-tenant", "identity.session.create", from.Add(2*time.Minute))
 	hidden := seed(otpTenant, "identity.user.ban", from.Add(5*time.Minute))
+	const profile = "audit-list-http-investigator"
+	admit := func(user identity.UserID) {
+		policy.mu.Lock()
+		if policy.actors == nil {
+			policy.actors = make(map[identity.UserID]bool)
+		}
+		policy.actors[user] = true
+		policy.firstDecisionTime, policy.subjectVisibleAt = time.Time{}, time.Time{}
+		policy.mu.Unlock()
+	}
+	if proveExternalReferenceAuditRead(t, ctx, features, workers, &transport, base, origin, messages, profile,
+		from, from.Add(4*time.Minute), []identity.AuditID{identity.AuditID(first.ID()), identity.AuditID(second.ID())}, admit) {
+		return
+	}
+	cookies, csrf := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, profile)
+	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly {
+		t.Fatal("audit list HTTPS requires one genuine password/TOTP ordinary session cookie")
+	}
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal("resolve genuine investigator session reader", err)
+	}
+	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+	admit(actor.user)
 	privateValues := []string{cookies[0].Value, csrf, foreign.ID(), hidden.ID(), first.Subject().ID(), "audit-list-http-private-"}
 	query := url.Values{"from": {from.Format(time.RFC3339Nano)}, "to": {from.Add(4 * time.Minute).Format(time.RFC3339Nano)}, "limit": {"1"}}
 	invoke := func(query url.Values, suppliedCookies []*http.Cookie, mutate func(*http.Request)) (int, []byte) {
