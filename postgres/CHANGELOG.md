@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Install optional durable progress for password-change output erasure under
+  the original anonymization admission. A native page can commit its exact
+  predecessor and exhaustion atomically; this is not Password acknowledgement.
+
 - Dispose only the retained input of an admitted keyed phone-reset request.
   Exact keyed lookup can still return the original authorized receipt without
   restoring input, generating output, or acknowledging the Password consumer.
