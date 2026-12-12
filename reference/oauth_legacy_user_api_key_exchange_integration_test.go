@@ -256,6 +256,96 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) proveLegacy(t *testing.T, ctx c
 			t.Fatal("legacy descendant lost its actual OAuth parent")
 		}
 	}
+	// An OAuth parent is narrower than its imported source: withdrawing one
+	// branch must leave independent branches and fresh source exchange usable.
+	{
+		authorize := func(token tokenReply, depth uint8, parentID, parentType string) oauth.UserAPIKeyResourceLineage {
+			t.Helper()
+			introspect(token.AccessToken, token.Scope, true)
+			principal, err := features.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: token.AccessToken, Scope: "invoice.read"})
+			if err != nil || principal.RequireScope("invoice.read") != nil || principal.Owner().Spec() != owner.Spec() || principal.APIKeyActor() != canonical || principal.TenantID() != otpTenant || principal.ClientID() != f.client.ID || principal.ClientVersion() != f.client.Version || principal.Resource() != f.client.Resource {
+				t.Fatal("live legacy branch lost resource authority", err)
+			}
+			lineage := principal.Lineage()
+			if lineage.RootID != record.RootID || lineage.RootVersion != record.RootVersion || lineage.Depth != depth || lineage.ParentID != parentID || lineage.ParentTokenType != parentType {
+				t.Fatal("live legacy branch changed its original source or actual parent")
+			}
+			if token.Scope == "invoice.read" && principal.RequireScope("invoice.write") == nil {
+				t.Fatal("narrowed live legacy branch regained write authority")
+			}
+			return lineage
+		}
+		const parentRequest = "reference-oauth-legacy-parent-revoke-original"
+		const childRequest = "reference-oauth-legacy-parent-revoke-child-original"
+		const siblingRequest = "reference-oauth-legacy-parent-revoke-sibling-original"
+		const siblingChildRequest = "reference-oauth-legacy-parent-revoke-sibling-child-original"
+		parent := exchange(raw, oauth.APIKeyTokenType, "invoice.read invoice.write", parentRequest)
+		descendant := exchange(parent.AccessToken, oauth.AccessTokenType, "invoice.read", childRequest)
+		sibling := exchange(raw, oauth.APIKeyTokenType, "invoice.read invoice.write", siblingRequest)
+		siblingChild := exchange(sibling.AccessToken, oauth.AccessTokenType, "invoice.read", siblingChildRequest)
+		parentLineage := authorize(parent, 1, string(canonical), oauth.APIKeyTokenType)
+		authorize(descendant, 2, parentLineage.TokenID, oauth.AccessTokenType)
+		siblingLineage := authorize(sibling, 1, string(canonical), oauth.APIKeyTokenType)
+		authorize(siblingChild, 2, siblingLineage.TokenID, oauth.AccessTokenType)
+		if parentLineage.TokenID == siblingLineage.TokenID {
+			t.Fatal("independent legacy branches shared an OAuth parent")
+		}
+		for range 2 {
+			body := post("/oauth2/revoke", url.Values{"token": {parent.AccessToken}, "token_type_hint": {"access_token"}}, "", http.StatusOK)
+			if len(body) != 0 {
+				t.Fatal("owning-client legacy parent revocation returned custody")
+			}
+		}
+		for _, token := range []tokenReply{parent, descendant} {
+			introspect(token.AccessToken, "", false)
+			principal, err := features.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: token.AccessToken, Scope: "invoice.read"})
+			if !errors.Is(err, oauth.ErrInvalidResourceToken) || principal.Owner().Spec().UserID != "" || principal.APIKeyActor() != "" {
+				t.Fatal("revoked OAuth parent retained branch resource authority", err)
+			}
+		}
+		denial := post("/oauth2/token", exchangeForm(parent.AccessToken, oauth.AccessTokenType, "invoice.read"), "reference-oauth-legacy-revoked-parent-fresh", http.StatusBadRequest)
+		var denied map[string]string
+		if json.Unmarshal(denial, &denied) != nil || len(denied) != 1 || denied["error"] != "invalid_grant" {
+			t.Fatal("revoked OAuth parent did not deny a fresh descendant exchange")
+		}
+		authorize(sibling, 1, string(canonical), oauth.APIKeyTokenType)
+		authorize(siblingChild, 2, siblingLineage.TokenID, oauth.AccessTokenType)
+		freshSiblingChild := exchange(sibling.AccessToken, oauth.AccessTokenType, "invoice.read", "reference-oauth-legacy-live-sibling-fresh-child")
+		authorize(freshSiblingChild, 2, siblingLineage.TokenID, oauth.AccessTokenType)
+		freshSourceBranch := exchange(raw, oauth.APIKeyTokenType, "invoice.read", "reference-oauth-legacy-live-source-fresh-branch")
+		authorize(freshSourceBranch, 1, string(canonical), oauth.APIKeyTokenType)
+		type exchangeRows struct{ grants, artifacts, effects, commands, mappings int }
+		countExchangeRows := func() exchangeRows {
+			t.Helper()
+			var rows exchangeRows
+			if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM oauth_store.grants WHERE tenant_id=$1 AND client_id=$2),
+ (SELECT count(*) FROM oauth_store.artifacts a JOIN oauth_store.grants g USING(grant_id) WHERE g.tenant_id=$1 AND g.client_id=$2),
+ (SELECT count(*) FROM oauth_store.effects e JOIN oauth_store.grants g USING(grant_id) WHERE e.tenant_id=$1 AND g.client_id=$2),
+ (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth-server.token'),
+ (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND route_id='identity.oauth-server.token')`,
+				string(otpTenant), f.client.ID).Scan(&rows.grants, &rows.artifacts, &rows.effects, &rows.commands, &rows.mappings); err != nil {
+				t.Fatal("read durable legacy exchange counts", err)
+			}
+			return rows
+		}
+		beforeReplay := countExchangeRows()
+		for _, original := range []struct{ subject, kind, scope, requestKey string }{
+			{raw, oauth.APIKeyTokenType, parent.Scope, parentRequest},
+			{parent.AccessToken, oauth.AccessTokenType, descendant.Scope, childRequest},
+			{raw, oauth.APIKeyTokenType, sibling.Scope, siblingRequest},
+			{sibling.AccessToken, oauth.AccessTokenType, siblingChild.Scope, siblingChildRequest},
+		} {
+			body := post("/oauth2/token", exchangeForm(original.subject, original.kind, original.scope), original.requestKey, http.StatusBadRequest)
+			var result map[string]string
+			if json.Unmarshal(body, &result) != nil || len(result) != 1 || result["error"] != "invalid_grant" {
+				t.Fatal("parent-revocation branch replay disclosed or reissued custody")
+			}
+		}
+		if countExchangeRows() != beforeReplay {
+			t.Fatal("parent-revocation branch replay changed durable issuance or request custody")
+		}
+	}
 	unchanged, err := keys.Get(ctx, apikey.GetRequest{Authentication: caller, KeyID: canonical})
 	if err != nil || unchanged.Record.Status != apikey.KeyActive || unchanged.Record.Version != record.Version || unchanged.Record.AuthorityVersion != record.AuthorityVersion || !slices.Equal(unchanged.Record.Grant, record.Grant) {
 		t.Fatal("legacy exchange changed its immutable source authority", err)
