@@ -20,6 +20,14 @@ transaction or grants acknowledgement authority. The native owner must
 still establish current authority and fence legacy writes before relying
 on absence for retirement.
 
+For historical native SCIM admission replay, use
+`ValidateSCIMConnectionDeletionSettlementEvidence` to match the trusted
+retained settlement command, frozen plan, receipt, and event/audit bindings
+to the exact tenant and connection. The native caller still owns the
+original cascade relationship, current result-disclosure authorization,
+and provenance of the rows. The validator reads no storage and grants
+no authority; it does not require the terminal event payload to be retained.
+
 ## Destructive user privacy fence
 
 `UserAnonymizeFenceMigrationSource` appends to the native status and privacy

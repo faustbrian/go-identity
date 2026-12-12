@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate retained native SCIM terminal command, event and audit bindings
+  for exact admission replay after settlement, even after payload pruning.
+
 - Let the protected native SCIM acknowledgement and settlement participants
   read legacy standalone PATCH custody in their existing transaction. The read
   never attributes custody or authorizes an acknowledgement.
