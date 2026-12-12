@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Separately select authenticated, exact-pre-auth CAPTCHA admission for native
+  password signin without changing existing requests or other action profiles.
+
 - Select authenticated one-use CAPTCHA for email password reset initiation
   without changing existing signup, signin or reset-completion policies.
 

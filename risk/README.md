@@ -322,6 +322,21 @@ remain unfinished; this contract alone is not a usable counter store.
 
 ### CAPTCHA evidence admission and custody
 
+`Policy.WithPasswordSigninCaptcha()` separately opts in to authenticated
+CAPTCHA use for exactly `identity.password.signin`. Construct the evaluator and
+counter coordinator with that same returned policy. Call
+`EvaluateSigninWithCaptcha(ctx, request, flow, read)` before comparing the
+password, using the complete server-resolved anonymous pre-auth `FlowContext`
+and a bounded reader returning the existing opaque `CaptchaEvidenceUse`.
+Evidence must match the exact tenant, action, consuming command, pre-auth
+transaction, anonymous flow, challenge, request fingerprint and policy version.
+The original signed issuance and exclusive expiry remain unchanged. Ordinary
+evaluation denies the selected signin rather than consulting a generic CAPTCHA
+source. Other operations and unselected signin retain their existing policy.
+This is risk admission only: native issuance recovery, current journal checks,
+replay reservation and atomic protected-command finalization remain mandatory;
+an allowed decision does not establish a password match or committed session.
+
 `CaptchaEvidenceIssuer.PrepareUse(ctx, originalIntent, request)` resolves the
 exact committed original through the configured native executor, then prepares
 signed, opaque custody for a distinct consuming command. It does not send a

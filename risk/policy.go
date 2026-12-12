@@ -155,6 +155,7 @@ type policyState struct {
 	oauthProxyForward           bool
 	passwordSignupCaptcha       bool
 	passwordResetRequestCaptcha bool
+	passwordSigninCaptcha       bool
 }
 
 type profileBounds struct {
@@ -183,6 +184,7 @@ const (
 	oauthProxyForwardAction           Action = "identity.oauth.proxy-forward"
 	passwordSignupCaptchaAction       Action = "identity.password.signup"
 	passwordResetRequestCaptchaAction Action = "identity.password.reset-request"
+	passwordSigninCaptchaAction       Action = "identity.password.signin"
 )
 
 // WithOAuthProxyForward selects the exact production proxy callback profile.
@@ -219,6 +221,15 @@ func (p Policy) WithPasswordResetRequestCaptcha() (Policy, error) {
 	return p.withAnonymousCaptcha(passwordResetRequestCaptchaAction)
 }
 
+// WithPasswordSigninCaptcha requires authenticated one-use CAPTCHA for the
+// exact password signin operation. Use this same immutable policy for counters
+// and evaluation, and call EvaluateSigninWithCaptcha with the server-bound
+// pre-auth flow. It preserves policy version, velocity scopes and all other
+// operations; ordinary Evaluate cannot supply the selected evidence slot.
+func (p Policy) WithPasswordSigninCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(passwordSigninCaptchaAction)
+}
+
 func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 	if p.state == nil {
 		return Policy{}, ErrInvalidPolicy
@@ -237,6 +248,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 		selected.passwordSignupCaptcha = true
 	case passwordResetRequestCaptchaAction:
 		selected.passwordResetRequestCaptcha = true
+	case passwordSigninCaptchaAction:
+		selected.passwordSigninCaptcha = true
 	default:
 		return Policy{}, ErrInvalidPolicy
 	}
@@ -245,7 +258,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 
 func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
 	return action == passwordSignupCaptchaAction && p.passwordSignupCaptcha ||
-		action == passwordResetRequestCaptchaAction && p.passwordResetRequestCaptcha
+		action == passwordResetRequestCaptchaAction && p.passwordResetRequestCaptcha ||
+		action == passwordSigninCaptchaAction && p.passwordSigninCaptcha
 }
 
 func newPolicy(c PolicyConfig, ssoDiscovery bool) (Policy, error) {
