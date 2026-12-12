@@ -28,10 +28,12 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(context.WithValue(r.Context(), attemptKey{}, a))
 	defer func() {
 		_ = a.proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
-		a.cookie, a.csrf = "", ""
+		a.cookie, a.csrf, a.trustedCookie = "", "", ""
+		a.trustedDelivery = nil
 	}()
 	var committed, committing bool
-	var cookie, csrf string
+	var cookies []string
+	var csrf string
 	protect := func() {
 		for name := range w.Header() {
 			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
@@ -41,28 +43,43 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		c, s := cookie, csrf
+		c, s := cookies, csrf
 		if !committed && committing && a.out.SignedIn && a.ctx != nil && a.ctx.Err() == nil {
-			c, s = a.cookie, a.csrf
+			c, s = []string{a.cookie}, a.csrf
+			if a.trustedCookie != "" {
+				c = append(c, a.trustedCookie)
+			}
 		}
-		if c != "" && s != "" {
-			w.Header().Set("Set-Cookie", c)
+		if len(c) != 0 && c[0] != "" && s != "" {
+			for _, cookie := range c {
+				w.Header().Add("Set-Cookie", cookie)
+			}
 			w.Header().Set("X-CSRF-Token", s)
 		}
 	}
 	commit := func(status int) {
-		if !committed && a.out.SignedIn && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.fresh == nil || !a.fresh()) {
-			a.cookie, a.csrf = "", ""
-			a.out.SignedIn = false
-			a.out.RecoveryRequired = nil
-			a.out.SessionID = ""
-			a.out.Error = "unavailable"
+		if !committed && a.out.SignedIn {
+			valid := status == http.StatusOK && a.ctx != nil && a.ctx.Err() == nil && a.fresh != nil && a.fresh()
+			if valid && a.trustedDelivery != nil {
+				var err error
+				a.trustedCookie, err = a.trustedDelivery()
+				valid = err == nil
+			}
+			a.trustedDelivery = nil
+			if !valid {
+				a.cookie, a.csrf, a.trustedCookie = "", "", ""
+				a.out.SignedIn = false
+				a.out.RecoveryRequired = nil
+				a.out.SessionID = ""
+				a.out.Error = "unavailable"
+			}
 		}
 		committing = true
 		protect()
 		committing = false
 		if !committed {
-			cookie, csrf = w.Header().Get("Set-Cookie"), w.Header().Get("X-CSRF-Token")
+			cookies = append([]string(nil), w.Header().Values("Set-Cookie")...)
+			csrf = w.Header().Get("X-CSRF-Token")
 			committed = true
 		}
 	}

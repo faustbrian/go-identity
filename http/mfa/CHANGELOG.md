@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deliver a distinct host-only trusted-device cookie only for the explicitly
+  selected password/TOTP transport and a first known committed result. Replay,
+  uncertainty and delivery failure expose no credentials.
+
 - Adopt authentication v3 proof, assurance, purpose and opaque code contracts
   while retaining v2 bearer credentials. Selected routes, wire responses,
   proof age, factor policy, replay and error mapping remain unchanged.

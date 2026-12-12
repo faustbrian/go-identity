@@ -47,7 +47,11 @@ type TOTPVerifyConfig struct {
 	// PasskeyPrimary selects original UV-passkey plus independent TOTP session
 	// provenance. It is mutually exclusive with PasswordPrimary and does not
 	// enable enrollment, recovery codes or another primary's fallback.
-	PasskeyPrimary  bool
+	PasskeyPrimary bool
+	// TrustedDevice permits the existing trustDevice input only for explicitly
+	// selected password-primary TOTP completion. False denies that input; true
+	// still requires fresh committed native custody and never enables its use.
+	TrustedDevice   bool
 	Network         identityhttp.NetworkConfig
 	Service         TOTPVerifyService
 	Rate            *identityhttp.ChallengeVerificationRateLimiter
@@ -84,11 +88,12 @@ func (r rejection) Error() string { return "mfahttp: request rejected" }
 
 type attemptKey struct{}
 type attempt struct {
-	out          TOTPVerifyResponse
-	proof        capability.Proof
-	ctx          context.Context
-	cookie, csrf string
-	fresh        func() bool
+	out                         TOTPVerifyResponse
+	proof                       capability.Proof
+	ctx                         context.Context
+	cookie, csrf, trustedCookie string
+	trustedDelivery             func() (string, error)
+	fresh                       func() bool
 }
 type input struct {
 	request  mfa.TotpVerifyRequest
@@ -103,6 +108,7 @@ type completionResult struct {
 	Outcome          identity.CommitOutcome
 	Session          session.IssueResult
 	CSRFToken        session.CSRFToken
+	TrustedDevice    mfa.TrustedDeviceCredential
 	recoveryRequired bool
 }
 
@@ -133,6 +139,9 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if c.TrustedDevice && (!c.PasswordPrimary || c.PasskeyPrimary || recovery || otp) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	var service any = c.Service
 	operation, path := "identity.mfa.totp-verify", "/v1/mfa/totp-verify"
 	if recovery {
@@ -154,7 +163,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.SessionCookie.DeletionAttributes()
-	if err != nil || cookie.Name == "__Host-identity_flow" || cookie.Name == "__Host-identity_device" {
+	if err != nil || cookie.Name == "__Host-identity_flow" || cookie.Name == "__Host-identity_device" || cookie.Name == "__Host-identity_trusted_device" {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -181,7 +190,8 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := current(r)
-		a.cookie, a.csrf = "", ""
+		a.cookie, a.csrf, a.trustedCookie = "", "", ""
+		a.trustedDelivery = nil
 		a.out.SignedIn = false
 		a.out.RecoveryRequired = nil
 		a.out.SessionID = ""
@@ -286,6 +296,9 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, &trust) != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
+			}
+			if trust && !c.TrustedDevice {
+				return s, rejection{status: http.StatusForbidden, code: "denied"}
 			}
 			if callback != c.CallbackURL {
 				return s, identityhttp.ErrInvalidInput
@@ -394,7 +407,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				err = completionErr
 			} else {
 				completed, completionErr := c.Service.TotpVerify(r.Context(), s.request)
-				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken}
+				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken, TrustedDevice: completed.TrustedDevice}
 				err = completionErr
 			}
 			if result.Session.CommandID == commandID && result.Outcome == result.Session.CommitOutcome {
@@ -430,7 +443,13 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				reject(w, r, err)
 				return
 			}
+			trustedDelivery, err := prepareTrustedDeviceDelivery(c, s, result.TrustedDevice)
+			if err != nil {
+				reject(w, r, err)
+				return
+			}
 			a.cookie, a.csrf, a.fresh = cookie, csrf, fresh
+			a.trustedDelivery = trustedDelivery
 			a.out.SignedIn = true
 			if recovery {
 				a.out.RecoveryRequired = &result.recoveryRequired
