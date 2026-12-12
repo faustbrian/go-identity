@@ -315,7 +315,9 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			caller := authorization.DecisionContext{PolicyRevision: 3, CorrelationID: string(id), Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.magic-link.request", Subject: authorization.Subject{ID: "ingress", Kind: authorization.SubjectServiceAccount}}}
 			r := magiclink.RequestRequest{TenantID: requestTestTenant, CommandID: id, Email: "person@example.test", Intent: magiclink.SignInOnly, Callback: "https://app.test/login", IdempotencyKey: key, PreAuthID: flowID, Cookie: cookie, Caller: caller, Origin: "https://app.test", Network: "192.0.2.1", Device: "fixture"}
 			if mode == "queued-delivery-erasure" {
-				testUserAnonymizeQueuedMagicLinkDeliveryErasure(t, ctx, service, r)
+				testUserAnonymizeQueuedMagicLinkDeliveryErasure(t, ctx, service, r, func(request magiclink.RequestRequest) func(*testing.T, kernel.UserAnonymizeCascadeScope, kernel.StatusConsumerContract) {
+					return prepareUserAnonymizeExpiredMagicLinkDelivery(t, ctx, service, keys, request)
+				})
 				return
 			}
 			if mode == "locales" {
@@ -828,26 +830,7 @@ func captureMagicLinkDeliveryFor(t *testing.T, ctx context.Context, pool *databa
 	if len(bodyPrefix) != 0 {
 		prefix = bodyPrefix[0]
 	}
-	history, err := (deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 20, WorkerVersion: 23, PolicyVersion: 24, KeyedVersion: 25, StateVersion: 26}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range history {
-		if m.Version() >= 23 && !historyInstalled {
-			if _, err = pool.Raw().Exec(ctx, m.UpSQL()); err != nil {
-				t.Fatal("worker forward history", err)
-			}
-		}
-	}
-	authz, _ := authorization.NewDecisionService(requestTestWorkerPolicy{})
-	policy := delivery.DefaultConfig()
-	policy.Production = true
-	policy.DedupeTTL = 25 * time.Hour
-	templates := []delivery.Template{{ID: "magic-link", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", Body: "Sign in: {{.link}}", ContentType: "text/plain", RequiredVariables: []string{"link"}, VariableSchema: []delivery.VariableSchema{{Name: "link", Kind: "url", Sensitive: true}}, AllowedOrigins: []string{"https://app.test"}, MaxRenderedBytes: 4096}}
-	s, err := deliverypg.NewEnqueueService(ctx, pool, deliverypg.EnqueueConfig{Custody: deliverypg.ContributorConfig{Deployment: "magic-mail", CurrentDigestKeyVersion: 1, RetainedDigestKeys: map[uint32][32]byte{1: {92}}, ActiveEnvelopeKeyID: "magic-mail", PreparationTimeout: time.Second, ProviderProfiles: map[uint64]deliverypg.ProviderProfile{1: {Provider: "mail", PolicyVersion: 1}}}, Coordinator: c.Coordinator, PolicyID: "login", PolicyVersion: 3, AuditRetentionVersion: 1, Timeout: 3 * time.Second, NamespaceKey: [32]byte{103}, Policies: map[uint64]delivery.Config{1: policy}, StateTracking: true}, crypto, authz, templates)
-	if err != nil {
-		t.Fatal("worker composition", err)
-	}
+	s := newMagicLinkDeliveryWorkerService(t, ctx, pool, c, crypto, historyInstalled)
 	var proof capability.Proof
 	calls := 0
 	worker, err := s.NewWorker(deliverypg.WorkerConfig{Scope: authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "magic-worker", Request: authorization.Request{Tenant: requestTestTenant, Action: "identity.delivery.process", Subject: authorization.Subject{ID: "magic-worker", Kind: authorization.SubjectServiceAccount}, Resource: authorization.Resource{Type: "identity.delivery-worker", ID: "magic-worker"}}}, ProviderConfigVersion: 1}, requestTestSender(func(_ context.Context, a delivery.Attempt) (delivery.DeliveryResult, error) {
@@ -876,4 +859,29 @@ func captureMagicLinkDeliveryFor(t *testing.T, ctx context.Context, pool *databa
 		t.Fatal("delivery repeated after acknowledgement", e)
 	}
 	return proof
+}
+
+func newMagicLinkDeliveryWorkerService(t *testing.T, ctx context.Context, pool *database.Pool, c RequestConfig, crypto *envelope.Service, historyInstalled bool) *deliverypg.EnqueueService {
+	t.Helper()
+	history, err := (deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 20, WorkerVersion: 23, PolicyVersion: 24, KeyedVersion: 25, StateVersion: 26}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range history {
+		if m.Version() >= 23 && !historyInstalled {
+			if _, err = pool.Raw().Exec(ctx, m.UpSQL()); err != nil {
+				t.Fatal("worker forward history", err)
+			}
+		}
+	}
+	authz, _ := authorization.NewDecisionService(requestTestWorkerPolicy{})
+	policy := delivery.DefaultConfig()
+	policy.Production = true
+	policy.DedupeTTL = 25 * time.Hour
+	templates := []delivery.Template{{ID: "magic-link", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", Body: "Sign in: {{.link}}", ContentType: "text/plain", RequiredVariables: []string{"link"}, VariableSchema: []delivery.VariableSchema{{Name: "link", Kind: "url", Sensitive: true}}, AllowedOrigins: []string{"https://app.test"}, MaxRenderedBytes: 4096}}
+	s, err := deliverypg.NewEnqueueService(ctx, pool, deliverypg.EnqueueConfig{Custody: deliverypg.ContributorConfig{Deployment: "magic-mail", CurrentDigestKeyVersion: 1, RetainedDigestKeys: map[uint32][32]byte{1: {92}}, ActiveEnvelopeKeyID: "magic-mail", PreparationTimeout: time.Second, ProviderProfiles: map[uint64]deliverypg.ProviderProfile{1: {Provider: "mail", PolicyVersion: 1}}}, Coordinator: c.Coordinator, PolicyID: "login", PolicyVersion: 3, AuditRetentionVersion: 1, Timeout: 3 * time.Second, NamespaceKey: [32]byte{103}, Policies: map[uint64]delivery.Config{1: policy}, StateTracking: true}, crypto, authz, templates)
+	if err != nil {
+		t.Fatal("worker composition", err)
+	}
+	return s
 }

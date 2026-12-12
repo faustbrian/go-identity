@@ -24,7 +24,7 @@ import (
 // The enclosing request harness supplies the genuine fresh browser flow and
 // installed native worker history. A separate verified account preserves the
 // earlier cases' retained MFA authorities while this account becomes pending.
-func testUserAnonymizeQueuedMagicLinkDeliveryErasure(t *testing.T, ctx context.Context, service *RequestService, request magiclink.RequestRequest) {
+func testUserAnonymizeQueuedMagicLinkDeliveryErasure(t *testing.T, ctx context.Context, service *RequestService, request magiclink.RequestRequest, preparations ...func(magiclink.RequestRequest) func(*testing.T, kernel.UserAnonymizeCascadeScope, kernel.StatusConsumerContract)) {
 	t.Helper()
 	pool := service.pool
 	const cleanupUser = "AAAAAAAAAAAAAAAAAAAAAw"
@@ -67,6 +67,10 @@ func testUserAnonymizeQueuedMagicLinkDeliveryErasure(t *testing.T, ctx context.C
 		if _, err := pool.Raw().Exec(ctx, strings.Split(string(wire), "-- +migrations Down")[0]); err != nil {
 			t.Fatal("install the optional native magic-link origin history", err)
 		}
+	}
+	checks := make([]func(*testing.T, kernel.UserAnonymizeCascadeScope, kernel.StatusConsumerContract), 0, len(preparations))
+	for _, prepare := range preparations {
+		checks = append(checks, prepare(request))
 	}
 	original, err := service.Request(ctx, request)
 	if err != nil || original.Validate() != nil || !original.Accepted || original.Outcome != identity.CommitOutcomeCommitted {
@@ -151,6 +155,9 @@ func testUserAnonymizeQueuedMagicLinkDeliveryErasure(t *testing.T, ctx context.C
 	}
 	if read() != after {
 		t.Fatal("native retry or recovery restored erased payload or changed retained evidence")
+	}
+	for _, check := range checks {
+		t.Run("expired uncertain delivery", func(t *testing.T) { check(t, scope, contract) })
 	}
 }
 
