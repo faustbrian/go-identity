@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to remembered-device completion for the original email/password
+  browser continuation. Check risk on every use, rotate only a due device,
+  and preserve ordinary session read and logout without adding fresh MFA.
+  Keep installed migration history compatible when use is disabled.
+
 - Opt in to browser shutdown of an existing configured OIDC or OAuth2
   provider. Preserve native drain/revoke selection and canonical repeats
   with current session, CSRF, organization authority and shared quota.

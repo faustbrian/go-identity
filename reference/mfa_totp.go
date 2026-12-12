@@ -408,6 +408,7 @@ type nativeMFAOriginalInput struct {
 	Origin, Callback, Network, Device string
 	totp                              *mfa.TotpVerifyRequest
 	recovery                          *mfa.RecoveryUseRequest
+	trustedDevice                     *trustedDeviceUseOriginal
 }
 
 func (r nativeMFAOriginalInput) preparedInput() *magicTOTPInput {
@@ -456,7 +457,9 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 		return nil, identity.ForbiddenError{}
 	}
 	var command identity.Command
-	if r.recovery != nil {
+	if r.trustedDevice != nil {
+		command, err = r.trustedDevice.owner.originalCommand(r.trustedDevice.request, grant.EnvelopeDigest(), identity.UserID(payload.Subject))
+	} else if r.recovery != nil {
 		command, err = state.originalRecoveryCommand(*r.recovery, grant.EnvelopeDigest())
 	} else {
 		command, err = state.originalCommand(*r.totp, grant.EnvelopeDigest())
@@ -471,7 +474,9 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	var receipt identity.CommandResult
 	var found bool
 	var historyErr error
-	if r.recovery != nil {
+	if r.trustedDevice != nil {
+		receipt, found, historyErr = state.history.QueryMFATrustedDeviceCommand(ctx, command, caller)
+	} else if r.recovery != nil {
 		receipt, found, historyErr = state.history.QueryMFARecoveryCommand(ctx, command, caller)
 	} else {
 		receipt, found, historyErr = state.history.QueryMFATOTPCommand(ctx, command, caller)
@@ -662,7 +667,7 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	out.primary, out.passwordPrimary, out.recipient, out.directory, out.policy = primary, passwordPrimary, current, directory, epoch
 	out.verificationPrimary = verificationPrimary
 	out.passkeyPrimary = passkeyPrimary
-	if r.recovery != nil {
+	if r.recovery != nil || r.trustedDevice != nil {
 		return out, nil
 	}
 	totp := r.totp

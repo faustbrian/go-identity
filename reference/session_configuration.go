@@ -189,6 +189,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	validation.Clock = e.Clock
 	var mfa *sessionpg.MagicLinkAdmissionConfig
 	var passwordMFA *sessionpg.IdentifierAdmissionConfig
+	var trustedDevicePassword *sessionpg.IdentifierAdmissionConfig
 	var passkey *sessionpg.PasskeySessionAdmission
 	var mfaPasskey *sessionpg.MFAPasskeySessionAdmission
 	if c.Session.Passkey {
@@ -232,6 +233,12 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 			return nil, invalid
 		}
 		passwordMFA = &profile
+	}
+	if p := c.PasswordSignin; p != nil && p.TrustedDeviceUse != nil {
+		if p.TOTP == nil || passwordMFA == nil || p.Native.Transport != password.CookieSignin {
+			return nil, invalid
+		}
+		trustedDevicePassword = passwordMFA
 	}
 	if u := c.Username; u != nil && u.TOTP != nil {
 		if !u.Signin || c.PasswordSignin == nil || selection.Verified == nil {
@@ -296,7 +303,8 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		organizationPassword = &sessionpg.OrganizationPasswordSessionAdmission{Profile: *selection.Verified, Authority: authority}
 	}
 	readerConfig := sessionpg.SelectedSessionServiceConfig{Repository: e.Repository, Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: selection,
-		MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}, Validation: validation}
+		MFAMagicLink: mfa, MFAPassword: passwordMFA, TrustedDevicePassword: trustedDevicePassword, Passkey: passkey, MFAPasskey: mfaPasskey,
+		SSOOIDC: enterprise, OrganizationPassword: organizationPassword}, Validation: validation}
 	var reader *session.SessionService
 	switch {
 	case enterpriseSAML != nil:
@@ -387,13 +395,15 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	if len(c.Session.CSRFKeys) > 0 {
 		var executor *sessionpg.CookieRevokeOneExecutor
+		cookieExecution := execution
+		cookieExecution.TrustedDevicePassword = trustedDevicePassword
 		switch {
 		case enterpriseSAML != nil:
-			executor, err = sessionpg.NewCookieRevokeOneExecutorWithSSOSAML(d.PostgreSQL, execution, c.Session.CSRFKeys, *enterpriseSAML, enterpriseOAuth2)
+			executor, err = sessionpg.NewCookieRevokeOneExecutorWithSSOSAML(d.PostgreSQL, cookieExecution, c.Session.CSRFKeys, *enterpriseSAML, enterpriseOAuth2)
 		case enterpriseOAuth2 != nil:
-			executor, err = sessionpg.NewCookieRevokeOneExecutorWithSSOOAuth2(d.PostgreSQL, execution, c.Session.CSRFKeys, *enterpriseOAuth2)
+			executor, err = sessionpg.NewCookieRevokeOneExecutorWithSSOOAuth2(d.PostgreSQL, cookieExecution, c.Session.CSRFKeys, *enterpriseOAuth2)
 		default:
-			executor, err = sessionpg.NewCookieRevokeOneExecutor(d.PostgreSQL, execution, c.Session.CSRFKeys)
+			executor, err = sessionpg.NewCookieRevokeOneExecutor(d.PostgreSQL, cookieExecution, c.Session.CSRFKeys)
 		}
 		if err != nil {
 			return nil, invalid

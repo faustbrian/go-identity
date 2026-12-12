@@ -166,6 +166,7 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 
 func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []migrationHistory) (bool, error) {
 	schemas, tables, roles, columns, functions, constraints := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
+	trustedDeviceSchema := trustedDeviceUseCatalogSchema(catalog)
 	// A previously applied Bulk suffix keeps the alias CHECK's monotonic
 	// replacement even after the HTTP feature is disabled. Never require the
 	// removed predecessor or a schema rollback to disable routes.
@@ -179,7 +180,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 		}
 	}
 	for _, history := range catalog {
-		for _, guard := range readinessCatalogGuards(state, history) {
+		for _, guard := range readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema) {
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}
@@ -213,6 +214,9 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	}
 	// One bounded catalog observation, rather than one round-trip per object.
 	// Catalog identities come solely from the immutable selected native sources.
+	// Risk's selected cutover reuses the canonical CHECK names, so their presence
+	// alone cannot establish that capability counters support device completion.
+	trustedDeviceUse := trustedDeviceSchema != ""
 	var present bool
 	err := state.pool.Raw().QueryRow(ctx, `SELECT
  NOT EXISTS(SELECT 1 FROM unnest($1::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspname=x))
@@ -220,7 +224,11 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
  AND NOT EXISTS(SELECT 1 FROM unnest($3::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname=x))
  AND NOT EXISTS(SELECT 1 FROM unnest($4::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE NOT a.attisdropped AND n.nspname::text||'.'||c.relname::text||'.'||a.attname::text=x))
 	 AND NOT EXISTS(SELECT 1 FROM unnest($5::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname::text||'.'||p.proname::text=x))
-	 AND NOT EXISTS(SELECT 1 FROM unnest($6::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname::text||'.'||c.relname::text||'.'||k.conname::text=x))`, schemas, tables, roles, columns, functions, constraints).Scan(&present)
+	 AND NOT EXISTS(SELECT 1 FROM unnest($6::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname::text||'.'||c.relname::text||'.'||k.conname::text=x))
+	 AND (NOT $7::boolean OR (
+	 EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$8::text AND c.relname='counter_windows' AND k.conname='counter_windows_dimension_check' AND k.contype='c' AND k.convalidated AND position('identity.mfa.trusted-device-use' IN pg_catalog.pg_get_constraintdef(k.oid))>0 AND position('capability' IN pg_catalog.pg_get_constraintdef(k.oid))>0)
+	 AND EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$8::text AND c.relname='counter_snapshots' AND k.conname='counter_snapshots_dimension_check' AND k.contype='c' AND k.convalidated AND position('capability' IN pg_catalog.pg_get_constraintdef(k.oid))>0)
+	 ))`, schemas, tables, roles, columns, functions, constraints, trustedDeviceUse, state.config.Schema).Scan(&present)
 	return present, err
 }
 
@@ -230,6 +238,21 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 // sources assembled in migrations.go; do not infer SQL or copy migration DDL.
 func readinessCatalogGuards(state *storeState, history migrationHistory) []migrationGuard {
 	guards := slices.Clone(history.guards)
+	if history.namespace == "identity_mfa_trusted_device_use_counters" {
+		for i := range guards {
+			guards[i].constraints = slices.Clone(guards[i].constraints)
+			for j, constraint := range guards[i].constraints {
+				// Risk's native cutover renames the expanded checks back to
+				// their canonical identities after validating both replacements.
+				switch constraint {
+				case "counter_windows.counter_windows_trusted_device_use_v1":
+					guards[i].constraints[j] = "counter_windows.counter_windows_dimension_check"
+				case "counter_snapshots.counter_snapshots_trusted_device_use_v1":
+					guards[i].constraints[j] = "counter_snapshots.counter_snapshots_dimension_check"
+				}
+			}
+		}
+	}
 	if history.namespace == "identity_mfa" && state.features != nil && state.features.mfaEnrollment != nil && state.features.mfaEnrollment.revoke != nil {
 		// Cutover renames the validation constraint. Keep the temporary name
 		// for migration discovery, and require only its final successor here.
@@ -549,6 +572,52 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 					// The SAML expansion preserves the previous predicate
 					// but deliberately replaces the predecessor's name.
 					guards[i].constraints[j] = "session_revocations." + enterpriseSAMLLogoutStartConstraint
+				}
+			}
+		}
+	}
+	if f := state.features; f != nil && f.passwordTrustedDeviceUse != nil {
+		schema := f.passwordTrustedDeviceUse.state().base.config.Session.Schema
+		return trustedDeviceUseReadinessGuards(guards, schema)
+	}
+	return guards
+}
+
+func readinessCatalogGuardsForHistory(state *storeState, history migrationHistory, trustedDeviceSchema string) []migrationGuard {
+	return trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
+}
+
+func trustedDeviceUseCatalogSchema(catalog []migrationHistory) string {
+	for _, history := range catalog {
+		if history.namespace == "identity_session_trusted_device_record" && len(history.guards) != 0 {
+			return history.guards[0].schema
+		}
+	}
+	return ""
+}
+
+func trustedDeviceUseReadinessGuards(guards []migrationGuard, schema string) []migrationGuard {
+	if schema == "" {
+		return guards
+	}
+	guards = slices.Clone(guards)
+	for i := range guards {
+		if guards[i].schema != schema {
+			continue
+		}
+		guards[i].constraints = slices.Clone(guards[i].constraints)
+		for j, constraint := range guards[i].constraints {
+			// Native cutovers retain the selected predicates but drop these
+			// predecessors. Retained schema follows the same final identities
+			// even when runtime device use is off; collision guards stay intact.
+			switch constraint {
+			case "sessions.session_record_binding_v6", "sessions.session_record_binding_v7", "sessions.session_record_binding_v8", "sessions.session_record_binding_v9", "sessions.session_record_binding_passkey_mfa_v1":
+				guards[i].constraints[j] = "sessions.session_record_binding_trusted_device_v1"
+			case "sessions.session_credential_continuation_v3", "sessions.session_credential_continuation_v4", "sessions.session_credential_continuation_v5", "sessions.session_credential_continuation_v6", "sessions.session_credential_continuation_passkey_mfa_v1":
+				guards[i].constraints[j] = "sessions.session_credential_continuation_trusted_device_v1"
+			default:
+				if strings.HasPrefix(constraint, "session_issuances.session_issuances_purpose_") {
+					guards[i].constraints[j] = "session_issuances.session_issuances_purpose_device_use_v1"
 				}
 			}
 		}

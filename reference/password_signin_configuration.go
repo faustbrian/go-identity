@@ -34,6 +34,9 @@ type PasswordSigninConfiguration struct {
 	// TrustedDevice independently selects issuance during the exact password
 	// and TOTP completion. It does not enable device use or a new HTTP route.
 	TrustedDevice *PasswordTOTPTrustedDeviceConfiguration
+	// TrustedDeviceUse separately selects direct-Go remembered-device use for
+	// the original password continuation. It does not expose an HTTP route.
+	TrustedDeviceUse *PasswordTrustedDeviceUseConfiguration
 	// Recovery selects password-origin recovery completion, independently of
 	// TOTP completion or HTTP. MFA must also be selected.
 	Recovery *PasswordRecoveryConfiguration

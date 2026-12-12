@@ -120,7 +120,11 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 		}
 		validation := c.Session.Native.Validation
 		validation.Clock = c.Session.Native.Execution.Clock
-		primary, err := sessionpg.NewPasswordActiveTOTPPrimarySource(d.PostgreSQL, sessionpg.PasswordActiveTOTPPrimaryConfig{Session: sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation}, CSRFKeys: p.CSRFKeys})
+		trustedDeviceSelfRevoke := p.TrustedDeviceRevoke != nil && p.ActiveStepUp.TrustedDeviceRevoke && c.PasswordSignin != nil && c.PasswordSignin.TrustedDeviceUse != nil
+		primary, err := sessionpg.NewPasswordActiveTOTPPrimarySource(d.PostgreSQL, sessionpg.PasswordActiveTOTPPrimaryConfig{
+			Session: sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation},
+			CSRFKeys: p.CSRFKeys, TrustedDeviceSelfRevoke: trustedDeviceSelfRevoke,
+		})
 		if err != nil {
 			return nil, invalid
 		}

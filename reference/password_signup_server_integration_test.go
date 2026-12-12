@@ -358,6 +358,7 @@ type signupGraphExtensions struct {
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
+	trustedDeviceUse               *referenceTrustedDeviceUseFixture
 	trustedDeviceRevocation        *referenceTrustedDeviceRevokeFixture
 	enforcementAdminAdmission      bool
 	enforcementActivation          bool
@@ -635,7 +636,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// the whole test budget changes; native deadlines remain unchanged.
 		budget = 90 * time.Second
 	}
-	if extensions.trustedDeviceRevocation != nil {
+	if extensions.trustedDeviceRevocation != nil || extensions.trustedDeviceUse != nil {
 		// Device issuance and each fresh revoke proof use distinct real TOTP steps.
 		budget = 150 * time.Second
 	}
@@ -997,6 +998,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	field := "name"
 	if extensions.oauthConfidentialOIDCProfile {
 		field = "display_tag" // The native profile reserves the canonical name field.
+	}
+	if fixture := extensions.trustedDeviceUse; fixture != nil {
+		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -1541,6 +1545,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.passwordTOTPTrustedDevice != nil {
 		extensions.passwordTOTPTrustedDevice.configure(t, &c)
 		ctx = context.WithValue(ctx, referencePasswordTOTPTrustedDeviceContextKey{}, extensions.passwordTOTPTrustedDevice)
+	}
+	if fixture := extensions.trustedDeviceUse; fixture != nil {
+		fixture.configure(t, ctx, &c, &deps, worker, origin)
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.configure(t, &c, deps, worker)
@@ -2657,6 +2664,9 @@ END $$`); err != nil {
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.installIndexes(t, ctx, stores, features, f.pool)
 	}
+	if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.revoke {
+		fixture.revocation.installIndexes(t, ctx, stores, features, f.pool)
+	}
 	if extensions.scimFinalization != nil || extensions.scimStandalonePatchWriterRollout {
 		if err := features.Initialize(ctx); err == nil {
 			t.Fatal("selected SCIM writer initialized before its native preparation histories")
@@ -3531,6 +3541,9 @@ END $$`); err != nil {
 	}
 	network.StartTLS()
 	client := network.Client()
+	if fixture := extensions.trustedDeviceUse; fixture != nil {
+		client.Transport = fixture.transport(client.Transport)
+	}
 	var transferSource, transferTarget referenceTransferTLSEndpoint
 	if extensions.sessionTransfer {
 		sourceClient := *client
@@ -5145,6 +5158,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	policyNamespace := c.PasswordSignin.Native.Profile.PolicyNamespace
+	if fixture := extensions.trustedDeviceUse; fixture != nil {
+		f.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
+			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
+		}
+	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")

@@ -3830,6 +3830,26 @@ login that requests `trustDevice` returns a separate host-only cookie. Replay,
 receipt recovery and uncertain outcomes do not return that credential.
 Issuance alone does not enable trusted-device login, rotation, or revocation.
 
+For the selected email/password browser profile, separately configure
+`PasswordSignin.TrustedDeviceUse`. Supply retained device lookup keys with
+one current version and a separate, stable `IntentKey` for live command
+history. Initialize the selected migration plan, then use
+`FeatureSet.PasswordTrustedDeviceUse()` with the original signed password
+continuation and browser custody. This is a direct Go API; it adds no
+device-use HTTP route. Phone and username continue to use their existing
+selected sign-in paths.
+
+The native owner checks current authority and risk every time. A successful use
+before 24 hours does not renew or rotate the device. At or after 24 hours, one
+committed use can issue a successor with the original expiry. Deliver session,
+CSRF and any successor only from the first known committed result. An unknown
+result can be reconciled with `RecoverTrustedDeviceUse`; recovery never reveals
+credentials. The resulting session keeps single-factor password assurance and
+supports ordinary session reads and cookie/CSRF logout. If selected, device
+self-revocation requires a new TOTP proof and the existing password-recency
+window. Disabling device use does not remove installed history or disable
+ordinary password/TOTP sign-in.
+
 ## Selected MFA inventory
 
 Set `MFAEnrollmentConfiguration.Listing = true` for guarded native

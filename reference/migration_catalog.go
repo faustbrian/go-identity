@@ -245,7 +245,11 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return s.scimDeletionMigrationCatalog(ctx, catalog)
+	catalog, err = s.scimDeletionMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.trustedDeviceUseMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {
@@ -560,6 +564,23 @@ func (g migrationGuard) exists(ctx context.Context, s *storeState) (bool, error)
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 AND p.proname=ANY($6::text[]))
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND (c.relname::text||'.'||k.conname::text)=ANY($7::text[]) AND ($8::text='' OR position($8::text IN pg_catalog.pg_get_constraintdef(k.oid))>0))`, g.schema, len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0, g.tables, g.roles, g.columns, g.functions, g.constraints, g.constraintValue).Scan(&exists)
 	return exists, err
+}
+
+// Keep this independent suffix last: older MFA counter migrations replace the
+// same CHECKs and would otherwise remove remembered-device capability support.
+func (s StoreSet) trustedDeviceUseCounterMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	steps, err := (riskpg.TrustedDeviceUseCounterMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: "identity_mfa_trusted_device_use_counters", history: steps,
+		owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres", 2: "identity/risk/postgres", 3: "identity/risk/postgres"},
+		guards: []migrationGuard{
+			{version: 1, schema: s.state.config.Schema, constraints: []string{"counter_windows.counter_windows_trusted_device_use_v1", "counter_snapshots.counter_snapshots_trusted_device_use_v1"}},
+			{version: 3, schema: s.state.config.Schema, constraints: []string{"counter_windows.counter_windows_dimension_check"}, constraintValue: "identity.mfa.trusted-device-use"},
+		},
+	}), nil
 }
 
 // All profiles consume the same immutable audit/outbox sources and guards.

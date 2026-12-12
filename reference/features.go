@@ -150,6 +150,7 @@ type featureState struct {
 	magicConsume                 *magicpg.ConsumeService
 	magicTOTP                    *magicLinkTOTPService
 	passwordTOTP                 *magicLinkTOTPService
+	passwordTrustedDeviceUse     *passwordTrustedDeviceUseService
 	passwordRecovery             *magicLinkTOTPService
 	passwordOTP                  *PasswordOTPLoginCompletionService
 	magicPreauth                 *session.PreAuthIssuer
@@ -687,6 +688,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 	}()
 	passwordTOTP, err := composePasswordTOTP(c, d, passwordSigninOwner, evaluator)
+	if err != nil {
+		return err
+	}
+	passwordTrustedDeviceUse, err := composePasswordTrustedDeviceUse(c, passwordTOTP)
 	if err != nil {
 		return err
 	}
@@ -1522,6 +1527,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.magicRequest, s.features.magicConsume, s.features.magicPreauth, s.features.httpMagicLink = magicRequest, magicConsume, magicPreauth, httpMagicLink
 	s.features.magicTOTP = magicTOTP
 	s.features.passwordTOTP = passwordTOTP
+	s.features.passwordTrustedDeviceUse = passwordTrustedDeviceUse
 	s.features.passwordRecovery = passwordRecovery
 	s.features.passwordOTP = passwordOTP
 	s.features.httpMFA = httpMFA
