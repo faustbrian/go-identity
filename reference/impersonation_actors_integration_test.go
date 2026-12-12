@@ -50,6 +50,11 @@ func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Cl
 
 func referenceAdminThroughMFAWithStepUp(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
+	return referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, stepUp, nil, afterRegistration...)
+}
+
+func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	approver := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, profile)
@@ -126,6 +131,13 @@ func referenceAdminThroughMFAWithStepUp(t *testing.T, ctx context.Context, clien
 	defer clear(enrollment.RecoveryCodes)
 	if decodeErr != nil || !enrollment.Enabled || enrollment.Active || enrollment.CommitOutcome != "committed" || enrollment.EnrollmentID == "" || enrollment.FactorMethod != "totp" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("approver genuine pending TOTP enrollment unavailable")
+	}
+	if observeEnrollment != nil {
+		enrollmentCaller := caller.Clone()
+		enrollmentCaller.Request.Action = "identity.mfa.enable"
+		observeEnrollment(identity.RecoveryQuery{CommandID: enrollment.CommandID, TenantID: otpTenant,
+			UserID: approver.user, ActorID: identity.ActorID(approver.user), ActorKind: authorization.SubjectUser,
+			OperationID: "identity.mfa.enable", RecordID: string(enrollment.EnrollmentID)}, enrollmentCaller)
 	}
 	command, err := identity.NewCommandID()
 	if err != nil {

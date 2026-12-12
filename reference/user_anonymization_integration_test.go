@@ -17,6 +17,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -133,7 +134,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure bool) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -198,7 +199,14 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		signupReplay = newReferenceSignupInputReplay(t, targetTransport.Transport, "reference-"+targetProfile+"-signup")
 		targetTransport.Transport = signupReplay
 	}
-	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
+	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
+	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
+	if nativeRecoveryCodeErasure {
+		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
+			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
+		}
+	}
+	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), nil, false, observeEnrollment, func(first organizationTestHuman) {
 		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 			// Registration already signs in both accounts. Only the target needs
 			// a second original sign-in for a genuine two-page sweep.
@@ -483,6 +491,32 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if nativeTOTPErasure {
 		proveReferenceNativeTOTPFactorErasure(t, ctx, f, c, result)
+	}
+	if nativeRecoveryCodeErasure {
+		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)
+		proveReferenceNativeRecoveryCodeErasure(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+}
+
+func installReferenceNativeRecoveryCodeErasure(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	base := mfapg.RecoveryMigrationSource{Base: mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	history, err := (mfapg.UserAnonymizeRecoveryCodeErasureMigrationSource{Base: base, Version: 5300}).Load(ctx)
+	if err != nil {
+		t.Fatal("load the native recovery material migration", err)
+	}
+	// This disposable Reference graph installed the original MFA history.
+	// Apply only the native forward suffix to genuinely populated enrollment rows.
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal("begin native recovery material migration", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
+		t.Fatal("apply the native recovery material migration", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal("commit the native recovery material migration", err)
 	}
 }
 
