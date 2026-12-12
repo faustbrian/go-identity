@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit exact static OAuth2 provider registration through the existing shared
+  administrative budgets, retaining its exact operation in denial audits.
+
 - Use the shared administrative budgets and exact denial audit for static
   OIDC provider registration.
 
