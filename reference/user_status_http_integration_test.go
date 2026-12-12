@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -75,6 +76,10 @@ func proveReferenceUserStatusHTTP(t *testing.T, ctx context.Context, f liveStore
 	}
 	transport := *client
 	transport.Jar = nil
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_ADMIN_USER_STATUS_BINARY"); binary != "" {
+		proveExternalReferenceAdminUserStatus(t, ctx, f, features, workers, config, policy, &transport, base, origin, messages, binary)
+		return
+	}
 	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "status-http-administrator")
 	actor := organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF)
 	otherCookies, otherCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "status-http-unauthorized")

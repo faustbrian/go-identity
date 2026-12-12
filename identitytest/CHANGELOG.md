@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Submit keyed native administrator ban and exact-version unban operations
+  using the adopted ordinary administrator session and current synchronizer.
+  Leave the response and any pending cascade in the caller's custody.
+
 - Revoke a target's session set through the native administrator route with
   its original administrator session and synchronizer. Leave the confirmed
   count and session-only version unread, including on an intentional repeat.
