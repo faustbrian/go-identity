@@ -84,7 +84,7 @@ func TestFactorVerificationRecordPreservesSignedOriginalAndOwnerEpoch(t *testing
 }
 
 func TestFactorVerificationCodecKeepsExactManagementPurpose(t *testing.T) {
-	for _, purpose := range []auth.Purpose{"identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request"} {
+	for _, purpose := range []auth.Purpose{"identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke"} {
 		r := factorVerificationFixture(t)
 		r.Original.Proof.Proof.Purpose = purpose
 		r.Original.Proof.Action = string(purpose)
@@ -110,12 +110,31 @@ func TestFactorVerificationCodecKeepsExactManagementPurpose(t *testing.T) {
 		clear(publicKey)
 		clear(frame)
 	}
-	for _, purpose := range []auth.Purpose{"identity.mfa.enable", "identity.admin.mfa-reset", "identity.mfa.list", "identity.mfa.factor-update.extra", "identity.email.change-confirm", "identity.email.address-remove"} {
+	for _, purpose := range []auth.Purpose{"identity.mfa.enable", "identity.admin.mfa-reset", "identity.mfa.list", "identity.mfa.factor-update.extra", "identity.email.change-confirm", "identity.email.address-remove", "identity.mfa.trusted-device-use", "identity.mfa.trusted-device-revoke.extra"} {
 		r := factorVerificationFixture(t)
 		r.Original.Proof.Proof.Purpose = purpose
 		r.Original.Proof.Action = string(purpose)
 		if _, err := encodeFactorVerificationRecord(r); err == nil {
 			t.Fatal("unrelated purpose entered management evidence storage")
 		}
+	}
+}
+
+func TestTrustedDeviceRevokeEvidenceDoesNotEnterOTPProfile(t *testing.T) {
+	r := factorVerificationFixture(t)
+	r.Schema = 2
+	r.Original.Proof.Proof.Method = "otp"
+	r.Original.Proof.Proof.Purpose = "identity.mfa.trusted-device-revoke"
+	r.Original.Proof.Action = string(r.Original.Proof.Proof.Purpose)
+	frame, err := r.Original.SigningBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(frame)
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{42}, ed25519.SeedSize))
+	defer clear(key)
+	r.Original.Signature = ed25519.Sign(key, frame)
+	if _, err := encodeOTPFactorVerificationRecord(r); err == nil {
+		t.Fatal("TOTP-only trusted-device revocation entered OTP evidence storage")
 	}
 }

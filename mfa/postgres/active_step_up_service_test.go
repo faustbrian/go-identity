@@ -32,7 +32,7 @@ func TestActiveStepUpRequiresNativeCompositionAndExplicitVariant(t *testing.T) {
 	}
 }
 
-func TestActiveStepUpUnselectedEmailChangeDeniesBeforeOwnerWork(t *testing.T) {
+func TestActiveStepUpUnselectedActionsDenyBeforeOwnerWork(t *testing.T) {
 	code, err := auth.NewOneTimeCode("123456")
 	if err != nil {
 		t.Fatal(err)
@@ -50,17 +50,38 @@ func TestActiveStepUpUnselectedEmailChangeDeniesBeforeOwnerWork(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatal("fixture must reach native selection", err)
 	}
-	// No shared owner is installed: an unselected action must be denied before
-	// consulting session/factor/risk or constructing a coordinator.
-	state := &activeStepUpState{config: TOTPActiveStepUpConfig{AllowedOrigins: []string{r.Origin}}}
-	s := &TOTPActiveStepUpService{state: func() *activeStepUpState { return state }}
-	var denied identity.ForbiddenError
-	out, err := s.TotpVerify(t.Context(), r)
-	if !errors.As(err, &denied) || out.StepUpProof.Bindings().Proof.ID != "" || out.Outcome != 0 {
-		t.Fatal("unselected email action reached native owner work")
-	}
-	lifetime, until, err := s.ActiveStepUpRateSource(t.Context(), r)
-	if !errors.As(err, &denied) || lifetime != 0 || !until.IsZero() {
-		t.Fatal("unselected email action acquired quota custody")
+	for _, test := range []struct {
+		name    string
+		purpose auth.Purpose
+		config  TOTPActiveStepUpConfig
+	}{
+		{name: "default email change", purpose: "identity.email.change-request"},
+		{name: "email change with device revocation selected", purpose: "identity.email.change-request", config: TOTPActiveStepUpConfig{TrustedDeviceRevoke: true}},
+		{name: "default device revocation", purpose: "identity.mfa.trusted-device-revoke"},
+		{name: "device revocation with email change selected", purpose: "identity.mfa.trusted-device-revoke", config: TOTPActiveStepUpConfig{EmailChange: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := r
+			stepUp := *r.StepUp
+			stepUp.Purpose = test.purpose
+			r.StepUp = &stepUp
+			if err := r.Validate(); err != nil {
+				t.Fatal("fixture must reach native selection", err)
+			}
+			// No shared owner is installed: an unselected action must be denied
+			// before consulting session/factor/risk or constructing a coordinator.
+			test.config.AllowedOrigins = []string{r.Origin}
+			state := &activeStepUpState{config: test.config}
+			s := &TOTPActiveStepUpService{state: func() *activeStepUpState { return state }}
+			var denied identity.ForbiddenError
+			out, err := s.TotpVerify(t.Context(), r)
+			if !errors.As(err, &denied) || out.StepUpProof.Bindings().Proof.ID != "" || out.Outcome != 0 {
+				t.Fatal("unselected action reached native owner work")
+			}
+			lifetime, until, err := s.ActiveStepUpRateSource(t.Context(), r)
+			if !errors.As(err, &denied) || lifetime != 0 || !until.IsZero() {
+				t.Fatal("unselected action acquired quota custody")
+			}
+		})
 	}
 }

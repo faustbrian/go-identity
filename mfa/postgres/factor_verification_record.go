@@ -82,7 +82,7 @@ func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uin
 
 func nativeFactorEvidencePurpose(p auth.Purpose) bool {
 	switch p {
-	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request":
+	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke":
 		return true
 	default:
 		return false

@@ -103,6 +103,10 @@ type TOTPActiveStepUpConfig struct {
 	// issuance. Zero preserves the existing MFA-only action set. This grants
 	// no email mutation authority; its owner must consume the original proof.
 	EmailChange bool
+	// TrustedDeviceRevoke explicitly permits identity.mfa.trusted-device-revoke
+	// proof issuance. Zero preserves the existing action set. It neither revokes
+	// a device nor accepts a trusted-device bearer as active-factor evidence.
+	TrustedDeviceRevoke bool
 }
 
 // TOTPActiveStepUpService verifies a real enrolled factor and persists original
@@ -171,7 +175,8 @@ func NewTOTPActiveStepUpService(enrollment *TOTPEnrollmentService, c TOTPActiveS
 		Version                            uint32
 		TTL                                time.Duration
 		EmailChange                        bool `json:",omitempty"`
-	}{s.shared.identity, c.AllowedOrigins, c.Issuer, c.Environment, c.Audience, id, key, sha256.Sum256(c.ComparisonKey[:]), c.ComparisonKeyVersion, c.TTL, c.EmailChange})
+		TrustedDeviceRevoke                bool `json:",omitempty"`
+	}{s.shared.identity, c.AllowedOrigins, c.Issuer, c.Environment, c.Audience, id, key, sha256.Sum256(c.ComparisonKey[:]), c.ComparisonKeyVersion, c.TTL, c.EmailChange, c.TrustedDeviceRevoke})
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -208,6 +213,19 @@ func (s *activeStepUpState) intent(r mfa.TotpVerifyRequest) ([32]byte, error) {
 	return digest, nil
 }
 
+func (s *activeStepUpState) permitsPurpose(p auth.Purpose) bool {
+	switch p {
+	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable":
+		return true
+	case "identity.email.change-request":
+		return s.config.EmailChange
+	case "identity.mfa.trusted-device-revoke":
+		return s.config.TrustedDeviceRevoke
+	default:
+		return false
+	}
+}
+
 // TotpVerify accepts only the explicit authenticated StepUp arm. Original
 // encrypted preparation is reused before current-source reads on retry. Actual
 // TOTP verification and signature persistence run in one protected transaction;
@@ -217,7 +235,7 @@ func (s *TOTPActiveStepUpService) TotpVerify(ctx context.Context, r mfa.TotpVeri
 		return out, invalidAuthority()
 	}
 	state := s.state()
-	if !slices.Contains(state.config.AllowedOrigins, r.Origin) || r.StepUp.Purpose == "identity.email.change-request" && !state.config.EmailChange {
+	if !slices.Contains(state.config.AllowedOrigins, r.Origin) || !state.permitsPurpose(r.StepUp.Purpose) {
 		return out, identity.ForbiddenError{}
 	}
 	ctx, stop := context.WithTimeout(ctx, state.shared.config.MaximumDuration)

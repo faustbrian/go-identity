@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to fresh TOTP proof issuance for trusted-device revocation.
+  The new purpose is denied by default and cannot use OTP evidence.
+
 - Stage one opted-in trusted device only after the actual password/TOTP
   session was written in the same Work. Retain the scoped digest and original
   expiry; ambiguous outcomes and historical replay cannot reveal a device.
