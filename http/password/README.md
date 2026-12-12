@@ -5,6 +5,16 @@ Go 1.27. Base `identity/http` does not import this optional module.
 
 ## Adoption and API
 
+### CAPTCHA-protected browser email/password signin
+
+Select `NewFeatureWithSigninCaptcha` only with a configured browser signin
+service that implements `SigninWithCaptcha` on that same owner. The existing
+`POST /v1/password/signin` then requires `captchaToken` as write-only input
+in addition to the original browser flow, device, origin and password. The
+adapter does not verify or store CAPTCHA evidence; the native owner verifies
+and consumes it with session issuance. The original response and cookie
+contract is unchanged, and the default feature does not accept this field.
+
 ### Readable synchronizer cookie for browser email/password signin
 
 Select `NewFeatureWithSigninCSRFCookie(featureConfig, policy)` with `Signin`

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt email/password browser signin into a bounded write-only CAPTCHA input
+  using the same configured native signin owner. The default route is unchanged.
+
 - Opt into a separate browser-readable `__Host-` synchronizer cookie through
   `NewFeatureWithSigninCSRFCookie`. Fresh committed email/password signin
   delivers exactly the original `X-CSRF-Token` value with its existing Remember

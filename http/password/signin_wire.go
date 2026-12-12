@@ -30,17 +30,17 @@ func signinOperation(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (ide
 	return signinOperationProfile(c, m, emailSigninProfile)
 }
 func signinOperationProfile(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile) (identityhttp.OperationDescriptor, error) {
-	return signinOperationProfileSelected(c, m, profile, nil, nil)
+	return signinOperationProfileSelected(c, m, profile, nil, nil, nil)
 }
 
-func signinOperationProfileSelected(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy) (identityhttp.OperationDescriptor, error) {
+func signinOperationProfileSelected(c SigninConfig, m []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy, captcha captchaSigninService) (identityhttp.OperationDescriptor, error) {
 	owner, action := identityhttp.ModuleID("identity/password"), "identity.password.signin"
 	if profile == usernameSigninProfile {
 		owner, action = "identity/username", "identity.username.signin"
 	} else if profile == phoneSigninProfile {
 		owner, action = "identity/phone", "identity.phone.password-signin"
 	}
-	h, err := newSigninHandlerSelected(c, m, profile, localization, csrfCookie)
+	h, err := newSigninHandlerSelected(c, m, profile, localization, csrfCookie, captcha)
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
@@ -48,7 +48,7 @@ func signinOperationProfileSelected(c SigninConfig, m []identityhttp.MiddlewareD
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	op.Wire = signinWireProfileSelected(c, profile, localization != nil, csrfCookie)
+	op.Wire = signinWireProfileSelected(c, profile, localization != nil, csrfCookie, captcha != nil)
 	return op, nil
 }
 
@@ -56,10 +56,10 @@ func signinWire(c SigninConfig) *identityhttp.WireOperation {
 	return signinWireProfile(c, emailSigninProfile)
 }
 func signinWireProfile(c SigninConfig, profile signinProfile) *identityhttp.WireOperation {
-	return signinWireProfileSelected(c, profile, false, nil)
+	return signinWireProfileSelected(c, profile, false, nil, false)
 }
 
-func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized bool, csrfCookie *session.CSRFCookiePolicy) *identityhttp.WireOperation {
+func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized bool, csrfCookie *session.CSRFCookiePolicy, requireCaptcha bool) *identityhttp.WireOperation {
 	text := func(max any) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -103,6 +103,13 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known bounded whole seconds; does not authorize resubmitting secrets after ambiguity.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	request := object([]string{"flowID", "identifier", "password", "callbackURL"}, map[string]any{"flowID": id, "identifier": text(1024), "password": map[string]any{"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(1<<20)), "writeOnly": true}, "callbackURL": map[string]any{"type": "string", "maxLength": 2048}, "remember": map[string]any{"type": "boolean"}})
+	if requireCaptcha {
+		request["required"] = append(request["required"].([]string), "captchaToken")
+		request["properties"].(map[string]any)["captchaToken"] = map[string]any{
+			"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(resetRequestCaptchaMaximumTokenBytes)), "writeOnly": true,
+			"description": "Exact provider response for selected native CAPTCHA signin admission. At most 8192 UTF-8 bytes; never log or return it. Provider verification, action binding, one-use evidence and original pre-auth consumption remain native-owned.",
+		}
+	}
 	definition := map[string]any{"operationId": "identity.password.signin", "description": "Selected verified-email single-factor browser password profile; MFA continuation remains unavailable and native factor policy must deny rather than downgrade. Original pre-auth cookie/flowID, exact HTTPS tenant/Origin, callback and remember choice; signed device supplies correlation only. IP admission precedes native normalization/custody, then shared identifier budget and one non-keyed native signin. No Authorization, retry key, query, trailers, client identity or credential alternative. Only fresh error-free known commit delivers original session and synchronizer; ambiguity retains password-free recovery without retry or renewal.", "security": []any{map[string]any{"PasswordSigninOriginalFlow": []string{}, "PasswordSigninBrowserDevice": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text(2048)}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": request}}}, "responses": responses}
 	prefix := "Password"
 	if profile == usernameSigninProfile {
@@ -130,6 +137,9 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 		if profile == usernameSigninProfile {
 			definition["description"] = "Explicit username/password-first TOTP selection retains the exact original username-signin flow, browser/device custody and remember choice. Current username and credential/factor authority are native. Correct password commits either an authoritative known-empty-factor session or a challenge-only X-MFA-Token. No session or synchronizer accompanies the challenge. Ambiguity, replay, cancellation, errors and expiry never redeliver custody or fall back to another primary."
 		}
+	}
+	if requireCaptcha {
+		definition["description"] = definition["description"].(string) + " Explicit CAPTCHA selection requires the original provider response and invokes only the same configured native signin owner's CAPTCHA port, with no ordinary signin fallback."
 	}
 	if localized {
 		attempt["properties"].(map[string]any)["message"] = text(8192)

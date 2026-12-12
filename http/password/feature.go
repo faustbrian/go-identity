@@ -112,6 +112,24 @@ func NewFeatureWithResetRequestCaptcha(c FeatureConfig) (identityhttp.Feature, e
 	return newFeature(c, nil, featureProfile{resetRequestCaptcha: requester})
 }
 
+// NewFeatureWithSigninCaptcha selects CAPTCHA-protected browser email password
+// signin alongside the other configured operations. Signin is required and its
+// same Service must implement SigninWithCaptcha(context.Context,
+// password.SigninRequest, []byte) (password.SigninResult, error). The exact token
+// bytes are borrowed for that call and cleared after the request. Provider
+// verification and original-flow consumption remain native-owned; no ordinary
+// signin fallback or other CAPTCHA profile is selected. Construction does no IO.
+func NewFeatureWithSigninCaptcha(c FeatureConfig) (identityhttp.Feature, error) {
+	if c.Signin == nil || nilOwner(c.Signin.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	signin, ok := c.Signin.Service.(captchaSigninService)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newFeature(c, nil, featureProfile{signinCaptcha: signin})
+}
+
 // NewFeatureWithSigninLocalization contributes the ordinary password feature
 // with an additive localized public error message on email signin only.
 // It requires signin to be selected and does not localize its siblings.
@@ -142,6 +160,7 @@ func NewFeatureWithSignupLocalization(c FeatureConfig, config SignupLocalization
 type featureProfile struct {
 	signin              *signinLocalization
 	signinCSRFCookie    *session.CSRFCookiePolicy
+	signinCaptcha       captchaSigninService
 	signup              *signupLocalization
 	resetRequestCaptcha password.CaptchaResetRequester
 }
@@ -195,7 +214,7 @@ func newFeature(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor,
 		ops = append(ops, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfileSelected(*c.Signin, middleware, emailSigninProfile, profile.signin, profile.signinCSRFCookie)
+		op, err := signinOperationProfileSelected(*c.Signin, middleware, emailSigninProfile, profile.signin, profile.signinCSRFCookie, profile.signinCaptcha)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

@@ -19,6 +19,7 @@ import (
 
 type signinAttempt struct {
 	secret          primitive.Secret
+	captcha         []byte
 	out             SigninResponse
 	attempted       bool
 	cookie, csrf    string
@@ -134,6 +135,7 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a := &signinAttempt{out: SigninResponse{CommitOutcome: "none"}}
 	defer func() {
 		a.secret.Destroy()
+		clear(a.captcha)
 		_ = a.child.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		a.challenge = ""
 	}()

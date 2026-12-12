@@ -133,10 +133,13 @@ const (
 )
 
 func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile) (http.Handler, error) {
-	return newSigninHandlerSelected(c, middleware, profile, nil, nil)
+	return newSigninHandlerSelected(c, middleware, profile, nil, nil, nil)
 }
 
-func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy) (http.Handler, error) {
+func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy, captcha captchaSigninService) (http.Handler, error) {
+	if captcha != nil && profile != emailSigninProfile {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	action, route, identifierField := "identity.password.signin", "/v1/password/signin", "identifier"
 	switch profile {
 	case usernameSigninProfile:
@@ -296,7 +299,11 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				}
 				return s, identityhttp.ErrInvalidInput
 			}
-			if len(body) < 4 || len(body) > 5 {
+			requiredFields := 4
+			if captcha != nil {
+				requiredFields++
+			}
+			if len(body) < requiredFields || len(body) > requiredFields+1 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			var flowID, identifierText, value, callback string
@@ -316,8 +323,16 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				if remember {
 					choice = session.PersistentSession
 				}
-			} else if len(body) != 4 {
+			} else if len(body) != requiredFields {
 				return s, identityhttp.ErrInvalidInput
+			}
+			var captchaToken string
+			if captcha != nil {
+				var err error
+				captchaToken, err = decodeSigninCaptcha(body["captchaToken"])
+				if err != nil {
+					return s, err
+				}
 			}
 			id, err := identity.ParsePreAuthTransactionID(flowID)
 			if err != nil || callback != c.CallbackURL || len(value) == 0 || len(value) > 1<<20 || profile == usernameSigninProfile && len(identifierText) > 128 {
@@ -345,6 +360,9 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			s.request = password.SigninRequest{TenantID: facts.TenantID(), PreAuthID: id, Cookie: bearer, Identifier: input, Password: secret, Remember: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller(facts.TenantID(), string(correlation)), Network: facts.ClientIP().String(), Device: s.device.DeviceID()}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if captcha != nil {
+				s.attempt.captcha = []byte(captchaToken)
 			}
 			s.facts = facts
 			return s, nil
@@ -379,7 +397,13 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			a.attempted = true
 			a.ctx = r.Context()
 			a.out.CommitOutcome = "unknown"
-			result, err := c.Service.Signin(r.Context(), s.request)
+			var result password.SigninResult
+			var err error
+			if captcha != nil {
+				result, err = captcha.SigninWithCaptcha(r.Context(), s.request, a.captcha)
+			} else {
+				result, err = c.Service.Signin(r.Context(), s.request)
+			}
 			a.child = result.Challenge.Proof
 			if result.Validate() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
