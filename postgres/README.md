@@ -1,5 +1,19 @@
 # Identity PostgreSQL
 
+## Dispose of retained phone-reset request output
+
+Select `UserAnonymizePhoneResetRequestOutputMigrationSource` after the validated
+original password-output histories and Capability's optional phone-reset origin
+index. Apply the metadata change and its validation separately. The migration
+does not erase data. Upgrade the Password live readers before enabling cleanup.
+
+In an existing bounded transaction for an admitted anonymization, call
+`StageUserAnonymizePhoneResetRequestOutputErasure` with the exact original
+request command. The eraser preserves held or unrelated custody and changes
+only that original request's generated output. It does not erase original
+input, challenges, grants, or delivery records; exact receipt history remains
+available. A staged result is not a commit or a Password acknowledgement.
+
 ## Observe legacy SCIM preparation custody
 
 Install `SCIMStandalonePreparationLegacyPresenceMigrationSource` after the

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage exact output-only erasure for an admitted original keyed phone-reset
+  request. Preserve its receipt, grant and other custody and select the
+  migration separately from the other password-output histories.
+
 - Validate retained native SCIM terminal command, event and audit bindings
   for exact admission replay after settlement, even after payload pruning.
 
