@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,6 +106,8 @@ func proveReferenceOrganizationTeams(t *testing.T, ctx context.Context, f liveSt
 	if err != nil || teamCreated.Receipt.Outcome != identity.CommitOutcomeCommitted || teamCreated.Receipt.Feature.AfterVersion != 3 {
 		t.Fatal("guarded native team setup", err)
 	}
+	teamConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_MY_TEAMS_BINARY")
+	var consumerCertificate []byte
 	call := func(h organizationTestHuman, method, path string, value any, requestKey string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -128,6 +132,12 @@ func proveReferenceOrganizationTeams(t *testing.T, ctx context.Context, f liveSt
 		res, err := client.Do(r)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if teamConsumer != "" && consumerCertificate == nil && res.TLS != nil &&
+			len(res.TLS.VerifiedChains) != 0 && len(res.TLS.VerifiedChains[0]) != 0 && res.TLS.VerifiedChains[0][0] != nil {
+			// The child trusts only the original certificate authenticated by
+			// this fixture's existing verified HTTPS client.
+			consumerCertificate = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: res.TLS.VerifiedChains[0][0].Raw})
 		}
 		out, readErr := io.ReadAll(io.LimitReader(res.Body, 16385))
 		closeErr := res.Body.Close()
@@ -181,6 +191,16 @@ func proveReferenceOrganizationTeams(t *testing.T, ctx context.Context, f liveSt
 	var page organizationhttp.TeamMemberListResponse
 	if code != 200 || json.Unmarshal(wire, &page) != nil || len(page.Members) != 1 || page.Members[0].UserID != member.user || page.Members[0].Version != 1 || page.Members[0].OrganizationMemberVersion != 1 || page.TeamVersion != 2 || page.OrganizationVersion != 4 {
 		t.Fatal("real current team membership page", code)
+	}
+	if teamConsumer != "" {
+		if len(consumerCertificate) == 0 {
+			t.Fatal("current-user team consumer needs the verified native test server certificate")
+		}
+		fixture := struct {
+			Origin, Certificate, MemberBearer, OrganizationID, TeamID string
+		}{base, string(consumerCertificate), member.auth.Bearer.Token(), string(org), string(team)}
+		runExternalPasswordSessionConsumer(t, ctx, teamConsumer, "^TestReferenceOrganizationMyTeamsLoopback$",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_MY_TEAMS_STDIN=1", "identitytest organization teams verified", fixture)
 	}
 	remove := map[string]any{"organizationID": org, "teamID": team, "userID": member.user, "organizationVersion": 4, "teamVersion": 2, "organizationMemberVersion": 1, "membershipVersion": 1}
 	code, removed := mutate(owner, "/v1/organization/team/member-remove", remove, "")

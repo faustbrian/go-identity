@@ -171,6 +171,7 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	listConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_LIST_BINARY")
 	getConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_GET_BINARY")
+	memberListConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_MEMBER_LIST_BINARY")
 	call := func(h organizationTestHuman, method, path string, value any, key string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -197,7 +198,7 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 		if err != nil {
 			t.Fatal("organization HTTPS failed", err)
 		}
-		if (toolkit.binary != "" || listConsumer != "" || getConsumer != "") && toolkit.certificate == nil &&
+		if (toolkit.binary != "" || listConsumer != "" || getConsumer != "" || memberListConsumer != "") && toolkit.certificate == nil &&
 			response.TLS != nil && len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 {
 			// Use the original test server certificate authenticated by this
 			// fixture's existing client, not one selected by the child.
@@ -346,6 +347,17 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	if seenMembers[owner.user] != organization.RoleOwner || seenMembers[recipient.user] != organization.RoleMember {
 		t.Fatal("Reference membership page lost actual owner/member")
+	}
+	if memberListConsumer != "" {
+		if toolkit.certificate == nil {
+			t.Fatal("membership consumer needs the verified native test server certificate")
+		}
+		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: toolkit.certificate.Raw})
+		fixture := struct {
+			Origin, Certificate, OwnerBearer, OrganizationID, OwnerUserID, MemberUserID string
+		}{base, string(cert), owner.auth.Bearer.Token(), string(first.OrganizationID), string(owner.user), string(recipient.user)}
+		runExternalPasswordSessionConsumer(t, ctx, memberListConsumer, "^TestReferenceOrganizationMemberListLoopback$",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_MEMBER_LIST_STDIN=1", "identitytest organization members verified", fixture)
 	}
 	role := map[string]any{"organizationID": first.OrganizationID, "userID": recipient.user, "role": "administrator", "organizationVersion": member.Organization.Version, "memberVersion": member.Membership.Version}
 	promoted := mutate(owner, "/v1/organization/member/update", role, "reference-original-role-update", 200)

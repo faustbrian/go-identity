@@ -19,6 +19,12 @@ limit from 1 to 200. Pass an unchanged native cursor for the next page. The
 helper does not supply cookies, switch subjects, or follow pages automatically.
 Use `IdentitytestOrganizationGet` with that bearer and an exact native
 organization ID to read its authorized organization and membership projection.
+Use `IdentitytestOrganizationMemberList` with that bearer and organization ID to
+page current members. Leave the limit unset for the native default and pass a
+returned user-ID cursor unchanged for an intentional continuation.
+Use `IdentitytestOrganizationMyTeams` for the caller's own native teams in
+one organization. Set the required limit explicitly and never substitute a
+different user's authority for a continuation.
 
 ## Drive a real password sign-in
 

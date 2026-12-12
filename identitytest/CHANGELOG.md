@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a typed native organization member-list caller. Preserve the original
+  bearer, optional page size, native user-ID cursor and unread response.
+- Add a typed current-user team inventory caller with the original bearer,
+  exact organization and unchanged native team cursor.
+
 - Add a typed exact-ID organization reader using the original bearer.
   Keep the native organization and membership response unread and unchanged.
 
