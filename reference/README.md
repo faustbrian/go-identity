@@ -3049,6 +3049,18 @@ After an unknown outcome, retry the same request; the worker verifies the
 committed prefix before admitting new children and does not extend its original
 source deadline. There is no mixed Apply HTTP route or background worker.
 
+For recovery without caller-retained input, select
+`Mixed.Apply.RetainPendingInput` and apply the planned custody migration
+in the existing `identity_sso_directory_sync` history before use.
+Start the batch with `Apply`. While it is still pending, a freshly composed
+worker can call `ResumeGeneration(ctx, generationID)` with the same configured
+envelope custody and current service-account authority. The executor verifies
+the original prefix, processes only the authorized original suffix, and
+erases the retained input on settlement. No browser credential or HTTP route
+is involved. To disable the worker's ID-only recovery while preserving
+migrations, unset `RetainPendingInput` and select
+`Mixed.RetainPendingInputHistory`.
+
 Call `ObserveBatchDrift` on the same Go worker to inspect 1–128 mapped User,
 Group and role children at the current running checkpoint. Grant the source
 account `identity.sso.directory-sync-inspect-mixed-drift` separately from

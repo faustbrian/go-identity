@@ -19,6 +19,9 @@ import (
 // reader; configure GroupSource.Roles independently if needed.
 type DirectoryMixedConfiguration struct {
 	Apply *DirectoryMixedApplyConfiguration
+	// RetainPendingInputHistory keeps the installed native custody history
+	// without permitting ID-only resume on an unselected worker.
+	RetainPendingInputHistory bool
 }
 
 // DirectoryMixedApplyConfiguration freezes explicit User and at least one
@@ -33,16 +36,22 @@ type DirectoryMixedApplyConfiguration struct {
 	ApplyAuthorization ssopg.DirectorySyncGroupAuthorization
 	MaximumMembers     uint64
 	MaximumPerUser     uint64
+	// RetainPendingInput enables sealed custody of the original mixed batch
+	// until settlement, plus fresh service-account resume by generation ID.
+	RetainPendingInput bool
 }
 
 type directoryMixedSource struct {
-	executor *ssopg.DirectoryMixedSyncService
+	executor       *ssopg.DirectoryMixedSyncService
+	retained       bool
+	custodyHistory bool
 }
 
 func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncConfiguration, provider ssopg.ProviderServiceConfig, source *scimpg.GroupsService) (*directoryMixedSource, error) {
 	selected := scope.GroupSource
+	mixed := &directoryMixedSource{custodyHistory: selected.Mixed.RetainPendingInputHistory}
 	if selected.Mixed.Apply == nil {
-		return &directoryMixedSource{}, nil
+		return mixed, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_directory_mixed_apply"}
 	apply := *selected.Mixed.Apply
@@ -61,19 +70,26 @@ func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncCon
 	if err != nil {
 		return nil, invalid
 	}
-	executor, err := ssopg.NewDirectoryMixedSyncService(d.PostgreSQL, ssopg.DirectoryGroupSyncConfig{
+	nativeScope := ssopg.DirectoryGroupSyncConfig{
 		TenantID: scope.TenantID, OrganizationID: organization.ID(scope.OrganizationID), ConnectionID: scope.ConnectionID,
 		Clock: provider.Clock, MaximumDuration: provider.MaximumDuration, PolicyID: provider.PolicyID,
 		PolicyVersion: provider.PolicyVersion, Coordinator: provider.Coordinator,
-	}, ssopg.DirectorySyncMixedConfig{
+	}
+	nativeApply := ssopg.DirectorySyncMixedConfig{
 		Source: source, Mapping: mapper, AuthorityNamespace: selected.SCIM.AuthorityNamespace,
 		Authorization: apply.Authorization, ApplyAuthorization: apply.ApplyAuthorization,
 		MaximumMembers: apply.MaximumMembers, MaximumPerUser: apply.MaximumPerUser,
-	})
+	}
+	if apply.RetainPendingInput {
+		mixed.executor, err = ssopg.NewRetainedDirectoryMixedSyncService(d.PostgreSQL, nativeScope, nativeApply, provider.Envelope, provider.KeyReference)
+		mixed.retained, mixed.custodyHistory = true, true
+	} else {
+		mixed.executor, err = ssopg.NewDirectoryMixedSyncService(d.PostgreSQL, nativeScope, nativeApply)
+	}
 	if err != nil {
 		return nil, invalid
 	}
-	return &directoryMixedSource{executor: executor}, nil
+	return mixed, nil
 }
 
 func newReferenceDirectoryMixedMapper(apply DirectoryMixedApplyConfiguration) (scimorganization.DirectoryMixedMapper, error) {
@@ -104,6 +120,7 @@ type DirectoryMixedApplyService struct {
 	state    *storeState
 	tenant   identity.TenantID
 	executor *ssopg.DirectoryMixedSyncService
+	retained bool
 }
 
 // DirectoryMixedApply returns the explicitly selected mixed executor. It does
@@ -122,7 +139,8 @@ func (f FeatureSet) DirectoryMixedApply() (*DirectoryMixedApplyService, error) {
 	if native.groups == nil || native.groups.mixed == nil || native.groups.mixed.executor == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &DirectoryMixedApplyService{state: state, tenant: native.scope.TenantID, executor: native.groups.mixed.executor}, nil
+	mixed := native.groups.mixed
+	return &DirectoryMixedApplyService{state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained}, nil
 }
 
 // Apply runs or recovers the exact ordered generation request. Keep the
@@ -137,6 +155,24 @@ func (s *DirectoryMixedApplyService) Apply(ctx context.Context, request ssopg.Di
 	}
 	defer done()
 	return s.executor.ApplyGeneration(bounded, request)
+}
+
+// ResumeGeneration runs an opted-in original pending batch by ID alone. The
+// native executor rechecks current service-account authority and uses the
+// original child receipts. Disabled or settled custody returns ErrForbidden.
+func (s *DirectoryMixedApplyService) ResumeGeneration(ctx context.Context, id identity.CommandID) (sso.DirectoryApplyResult, error) {
+	if s == nil || s.executor == nil {
+		return sso.DirectoryApplyResult{}, identity.InvalidInputError{Field: "reference_directory_mixed_resume"}
+	}
+	if !s.retained {
+		return sso.DirectoryApplyResult{}, sso.ErrForbidden
+	}
+	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	return s.executor.ResumeGeneration(bounded, id)
 }
 
 // ObserveBatchDrift previews the current state of the mapped children at the

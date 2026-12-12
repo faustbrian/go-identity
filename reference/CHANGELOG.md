@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resume an opted-in mixed directory batch by generation ID after
+  rebuilding Reference. Current service authority remains required.
+
 - Opt in to finding interrupted password changes without pre-known command
   IDs. The existing worker retires each exact original separately.
 

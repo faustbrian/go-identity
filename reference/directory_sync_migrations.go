@@ -35,8 +35,17 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	if err != nil {
 		return nil, err
 	}
-	catalog = append(catalog, generation)
 	profile := s.state.features.directorySync
+	if profile.groups != nil && profile.groups.mixed != nil && profile.groups.mixed.custodyHistory {
+		err = appendEnterpriseMigration(ctx, &generation, "sso/postgres", ssopg.DirectorySyncMixedCustodyMigrationSource{Version: 2},
+			migrationGuard{version: 2, schema: "sso_providers",
+				columns:   []string{"directory_sync_generations.pending_original"},
+				functions: []string{"guard_directory_sync_pending_original"}})
+		if err != nil {
+			return nil, err
+		}
+	}
+	catalog = append(catalog, generation)
 	if profile.groups == nil && profile.users == nil {
 		return catalog, nil
 	}
