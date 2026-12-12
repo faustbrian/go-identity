@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Represent an exact command's authoritative revocation observation without
+  treating pending propagation or unknown completion as final.
+
 - Preserve original password and remembered-device provenance as a distinct
   session record. It retains ordinary expiry and never supplies fresh-factor
   assurance. Record reconstruction does not enable device sign-in.
