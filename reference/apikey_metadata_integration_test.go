@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -84,6 +86,17 @@ func proveReferenceOrganizationMetadata(t *testing.T, ctx context.Context, f liv
 	}
 	if status, out := referenceMetadataHTTPS(t, ctx, api, "/v1/apikey/get?keyID="+string(id), current.Bearer.Token()); status != 403 || out.Key.ID != "" {
 		t.Fatal("self metadata acquired implicit organization target", status)
+	}
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_APIKEY_METADATA_BINARY"); binary != "" {
+		if api.Certificate() == nil || !referenceAdminInventoryLoopbackOrigin(api.URL) {
+			t.Fatal("external organization key metadata requires the disposable HTTPS server")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})
+		input := struct {
+			Origin, Certificate, CurrentBearer, RemovedBearer, OrganizationID, KeyID string
+		}{api.URL, string(certificate), current.Bearer.Token(), removed.Bearer.Token(), string(org), string(id)}
+		runExternalAdminConsumer(t, ctx, binary, input, "TestReferenceOrganizationAPIKeyMetadataLoopback",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_APIKEY_METADATA_STDIN", "identitytest organization key metadata verified", "reference_organization_apikey_metadata_test.go:")
 	}
 	if !bytes.Equal(stored(), before) {
 		t.Fatal("organization metadata mutated key authority")

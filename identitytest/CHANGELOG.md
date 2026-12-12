@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read one organization-owned key or one page of key metadata over verified
+  Reference HTTPS using the original caller's bearer and explicit organization.
+
 - Drive native passkey rename phases using an adopted session,
   the configured relying-party origin and a verified local TLS listener.
   Leave assertion production and native response handling to the caller.

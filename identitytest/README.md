@@ -475,6 +475,14 @@ request. An intentional retry uses the exact same inputs and does not reveal
 the secret again. Set `IDENTITYTEST_REFERENCE_APIKEY_ROTATION=1` with the
 external test binary to exercise the native predecessor, successor, and retry.
 
+To inspect an organization-owned key, use `IdentitytestOrganizationAPIKeyGet`
+with the original session bearer, organization ID and key ID. Use
+`IdentitytestOrganizationAPIKeyList` to read one page for the explicit
+organization; pass the original server cursor unchanged for a later page.
+Read and close each original response, including denials. The native server
+checks current membership independently; a key can belong to the organization
+after its creator loses access. The helpers do not issue or verify secrets.
+
 ## List a test user's session devices
 
 Select self-device inventory on the disposable Reference HTTPS runtime and
