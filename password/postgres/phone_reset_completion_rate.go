@@ -94,6 +94,7 @@ func (s *PhonePasswordResetRequestService) PasswordResetCompletionRateSource(ctx
 // origin has already been verified and attributed by the canonical issuer.
 // The returned journal input is historical metadata only; in particular it is
 // not a factor snapshot or current recipient/credential/browser admission.
+// This live lookup requires the original owner to remain eligible.
 // Caller owns the returned copied encrypted FactorEnvelope and must clear it.
 func (s *phoneResetRequestService) readOriginalRateSource(ctx context.Context, origin password.ResetGrantSpec, caller authorization.DecisionContext, flow otp.SendFlow) (stored phoneResetStoredInput, challenge string, lifetime time.Duration, err error) {
 	defer func() {
@@ -137,6 +138,9 @@ func (s *phoneResetRequestService) readOriginalRateSource(ctx context.Context, o
 	}
 	if decision.Outcome != authorization.Allow || decision.Revision != dc.PolicyRevision {
 		err = identity.ForbiddenError{}
+		return
+	}
+	if err = s.requireLiveResetOwner(ctx, origin); err != nil {
 		return
 	}
 	phase := &phoneResetKeyPhase{service: s}

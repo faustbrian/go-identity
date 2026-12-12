@@ -3,6 +3,7 @@ package passwordpostgres
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"reflect"
 	"time"
 
@@ -30,6 +31,20 @@ type phoneResetIssuedRequest struct {
 	command   identity.Command
 }
 
+// requireLiveResetOwner gates live reads before opening the original request
+// journal. Historical receipt recovery does not use this gate; final mutation
+// still requires the separate current-authority fences inside Work.
+func (s *phoneResetRequestService) requireLiveResetOwner(ctx context.Context, origin password.ResetGrantSpec) error {
+	if s.source == nil || s.source.directory == nil {
+		return identity.UnavailableError{}
+	}
+	status, err := s.source.directory.GetStatus(ctx, identity.UserStatusQuery{TenantID: origin.TenantID, UserID: origin.UserID})
+	if errors.Is(err, identity.ErrUserAbsent) || err == nil && !status.User.Status.AllowsAuthentication() {
+		return identity.ForbiddenError{}
+	}
+	return err
+}
+
 // origin must already be derived from the real issuer's verified, durably
 // attributed phone grant. The kernel supplies original input/output provenance;
 // neither signed scalar caveats nor current primary reads can recreate the
@@ -48,6 +63,9 @@ func (s *phoneResetRequestService) restoreIssuedRequest(ctx context.Context, ori
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.primary.c.Repository.MaximumDuration)
 	defer cancel()
+	if err := s.requireLiveResetOwner(ctx, origin); err != nil {
+		return nil, err
+	}
 	phase := &phoneResetKeyPhase{service: s}
 	coordinator, err := s.coordinator(phase, nil)
 	if err != nil {

@@ -229,6 +229,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			t.Fatal("completion did not restore real SMS preparation", err)
 		}
 		if complete == phoneResetAnonymizationPendingProfile {
+			user, credential, challenge, lifetime, err := fresh().PasswordResetCompletionRateSource(ctx, proof, input.Flow, completionCaller)
+			if err != nil || user != origin.UserID || credential != origin.CredentialID || challenge != origin.Phone.OTPChallengeID || lifetime <= 0 {
+				t.Fatal("original reset did not expose its bounded completion rate source while active", err)
+			}
 			metadata, err := selected.factor.Metadata()
 			if err != nil {
 				t.Fatal(err)
@@ -276,6 +280,10 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			denied, err := restore.restoreIssuedRequest(ctx, origin, completionCaller, input.Flow)
 			if !errors.As(err, new(identity.ForbiddenError)) || denied != nil {
 				t.Fatal("pending-account restoration returned original reset custody instead of typed denial", err)
+			}
+			user, credential, challenge, lifetime, err = fresh().PasswordResetCompletionRateSource(ctx, proof, input.Flow, completionCaller)
+			if !errors.As(err, new(identity.ForbiddenError)) || user != "" || credential != "" || challenge != "" || lifetime != 0 {
+				t.Fatal("pending-account rate lookup returned original reset metadata instead of typed denial", err)
 			}
 			assertLive()
 			if !bytes.Equal(custody(), before) {
