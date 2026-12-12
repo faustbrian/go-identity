@@ -30,6 +30,9 @@ const (
 	// AuthenticationMagicLink selects original email-grant possession metadata,
 	// never a fabricated persistent credential or opaque authentication proof.
 	AuthenticationMagicLink
+	// AuthenticationTrustedDevice selects historical password and device
+	// provenance without treating the device as a freshly verified factor.
+	AuthenticationTrustedDevice
 )
 
 // AuthenticationMetadata preserves original authentication and credential
@@ -53,7 +56,7 @@ type AuthenticationMetadata struct {
 // SessionSpec is the original bounded base projection with no raw token.
 // Synchronizer and OTP metadata are separately projected by Session.CSRFState
 // and Session.OTPAuthentication to preserve this public struct's shape. Magic-link
-// primary and MFA provenance likewise use their separate structural projections.
+// primary, MFA and trusted-device provenance use separate structural projections.
 // Complete storage must persist every applicable projection.
 // Remember must already be resolved; Authority is the sole complete vector.
 // Session/family versions must equal that vector's corresponding versions.
@@ -89,6 +92,7 @@ type sessionState struct {
 	otp          OTPAuthentication
 	magicLink    MagicLinkAuthentication
 	mfa          MFAAuthentication
+	device       TrustedDeviceAuthentication
 	continuation *CredentialContinuationSpec
 }
 
@@ -110,6 +114,10 @@ func newSessionWithProvenance(s SessionSpec, otp OTPAuthentication, magicLink Ma
 }
 
 func newSessionWithMFA(s SessionSpec, otp OTPAuthentication, magicLink MagicLinkAuthentication, factor MFAAuthentication) (Session, error) {
+	return newSessionWithAuthentication(s, otp, magicLink, factor, TrustedDeviceAuthentication{})
+}
+
+func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLink MagicLinkAuthentication, factor MFAAuthentication, device TrustedDeviceAuthentication) (Session, error) {
 	if !authorityKey(s.SessionID, 128) || !authorityKey(s.FamilyID, 128) || !authorityKey(string(s.TenantID), 128) || !authorityKey(string(s.UserID), 128) || !authorityKey(s.Audience, 256) || s.Version == 0 || s.FamilyVersion == 0 || s.Lookup.KeyVersion == 0 || s.Lookup.Sum == ([32]byte{}) {
 		return Session{}, ErrInvalidSession
 	}
@@ -121,6 +129,10 @@ func newSessionWithMFA(s SessionSpec, otp OTPAuthentication, magicLink MagicLink
 		return Session{}, ErrInvalidSession
 	}
 	if s.Authentication.Kind != AuthenticationMagicLink && magicLink.state != nil {
+		return Session{}, ErrInvalidSession
+	}
+	if (s.Authentication.Kind == AuthenticationTrustedDevice) != (device.state != nil) ||
+		(device.state != nil && (factor.state != nil || !device.state.matchesSession(s, a))) {
 		return Session{}, ErrInvalidSession
 	}
 	if s.Authentication.Proof.Purpose == PasskeyMFAPrimaryPurpose && factor.state == nil {
@@ -152,7 +164,7 @@ func newSessionWithMFA(s SessionSpec, otp OTPAuthentication, magicLink MagicLink
 	}
 	authenticatedAt := s.Authentication.at()
 	switch s.Authentication.Kind {
-	case AuthenticationVerified:
+	case AuthenticationVerified, AuthenticationTrustedDevice:
 		m := s.Authentication
 		if m.ProofVersion == 0 || !authorityKey(m.CredentialID, 128) || m.CredentialVersion == 0 || m.AnonymousAt != (time.Time{}) || !validTime(m.Proof.ExpiresAt) {
 			return Session{}, ErrInvalidSession
@@ -192,7 +204,7 @@ func newSessionWithMFA(s SessionSpec, otp OTPAuthentication, magicLink MagicLink
 	s.TenantID = identity.TenantID(strings.Clone(string(s.TenantID)))
 	s.UserID = identity.UserID(strings.Clone(string(s.UserID)))
 	s.Audience = strings.Clone(s.Audience)
-	return Session{state: &sessionState{spec: s, otp: otp, magicLink: magicLink, mfa: factor}}, nil
+	return Session{state: &sessionState{spec: s, otp: otp, magicLink: magicLink, mfa: factor, device: device}}, nil
 }
 
 func (m AuthenticationMetadata) at() time.Time {
@@ -204,9 +216,9 @@ func (m AuthenticationMetadata) at() time.Time {
 
 // Bindings returns the original owned base projection for trusted adapters.
 // Complete serialization/equality must also retain CSRFState and
-// OTPAuthentication, MagicLinkAuthentication and MFAAuthentication. Bindings
-// alone cannot reconstruct those records and
-// deliberately produces a tokenless record for other supported variants.
+// each authentication projection. Bindings alone cannot reconstruct records
+// requiring separate provenance and deliberately produces a tokenless record
+// for other supported variants.
 // Scope and lookup values correlate people/activity; never log them. Returned
 // Remember and Authority values retain immutable state, not renewed freshness.
 func (s Session) Bindings() (SessionSpec, error) {
@@ -262,12 +274,17 @@ func csrfSpec(s Session) CSRFStateSpec {
 // Lifetime evaluates only recorded timestamps and immutable lifetime policy.
 // It does not check active status, proof authority, revocation, versions or a
 // store; positive output must never be used alone to authenticate a credential.
+// Trusted-device sessions never satisfy this generic freshness predicate.
 func (s Session) Lifetime(now time.Time) (Lifetime, error) {
 	if s.state == nil {
 		return Lifetime{}, ErrInvalidSession
 	}
 	p := s.state.spec
-	return p.Remember.Evaluate(now, p.IssuedAt, p.LastActivityAt, s.authenticatedAt())
+	lifetime, err := p.Remember.Evaluate(now, p.IssuedAt, p.LastActivityAt, s.authenticatedAt())
+	if s.state.device.state != nil {
+		lifetime.Fresh = false
+	}
+	return lifetime, err
 }
 
 // Format redacts identifiers, metadata and correlated lookup values.

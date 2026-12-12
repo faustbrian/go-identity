@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve original password and remembered-device provenance as a distinct
+  session record. It retains ordinary expiry and never supplies fresh-factor
+  assurance. Record reconstruction does not enable device sign-in.
+
 - Add fixed, credential-free trusted-device host-cookie attributes and matching
   deletion attributes, without changing ordinary session cookie behavior.
 
