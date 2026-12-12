@@ -403,6 +403,16 @@ future issuance, exact expiry and lifetimes beyond current policy deny uniformly
 Methods are concurrent-safe and own no stores, callbacks, goroutines or services.
 Full browser/reference, coverage/mutation and release qualification remain pending.
 
+## Trusted-device lookup custody
+
+Use the existing reveal-once `NewToken(32)` and `DigestForTrustedDevice` with
+independent `TrustedDeviceLookupKey` material. The lookup is distinct from
+ordinary session lookup and binds the exact deployment, tenant and user.
+`Bindings` is the explicit projection for trusted persistence. A
+native owner must verify the original factor, issuing-session and policy
+versions under current authority. The digest does not authenticate anyone,
+create a session, grant fresh MFA, or enable trusted-device browser login.
+
 ## OTP authentication provenance prerequisite
 
 OTP is not a password/provider credential. `AuthenticationOTP` therefore has

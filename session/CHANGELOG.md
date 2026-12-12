@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a separate, account-bound lookup digest for 32-byte trusted-device
+  credentials. The lookup does not enable MFA trust or session issuance.
+
 - Let the durable last-login reader charge a verified user's quota before
   loading private state, without extending the original session validity.
 
