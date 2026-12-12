@@ -133,7 +133,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -480,6 +480,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordChangeInputSweep(t, ctx, f, features, passwordOutput, result)
 	} else if worker, err := features.UserAnonymizationPasswordChangeInputs(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the password-change input worker")
+	}
+	if nativeTOTPErasure {
+		proveReferenceNativeTOTPFactorErasure(t, ctx, f, c, result)
 	}
 }
 

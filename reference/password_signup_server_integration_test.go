@@ -323,6 +323,9 @@ type signupGraphExtensions struct {
 	anonymizeQueuedMagicLinkDelivery        bool
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
+
+	anonymizeNativeTOTPFactorErasure bool
+
 	anonymizePasswordChangeOutputs          bool
 	anonymizePasswordChangeInputs           bool
 	anonymizePasswordResetCompletionOutputs bool
@@ -4884,7 +4887,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.userAnonymizationHTTP {
 			anonymizationToolkit = selectReferenceUserAnonymizationToolkit(t, network.Certificate())
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure)
 		return
 	}
 	if extensions.privacyArchiveHolds {
