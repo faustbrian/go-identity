@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover the original audited noncommit for an expired password change
+  interrupted before its execution plan attached. Live preparations remain
+  in progress; recovery leaves the retained preparation payload unchanged.
+
 - Require the exact password-change subject to remain active before storing
   newly generated preparation output. Retention and account suspension now
   serialize on the same user row.

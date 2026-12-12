@@ -173,7 +173,8 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 	transfer := feature != nil && (*feature == SessionTransferGenerateRegistration().Operation || *feature == SessionTransferConsumeRegistration().Operation)
 	resetCaptcha := feature != nil && *feature == PasswordResetRequestCaptchaOperation()
 	trustedDevice := feature != nil && feature.OperationID == "identity.mfa.trusted-device-use" && mfaCompletionOperation(*feature)
-	selected := refreshPending || relayIssue || transfer || resetCaptcha || trustedDevice || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
+	passwordChange := feature != nil && passwordChangePreparationOperation(*feature)
+	selected := refreshPending || relayIssue || transfer || resetCaptcha || trustedDevice || passwordChange || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
 	}
@@ -400,6 +401,35 @@ func pendingProviderRefreshPreparation(binding identity.CommandBinding, feature 
 	return plan.Feature.Contributor == (ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.provider-refresh", Version: 1})
 }
 
+func passwordChangePreparationOperation(operation identity.FeatureOperation) bool {
+	return operation == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.change",
+		SchemaID: "password-change", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired})
+}
+
+// The keyed native password change freezes only this declaration before hashing
+// or attaching output (password/postgres/change_phase.go:passwordChangePlan).
+// A legacy profile-2 preparation has no declaration and cannot use this proof.
+func validPasswordChangePreparation(binding identity.CommandBinding, plan CommandPlan) bool {
+	if plan.Feature == nil || !passwordChangePreparationOperation(plan.Feature.Operation) ||
+		plan.Feature.Contributor != (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) ||
+		binding.ValidateFor(plan.Feature.Operation) != nil || binding.ActorKind != authorization.SubjectUser || string(binding.ActorID) != string(binding.UserID) ||
+		plan.SubjectType != "credential" || plan.CommandCounters == nil || plan.CommandCounters.PolicyVersion == 0 || plan.CommandCounters.Fingerprint == ([32]byte{}) ||
+		plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.changed.v1" || plan.Lifecycle.BeforeVersion == 0 ||
+		plan.Lifecycle.AfterVersion <= plan.Lifecycle.BeforeVersion || plan.Lifecycle.AfterVersion-plan.Lifecycle.BeforeVersion != 1 || len(plan.Audits) != 1 {
+		return false
+	}
+	audit := plan.Audits[0]
+	if audit != (AuditPlan{EventType: "identity.password.change", SchemaVersion: 1, Required: true, RequiredRecordCount: 1,
+		MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: audit.BindingDigest}) {
+		return false
+	}
+	// Keep the declaration closed to the native password plan's fields. An
+	// additional consuming, issuing or lifecycle profile cannot borrow its proof.
+	native := CommandPlan{Contributors: plan.Contributors, Audits: plan.Audits, Lifecycle: plan.Lifecycle,
+		CommandCounters: plan.CommandCounters, Feature: plan.Feature, SubjectType: plan.SubjectType, Digest: plan.Digest}
+	return reflect.DeepEqual(plan, native)
+}
+
 // An authenticated preparation declaration permits observation of pending or
 // aborted history, never success. Entropy-only feature recovery can use absent
 // final attachment under claim/journal exclusion. Original OAuth preparation
@@ -427,6 +457,13 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 		}
 		if feature == nil || observed.state == nil || (*observed.state != "pending" && *observed.state != "aborted") || observed.preparationProfile == nil || (*observed.preparationProfile != 3 && *observed.preparationProfile != 4) {
 			return CommandPlan{}, false, identity.UnavailableError{}
+		}
+		if passwordChangePreparationOperation(*feature) {
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 4 || !validPasswordChangePreparation(binding, plan) {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
 		}
 		if organizationInvitationIssuanceOperation(*feature) {
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
