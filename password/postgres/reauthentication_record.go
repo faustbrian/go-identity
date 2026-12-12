@@ -17,7 +17,7 @@ var _ auth.ReauthenticationSource = (*Repository)(nil)
 
 // Reauthentication reads the immutable original signed password verification
 // by its globally unique proof ID. Only an original coordinator command marked
-// committed is visible; pending, aborted and absent records return the same
+// committed with retained payload is visible; disposed, pending, aborted and absent records return the same
 // ErrInvalidProof without any partial data. Earlier caller deadlines win over
 // Config.MaximumDuration. Corrupt/oversized records, missing schema and primary
 // failures return redacted password.ErrPasswordWork; cancellation is preserved.
@@ -39,7 +39,7 @@ func (r *Repository) Reauthentication(ctx context.Context, id auth.ProofID) (aut
 CASE WHEN octet_length(p.record)<=$2 THEN p.record ELSE ''::bytea END
 FROM identity_password.reauthentication_records p
 JOIN identity.commands c USING(tenant_id,purpose,command_id)
-WHERE p.proof_id=$1 AND c.state='committed' LIMIT 2`, string(id), maximumReauthenticationRecordBytes)
+WHERE p.proof_id=$1 AND c.state='committed' AND p.record IS NOT NULL LIMIT 2`, string(id), maximumReauthenticationRecordBytes)
 	if err != nil {
 		return auth.SignedReauthenticationRecord{}, readerFailure(bounded)
 	}

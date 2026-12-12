@@ -322,6 +322,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		testNativeUserAnonymizeSigninRecord(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
 		return
 	}
+	if scenario == "user anonymize reauthentication record" {
+		testNativeUserAnonymizeReauthenticationRecord(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+		return
+	}
 	effect, err := sessionpg.NewPasswordSigninEffect(sessionConfig, profile)
 	if err != nil {
 		t.Fatal(err)

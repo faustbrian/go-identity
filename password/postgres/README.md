@@ -1074,6 +1074,15 @@ read. The globally unique proof ID supplies the lookup key; indexed tenant/user
 must match the complete upstream record. Pending, aborted and absent commands
 return `authentication.ErrInvalidProof`, never a provisional original.
 
+For an admitted account anonymization, install
+`UserAnonymizeReauthenticationRecordMigrationSource` and use
+`StageUserAnonymizeReauthenticationRecordErasure` within the caller's
+borrowed transaction. A live hold prevents erasure. Exact retry verifies
+the original immutable disposition; every original consumption tuple
+remains. Disposed credentials no longer supply a usable proof. Exact
+historical verification recovery returns only committed outcome metadata.
+This does not acknowledge the password consumer or settle anonymization.
+
 Signature bytes, full-width versions and original nanosecond timestamps retain
 their exact values. Closed canonical bytes reject duplicate/unknown fields,
 foreign scope and corrupt or oversized payloads. No private signing key, raw

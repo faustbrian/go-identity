@@ -242,7 +242,7 @@ func (p *reauthenticationPhase) RecoverParticipant(ctx context.Context, w kernel
 	if err != nil {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
-	rows, err := w.Query(ctx, `SELECT proof_id,CASE WHEN octet_length(record)<=$4 THEN record ELSE ''::bytea END FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND user_id=$2 AND purpose='identity.password.verify' AND command_id=$3`, string(b.TenantID), string(b.UserID), id, maximumReauthenticationRecordBytes)
+	rows, err := w.Query(ctx, `SELECT proof_id,record IS NULL,CASE WHEN octet_length(record)<=$4 THEN record ELSE ''::bytea END FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND user_id=$2 AND purpose='identity.password.verify' AND command_id=$3`, string(b.TenantID), string(b.UserID), id, maximumReauthenticationRecordBytes)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
@@ -254,9 +254,17 @@ func (p *reauthenticationPhase) RecoverParticipant(ctx context.Context, w kernel
 		return kernel.RecoveryNotCommitted, nil
 	}
 	var proofID string
+	var disposed bool
 	var payload []byte
-	if rows.Scan(&proofID, &payload) != nil || rows.Next() || rows.Err() != nil {
+	defer func() { clear(payload) }()
+	if rows.Scan(&proofID, &disposed, &payload) != nil || rows.Next() || rows.Err() != nil || proofID != b.RecordID || proofID != string(b.CommandID) {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
+	}
+	if disposed {
+		// Only physical NULL selects retained history. Empty, oversized or
+		// malformed live payloads must still authenticate normally below.
+		rows.Close()
+		return recoverDisposedReauthenticationRecord(ctx, w, b, id)
 	}
 	r, err := decodeReauthenticationRecord(auth.ProofID(proofID), string(b.TenantID), string(b.UserID), payload)
 	if err != nil || proofID != b.RecordID || proofID != string(b.CommandID) {

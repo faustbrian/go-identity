@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase the signed payload of one exact committed password reauthentication
+  under admitted anonymization. Preserve every consumption tuple and
+  historical committed recovery without delivering a new proof.
+
 - Prepare only historical browser proof for admitted signup-input erasure.
   The original browser can recover or retry the same committed signup even
   after its flow row is gone, without a new grant, message or session.
