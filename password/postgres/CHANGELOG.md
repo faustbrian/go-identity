@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Commit generated phone reset-completion output erasure and its separate
+  progress cursor together. Preserve exact original receipts, retained
+  inputs, other workflow families, and the pending account lifecycle.
+
 - Page email password-reset completion output and advance the exact durable
   cursor in one admitted transaction. Preserve original inputs and receipts.
 
