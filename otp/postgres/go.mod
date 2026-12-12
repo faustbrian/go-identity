@@ -14,6 +14,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
+	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204082436-fcba7c1a10cd
 	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c
@@ -22,11 +23,11 @@ require (
 	github.com/faustbrian/go-identity/risk v0.0.0-20261203022236-9a6b04d1dff9
 	github.com/faustbrian/go-identity/session v0.0.0-20261203084922-e5b42d1041d2
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261212051541-291a41a1472d
-	github.com/faustbrian/go-migrations/v3 v3.0.0-20261001014304-a461b18b6b24
+	github.com/faustbrian/go-migrations/v3 v3.1.1-0.20261015110643-ca105f265cfc
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
-	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261015064732-3aaa84f79f74
+	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261026011803-e03d6969b19b
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/jackc/pgx/v5 v5.11.0
 )

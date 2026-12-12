@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in request-bound locale selection for native phone-reset code SMS.
+  Select only the frozen configured locale allowlist, bind the explicit ordered
+  chain to original authenticated preparation and retain it on retry. The
+  default-off configuration, code and historical metadata formats are unchanged.
+
 - Add optional immutable native OTP delivery origins for exact admitted
   anonymization discovery, including anonymous sends to resolved existing
   accounts. Preserve original command/message subjects, delivery custody and

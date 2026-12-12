@@ -15,6 +15,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	"github.com/faustbrian/go-identity/i18n"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -38,6 +39,11 @@ type PhonePasswordResetIssuerConfig struct {
 	ProviderVersion uint64
 	LocaleChain     []string
 	Templates       []delivery.Template
+	// RequestLocales requires canonical BCP 47 LocaleChain entries and opts in
+	// to their explicit per-request ordered subset. Call DeliveryLocaleField
+	// before native preparation and retain it in the exact original command.
+	// False preserves the original configuration and retained-output grammar.
+	RequestLocales bool
 }
 
 // PhonePasswordResetIssuer owns no transaction, journal, goroutine or lifetime.
@@ -47,8 +53,9 @@ type PhonePasswordResetIssuer struct {
 	read func() *phonePasswordResetIssuer
 }
 type phonePasswordResetIssuer struct {
-	store         *Contributor
-	configuration [32]byte
+	store          *Contributor
+	configuration  [32]byte
+	requestLocales bool
 }
 
 func (s *PhonePasswordResetIssuer) state() *phonePasswordResetIssuer {
@@ -73,6 +80,14 @@ func NewPhonePasswordResetIssuer(c PhonePasswordResetIssuerConfig) (*PhonePasswo
 	store, err = newPreparedSendContributor(store, c.Delivery, preparedSendConfig{preparation: otp.SendPreparationConfig{Policy: c.Policy, TemplateID: c.TemplateID, TemplateVersion: c.TemplateVersion, LocaleChain: c.LocaleChain}, provider: c.ProviderVersion, templates: c.Templates, contributors: []kernel.ContributorDescriptor{{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}, c.Delivery.Descriptor()}})
 	if err != nil {
 		return nil, err
+	}
+	if c.RequestLocales {
+		for _, locale := range store.send.locales {
+			canonical, err := i18n.CanonicalLocale(locale)
+			if err != nil || string(canonical) != locale {
+				return nil, ErrInvalidConfiguration
+			}
+		}
 	}
 	frame := append(make([]byte, 0, 4096), []byte("identity-otp-phone-reset-request-owner-v1\x00")...)
 	frame = append(frame, store.send.configuration[:]...)
@@ -104,7 +119,12 @@ func NewPhonePasswordResetIssuer(c PhonePasswordResetIssuerConfig) (*PhonePasswo
 	}
 	frame = append(frame, policy...)
 	clear(policy)
-	p := &phonePasswordResetIssuer{store: store, configuration: sha256.Sum256(frame)}
+	// Do not append a false flag: existing retained originals authenticate the
+	// byte-identical pre-localization configuration when this policy is off.
+	if c.RequestLocales {
+		frame = append(frame, []byte("phone-reset-request-locales-v1\x00")...)
+	}
+	p := &phonePasswordResetIssuer{store: store, configuration: sha256.Sum256(frame), requestLocales: c.RequestLocales}
 	return &PhonePasswordResetIssuer{read: func() *phonePasswordResetIssuer { return p }}, nil
 }
 
@@ -251,6 +271,9 @@ func (s *PhonePasswordResetIssuer) original(ctx context.Context, root identity.C
 	if !ok || spec.Binding != i.binding || spec.Operation != phoneResetSendOperation() || len(spec.Fields) > 124 {
 		return bad(ErrInvalidCommand)
 	}
+	if _, err := p.deliveryLocales(spec.Fields); err != nil {
+		return bad(err)
+	}
 	fields, err := input.Fields()
 	if err != nil {
 		return bad(err)
@@ -305,7 +328,24 @@ func (s *PhonePasswordResetIssuer) Generate(ctx context.Context, root identity.C
 	if err != nil {
 		return nil, err
 	}
-	return s.state().store.generatePreparedSend(ctx, root, i.record, generation, aad)
+	p := s.state()
+	if !p.requestLocales {
+		return p.store.generatePreparedSend(ctx, root, i.record, generation, aad)
+	}
+	spec, _ := root.Feature()
+	locales, err := p.deliveryLocales(spec.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.store.sendConfigurationForLocales(ctx, i.record, locales); err != nil {
+		return nil, err
+	}
+	send := p.store.send
+	preparer, err := otp.NewSendPreparer(otp.SendPreparationConfig{Policy: send.policy, Verifier: p.store.codec.verifier, Renderer: send.renderer, TemplateID: send.template, TemplateVersion: send.templateVersion, LocaleChain: locales})
+	if err != nil {
+		return nil, ErrInvalidConfiguration
+	}
+	return p.store.generatePreparedSendWithPreparer(ctx, root, i.record, generation, aad, preparer)
 }
 
 // PreparedPhonePasswordResetSend retains authenticated original native custody,
