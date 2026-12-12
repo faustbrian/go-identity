@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"slices"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
@@ -61,11 +62,18 @@ type PasswordResetService interface {
 // supplies no authority without the exact authenticated reference and scope.
 // CommandID/IdempotencyKey retain original attempt identity on retries. Caller,
 // Origin, Network and Device come from trusted transport, not body fields.
-// Keep Caller collections immutable during construction; never log projections.
+// Keep Caller and DeliveryLocales collections immutable during construction;
+// never log projections.
 type PasswordResetRequestRequestSpec struct {
-	TenantID                identity.TenantID
-	CommandID               identity.CommandID
-	Number                  Number
+	TenantID  identity.TenantID
+	CommandID identity.CommandID
+	Number    Number
+	// DeliveryLocales is an optional pre-negotiated locale chain shared by
+	// both recovery SMS artifacts, never raw language-header input or a durable
+	// preference. At most eight unique entries of at most 35 ASCII bytes are
+	// accepted. Native delivery owns canonicalization and exact admission to its
+	// configured locale allowlist. Empty retains configured legacy delivery.
+	DeliveryLocales         []string
 	Flow                    otp.SendFlow
 	RiskEvidence            risk.RiskEvidenceRef
 	RiskIssuanceCommandID   identity.CommandID
@@ -81,13 +89,15 @@ type PasswordResetRequestRequest struct {
 	read func() PasswordResetRequestRequestSpec
 }
 
-// NewPasswordResetRequestRequest checks structure and clones Caller without
-// lookup, clocks, providers, issuance, password work or recovery authorization.
+// NewPasswordResetRequestRequest checks structure and clones Caller and
+// DeliveryLocales without lookup, clocks, providers, issuance, password work or
+// recovery authorization.
 func NewPasswordResetRequestRequest(spec PasswordResetRequestRequestSpec) (PasswordResetRequestRequest, error) {
 	if err := spec.Validate(); err != nil {
 		return PasswordResetRequestRequest{}, err
 	}
 	spec.Caller = spec.Caller.Clone()
+	spec.DeliveryLocales = slices.Clone(spec.DeliveryLocales)
 	return PasswordResetRequestRequest{read: func() PasswordResetRequestRequestSpec { return spec }}, nil
 }
 
@@ -101,11 +111,30 @@ func (r PasswordResetRequestRequestSpec) Validate() error {
 	if _, err := r.Number.Record(); err != nil {
 		return ErrInvalidPasswordReset
 	}
+	if len(r.DeliveryLocales) > 8 {
+		return ErrInvalidPasswordReset
+	}
+	for i, locale := range r.DeliveryLocales {
+		if len(locale) == 0 || len(locale) > 35 {
+			return ErrInvalidPasswordReset
+		}
+		for _, c := range []byte(locale) {
+			if c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+				return ErrInvalidPasswordReset
+			}
+		}
+		for _, previous := range r.DeliveryLocales[:i] {
+			if previous == locale {
+				return ErrInvalidPasswordReset
+			}
+		}
+	}
 	return nil
 }
 
-// Bindings explicitly reveals sensitive original input with an independent
-// Caller clone. Structural validity supplies no authentication or fresh evidence.
+// Bindings explicitly reveals sensitive original input with independent Caller
+// and DeliveryLocales clones. Structural validity supplies no authentication or
+// fresh evidence.
 func (r PasswordResetRequestRequest) Bindings() (PasswordResetRequestRequestSpec, error) {
 	if r.read == nil {
 		return PasswordResetRequestRequestSpec{}, ErrInvalidPasswordReset
@@ -115,6 +144,7 @@ func (r PasswordResetRequestRequest) Bindings() (PasswordResetRequestRequestSpec
 		return PasswordResetRequestRequestSpec{}, err
 	}
 	s.Caller = s.Caller.Clone()
+	s.DeliveryLocales = slices.Clone(s.DeliveryLocales)
 	return s, nil
 }
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add optional, bounded pre-negotiated `DeliveryLocales` to password-reset
+  initiation input for both recovery SMS artifacts. Construction and projection
+  preserve order through independent copies; empty input keeps legacy delivery.
+  Native delivery still owns canonical locale and configured allowlist admission.
+  Keyed literals remain compatible; external unkeyed request-spec literals must
+  be updated for the additive field. Completion and recovery authority are unchanged.
+
 - Preserve the historical v9.0.40 phone profile when a consumer also
   uses current upstream metadata. The stored profile, number comparison
   and existing binding formats are unchanged.
