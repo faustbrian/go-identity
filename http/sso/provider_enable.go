@@ -69,7 +69,7 @@ func (ProviderEnableRequest) MarshalText() ([]byte, error) {
 
 // ProviderEnableOwner authenticates the original cookie and separate CSRF
 // synchronizer in its fixed trusted tenant/organization. It invokes native
-// enablement for its selected static OIDC or OAuth2 profile with current
+// enablement for its selected static OIDC, OAuth2 or SAML profile with current
 // org:sso-write, primary session authority and real organization-owned readiness
 // checkpoints. Original checkpoints and stable keyed identity must be retained
 // by the existing native preparation,
@@ -89,12 +89,15 @@ type ProviderEnableAdminRate interface {
 	AdmitProviderEnable(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
 }
 
-// ProviderEnableConfig opts into one static OIDC or OAuth2 browser profile.
+// ProviderEnableConfig opts into one static OIDC, OAuth2 or SAML browser profile.
 // Sessions must read current primary authority. TrustedOrganizationID must equal
 // the native owner's fixed organization and cannot be overridden by request input.
-// TrustedProtocol must equal the native owner's fixed protocol: exactly "oidc"
-// or "oauth2". Empty retains the original OIDC profile. Neither selector grants
+// TrustedProtocol must equal the native owner's fixed protocol: exactly "oidc",
+// "oauth2" or "saml". Empty retains the original OIDC profile. Neither selector grants
 // readiness or authority; both corroborate the native committed result.
+// The native NewProviderEnableSAMLBrowserService requires locally validated
+// static configuration, an installed signing bundle and the disable owner;
+// selecting SAML here cannot turn registration alone into readiness.
 // Origins are exact mapped HTTPS origins; bearer and Referer fallbacks are
 // forbidden. Dependencies remain caller-owned, live and concurrency-safe for
 // the handler's lifetime. Construction performs no provider IO or native work.
@@ -136,7 +139,7 @@ func NewProviderEnableFeature(c ProviderEnableConfig) (identityhttp.Feature, err
 	if c.TrustedProtocol == "" {
 		c.TrustedProtocol = "oidc"
 	}
-	if c.TrustedProtocol != "oidc" && c.TrustedProtocol != "oauth2" {
+	if c.TrustedProtocol != "oidc" && c.TrustedProtocol != "oauth2" && c.TrustedProtocol != "saml" {
 		return invalid()
 	}
 	if !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !validProviderID(c.TrustedOrganizationID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {

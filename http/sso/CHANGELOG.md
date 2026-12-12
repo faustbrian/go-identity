@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Allow the existing keyed browser enable route to select static SAML
+  through trusted deployment configuration. Preserve the cookie, CSRF,
+  administrative quota and exact native committed-result checks; the
+  request contract and OIDC/OAuth2 profiles remain unchanged.
+
 - Opt in to keyed browser registration for bounded explicit SAML IdP
   configuration. Preserve native disabled-provider custody and return only
   safe pending-verification metadata and deployment-bound SP entity/ACS

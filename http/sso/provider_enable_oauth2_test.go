@@ -97,7 +97,7 @@ func TestProviderEnableHTTPTrustedProtocolIsExactAndNotCallerSelected(t *testing
 			}
 		})
 	}
-	for _, protocol := range []string{"saml", "OIDC", "OAuth2", "oauth", " oidc"} {
+	for _, protocol := range []string{"SAML", "OIDC", "OAuth2", "oauth", " oidc"} {
 		t.Run("config/"+protocol, func(t *testing.T) {
 			c, owner, _, _ := providerEnableFixture(t)
 			c.TrustedProtocol = protocol

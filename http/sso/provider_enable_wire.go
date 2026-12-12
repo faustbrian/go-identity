@@ -13,6 +13,8 @@ func providerEnableWire(cookieName, protocol string) *identityhttp.WireOperation
 	profile := "OIDC"
 	if protocol == "oauth2" {
 		profile = "OAuth2"
+	} else if protocol == "saml" {
+		profile = "SAML"
 	}
 	definition, err := json.Marshal(map[string]any{
 		"operationId": providerEnableOperation,
