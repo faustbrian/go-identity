@@ -13,7 +13,8 @@ import (
 // refusal and input-only erasure of one exact, never-claimed native keyed
 // password change for an ordinary admitted Password anonymization. Use the same
 // immutable native configuration and retained local envelope keys as issuance,
-// with both kernel retirement migration phases installed.
+// with both kernel retirement migration phases installed. The base owner can
+// authenticate inputs sealed by either its bearer or derived cookie profile.
 //
 // Invoke as the first root/original-locking operation in a fresh finite primary
 // transaction on this service's database; carry no locks from prior observation.
@@ -36,7 +37,7 @@ func (s *KeyedPasswordChangeService) StageUnclaimedPasswordChangeInputRetirement
 	if s.native == nil || s.native.source == nil || s.config == nil || s.crypto == nil {
 		return zero, password.ErrPasswordWork
 	}
-	owner := &keyedPasswordChangePhase{service: s}
+	owner := &keyedPasswordChangePhase{service: s, retireCookieInput: s.csrf == nil}
 	coordinator, _, err := s.coordinator(owner)
 	if err != nil {
 		return zero, password.ErrPasswordWork

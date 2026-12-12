@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Authenticate and stage exact retirement of an unclaimed, sealed password
-  change through the original native owner. The caller still owns commit.
+  change through the original native owner for bearer or browser input. The
+  caller still owns commit.
 
 - Discover pages of prepared legacy phone reset requests through the actual
   Password owner, without returning sealed input or acknowledging cleanup.

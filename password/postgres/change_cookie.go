@@ -90,8 +90,12 @@ func NewCookieKeyedPasswordChangeService(base *KeyedPasswordChangeService, keys 
 	profile := passwordChangeCSRF{keys: append([]session.CSRFKey(nil), keys...), intent: intent}
 	native := *base
 	native.csrf = func() passwordChangeCSRF { return profile }
-	native.identity = sha256.Sum256(append([]byte("identity-password-cookie-profile-v1\x00"), base.identity[:]...))
+	native.identity = passwordChangeCookieIdentity(base.identity)
 	return &CookieKeyedPasswordChangeService{native: func() *KeyedPasswordChangeService { return &native }}, nil
+}
+
+func passwordChangeCookieIdentity(base [32]byte) [32]byte {
+	return sha256.Sum256(append([]byte("identity-password-cookie-profile-v1\x00"), base[:]...))
 }
 
 // Change requires the original session-bound token both before preparation and

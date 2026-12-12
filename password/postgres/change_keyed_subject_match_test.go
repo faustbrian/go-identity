@@ -13,6 +13,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
@@ -33,7 +34,7 @@ func passwordChangeSubjectMatchOriginal(t *testing.T) (*keyedPasswordChangePhase
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := KeyedPasswordChangeConfig{RequestKeys: kernel.RequestKeyConfig{Namespace: "password-change-input", Policy: kernel.CommandQueryPolicy{PolicyVersion: 3}}, ActiveEnvelopeKeyID: "change-input"}
+	c := KeyedPasswordChangeConfig{RequestKeys: kernel.RequestKeyConfig{Namespace: "password-change-input", Policy: kernel.CommandQueryPolicy{PolicyVersion: 3}}, ActiveEnvelopeKeyID: "change-input", intentKey: func() [32]byte { return [32]byte{9} }}
 	phase := &keyedPasswordChangePhase{service: &KeyedPasswordChangeService{native: &PasswordChangeService{}, crypto: crypto, config: func() KeyedPasswordChangeConfig { return c }, identity: [32]byte{1}}}
 	op := replacementOperation()
 	subject := identity.UserID("01K70ZJ34CWYGBDM2PWQX65QJ5")
@@ -111,6 +112,41 @@ func TestPasswordChangeRequestKeySubjectMatcherClassifiesWithoutLiveCaller(t *te
 				t.Fatal("subject classification changed caller-owned custody")
 			}
 		})
+	}
+}
+
+func TestPasswordChangeRequestKeySubjectMatcherRetiresNativeBrowserCustody(t *testing.T) {
+	bearer, k, input := passwordChangeSubjectMatchOriginal(t)
+	defer clear(input.Proof)
+	key, err := session.NewCSRFKey(1, bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser, err := NewCookieKeyedPasswordChangeService(bearer.service, []session.CSRFKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &keyedPasswordChangePhase{service: browser.native()}
+	cookieWire := passwordChangeSubjectInputWire(t, cookie, k, input)
+	bearerWire := passwordChangeSubjectInputWire(t, bearer, k, input)
+	if opened, err := bearer.openOriginalInput(t.Context(), k, cookieWire); err == nil {
+		opened.clearTemporaryCustody()
+		t.Fatal("ordinary bearer open accepted browser custody")
+	}
+	if opened, err := cookie.openOriginalInput(t.Context(), k, bearerWire); err == nil {
+		opened.clearTemporaryCustody()
+		t.Fatal("ordinary browser open accepted bearer custody")
+	}
+	retirement := &keyedPasswordChangePhase{service: bearer.service, retireCookieInput: true}
+	for _, wire := range [][]byte{cookieWire, bearerWire} {
+		matched, err := retirement.MatchPasswordChangeRequestKeySubject(t.Context(), k, wire, input.Binding.UserID)
+		if err != nil || !matched {
+			t.Fatal("retirement could not authenticate the issuing profile", err)
+		}
+		matched, err = retirement.MatchPasswordChangeRequestKeySubject(t.Context(), k, wire, "01K70ZJ34CWYGBDM2PWQX65QJ6")
+		if err != nil || matched {
+			t.Fatal("retirement misattributed the issuing profile", err)
+		}
 	}
 }
 

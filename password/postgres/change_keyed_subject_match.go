@@ -32,6 +32,13 @@ func (p *keyedPasswordChangePhase) MatchPasswordChangeRequestKeySubject(ctx cont
 	}
 
 	input, err := p.openOriginalInput(ctx, k, wire)
+	if err != nil && p.retireCookieInput && ctx.Err() == nil {
+		// Only retirement tries the one cookie identity derived from this
+		// immutable bearer owner. Ordinary change never switches profiles.
+		browser := *p.service
+		browser.identity = passwordChangeCookieIdentity(browser.identity)
+		input, err = (&keyedPasswordChangePhase{service: &browser}).openOriginalInput(ctx, k, wire)
+	}
 	defer input.clearTemporaryCustody()
 	if canceled := ctx.Err(); canceled != nil {
 		return false, canceled
