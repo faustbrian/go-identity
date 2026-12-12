@@ -926,6 +926,18 @@ input, receipt, verification delivery, or credentials. Disable dispatch and
 keep the installed history with `UserAnonymization.RetainSignupOutputErasureHistory`.
 If change-output history is already installed, retain that selection as well.
 
+For native keyed password-signup input, keep `PasswordSignup` selected and
+enable `UserAnonymization.EnableSignupInputErasure`. Upgrade every keyed signup
+reader before enabling dispatch and apply the Reference transactional plan.
+Signup input alone does not require the password-change origin index. Call
+`FeatureSet.UserAnonymizationSignupInput()` after initialization and pass the
+original admitted scope to `Erase`. A live hold preserves the original input;
+successful disposal keeps the original browser's keyed recovery and replaces
+the retained input with sealed recovery evidence. Retry the same scope after
+an uncertain commit. There is no HTTP route, background job, or cascade
+acknowledgement. When disabling dispatch, retain `PasswordSignup` and select
+`UserAnonymization.RetainSignupInputErasureHistory` to keep installed history.
+
 To dispose of generated output from an admitted account's committed keyed
 password changes, select `UserAnonymization.EnablePasswordChangeOutputSweep`.
 Upgrade all keyed password-change replay readers before allowing dispatch.

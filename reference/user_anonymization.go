@@ -131,6 +131,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainSignupOutputErasureHistory keeps the transactional signup cleanup
 	// history selected without enabling dispatch or selecting change discovery.
 	RetainSignupOutputErasureHistory bool
+	// EnableSignupInputErasure selects trusted Go disposal of the original
+	// keyed signup input while preserving original-browser recovery. It starts
+	// no job and exposes no route. Keep PasswordSignup selected for recovery.
+	EnableSignupInputErasure bool
+	// RetainSignupInputErasureHistory keeps the transactional disposal schema
+	// and native signup recovery selected without enabling disposal.
+	RetainSignupInputErasureHistory bool
 	// PreparePasswordMaterialErasureHistory adds and validates erasure metadata
 	// while keeping the original NOT NULL verifier constraint. It enables no
 	// worker and must precede the separately planned cutover.
@@ -244,6 +251,8 @@ type userAnonymizationState struct {
 	passwordSelection             passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory           bool
 	signupOutputEnabled           bool
+	signupInputHistory            bool
+	signupInputEnabled            bool
 	passwordMaterialHistory       passwordMaterialHistoryMode
 	passwordMaterial              *passwordpg.Repository
 	passwordSigninRecordHistory   passwordSigninRecordHistoryMode
@@ -269,6 +278,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnableSignupOutputErasure && c.PasswordSignup == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_signup_output"}
+	}
+	if (c.UserAnonymization.EnableSignupInputErasure || c.UserAnonymization.RetainSignupInputErasureHistory) && c.PasswordSignup == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_signup_input"}
 	}
 	if c.UserAnonymization.resetRequestOutputHistorySelected() && c.PasswordReset == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_request_output"}
@@ -582,6 +594,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		phoneResetOutputHistory:     n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
 		signupOutputHistory:     n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:     n.EnableSignupOutputErasure,
+		signupInputHistory:      n.EnableSignupInputErasure || n.RetainSignupInputErasureHistory,
+		signupInputEnabled:      n.EnableSignupInputErasure,
 		passwordMaterialHistory: n.passwordMaterialHistoryMode(), passwordMaterial: material,
 		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,
 		passwordMFAPrimaryHistory: n.passwordMFAPrimaryHistoryMode(), passwordMFAPrimaries: mfaPrimaries,

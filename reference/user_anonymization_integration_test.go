@@ -192,7 +192,13 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
 		targetPassword = referenceAnonymizationChangedPassword
 	}
-	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &transport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
+	targetTransport := transport
+	var signupReplay *referenceSignupInputReplay
+	if c.UserAnonymization.EnableSignupInputErasure {
+		signupReplay = newReferenceSignupInputReplay(t, targetTransport.Transport, "reference-"+targetProfile+"-signup")
+		targetTransport.Transport = signupReplay
+	}
+	targetCookies, targetWire := referenceImpersonationAdminPreparedPassword(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepare(targetProfile), func(first organizationTestHuman) {
 		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 			// Registration already signs in both accounts. Only the target needs
 			// a second original sign-in for a genuine two-page sweep.
@@ -449,6 +455,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceSignupOutputErasure(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationSignupOutput(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the signup output worker")
+	}
+	if signupReplay != nil {
+		proveReferenceSignupInputErasure(t, ctx, f, features, c.PasswordSignup.Native.Session.Schema, signupReplay, result)
+	} else if worker, err := features.UserAnonymizationSignupInput(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled the signup input worker")
 	}
 	if c.UserAnonymization.EnablePasswordMaterialErasure {
 		proveReferencePasswordMaterialErasure(t, ctx, f, features, result)

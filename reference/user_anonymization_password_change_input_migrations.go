@@ -31,7 +31,8 @@ func (s StoreSet) UserAnonymizationPasswordChangeInputMigrationSource() (migrati
 }
 
 func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if !s.state.features.userAnonymization.passwordChangeInputHistory {
+	n := s.state.features.userAnonymization
+	if !n.passwordChangeInputHistory && !n.signupInputHistory {
 		return catalog, nil
 	}
 	const first migrations.Version = 5200
@@ -39,18 +40,54 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 		Base: kernel.RequestKeyMigrationSource{Base: kernel.MigrationSource{}, Version: 1017}, Version: 1018,
 	}
 	shared := kernel.SCIMStandalonePreparationDispositionMigrationSource{Base: base, Version: first, ValidationVersion: first + 1}
-	full, err := (kernel.UserAnonymizePasswordChangeInputMigrationSource{Base: shared, Version: first + 2}).Load(ctx)
+	var source migrations.Source = kernel.UserAnonymizePasswordChangeInputMigrationSource{Base: shared, Version: first + 2}
+	size := 3
+	owners := map[migrations.Version]ModuleID{first: "identity/postgres", first + 1: "identity/postgres", first + 2: "identity/postgres"}
+	guards := []migrationGuard{
+		{version: first, schema: "identity", columns: []string{"request_key_mappings.request_preparation_erased_by"}, constraints: []string{"request_key_mappings.identity_request_preparation_disposition_shape"}},
+		{version: first + 2, schema: "identity", functions: []string{"guard_password_change_input_disposition"}},
+	}
+	if n.signupInputHistory {
+		const signup = first + 3
+		source = kernel.UserAnonymizeSignupInputMigrationSource{Base: source, Version: signup}
+		size++
+		owners[signup] = "identity/postgres"
+		guards = append(guards, migrationGuard{version: signup, schema: "identity",
+			columns:     []string{"request_key_mappings.signup_input_recovery_ciphertext"},
+			constraints: []string{"request_key_mappings.identity_signup_input_recovery_shape"},
+			functions:   []string{"guard_signup_input_disposition"},
+		})
+	}
+	full, err := source.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return append(catalog, migrationHistory{
-		namespace: "identity_request_preparation_disposition", history: full[len(full)-3:],
-		owners: map[migrations.Version]ModuleID{first: "identity/postgres", first + 1: "identity/postgres", first + 2: "identity/postgres"},
-		guards: []migrationGuard{
-			{version: first, schema: "identity", columns: []string{"request_key_mappings.request_preparation_erased_by"}, constraints: []string{"request_key_mappings.identity_request_preparation_disposition_shape"}},
-			{version: first + 2, schema: "identity", functions: []string{"guard_password_change_input_disposition"}},
-		},
+		namespace: "identity_request_preparation_disposition",
+		history:   full[len(full)-size:],
+		owners:    owners,
+		guards:    guards,
 	}), nil
+}
+
+func (s StoreSet) requireUserAnonymizationSignupInputStorage(ctx context.Context) error {
+	// The native CHECK is deliberately installed NOT VALID. PostgreSQL still
+	// enforces it on new writes; startup must not wait for a historical scan.
+	var ready bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+ EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=pg_catalog.to_regclass('identity.request_key_mappings')
+  AND a.attname='signup_input_recovery_ciphertext' AND NOT a.attisdropped AND a.atttypid='pg_catalog.bytea'::pg_catalog.regtype)
+ AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('identity.request_key_mappings')
+  AND c.contype='c' AND c.conname='identity_signup_input_recovery_shape')
+ AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass('identity.request_key_mappings')
+  AND NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgtype=19 AND t.tgconstraint=0
+  AND t.tgname='request_key_mapping_signup_guard' AND t.tgfoid=pg_catalog.to_regprocedure('identity.guard_signup_input_disposition()'))`).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 func (s StoreSet) requireUserAnonymizationPasswordChangeInputStorage(ctx context.Context) error {

@@ -329,6 +329,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetRequestOutputs    bool
 	anonymizePhoneResetCompletionOutputs    bool
 	anonymizeSignupOutput                   bool
+	anonymizeSignupInput                    bool
 	anonymizePasswordMaterial               bool
 	anonymizePasswordSigninRecords          bool
 	anonymizePasswordMFAPrimaries           bool
@@ -1479,6 +1480,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceUserAnonymization(&c)
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		c.UserAnonymization.EnableSignupOutputErasure = extensions.anonymizeSignupOutput
+		c.UserAnonymization.EnableSignupInputErasure = extensions.anonymizeSignupInput
 		c.UserAnonymization.PreparePasswordMaterialErasureHistory = extensions.anonymizePasswordMaterial
 		c.UserAnonymization.PreparePasswordSigninRecordSweepHistory = extensions.anonymizePasswordSigninRecords
 		c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory = extensions.anonymizePasswordMFAPrimaries

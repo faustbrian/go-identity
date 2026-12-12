@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into disposal of the original committed keyed password-signup input.
+  Preserve original-browser recovery, honor the current hold, and retain the
+  migration history without enabling a job or HTTP route.
+
 - Opt into paged disposal of retained non-final password MFA primaries after
   separate prepare, cutover and concurrent index installation. Respect the
   current hold and preserve original credential-free challenge recovery.
