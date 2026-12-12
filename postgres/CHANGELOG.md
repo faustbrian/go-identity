@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Discover authenticated unclaimed password-change inputs in bounded
+  account pages. Observe only; retire each original in a new transaction.
+
 - Atomically erase and permanently refuse an authenticated, unclaimed keyed
   password-change input under its admitted anonymization cascade. Preserve
   committed change recovery, legal holds and other owners' data.
