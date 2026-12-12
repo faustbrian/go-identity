@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover the original audited noncommit for a keyed password change whose
+  prepared execution plan never attached. No password input is needed for
+  recovery, and existing retained output is not erased by this operation.
+
 - Authenticate bounded discovery of retained bearer and browser password
   changes that never acquired an execution claim.
 
