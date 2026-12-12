@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expand, validate, and cut over the optional trusted-device record
+  constraints without rewriting legacy session rows.
+
 - Prepare and restore the active-cookie session for the exact trusted-device
   revocation action without renewing its original authorization deadline.
 

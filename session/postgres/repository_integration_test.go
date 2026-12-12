@@ -250,6 +250,28 @@ func TestSessionPostgresIntegration(t *testing.T) {
 	t.Run("transactional CSRF enforcement", func(t *testing.T) { testCSRFFencedMutation(t, ctx, pool, native) })
 	t.Run("native identifier session projection", func(t *testing.T) { testIdentifierSessionProjection(t, ctx, pool) })
 	t.Run("native privacy session projection", func(t *testing.T) { testPrivacySessionProjection(t, ctx, pool) })
+	t.Run("complete trusted-device primary record", func(t *testing.T) {
+		history, err := (TrustedDeviceRecordMigrationSource{
+			Schema: "session_store", Version: 23, PreviousConstraint: "session_record_binding_v6",
+		}).Load(ctx)
+		if err != nil {
+			t.Fatal("load selected trusted-device record extension", err)
+		}
+		for i, stage := range []string{"expand", "validate", "cutover"} {
+			t.Run(stage, func(t *testing.T) {
+				migrate(fixtureSource(append(fullHistory, history[:i+1]...)))
+				legacy, err := repo.Get(ctx, "tenant-a", "session-a")
+				if err != nil {
+					t.Fatal("trusted-device migration lost the populated legacy session", err)
+				}
+				got, _, err := encodeRecord(legacy.Session)
+				if err != nil || string(got) != string(payload) {
+					t.Fatal("trusted-device migration changed existing session bytes", err)
+				}
+				testTrustedDevicePrimaryRecord(t, ctx, pool, i == 2)
+			})
+		}
+	})
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	var cancelled identity.CancelledError

@@ -1083,6 +1083,17 @@ admission; do not upgrade shared locks afterwards. Never call through a replica,
 cache or autocommit pool. HTTP token-channel/origin checks, pre-auth one-time
 state and integration into protected native executors remain required separately.
 
+## Trusted-device record storage
+
+Upgrade readers to understand profiles 21 and 22 before adding the optional
+`TrustedDeviceRecordMigrationSource`. Select the record constraint already
+installed and allocate three consecutive versions in the same migration
+history. Expansion adds the new checks without validating the table,
+validation runs in its own transaction, and cutover releases the old checks.
+Do not enable a writer until cutover succeeds. Existing rows are not rewritten.
+This migration does not enable trusted-device sign-in or confer fresh-factor
+assurance.
+
 ## OTP authentication storage
 
 Apply `OTPMigrationSource{Schema: "session_store", Version: allocatedVersion}`
