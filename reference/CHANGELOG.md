@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser shutdown of an existing configured OIDC or OAuth2
+  provider. Preserve native drain/revoke selection and canonical repeats
+  with current session, CSRF, organization authority and shared quota.
+
 - Opt in to durable phone reset-completion output erasure with exact
   progress recovery after an uncertain commit reply. The existing sweep,
   email cleanup, retained receipts, and pending account state are unchanged.

@@ -107,6 +107,7 @@ type featureState struct {
 	enterpriseSAML               *enterpriseSAMLState
 	directorySync                *directorySyncState
 	ssoProviderUpdate            *ssoProviderUpdateState
+	ssoProviderDisable           *ssoProviderDisableState
 	ssoProviderInventory         *ssoProviderInventoryState
 	scimBulk                     *scimBulkState
 	httpManagedSCIMRead          *managedSCIMReadState
@@ -294,6 +295,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
 	if err := validateSSOProviderUpdateSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderDisableSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderInventorySelection(c); err != nil {
@@ -901,6 +905,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderUpdate != nil && ssoProviderUpdate.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderUpdate.admin)
 	}
+	ssoProviderDisable, err := composeSSOProviderDisable(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderDisable.close()
+		}
+	}()
+	if ssoProviderDisable != nil && ssoProviderDisable.admin != nil {
+		adminCandidates = append(adminCandidates, ssoProviderDisable.admin)
+	}
 	adminSessionList, err := composeAdminSessionList(c, d, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1458,6 +1474,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.enterpriseSAML = enterpriseSAMLOwner
 	s.features.directorySync = directorySync
 	s.features.ssoProviderUpdate = ssoProviderUpdate
+	s.features.ssoProviderDisable = ssoProviderDisable
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk
 	s.features.scimDeletionHistory = c.SCIMDeletionHistory

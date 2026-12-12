@@ -147,6 +147,11 @@ type StoreConfiguration struct {
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
 	// HTTPSSOProviderUpdate independently selects only the keyed update route.
 	HTTPSSOProviderUpdate *HTTPSSOProviderUpdateConfiguration
+	// SSOProviderDisable selects exact provider shutdown custody for the
+	// configured protocol without exposing an HTTP operation.
+	SSOProviderDisable *SSOProviderDisableConfiguration
+	// HTTPSSOProviderDisable independently selects the browser repeat route.
+	HTTPSSOProviderDisable *HTTPSSOProviderDisableConfiguration
 	// SSOProviderInventory selects safe native provider Get/List custody and
 	// its installed histories without exposing an HTTP operation.
 	SSOProviderInventory *SSOProviderInventoryConfiguration
@@ -894,6 +899,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
+		state.features.ssoProviderDisable.close()
 		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
 		state.features.httpManagedSCIMRead.close()

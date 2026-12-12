@@ -315,6 +315,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 type signupGraphExtensions struct {
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
+	ssoProviderDisableHTTPS                 string
 	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
@@ -883,6 +884,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderUpdateHTTPS {
 		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
 	}
+	if extensions.ssoProviderDisableHTTPS != "" {
+		selectedAuthorization = referenceSSOProviderDisableSetupPolicy{}
+	}
 	if extensions.ssoProviderInventoryHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: true}
 	}
@@ -1050,7 +1054,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.enforcementAdminAdmission || extensions.anonymizeSSORecoverySessions {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
-	if extensions.ssoProviderUpdateHTTPS {
+	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderDisableHTTPS != "" {
 		c.Organization = referenceOrganizationCore(t, c)
 	}
 	if extensions.ssoProviderInventoryHTTPS {
@@ -3917,6 +3921,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderUpdateHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderUpdateHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
+		}
+	}
+	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSSOProviderDisableHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf, protocol)
 		}
 	}
 	if extensions.ssoProviderInventoryHTTPS {
