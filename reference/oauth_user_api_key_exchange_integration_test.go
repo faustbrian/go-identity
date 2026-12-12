@@ -7,11 +7,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -328,6 +330,20 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	source, err := keys.Get(ctx, apikey.GetRequest{Authentication: caller, KeyID: created.Key.ID})
 	if err != nil || source.Record.Owner.Spec().Kind != apikey.OwnerUser || source.Record.Owner.Spec().UserID == "" {
 		t.Fatal("genuine source lost its USER owner", err)
+	}
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" {
+		if !referenceAdminInventoryLoopbackOrigin(base) || !referenceAdminInventoryLoopbackOrigin(origin) || response.TLS == nil ||
+			len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
+			t.Fatal("invalid isolated USER-key exchange consumer endpoint or trust")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: response.TLS.PeerCertificates[0].Raw})
+		// The consumer borrows this actual issued USER key and configured Basic
+		// identity. Its one access result never returns through the stdin bridge.
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceOAuthUserAPIKeyExchangeLoopback$",
+			"IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_STDIN=1", "identitytest USER-key exchange verified", struct {
+				Origin, ReferenceOrigin, Certificate, ClientID, ClientSecret, APIKey, Scope, Resource, RequestKey, UserID string
+			}{base, origin, string(certificate), f.client.ID, f.secret, created.Secret, "invoice.read", f.client.Resource,
+				"reference-oauth-user-key-external-original", string(source.Record.Owner.Spec().UserID)})
 	}
 	type tokenReply struct {
 		AccessToken     string `json:"access_token"`

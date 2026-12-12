@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -226,6 +228,11 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal("role member setup", err)
 	}
 	role, team := newID(), newID()
+	permissionConsumer := ""
+	if c.HTTPOrganization.PermissionCheck {
+		permissionConsumer = os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_PERMISSION_CHECK_BINARY")
+	}
+	var consumerCertificate []byte
 	call := func(h organizationTestHuman, method, path string, body any, key string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -251,6 +258,12 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 		response, err := client.Do(r)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if permissionConsumer != "" && consumerCertificate == nil && response.TLS != nil &&
+			len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 && response.TLS.VerifiedChains[0][0] != nil {
+			// The child trusts only the certificate authenticated by this
+			// fixture's original verified HTTPS client.
+			consumerCertificate = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: response.TLS.VerifiedChains[0][0].Raw})
 		}
 		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
 		closeErr := response.Body.Close()
@@ -335,7 +348,24 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 			}
 		}
 	}
+	consumerPermission := func(epoch uint64, want authorization.Outcome) {
+		t.Helper()
+		if permissionConsumer == "" {
+			return
+		}
+		if len(consumerCertificate) == 0 {
+			t.Fatal("organization permission consumer needs the verified native test server certificate")
+		}
+		fixture := struct {
+			Origin, Certificate, MemberBearer, OrganizationID string
+			Action, ResourceType, ResourceID, Decision        string
+			OrganizationVersion                               uint64
+		}{base, string(consumerCertificate), member.auth.Bearer.Token(), string(org), "document.read", "document", "one", want.String(), epoch}
+		runExternalPasswordSessionConsumer(t, ctx, permissionConsumer, "^TestReferenceOrganizationPermissionCheckLoopback$",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_PERMISSION_CHECK_STDIN=1", "identitytest organization permission verified", fixture)
+	}
 	permission(4, authorization.Allow)
+	consumerPermission(4, authorization.Allow)
 	id, err = identity.NewCommandID()
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +388,9 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 		commit(source.PrepareRevokeDynamicRole(ctx, organization.RoleBindingRequest{Authentication: owner.auth, CommandID: id, OrganizationID: org, RoleID: role, UserID: member.user, OrganizationVersion: 4, RoleVersion: 1, OrganizationMemberVersion: 1, BindingVersion: 1, CorrelationID: "roles-direct-revoke"}, "127.0.0.1"))
 	}
 	permission(5, authorization.Deny)
+	// This second synchronous child observes the actual committed revocation
+	// with the identical member bearer and descriptor, not a refreshed session.
+	consumerPermission(5, authorization.Deny)
 	if c.Organization.DirectRoleBindings {
 		freshCookies, freshCSRF := fresh()
 		human := organizationHumanFromSession(t, ctx, sessions, freshCookies, freshCSRF)

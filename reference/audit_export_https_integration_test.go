@@ -9,9 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,9 +72,10 @@ func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *h
 	}
 	expected, expectedDigest := encodeExpected(record)
 	type response struct {
-		status int
-		header http.Header
-		body   []byte
+		status      int
+		header      http.Header
+		body        []byte
+		certificate []byte
 	}
 	post := func(requestOrigin, requestCSRF, key, cursor string) response {
 		t.Helper()
@@ -108,7 +111,11 @@ func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *h
 				t.Fatal("native HTTPS export disclosed a hidden subject, original cookie or CSRF proof")
 			}
 		}
-		return response{status: out.StatusCode, header: out.Header.Clone(), body: data}
+		var certificate []byte
+		if out.TLS.HandshakeComplete && len(out.TLS.VerifiedChains) > 0 && len(out.TLS.PeerCertificates) > 0 {
+			certificate = out.TLS.PeerCertificates[0].Raw
+		}
+		return response{status: out.StatusCode, header: out.Header.Clone(), body: data, certificate: certificate}
 	}
 	const firstKey = "native-audit-export-https-one-record"
 	first := post(origin, csrf, firstKey, "")
@@ -165,6 +172,22 @@ func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *h
 		t.Fatal("prepare unrelated CSRF proof for the HTTPS denial request", err)
 	}
 	assertDenied(post(origin, wrongCSRF, firstKey, ""), "application/json", "{\"error\":\"denied\"}\n")
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_AUDIT_EXPORT_BINARY"); binary != "" && base == origin {
+		if len(first.certificate) == 0 || cookie.Raw == "" {
+			t.Fatal("external audit export requires original Set-Cookie metadata and the verified HTTPS certificate")
+		}
+		// Reuse the already committed first artifact and the already exercised
+		// wrong-CSRF denial. The child adds no export, investigation or policy.
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: first.certificate})
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceAuditExportLoopback$",
+			"IDENTITYTEST_REFERENCE_AUDIT_EXPORT_STDIN=1", "identitytest native audit export verified", struct {
+				Origin, Certificate, OriginalCookie, CSRF, WrongCSRF, RequestKey string
+				InvestigationID                                                  identity.InvestigationID
+				QueryDigest, ExpectedDigest, AuditID, Cursor                     string
+				ExpectedLength                                                   int
+			}{base, string(certificate), cookie.Raw, csrf, wrongCSRF, firstKey,
+				page.InvestigationID, hex.EncodeToString(page.QueryDigest[:]), expectedDigest, string(auditID), cursor, len(expected)})
+	}
 	policy.mu.Lock()
 	policy.exportDenyEvent = true
 	policy.mu.Unlock()

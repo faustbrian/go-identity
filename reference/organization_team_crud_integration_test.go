@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -146,6 +148,8 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 		t.Fatal(err)
 	}
 	team := organization.ID(id)
+	teamConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_ADMIN_TEAM_LIST_BINARY")
+	var consumerCertificate []byte
 	call := func(h organizationTestHuman, method, path string, body any, key string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -170,6 +174,10 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 		response, err := client.Do(r)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if teamConsumer != "" && consumerCertificate == nil && response.TLS != nil &&
+			len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 && response.TLS.VerifiedChains[0][0] != nil {
+			consumerCertificate = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: response.TLS.VerifiedChains[0][0].Raw})
 		}
 		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
 		closeErr := response.Body.Close()
@@ -238,6 +246,26 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 	}
 	if code, _ := call(member, http.MethodGet, "/v1/organization/team/list?organizationID="+string(org)+"&limit=1", nil, ""); code != 403 {
 		t.Fatal("nonmanager listed all teams", code)
+	}
+	ownerRead := organization.TeamReadRequest{Authentication: owner.auth, OrganizationID: org, TeamID: team, CorrelationID: "team-crud-read"}
+	if view, err := port.GetTeam(ctx, ownerRead); err != nil || view.Team.ID != team || view.Team.Name != "Renamed team" || view.Team.Version != 3 || view.Organization.Version != 5 {
+		t.Fatal("native owner Get lost renamed team metadata", err)
+	}
+	memberRead := ownerRead
+	memberRead.Authentication = member.auth
+	if _, err := port.GetTeam(ctx, memberRead); err == nil {
+		t.Fatal("ordinary member read manager-only native team")
+	}
+	if teamConsumer != "" {
+		if len(consumerCertificate) == 0 {
+			t.Fatal("manager team inventory consumer needs the verified native test server certificate")
+		}
+		fixture := struct {
+			Origin, Certificate, OwnerBearer, MemberBearer string
+			OrganizationID, TeamID                         string
+		}{base, string(consumerCertificate), owner.auth.Bearer.Token(), member.auth.Bearer.Token(), string(org), string(team)}
+		runExternalPasswordSessionConsumer(t, ctx, teamConsumer, "^TestReferenceOrganizationAdminTeamListLoopback$",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_ADMIN_TEAM_LIST_STDIN=1", "identitytest organization admin team list verified", fixture)
 	}
 	remove := map[string]any{"organizationID": org, "teamID": team, "organizationVersion": 5, "teamVersion": 3}
 	if code, out := mutate(member, "delete", remove, ""); code != 403 || out.Committed || out.Recovery != nil {

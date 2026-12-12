@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +134,23 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	if r.StatusCode != 200 || json.Unmarshal(wire, &current) != nil || !current.Authenticated || current.Session == nil || current.Principal == nil || current.Principal.UserID != user {
 		t.Fatal("phone journey lacks genuine initial session")
 	}
+	if os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY") != "" {
+		// Establish the transferred original cookie's positive authority before
+		// Send attaches a pending identifier and advances that session's epoch.
+		if r.TLS == nil || !r.TLS.HandshakeComplete || len(r.TLS.VerifiedChains) == 0 || r.Request == nil || r.Request.URL == nil ||
+			r.Request.URL.String() != origin+"/v1/session/get" || current.Principal.TenantID != otpTenant || current.Session.ID == "" ||
+			len(cookies) != 1 || cookies[0] == nil || cookies[0].Name != "__Host-session" || cookies[0].Raw == "" {
+			t.Fatal("phone verification consumer lacks verified original pre-send session provenance")
+		}
+		original, err := http.ParseSetCookie(cookies[0].Raw)
+		if err != nil || original.Name != cookies[0].Name || original.Value != cookies[0].Value {
+			t.Fatal("phone verification consumer original Set-Cookie differs from its authenticated credential")
+		}
+		observed := r.Request.Cookies()
+		if len(observed) != 1 || observed[0].Name != original.Name || observed[0].Value != original.Value {
+			t.Fatal("phone verification consumer pre-send observation changed original credential custody")
+		}
+	}
 	flowID := current.Session.ID
 	r, wire = call("POST", "/v1/session/preauth-issue", map[string]string{"method": "password"}, "", "", origin, nil)
 	var browser sessionhttp.PreAuthResponse
@@ -227,12 +246,57 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	wrong[0] = '0' + (wrong[0]-'0'+1)%10
 	completion := map[string]string{"flowID": flowID, "sendCommandID": string(sent.CommandID), "code": string(wrong)}
 	clear(wrong)
-	r, wire = call("POST", "/v1/phone/verify", completion, "", csrf, origin, ownedCookies)
-	denied := decode(r, wire)
-	if r.StatusCode != 403 || denied.Verified {
-		var used, failed int
-		err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed)
-		t.Fatal("wrong SMS code was not a uniform denial", r.StatusCode, denied.Error, "outcome", denied.CommitOutcome, "attempt counts", used, failed, "read failed", err != nil)
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY"); binary != "" {
+		// Reuse the genuine original browser custody and observed TLS peer;
+		// the child replaces only this already-selected counted wrong attempt.
+		if r == nil || r.TLS == nil || !r.TLS.HandshakeComplete || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.TLS.PeerCertificates[0] == nil ||
+			r.Request == nil || r.Request.URL == nil || r.Request.URL.String() != origin+"/v1/phone/send-verification" || len(ownedCookies) != 2 {
+			t.Fatal("invalid original phone verification consumer HTTPS custody")
+		}
+		var originalSession, originalDevice string
+		for _, cookie := range ownedCookies {
+			if cookie == nil || cookie.Raw == "" {
+				t.Fatal("phone verification consumer requires exact original native Set-Cookie metadata")
+			}
+			switch cookie.Name {
+			case "__Host-session":
+				if originalSession != "" {
+					t.Fatal("phone verification consumer received duplicate original session custody")
+				}
+				originalSession = cookie.Raw
+			case "__Host-identity_device":
+				if originalDevice != "" {
+					t.Fatal("phone verification consumer received duplicate original device custody")
+				}
+				originalDevice = cookie.Raw
+			default:
+				t.Fatal("phone verification consumer received an unsupported cookie profile")
+			}
+		}
+		if originalSession == "" || originalDevice == "" {
+			t.Fatal("phone verification consumer lacks original ordinary session or native device custody")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r.TLS.PeerCertificates[0].Raw})
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferencePhoneVerificationLoopback$",
+			"IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_STDIN=1", "identitytest phone verification caller verified", struct {
+				Origin, Certificate, OriginalSessionCookie, OriginalDeviceCookie    string
+				CSRF, RequestKey, FlowID, Number, ProofID, SendCommandID, WrongCode string
+			}{
+				Origin: origin, Certificate: string(certificate), OriginalSessionCookie: originalSession, OriginalDeviceCookie: originalDevice,
+				CSRF: csrf, RequestKey: "phone-https-original", FlowID: flowID, Number: body["number"], ProofID: body["proofID"],
+				SendCommandID: string(sent.CommandID), WrongCode: completion["code"],
+			})
+		if processed, err := workers.ProcessDeliveryOne(ctx, 1); err != nil || processed.Claimed {
+			t.Fatal("typed original-key phone replay queued another SMS", err)
+		}
+	} else {
+		r, wire = call("POST", "/v1/phone/verify", completion, "", csrf, origin, ownedCookies)
+		denied := decode(r, wire)
+		if r.StatusCode != 403 || denied.Verified {
+			var used, failed int
+			err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed)
+			t.Fatal("wrong SMS code was not a uniform denial", r.StatusCode, denied.Error, "outcome", denied.CommitOutcome, "attempt counts", used, failed, "read failed", err != nil)
+		}
 	}
 	var attempts, failures int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&attempts, &failures); err != nil || attempts != 1 || failures != 1 {

@@ -7,9 +7,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -120,6 +122,9 @@ func proveReferenceSCIMManagedGroupsReadTLS(t *testing.T, ctx context.Context, c
 				}
 			}
 		}
+		if method == http.MethodGet && path == resourcePath && bearer == connection.Bearer.Token() && status == http.StatusOK {
+			assertExternalSCIMGroupReadConsumer(t, ctx, response, base, bearer, selected.ID, child.ID)
+		}
 		return wire, response.Header.Clone()
 	}
 	nativeRead := func(operation scim.Operation, resourceID string, query scim.Query) scim.Response {
@@ -212,6 +217,34 @@ func proveReferenceSCIMManagedGroupsReadTLS(t *testing.T, ctx context.Context, c
 	if referenceManagedGroupReadState(t, ctx, source) != before {
 		t.Fatal("Group TLS reads or rejected writes changed native Groups, Users, commands, request custody, audit or outbox")
 	}
+}
+
+func assertExternalSCIMGroupReadConsumer(t *testing.T, ctx context.Context, response *http.Response, origin, bearer, resourceID, memberID string) {
+	t.Helper()
+	binary := os.Getenv("IDENTITYTEST_REFERENCE_SCIM_GROUP_READ_BINARY")
+	if binary == "" {
+		return
+	}
+	if !referenceAdminInventoryLoopbackOrigin(origin) || bearer == "" || resourceID == "" || memberID == "" || response == nil || response.StatusCode != http.StatusOK ||
+		response.Request == nil || response.Request.URL == nil || response.Request.Method != http.MethodGet || response.Request.URL.String() != origin+"/scim/v2/Groups/"+resourceID ||
+		response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 || len(response.TLS.VerifiedChains[0]) == 0 || response.TLS.VerifiedChains[0][0] == nil {
+		t.Fatal("external Group read requires its original successful verified loopback response")
+	}
+	certificate := response.TLS.VerifiedChains[0][0]
+	if len(certificate.Raw) == 0 || certificate.VerifyHostname("127.0.0.1") != nil {
+		t.Fatal("external Group read requires its verified loopback peer certificate")
+	}
+	certificatePEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
+	input := struct {
+		Origin, Certificate, Bearer, ResourceID, MemberID string
+	}{origin, string(certificatePEM), bearer, resourceID, memberID}
+	private, err := json.Marshal(input)
+	defer clear(private)
+	if err != nil || len(private) > 16384 {
+		t.Fatal("invalid private SCIM Group read consumer envelope")
+	}
+	runExternalAdminConsumer(t, ctx, binary, json.RawMessage(private), "TestReferenceSCIMGroupReadLoopback",
+		"IDENTITYTEST_REFERENCE_SCIM_GROUP_READ_STDIN", "identitytest SCIM Group GET/LIST verified", "reference_scim_group_read_test.go:")
 }
 
 func referenceManagedGroupReadConnections(t *testing.T, ctx context.Context, features reference.FeatureSet, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, profile reference.ManagedSCIMConnectionConfiguration, native *scimpg.ManagedConnectionService) (scimpg.ConnectionCreateResult, scimpg.ConnectionCreateResult) {

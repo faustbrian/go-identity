@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -302,6 +304,18 @@ func TestReferencePostgresProviderDiscoveryHTTPS(t *testing.T) {
 					status, _, body := call(http.MethodGet, "/v1/oauth/provider-list?limit=1")
 					if status != 200 || string(body) != `{"page":[]}` {
 						t.Fatal("empty native catalog invented provider", status)
+					}
+				}
+				if mode == "wrong-key" {
+					if binary := os.Getenv("IDENTITYTEST_REFERENCE_PROVIDER_DISCOVERY_BINARY"); binary != "" {
+						// Run after the old-key rejection in this existing fixture.
+						// No later assertion uses this quota namespace; budget owns
+						// its separate namespace and remains unaffected by these reads.
+						fixture := struct{ Origin, Certificate string }{
+							api.URL, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})),
+						}
+						runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceProviderDiscoveryLoopback$",
+							"IDENTITYTEST_REFERENCE_PROVIDER_DISCOVERY_STDIN=1", "identitytest provider discovery verified", fixture)
 					}
 				}
 				return
