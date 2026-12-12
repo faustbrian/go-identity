@@ -25,12 +25,12 @@ type ActiveStepUpService interface {
 	ActiveStepUpRateSource(context.Context, mfa.TotpVerifyRequest) (time.Duration, time.Time, error)
 }
 
-// ActiveStepUpConfig selects only authenticated TOTP proof issuance for recovery
-// regeneration. Borrowed session/service/rate owners must be bounded and safe
-// for concurrent use. Cookie/exact origins/revision/Now are trusted startup
+// ActiveStepUpConfig selects authenticated TOTP proof issuance for explicitly
+// permitted management actions. Borrowed session/service/rate owners must be
+// bounded and safe for concurrent use. Cookie/exact origins/revision/Now are trusted startup
 // policy. MaximumDuration is 1ms..30s; earlier caller deadlines win.
 type ActiveStepUpConfig struct {
-	// Purposes selects exact native management targets (at most four).
+	// Purposes selects exact native management targets (at most five).
 	// Empty preserves recovery regeneration. Non-default targets require an
 	// explicit body purpose; unselected actions deny, never fall back.
 	Purposes        []auth.Purpose
@@ -63,8 +63,10 @@ func (ActiveStepUpConfig) LogValue() slog.Value {
 
 // NewActiveStepUpHandler owns the singleton X-MFA-Variant: step-up arm of POST
 // /v1/mfa/totp-verify without registering it. Closed JSON accepts commandID,
-// factorID and code. Original cookie/Origin/CSRF are required; no login proof,
-// method/purpose override, trust-device choice or session output is accepted.
+// factorID, code and an explicitly selected management purpose. Omission means
+// regeneration only when selected. Original cookie/Origin/CSRF are required;
+// no login proof, arbitrary purpose override, trust-device choice or session
+// output is accepted.
 // Only a fresh known commit returns the original proofID, never on replay.
 func NewActiveStepUpHandler(c ActiveStepUpConfig) (http.Handler, error) {
 	return NewActiveStepUpHandlerWithMiddleware(c, nil)
@@ -76,12 +78,12 @@ func NewActiveStepUpHandlerWithMiddleware(c ActiveStepUpConfig, m []identityhttp
 	if len(c.Purposes) == 0 {
 		c.Purposes = []auth.Purpose{"identity.mfa.recovery-regenerate"}
 	}
-	if len(c.Purposes) > 4 {
+	if len(c.Purposes) > 5 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Purposes = slices.Clone(c.Purposes)
 	for i, purpose := range c.Purposes {
-		if purpose != "identity.mfa.recovery-regenerate" && purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" && purpose != "identity.email.change-request" || slices.Contains(c.Purposes[:i], purpose) {
+		if purpose != "identity.mfa.recovery-regenerate" && purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" && purpose != "identity.email.change-request" && purpose != "identity.mfa.trusted-device-revoke" || slices.Contains(c.Purposes[:i], purpose) {
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}

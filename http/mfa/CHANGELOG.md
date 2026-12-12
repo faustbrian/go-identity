@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow explicitly selected trusted-device revocation to use the existing
+  authenticated TOTP step-up route. The default remains recovery regeneration.
+
 - Opt in to cookie-only trusted-device self-revocation. Use the original
   command and fresh signed proof, withhold counts on uncertain outcomes,
   and preserve the original count and propagation on valid exact retries.
