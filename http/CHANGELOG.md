@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve strict-origin on the successful native OIDC logout confirmation
+  page so browser form submissions retain the exact issuer Origin. All other
+  responses keep the router's no-referrer default.
+
 - Register opt-in saved-locale GET and PUT on the original password-session
   cookie. PUT requires the stored synchronizer, exact HTTPS Origin and the
   original canonical command ID. The catalog does not mount either route.

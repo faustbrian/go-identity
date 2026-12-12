@@ -51,7 +51,9 @@ type TransportPolicy struct {
 // metadata/arbitrary caller handlers are not evidence of those decisions.
 //
 // Responses retain no-store, nosniff and no-referrer through supported write,
-// flush and ReaderFrom paths. CORS retains its separate grant/Vary custody;
+// flush and ReaderFrom paths. Only the successful canonical OIDC logout
+// confirmation document can preserve the owner's strict-origin policy. CORS
+// retains its separate grant/Vary custody;
 // cookie emission remains with the feature serializer. Trusted code must not
 // unwrap/hijack writers or retain request/writer state. Panics before commitment
 // yield redacted 503; after commitment they abort with http.ErrAbortHandler.
@@ -198,14 +200,17 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 		})
 	}
 	document.operations = cloneOperations(ops)
+	logoutLanding := selected[http.MethodGet+" "+oidcLogoutFormPath]
 	return &routerHandler{network: network, next: next, timeout: policy.HandlerTimeout, scimRoutes: scimRoutes,
-		scimResourceMethods: scimResourceMethods, exactSCIMResourcePaths: exactSCIMResourcePaths}, document, nil
+		scimResourceMethods: scimResourceMethods, exactSCIMResourcePaths: exactSCIMResourcePaths,
+		oidcLogoutLanding: logoutLanding.OperationID == oidcLogoutLandingOperation}, document, nil
 }
 
 const oneTapRedirectCallbackPath = "/v1/oauth/onetap-callback"
 const oneTapCallbackOperation = "identity.oauth.onetap-callback"
 const oidcLogoutFormPath = "/oauth2/end-session"
 const oidcLogoutFormOperation = "identity.oauth-server.end-session-form"
+const oidcLogoutLandingOperation = "identity.oauth-server.end-session"
 
 func navigationProfileFor(operation OperationRecord) CORSCredentialMode {
 	switch operation.OperationID {
@@ -250,6 +255,7 @@ type routerHandler struct {
 	scimRoutes             map[string]bool
 	scimResourceMethods    map[string]map[string]bool
 	exactSCIMResourcePaths map[string]struct{}
+	oidcLogoutLanding      bool
 }
 
 func (h *routerHandler) hasSCIMEnvelope(r *http.Request) bool {
@@ -340,8 +346,15 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		routerDeny(w, r, http.StatusBadRequest, "invalid_request")
 	}
-	before := func() error {
+	selectedLogoutLanding := h.oidcLogoutLanding && owned.Method == http.MethodGet && owned.URL.Path == oidcLogoutFormPath
+	before := func(status int) error {
+		keepLogoutReferrer := !committed && selectedLogoutLanding && status == http.StatusOK && logoutLandingReferrer(w.Header())
 		routerHeaders(w.Header())
+		if keepLogoutReferrer {
+			// Fetch serializes the Origin of a no-referrer document's form POST
+			// as null. The issuer confirmation requires the exact HTTPS origin.
+			w.Header().Set("Referrer-Policy", "strict-origin")
+		}
 		if ctx.Err() != nil {
 			routerCanceledHeaders(w.Header())
 		}
@@ -370,7 +383,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if canceledFailure && status != http.StatusServiceUnavailable {
 					return
 				}
-				if before() == nil {
+				if before(status) == nil {
 					if status >= 200 {
 						committed = true
 					}
@@ -380,7 +393,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 			return func(p []byte) (int, error) {
-				if err := before(); err != nil {
+				if err := before(0); err != nil {
 					return 0, err
 				}
 				if canceledFailure {
@@ -396,7 +409,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
 			return func() {
-				if before() == nil {
+				if before(0) == nil {
 					committed = true
 					next()
 				}
@@ -404,7 +417,7 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		ReadFrom: func(_ httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(source io.Reader) (int64, error) {
-				if err := before(); err != nil {
+				if err := before(0); err != nil {
 					return 0, err
 				}
 				// An arbitrary source may mutate headers while ReadFrom reads it.
@@ -511,6 +524,20 @@ func routerHeaders(header http.Header) {
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Referrer-Policy", "no-referrer")
+}
+
+func logoutLandingReferrer(header http.Header) bool {
+	var contentType, referrer []string
+	for name, values := range header {
+		switch {
+		case strings.EqualFold(name, "Content-Type"):
+			contentType = append(contentType, values...)
+		case strings.EqualFold(name, "Referrer-Policy"):
+			referrer = append(referrer, values...)
+		}
+	}
+	return len(contentType) == 1 && contentType[0] == "text/html; charset=utf-8" &&
+		len(referrer) == 1 && referrer[0] == "strict-origin"
 }
 
 func routerDeny(w http.ResponseWriter, r *http.Request, status int, code string) {
