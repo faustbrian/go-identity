@@ -131,7 +131,11 @@ func TestNativeMagicLinkRequestPostgres(t *testing.T) {
 	}
 	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword("postgres", strings.TrimSpace(string(material))), Host: net.JoinHostPort("127.0.0.1", port), Path: "/identity_test", RawQuery: "sslmode=disable"}).String()
 	clear(material)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	budget := 30 * time.Second
+	if os.Getenv("IDENTITY_TEST_MAGICLINK_ROTATION") == "1" {
+		budget = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 4})
 	if err != nil {
@@ -654,6 +658,9 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				}
 				t.Run("actual-http-postgres", func(t *testing.T) {
 					exerciseMagicLinkHTTPPostgres(t, ctx, pool, service, consumer, config, crypto, binding, flowKey, lookup, cookiePolicy)
+				})
+				t.Run("native-session-rotation", func(t *testing.T) {
+					exerciseMagicLinkSessionRotationPostgres(t, ctx, pool, service, consumer, config, crypto, r, binding, flowKey, lookup, csrf, cookiePolicy)
 				})
 			}
 			if mode == "mfa-enabled" {
