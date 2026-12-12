@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recheck the original known-empty factor generation for exact native
+  single-factor passkey session rotation. This guard does not issue or
+  rotate a session by itself.
+
 - Verify the exact stored continuation for an original committed password MFA
   challenge in a caller-owned transaction. This historical check does not
   establish current factor authority or issue credentials.

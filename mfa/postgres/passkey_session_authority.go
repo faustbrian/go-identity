@@ -35,9 +35,10 @@ func ReadPasskeySessionFactors(ctx context.Context, pool *database.Pool, record 
 
 // RequirePasskeySessionFactors locks the original known-empty MFA generation
 // only in exact native identified passkey signin, action-bound label-update or
-// additional-enrollment/removal phases, self-session revoke-one, or audit-only
-// Audit Export Work. The registered owner must already bind the genuine original command
-// and record and fence directory, credential, policy and RP/mapping authority.
+// additional-enrollment/removal phases, exact self-session rotation, revoke-one,
+// or audit-only Audit Export Work. The registered owner must already bind the
+// genuine original command and record and fence directory, credential, policy
+// and RP/mapping authority.
 // Signin targets this exact new record; revocation also permits the caller's
 // same-user source session when its target is a sibling. Call in Apply and
 // final checks, returning every error to abort. Locks belong to the sole
@@ -114,6 +115,10 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 		}
 	case f.Operation == session.RevokeOneOperation() && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}):
 		if life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || b.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
+			return invalidAuthority()
+		}
+	case f.Operation == session.RotateOperation() && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}):
+		if b.RecordID != spec.SessionID || spec.Version == ^uint64(0) || life != (kernel.LifecyclePlan{EventType: "session.rotated.v1", BeforeVersion: spec.Version, AfterVersion: spec.Version + 1}) {
 			return invalidAuthority()
 		}
 	default:

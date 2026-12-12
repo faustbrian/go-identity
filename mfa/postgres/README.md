@@ -78,6 +78,12 @@ session/CSRF and bind original intent and authorization expiry through all
 phases. This prerequisite grants no authentication, enrollment or HTTP endpoint
 by itself; password-proof and enrolled-factor profiles remain distinct.
 
+For native single-factor passkey rotation, the same guard accepts only the
+exact session-store rotation operation and the original session ID and
+version. The caller must enforce the original session and RP/passkey
+mapping, and recheck all current authority before commit. The guard does
+not rotate any credentials or authorize another session.
+
 ## Passkey-only signup authority
 
 After real WebAuthn verification and kernel prospective account creation in the
