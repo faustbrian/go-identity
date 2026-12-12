@@ -151,7 +151,10 @@ func proveNativeHistoricalPhoneResetRequestSubject(t *testing.T, ctx context.Con
 
 func proveNativeHistoricalPhoneResetRequestRetirement(t *testing.T, ctx context.Context, pool *database.Pool, fresh func() *PhonePasswordResetRequestService, request phone.PasswordResetRequestRequest, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizePhoneResetRequestInputSelection, original kernel.RequestKeyPreparationBinding, wire []byte, retained func() [32]byte) {
 	t.Helper()
-	installNativePhoneHistoricalRetirement(t, ctx, pool)
+	history := installNativePhoneHistoricalRetirement(t, ctx, pool)
+	t.Run("native-range-observation", func(t *testing.T) {
+		proveNativeHistoricalPhoneResetRequestRange(t, ctx, pool, fresh, scope, selection, original.Admission.CommandID, history, retained)
+	})
 	baseline := retained()
 	command, err := base64.RawURLEncoding.Strict().DecodeString(string(original.Admission.CommandID))
 	if err != nil {
@@ -290,7 +293,7 @@ func assertNativePhoneHistoricalRetirement(t *testing.T, ctx context.Context, tx
 	}
 }
 
-func installNativePhoneHistoricalRetirement(t *testing.T, ctx context.Context, pool *database.Pool) {
+func installNativePhoneHistoricalRetirement(t *testing.T, ctx context.Context, pool *database.Pool) []migrations.Migration {
 	t.Helper()
 	index, err := fs.ReadFile(issuerpg.PhoneResetDeliveryIndexMigrations(), "001_phone_password_reset_origins.sql")
 	if err != nil {
@@ -355,4 +358,5 @@ func installNativePhoneHistoricalRetirement(t *testing.T, ctx context.Context, p
 			t.Fatal(err)
 		}
 	}
+	return history
 }

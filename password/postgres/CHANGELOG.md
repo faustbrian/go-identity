@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Discover pages of prepared legacy phone reset requests through the actual
+  Password owner, without returning sealed input or acknowledging cleanup.
+
 - Observe bounded modern phone reset-request input candidates and retire one
   exact original through the selected native Password owner. Preserve holds,
   authenticated recipient binding and no-opener retries without family acknowledgement.
