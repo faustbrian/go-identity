@@ -111,6 +111,7 @@ type featureState struct {
 	ssoProviderEnable            *ssoProviderEnableState
 	ssoProviderRegisterOIDC      *ssoProviderRegisterOIDCState
 	ssoProviderRegisterOAuth     *ssoProviderRegisterOIDCState
+	ssoProviderRegisterSAML      *ssoProviderRegisterSAMLState
 	ssoEnforcementUpdate         *ssoEnforcementUpdateState
 	ssoProviderInventory         *ssoProviderInventoryState
 	scimBulk                     *scimBulkState
@@ -312,6 +313,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOProviderRegisterOAuthSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderRegisterSAMLSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOEnforcementUpdateSelection(c); err != nil {
@@ -974,6 +978,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderRegisterOAuth != nil && ssoProviderRegisterOAuth.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderRegisterOAuth.admin)
 	}
+	ssoProviderRegisterSAML, err := composeSSOProviderRegisterSAML(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderRegisterSAML.close()
+		}
+	}()
+	if ssoProviderRegisterSAML != nil && ssoProviderRegisterSAML.admin != nil {
+		adminCandidates = append(adminCandidates, ssoProviderRegisterSAML.admin)
+	}
 	ssoEnforcementUpdate, err := composeSSOEnforcementUpdate(c, d, crypto, sessionOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1547,6 +1563,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderEnable = ssoProviderEnable
 	s.features.ssoProviderRegisterOIDC = ssoProviderRegisterOIDC
 	s.features.ssoProviderRegisterOAuth = ssoProviderRegisterOAuth
+	s.features.ssoProviderRegisterSAML = ssoProviderRegisterSAML
 	s.features.ssoEnforcementUpdate = ssoEnforcementUpdate
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk

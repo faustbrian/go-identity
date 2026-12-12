@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select static SAML browser provider registration. The
+  disabled response includes stable SP setup identifiers, not signed
+  metadata or an enabled SAML sign-in route.
+
 - Opt in to retirement of one exact historical phone reset-request input
   through the native Password owner. Preserve holds, block the original
   request permanently on commit, and keep account finalization separate.

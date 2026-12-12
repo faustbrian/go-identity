@@ -27,6 +27,7 @@ import (
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/faustbrian/go-sso/saml"
 )
 
 func TestReferencePostgresSSOProviderRegisterOIDCHTTPS(t *testing.T) {
@@ -37,6 +38,14 @@ func TestReferencePostgresSSOProviderRegisterOAuthHTTPS(t *testing.T) {
 	for _, history := range []string{"fresh", "installed-oidc"} {
 		t.Run(history, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderRegisterOAuthHTTPS: history})
+		})
+	}
+}
+
+func TestReferencePostgresSSOProviderRegisterSAMLHTTPS(t *testing.T) {
+	for _, history := range []string{"fresh", "installed-oidc"} {
+		t.Run(history, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderRegisterSAMLHTTPS: history})
 		})
 	}
 }
@@ -68,7 +77,7 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf, protocol, history string,
 ) {
 	t.Helper()
-	if protocol != "oidc" && protocol != "oauth2" || history != "fresh" && history != "installed-oidc" || protocol == "oidc" && history != "fresh" {
+	if protocol != "oidc" && protocol != "oauth2" && protocol != "saml" || history != "fresh" && history != "installed-oidc" || protocol == "oidc" && history != "fresh" {
 		t.Fatal("registration witness requires an explicit supported protocol and install history")
 	}
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
@@ -133,6 +142,7 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	policy.current.Store(&trustedPolicy)
 	var discoveryConfiguration *reference.SSOProviderRegisterOIDCDiscoveryConfiguration
 	var discoveryPrivate []string
+	const trustedSAMLOrigin = "https://reference-register-sp.example.invalid"
 	type graph struct {
 		client       *http.Client
 		base, origin string
@@ -147,6 +157,7 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderRegisterOIDC, selected.HTTPSSOProviderRegisterOIDC = nil, nil
 		selected.SSOProviderRegisterOAuth, selected.HTTPSSOProviderRegisterOAuth = nil, nil
+		selected.SSOProviderRegisterSAML, selected.HTTPSSOProviderRegisterSAML = nil, nil
 		denied := func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
 			t.Error("healthy registration journey unexpectedly exhausted administrative admission")
 			return ctx.Err()
@@ -164,6 +175,13 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy}
 			if browser {
 				selected.HTTPSSOProviderRegisterOAuth = &reference.HTTPSSOProviderRegisterOAuthConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
+					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
+			}
+		case "saml":
+			selected.SSOProviderRegisterSAML = &reference.SSOProviderRegisterSAMLConfiguration{TenantID: tenant, OrganizationID: string(org),
+				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, TrustedOrigin: identityhttp.Origin(trustedSAMLOrigin)}
+			if browser {
+				selected.HTTPSSOProviderRegisterSAML = &reference.HTTPSSOProviderRegisterSAMLConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
 					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
 			}
 		default:
@@ -207,6 +225,10 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		operation, path, key = "identity.sso.provider.register-oauth", "/v1/sso/provider/register-oauth", "reference-register-oauth-original"
 		oppositeProtocol, oppositePath = "oidc", "/v1/sso/provider/register-oidc"
 	}
+	if protocol == "saml" {
+		operation, path, key = "identity.sso.provider.register-saml", "/v1/sso/provider/register-saml", "reference-register-saml-original"
+		oppositeProtocol, oppositePath = "oidc", "/v1/sso/provider/register-oidc"
+	}
 	type effects struct{ providers, commands, mappings, effects, audits, events int64 }
 	state := func() effects {
 		t.Helper()
@@ -238,6 +260,17 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		intent = map[string]any{"authorizationEndpoint": issuer + "/authorize", "tokenEndpoint": issuer + "/token", "identityEndpoint": issuer + "/identity", "revocationEndpoint": issuer + "/revoke",
 			"identityProofPolicy": map[string]any{"version": proof.Version, "issuer": proof.Issuer, "subjectKind": "string", "emailVerification": "boolean-claim"},
 			"domains":             domains, "mapping": intent["mapping"]}
+	}
+	var samlConfiguration sso.SAMLConfigurationSpec
+	if protocol == "saml" {
+		idp := newReferenceSAMLIdPFixture(t, now)
+		samlConfiguration = sso.SAMLConfigurationSpec{EntityID: issuer, RedirectEndpoint: issuer + "/saml/redirect", SigningCertificates: [][]byte{idp.certificateDER}}
+		mapping.SubjectClaim = "name_id"
+		intent = map[string]any{"configuration": map[string]any{"entityID": samlConfiguration.EntityID, "redirectEndpoint": samlConfiguration.RedirectEndpoint,
+			"signingCertificates": []string{base64.StdEncoding.EncodeToString(idp.certificateDER)}}, "domains": domains,
+			"mapping": map[string]any{"version": mapping.Version, "subjectClaim": mapping.SubjectClaim, "emailClaim": mapping.EmailClaim,
+				"verifiedEmailClaim": mapping.VerifiedEmailClaim, "displayNameClaim": mapping.DisplayNameClaim}}
+		discoveryPrivate = []string{base64.StdEncoding.EncodeToString(idp.certificateDER)}
 	}
 	type response struct {
 		status int
@@ -298,10 +331,10 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	if out := post(selected, oppositePath, intent, key, csrf); out.status != http.StatusNotFound || state() != before {
 		t.Fatal("one registration profile silently selected the other protocol", out.status)
 	}
-	if protocol == "oauth2" {
+	if protocol == "oauth2" || protocol == "saml" {
 		oidcOnly := compose(oppositeProtocol, otpTenant, trusted, true, false, "oidc-only")
 		if out := post(oidcOnly, path, intent, key, csrf); out.status != http.StatusNotFound || state() != before {
-			t.Fatal("OIDC-only registration graph silently selected OAuth", out.status)
+			t.Fatal("OIDC-only registration graph silently selected another protocol", out.status)
 		}
 		oidcOnly.close()
 	}
@@ -318,6 +351,11 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 			t.Fatal(denial.name, "obtained registration authority or durable effects", out.status)
 		}
 	}
+	if protocol == "saml" {
+		if out := post(selected, path, intent, "registration-denied-wrong-synchronizer", csrf+"-wrong"); out.status != http.StatusForbidden || state() != before {
+			t.Fatal("wrong synchronizer obtained SAML registration authority or durable effects", out.status)
+		}
+	}
 	if out := post(selected, "/v1/sso/signin-start", intent, key, csrf); out.status != http.StatusNotFound || state() != before {
 		t.Fatal("static registration selection exposed a login operation", out.status)
 	}
@@ -328,7 +366,11 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		Enabled                      bool   `json:"enabled"`
 		MappingVersion               uint64 `json:"mappingVersion"`
 		VerificationRequirementCount uint32 `json:"verificationRequirementCount"`
-		Completion                   struct {
+		SPMetadata                   *struct {
+			EntityID             string `json:"entityID"`
+			AssertionConsumerURL string `json:"assertionConsumerURL"`
+		} `json:"spMetadata,omitempty"`
+		Completion struct {
 			CommandID string `json:"commandID"`
 			Outcome   string `json:"outcome"`
 		} `json:"completion"`
@@ -337,7 +379,11 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	var projection map[string]json.RawMessage
 	decoder := json.NewDecoder(bytes.NewReader(first.body))
 	decoder.DisallowUnknownFields()
-	if first.status != http.StatusOK || decoder.Decode(&reply) != nil || json.Unmarshal(first.body, &projection) != nil || len(projection) != 6 ||
+	projectionFields := 6
+	if protocol == "saml" {
+		projectionFields++
+	}
+	if first.status != http.StatusOK || decoder.Decode(&reply) != nil || json.Unmarshal(first.body, &projection) != nil || len(projection) != projectionFields ||
 		reply.ProviderID == "" || reply.Version != 1 || reply.Enabled || reply.MappingVersion != 1 || reply.VerificationRequirementCount != 2 ||
 		reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
 		t.Fatal("registration did not return exact safe disabled v1, pending requirements and committed receipt", first.status)
@@ -346,6 +392,20 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		if projection[field] == nil {
 			t.Fatal("registration omitted its documented safe result")
 		}
+	}
+	if protocol == "saml" {
+		if projection["spMetadata"] == nil || reply.SPMetadata == nil ||
+			reply.SPMetadata.EntityID != trustedSAMLOrigin+"/saml2/"+reply.ProviderID+"/metadata" ||
+			reply.SPMetadata.AssertionConsumerURL != trustedSAMLOrigin+"/saml2/"+reply.ProviderID+"/acs" {
+			t.Fatal("SAML registration did not return exact deployment-owned SP metadata")
+		}
+		for _, samlPath := range []string{"/v1/sso/saml-start", "/saml2/" + reply.ProviderID + "/acs"} {
+			if out := post(selected, samlPath, intent, key, csrf); out.status != http.StatusNotFound {
+				t.Fatal("static SAML registration exposed a protocol login route", out.status)
+			}
+		}
+	} else if reply.SPMetadata != nil {
+		t.Fatal("non-SAML registration returned SP metadata")
 	}
 	after := state()
 	if after != (effects{before.providers + 1, before.commands + 1, before.mappings + 1, before.effects + 1, before.audits + 1, before.events + 1}) {
@@ -392,6 +452,14 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 			}
 		}
 	}
+	if protocol == "saml" {
+		changed["domains"] = domains
+		changed["configuration"] = map[string]any{"entityID": samlConfiguration.EntityID, "redirectEndpoint": samlConfiguration.RedirectEndpoint + "/changed",
+			"signingCertificates": intent["configuration"].(map[string]any)["signingCertificates"]}
+		if out := post(reconstructed, path, changed, key, csrf); out.status != http.StatusConflict || state() != after {
+			t.Fatal("changed SAML configuration reused original keyed registration", out.status)
+		}
+	}
 	policy.current.Store(&withdrawnPolicy)
 	for _, deniedKey := range []string{key, "registration-after-withdrawal"} {
 		if out := post(reconstructed, path, intent, deniedKey, csrf); out.status != http.StatusForbidden || state() != after {
@@ -403,6 +471,12 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		reader, err = reader.WithOAuthRegistration()
 		if err != nil {
 			t.Fatal("select the independent native OAuth2 reader", err)
+		}
+	}
+	if protocol == "saml" {
+		reader, err = reader.WithSAMLRegistration(trustedSAMLOrigin, saml.ValidateRegistration)
+		if err != nil {
+			t.Fatal("select the independent native SAML reader", err)
 		}
 	}
 	observed, err := reader.ProviderGet(ctx, sso.ProviderGetRequest{OrganizationID: string(trusted), ProviderID: sso.ProviderID(reply.ProviderID)})
@@ -438,6 +512,25 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal("read native encrypted static registration configuration", err)
 	}
 	defer clear(plain)
+	if protocol == "saml" {
+		var retained struct {
+			IdP     sso.SAMLConfigurationSpec
+			Origin  string
+			Mapping sso.AttributeMappingSpec
+			Domains []string
+		}
+		if json.Unmarshal(plain, &retained) != nil || !reflect.DeepEqual(retained.IdP, samlConfiguration) || retained.Origin != trustedSAMLOrigin ||
+			retained.Mapping != mapping || !reflect.DeepEqual(retained.Domains, domains) || state() != after {
+			t.Fatal("native encrypted SAML configuration, stable SP origin, mapping or pending domains differ from original input")
+		}
+		var credentials, credentialEffects int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM sso_providers.credentials WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3),
+ (SELECT count(*) FROM sso_providers.credential_effects WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3)`, otpTenant, string(trusted), reply.ProviderID).Scan(&credentials, &credentialEffects); err != nil || credentials != 0 || credentialEffects != 0 {
+			t.Fatal("disabled static SAML registration installed SP signing custody or credential effects", err)
+		}
+		return
+	}
 	if protocol == "oauth2" {
 		var retained struct {
 			AuthorizationEndpoint, TokenEndpoint, IdentityEndpoint, RevocationEndpoint string

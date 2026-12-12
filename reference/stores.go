@@ -162,6 +162,11 @@ type StoreConfiguration struct {
 	SSOProviderRegisterOAuth *SSOProviderRegisterOAuthConfiguration
 	// HTTPSSOProviderRegisterOAuth separately exposes the keyed browser route.
 	HTTPSSOProviderRegisterOAuth *HTTPSSOProviderRegisterOAuthConfiguration
+	// SSOProviderRegisterSAML selects disabled static provider registration
+	// independently of enterprise SAML sign-in and signed metadata.
+	SSOProviderRegisterSAML *SSOProviderRegisterSAMLConfiguration
+	// HTTPSSOProviderRegisterSAML separately exposes the keyed browser route.
+	HTTPSSOProviderRegisterSAML *HTTPSSOProviderRegisterSAMLConfiguration
 	// SSOProviderDisable selects exact provider shutdown custody for the
 	// configured protocol without exposing an HTTP operation.
 	SSOProviderDisable *SSOProviderDisableConfiguration
@@ -922,6 +927,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.ssoProviderEnable.close()
 		state.features.ssoProviderRegisterOIDC.close()
 		state.features.ssoProviderRegisterOAuth.close()
+		state.features.ssoProviderRegisterSAML.close()
 		state.features.ssoProviderDisable.close()
 		state.features.ssoEnforcementUpdate.close()
 		state.features.ssoProviderInventory.close()

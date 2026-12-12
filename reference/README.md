@@ -1881,6 +1881,18 @@ the original disabled provider and pending domain requirements on exact retry.
 The route does not fetch endpoints, install credentials, verify domains or
 select OAuth2 sign-in. OIDC registration stays independently configured.
 
+Select `SSOProviderRegisterSAML` with a fixed HTTPS `TrustedOrigin` for
+the deployed service provider. Opt into `HTTPSSOProviderRegisterSAML` to
+expose `POST /v1/sso/provider/register-saml` and configure the admin
+browser origins separately. Apply the Reference migration plan for
+`organization/postgres` and `sso/postgres` before serving the route.
+An authorized caller supplies explicit IdP settings with base64 DER
+certificates, pending domains and an attribute mapping. The disabled
+provider result returns stable SP entity and ACS identifiers for setup;
+it does not serve signed metadata, install credentials, verify domains
+or enable SAML sign-in. Retrying the same key and configuration returns
+the same registration while the original browser still has authority.
+
 Select `SSOProviderEnable` for one configured tenant and organization to
 enable a disabled provider. The default profile is static OIDC. To select
 static OAuth2 instead, set `Protocol` to `oauth2` and supply the dedicated

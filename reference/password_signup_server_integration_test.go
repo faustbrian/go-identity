@@ -320,6 +320,7 @@ type signupGraphExtensions struct {
 	ssoProviderEnableProtocol               string
 	ssoProviderRegisterOIDCHTTPS            bool
 	ssoProviderRegisterOAuthHTTPS           string
+	ssoProviderRegisterSAMLHTTPS            string
 	trustedDeviceRevokeStepUp               bool
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
@@ -915,8 +916,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderEnableHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderEnableProtocol == "oauth2"}
 	}
-	if extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" {
-		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderRegisterOAuthHTTPS != ""}
+	if extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
+		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderRegisterOAuthHTTPS != "", allowSAML: extensions.ssoProviderRegisterSAMLHTTPS != ""}
 	}
 	if extensions.ssoProviderInventoryHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: true}
@@ -1088,7 +1089,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.enforcementAdminAdmission || extensions.anonymizeSSORecoverySessions {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
-	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderDisableHTTPS != "" || extensions.ssoProviderEnableHTTPS || extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" {
+	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderDisableHTTPS != "" || extensions.ssoProviderEnableHTTPS || extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
 		c.Organization = referenceOrganizationCore(t, c)
 	}
 	if extensions.ssoProviderInventoryHTTPS {
@@ -3989,11 +3990,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSSOProviderInventoryHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, cookies, csrf)
 		}
 	}
-	if extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" {
+	if extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			protocol, history := "oidc", "fresh"
 			if extensions.ssoProviderRegisterOAuthHTTPS != "" {
 				protocol, history = "oauth2", extensions.ssoProviderRegisterOAuthHTTPS
+			}
+			if extensions.ssoProviderRegisterSAMLHTTPS != "" {
+				protocol, history = "saml", extensions.ssoProviderRegisterSAMLHTTPS
 			}
 			proveReferenceSSOProviderRegistrationHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf, protocol, history)
 		}

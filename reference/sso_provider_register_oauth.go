@@ -107,6 +107,10 @@ func (s StoreSet) ssoProviderRegisterOAuthMigrationCatalog(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	return appendSSORegistrationOAuthProtocolHistory(ctx, catalog)
+}
+
+func appendSSORegistrationOAuthProtocolHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oauth2" }) {
 		return catalog, nil
 	}
