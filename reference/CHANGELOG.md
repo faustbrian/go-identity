@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable email password-reset completion output erasure under an
+  admitted anonymization. After an interrupted page, use the stored
+  predecessor to resume without touching original inputs or receipts.
+
 - Opt in to browser trusted-device self-revocation using the existing HTTPS
   TOTP step-up and current session. Existing configurations expose no new route.
 

@@ -550,13 +550,19 @@ func installReferenceNativeRecoveryCodeErasure(t *testing.T, ctx context.Context
 
 func assertReferencePendingStatus(t *testing.T, ctx context.Context, owner *reference.UserAnonymizationService, original identity.CommandResult, admin reference.AdminUserAnonymizeSession, hold bool, applied string) {
 	t.Helper()
-	got, err := owner.Status(ctx, original.Binding, admin)
 	receipt := original.UserAnonymize
-	ids := identity.UserAnonymizeConsumers()
 	wantHoldVersion := receipt.LegalHoldVersion
 	if hold != receipt.LegalHold {
 		wantHoldVersion++
 	}
+	assertReferencePendingStatusAtHoldVersion(t, ctx, owner, original, admin, hold, wantHoldVersion, applied)
+}
+
+func assertReferencePendingStatusAtHoldVersion(t *testing.T, ctx context.Context, owner *reference.UserAnonymizationService, original identity.CommandResult, admin reference.AdminUserAnonymizeSession, hold bool, wantHoldVersion uint64, applied string) {
+	t.Helper()
+	got, err := owner.Status(ctx, original.Binding, admin)
+	receipt := original.UserAnonymize
+	ids := identity.UserAnonymizeConsumers()
 	if err != nil || len(ids) != 28 || len(got.Consumers) != len(ids) || got.CascadeID != receipt.CascadeID ||
 		got.Generation != receipt.Generation || got.ManifestVersion != receipt.ManifestVersion || got.RetentionPolicyVersion != receipt.RetentionPolicyVersion ||
 		got.State != identity.RevocationPending || got.LegalHold != hold || got.LegalHoldVersion != wantHoldVersion ||

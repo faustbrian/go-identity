@@ -330,21 +330,22 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPFactorErasure   bool
 	anonymizeNativeRecoveryCodeErasure bool
 
-	anonymizePasswordChangeOutputs           bool
-	anonymizePasswordChangeOutputDurable     bool
-	anonymizePasswordChangeInputs            bool
-	anonymizePasswordResetCompletionOutputs  bool
-	anonymizePasswordResetRequestOutputs     bool
-	anonymizePhoneResetCompletionOutputs     bool
-	phoneResetDeliveryLocales                bool
-	phoneResetRequestOutputs                 *referencePhoneResetRequestOutputFixture
-	anonymizeSignupOutput                    bool
-	anonymizeSignupInput                     bool
-	anonymizePasswordMaterial                bool
-	anonymizePasswordSigninRecords           bool
-	anonymizePasswordReauthenticationRecords bool
-	anonymizePasswordMFAPrimaries            bool
-	mfaRecoveryToolkit                       bool
+	anonymizePasswordChangeOutputs                bool
+	anonymizePasswordChangeOutputDurable          bool
+	anonymizePasswordChangeInputs                 bool
+	anonymizePasswordResetCompletionOutputs       bool
+	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
+	anonymizePasswordResetRequestOutputs          bool
+	anonymizePhoneResetCompletionOutputs          bool
+	phoneResetDeliveryLocales                     bool
+	phoneResetRequestOutputs                      *referencePhoneResetRequestOutputFixture
+	anonymizeSignupOutput                         bool
+	anonymizeSignupInput                          bool
+	anonymizePasswordMaterial                     bool
+	anonymizePasswordSigninRecords                bool
+	anonymizePasswordReauthenticationRecords      bool
+	anonymizePasswordMFAPrimaries                 bool
+	mfaRecoveryToolkit                            bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
@@ -690,6 +691,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
+		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
+	}
 	if extensions.sessionCache != nil {
 		deps.PostgreSQL = extensions.sessionCache.tracePrimary(t, ctx, f.pool)
 	}
@@ -1115,7 +1119,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if extensions.anonymizePasswordResetCompletionOutputs {
 				expectedScreeningCalls = 1
 			}
-			c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, expectedScreeningCalls)
+			if extensions.anonymizePasswordResetCompletionOutputDurable != nil {
+				c.PasswordReset.Native.CollectReset = referenceHIBPScreeningWithCandidates(t, c.PasswordReset.Native.Screening.Policy, f.pool,
+					[]string{"synthetic-reference-intermediate-password", "synthetic-reference-new-password"}, 2)
+			} else {
+				c.PasswordReset.Native.CollectReset = referenceHIBPScreening(t, c.PasswordReset.Native.Screening.Policy, f.pool, expectedScreeningCalls)
+			}
 		}
 		if f.factorRemovalResetHTTP || extensions.resetCaptcha != nil {
 			c.HTTPPasswordReset = selectedResetHTTP
@@ -1547,6 +1556,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
+		c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress = extensions.anonymizePasswordResetCompletionOutputDurable != nil
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
 		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
@@ -4934,7 +4944,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
 		if extensions.anonymizePasswordResetCompletionOutputs {
-			proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, extensions.anonymizePasswordResetCompletionOutputDurable)
 			return
 		}
 		if extensions.anonymizeQueuedMagicLinkDelivery {

@@ -118,6 +118,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordResetCompletionOutputSweepHistory keeps the optional reset
 	// output schema and native origin index without selecting dispatch.
 	RetainPasswordResetCompletionOutputSweepHistory bool
+	// EnablePasswordResetCompletionOutputDurableProgress selects persisted
+	// progress for the explicitly enabled email reset-completion output worker.
+	// It does not change Sweep, select phone/request cleanup or acknowledge Password.
+	EnablePasswordResetCompletionOutputDurableProgress bool
+	// RetainPasswordResetCompletionOutputDurableProgressHistory keeps installed
+	// progress and its predecessor migrations without selecting durable dispatch.
+	RetainPasswordResetCompletionOutputDurableProgressHistory bool
 	// EnablePasswordResetRequestOutputSweep selects trusted Go disposal of
 	// generated output from committed native email-reset requests. No route or
 	// job is enabled, and queued delivery is a separate owner.
@@ -274,6 +281,8 @@ type userAnonymizationState struct {
 	passwordChangeInputHistory            bool
 	passwordChangeInputs                  *passwordpg.Repository
 	passwordResetOutputHistory            bool
+	passwordResetOutputDurableHistory     bool
+	passwordResetOutputDurable            bool
 	passwordResetOutputs                  *passwordpg.Repository
 	resetRequestOutputHistory             bool
 	resetRequestOutputs                   *passwordpg.Repository
@@ -312,6 +321,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization == nil {
 		return nil
+	}
+	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress && !c.UserAnonymization.EnablePasswordResetCompletionOutputSweep {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_completion_output_progress"}
 	}
 	if c.UserAnonymization.EnableSignupOutputErasure && c.PasswordSignup == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_signup_output"}
@@ -569,6 +581,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output_progress"}
 	}
 	durableOutputHistory := n.EnablePasswordChangeOutputDurableProgress || n.RetainPasswordChangeOutputDurableProgressHistory
+	durableResetOutputHistory := n.EnablePasswordResetCompletionOutputDurableProgress || n.RetainPasswordResetCompletionOutputDurableProgressHistory
 	var passwordChangeOutputs *passwordpg.Repository
 	if n.EnablePasswordChangeOutputSweep {
 		passwordChangeOutputs = verification.proofs
@@ -657,10 +670,11 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
 		passwordChangeOutputHistory:        n.EnablePasswordChangeOutputSweep || n.RetainPasswordChangeOutputSweepHistory || durableOutputHistory,
 		passwordChangeOutputDurableHistory: durableOutputHistory, passwordChangeOutputDurable: n.EnablePasswordChangeOutputDurableProgress,
-		passwordChangeInputHistory: n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
-		passwordChangeInputs:       passwordChangeInputs,
-		passwordResetOutputHistory: n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
-		passwordResetOutputs:       passwordResetOutputs,
+		passwordChangeInputHistory:        n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
+		passwordChangeInputs:              passwordChangeInputs,
+		passwordResetOutputHistory:        n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
+		passwordResetOutputDurableHistory: durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
+		passwordResetOutputs: passwordResetOutputs,
 		// The phone guard requires this existing email-request guard/index as
 		// immutable predecessors; retaining them never enables email dispatch.
 		resetRequestOutputHistory: n.resetRequestOutputHistorySelected() || n.phoneResetRequestOutputHistorySelected(),

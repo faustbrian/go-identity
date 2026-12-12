@@ -4,21 +4,14 @@ package reference_test
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"net/http"
-	"net/url"
 	"reflect"
 	"strconv"
 	"testing"
-	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
-	"github.com/faustbrian/go-authorization/v3"
-	"github.com/faustbrian/go-capability/v2"
-	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -35,7 +28,7 @@ func TestReferencePostgresUserAnonymizationPasswordResetCompletionOutputs(t *tes
 // Every account, proof, password replacement, session and pending cascade comes
 // from its real public owner. Only provider IO and the bounded mail transport
 // use the graph's existing fixtures; no pending admission is manufactured here.
-func proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, durable *referenceResetCompletionOutputDurableFixture) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -58,86 +51,18 @@ func proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t *testing.T,
 	if err != nil {
 		t.Fatal("selected native email reset owner unavailable", err)
 	}
-	requestCommand, err := identity.NewCommandID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	requestKey, err := identity.NewIdempotencyKey([]byte("reference-reset-completion-output-origin"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(requestCommand), Request: authorization.Request{
-		Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"},
-		Action: "identity.password.reset-request", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.reset-request"},
-		Environment: authorization.Environment{Time: time.Now().UTC()},
-	}}
-	request := password.ResetRequestRequest{TenantID: otpTenant, CommandID: requestCommand, Identifier: identifier.Input("reset-output-target@example.invalid"),
-		CallbackURL: origin + "/reset", IdempotencyKey: requestKey, Caller: caller, Origin: origin, Network: "127.0.0.1", Device: "reference-reset-completion-output"}
-	accepted, err := reset.ResetRequest(ctx, request)
-	if err != nil || accepted.Validate() != nil || !accepted.Accepted || accepted.Outcome != identity.CommitOutcomeCommitted {
-		t.Fatal("native reset request did not commit its original acknowledgement", err)
-	}
-	if replayed, err := reset.ResetRequest(ctx, request); err != nil || replayed != accepted {
-		t.Fatal("native reset request did not retain its original acknowledgement", err)
-	}
-	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
-		t.Fatal("native reset delivery failed", err)
-	}
-	var link string
-	select {
-	case link = <-messages:
-	case <-ctx.Done():
-		t.Fatal("native reset request did not deliver the target's proof")
-	}
-	delivered, err := url.Parse(link)
-	if err != nil || delivered.Scheme != "https" || delivered.Host != mustResetHost(t, origin) || delivered.Path != "/password/reset" || delivered.Query().Get("token") == "" {
-		t.Fatal("native reset proof lost its selected delivery scope")
-	}
-	proof, err := capability.ParseProof(delivered.Query().Get("token"), capability.DefaultLimits())
-	if err != nil {
-		t.Fatal("native delivered reset proof malformed")
-	}
-	defer proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 	const replacementPassword = "synthetic-reference-new-password"
-	replacement, err := primitive.NewSecret([]byte(replacementPassword))
-	if err != nil {
-		t.Fatal(err)
+	firstPassword := replacementPassword
+	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress {
+		firstPassword = "synthetic-reference-intermediate-password"
 	}
-	defer replacement.Destroy()
-	completionCommand, err := identity.NewCommandID()
-	if err != nil {
-		t.Fatal(err)
+	first := prepareReferenceResetCompletionOutput(t, ctx, f, features, workers, target, origin, messages, "reference-reset-completion-output-origin", firstPassword, 2)
+	original, complete, command := first.original, first.complete, first.command
+	query, caller := first.query, first.complete.Caller
+	var second referenceResetCompletionOutputOriginal
+	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress {
+		second = prepareReferenceResetCompletionOutput(t, ctx, f, features, workers, target, origin, messages, "reference-reset-completion-output-second-origin", replacementPassword, 3)
 	}
-	caller.Request.Action = "identity.password.reset-complete"
-	caller.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(target.user)}
-	caller.CorrelationID = string(completionCommand)
-	complete := password.ResetCompleteRequest{TenantID: otpTenant, CommandID: completionCommand, Token: proof, NewPassword: replacement,
-		Caller: caller, Origin: origin, Network: request.Network, Device: request.Device}
-	original, err := reset.ResetComplete(ctx, complete)
-	if err != nil || original.Validate() != nil || original.Outcome != identity.CommitOutcomeCommitted || original.CommandID != completionCommand || original.CredentialVersion != 2 || !original.SessionsRevoked {
-		t.Fatal("native reset completion did not commit the original target's replacement", err)
-	}
-	if replayed, err := reset.ResetComplete(ctx, complete); err != nil || replayed != original {
-		t.Fatal("native reset completion did not retain its original receipt before erasure", err)
-	}
-	command, err := base64.RawURLEncoding.Strict().DecodeString(string(original.CommandID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var record string
-	var realEffects bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT r.credential_id,
- (SELECT count(*)=1 FROM session_store.password_resets s WHERE s.tenant_id=r.tenant_id AND s.command_id=r.command_id AND s.user_id=r.user_id)
- AND NOT EXISTS(SELECT 1 FROM session_store.sessions s WHERE s.tenant_id=r.tenant_id AND s.user_id=r.user_id AND s.state='active')
- AND (SELECT count(*)=1 AND bool_and(uses=1) FROM public.capability_identity_one_use p
-  WHERE p.tenant_id=r.tenant_id AND p.subject_id=r.user_id AND p.purpose='identity.password.reset-complete' AND p.origin_command_id=$4)
- AND EXISTS(SELECT 1 FROM identity_mfa.factor_authorities m WHERE m.tenant_id=r.tenant_id AND m.user_id=r.user_id AND m.active_factors=0)
- FROM identity_password.replacements r WHERE r.tenant_id=$1 AND r.command_id=$2 AND r.user_id=$3 AND r.purpose='identity.password.reset-complete'`,
-		otpTenant, command, string(target.user), string(accepted.CommandID)).Scan(&record, &realEffects); err != nil || !realEffects || record == "" {
-		t.Fatal("native completion lacks original one-use, session or no-MFA target custody", err)
-	}
-	query := identity.RecoveryQuery{CommandID: original.CommandID, TenantID: otpTenant, UserID: target.user,
-		ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, OperationID: "identity.password.reset-complete", RecordID: record}
 	assertRecovery := func() {
 		t.Helper()
 		if recovered, err := reset.RecoverResetComplete(ctx, query, caller); err != nil || recovered != original {
@@ -147,7 +72,7 @@ func proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t *testing.T,
 	assertRecovery()
 	// Restore a real current target login before administrative suspension. The
 	// reset's revoked predecessor stays revoked and no session row is fabricated.
-	loggedIn, token := referencePasswordLogin(t, ctx, f, &transport, base, origin, target.cookies, c.PasswordSignin.Native, replacementPassword, string(request.Identifier))
+	loggedIn, token := referencePasswordLogin(t, ctx, f, &transport, base, origin, target.cookies, c.PasswordSignin.Native, replacementPassword, "reset-output-target@example.invalid")
 	if !loggedIn.SignedIn || loggedIn.SessionID == target.sessionID {
 		t.Fatal("native reset replacement did not establish a fresh usable target login")
 	}
@@ -201,12 +126,30 @@ func proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t *testing.T,
 	if other, err := features.UserAnonymizationPasswordMaterial(); other != nil || !errors.As(err, new(identity.UnavailableError)) {
 		t.Fatal("selecting reset outputs also enabled current password material erasure")
 	}
+	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress {
+		durable.prove(t, ctx, f, features, scope, actor.user, [2]referenceResetCompletionOutputOriginal{first, second})
+		// The witness releases the original hold, places another, then releases it.
+		assertReferencePendingStatusAtHoldVersion(t, ctx, owner, admitted, admin, false, admitted.UserAnonymize.LegalHoldVersion+3, "")
+		privacyRequest.Password = primitive.Secret{}
+		if recovered, err := owner.RequestKeyed(ctx, privacyRequest, admin); err != nil || !reflect.DeepEqual(recovered, admitted) {
+			t.Fatal("durable reset output disposal changed the original held administrative receipt", err)
+		}
+		select {
+		case <-messages:
+			t.Fatal("durable reset output disposal or recovery emitted another delivery")
+		default:
+		}
+		return
+	}
+	if progress, err := worker.DurableProgress(ctx, scope); progress != (kernel.UserAnonymizePasswordResetCompletionOutputProgress{}) || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("legacy output selection implicitly enabled durable observation")
+	}
 	observe := func() (string, string, bool, bool) {
 		t.Helper()
 		var retained, output string
 		var generated, marked bool
 		if err := f.pool.Raw().QueryRow(ctx, referenceResetCompletionOutputCustodySQL,
-			otpTenant, command, string(target.user), string(actor.user), string(accepted.CommandID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)).
+			otpTenant, command, string(target.user), string(actor.user), string(first.requestCommand), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)).
 			Scan(&retained, &output, &generated, &marked); err != nil {
 			t.Fatal("observe original reset output and retained native custody", err)
 		}

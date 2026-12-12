@@ -34,6 +34,14 @@ import (
 // native audit records persist in PostgreSQL.
 func referenceHIBPScreening(t *testing.T, policy risk.Policy, pool *database.Pool, expectedCalls ...int32) passwordpg.ResetScreeningCollector {
 	t.Helper()
+	return referenceHIBPScreeningWithCandidates(t, policy, pool, nil, expectedCalls...)
+}
+
+func referenceHIBPScreeningWithCandidates(t *testing.T, policy risk.Policy, pool *database.Pool, cleanCandidates []string, expectedCalls ...int32) passwordpg.ResetScreeningCollector {
+	t.Helper()
+	if len(cleanCandidates) > 2 {
+		t.Fatal("bounded clean screening cohort required")
+	}
 	type response struct{ suffix, mode string }
 	responses := make(map[string]response)
 	for _, mode := range []string{"breached", "malformed", "outage", "redirect", "audit-unknown", "new"} {
@@ -41,6 +49,16 @@ func referenceHIBPScreening(t *testing.T, policy risk.Policy, pool *database.Poo
 		digest := sha1.Sum([]byte("synthetic-reference-" + mode + "-password"))
 		encoded := strings.ToUpper(hex.EncodeToString(digest[:]))
 		responses[encoded[:5]] = response{encoded[5:], mode}
+	}
+	cleanPrefixes := make(map[string]*atomic.Int32)
+	for _, candidate := range cleanCandidates {
+		digest := sha1.Sum([]byte(candidate))
+		encoded := strings.ToUpper(hex.EncodeToString(digest[:]))
+		if _, duplicate := cleanPrefixes[encoded[:5]]; duplicate {
+			t.Fatal("clean screening cohort requires independent candidate prefixes")
+		}
+		responses[encoded[:5]] = response{encoded[5:], "new"}
+		cleanPrefixes[encoded[:5]] = &atomic.Int32{}
 	}
 	var calls atomic.Int32
 	var lostAcknowledgement atomic.Bool
@@ -56,6 +74,15 @@ func referenceHIBPScreening(t *testing.T, policy risk.Policy, pool *database.Poo
 			t.Error("HIBP request did not derive the exact synthetic candidate prefix")
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if len(cleanPrefixes) != 0 {
+			observed := cleanPrefixes[strings.TrimPrefix(r.URL.Path, "/range/")]
+			if observed == nil {
+				t.Error("HIBP request did not select either expected clean candidate prefix")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			observed.Add(1)
 		}
 		switch row.mode {
 		case "breached":
@@ -119,7 +146,8 @@ func referenceHIBPScreening(t *testing.T, policy risk.Policy, pool *database.Poo
 	t.Cleanup(func() {
 		wantCalls, wantReconciliation := int32(6), int32(1)
 		if len(expectedCalls) != 0 {
-			if len(expectedCalls) != 1 || expectedCalls[0] < 0 || expectedCalls[0] > 1 {
+			maximumCalls := max(int32(1), int32(len(cleanCandidates)))
+			if len(expectedCalls) != 1 || expectedCalls[0] < 0 || expectedCalls[0] > maximumCalls {
 				t.Error("invalid bounded HIBP fixture expectation")
 				return
 			}
@@ -127,6 +155,11 @@ func referenceHIBPScreening(t *testing.T, policy risk.Policy, pool *database.Poo
 		}
 		if calls.Load() != wantCalls || acknowledgements.reconciled.Load() != wantReconciliation {
 			t.Error("native screening did not execute each provider case exactly once")
+		}
+		for _, observed := range cleanPrefixes {
+			if observed.Load() != 1 {
+				t.Error("native screening did not execute each selected clean candidate exactly once")
+			}
 		}
 	})
 	return func(ctx context.Context, original identity.CommandBinding, challenge string, binding risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
