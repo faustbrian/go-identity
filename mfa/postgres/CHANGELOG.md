@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the exact native TOTP Work fence and forward use-marker history for
+  trusted-device revocation. No OTP purpose or device mutation is enabled.
+
 - Opt in to fresh TOTP proof issuance for trusted-device revocation.
   The new purpose is denied by default and cannot use OTP evidence.
 

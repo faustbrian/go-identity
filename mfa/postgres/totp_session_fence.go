@@ -26,7 +26,7 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 	}
 	b, f, life, err := w.FeatureScope(owner)
 	sessionOwner := b.OperationID == "identity.session.revoke-one" && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
-	mfaOwner := b.SchemaVersion == 1 && (b.OperationID == "identity.mfa.totp-verify" && (b.SchemaID == "mfa-totp-step-up" || b.SchemaID == "mfa-totp-enrollment-confirm") || b.OperationID == "identity.mfa.totp-uri" && b.SchemaID == "mfa-totp-uri" || b.OperationID == "identity.mfa.recovery-regenerate" && b.SchemaID == "mfa-recovery-regenerate" || b.OperationID == "identity.mfa.factor-update" && b.SchemaID == "mfa-factor-update" || b.OperationID == "identity.mfa.disable" && b.SchemaID == "mfa-disable") && f.Operation.Owner == "identity/mfa" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1})
+	mfaOwner := nativeTOTPMFAFactorConsumer(b, f)
 	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
 	if err != nil || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) || !sessionOwner && !mfaOwner && !auditExportOwner {
 		return invalidAuthority()
@@ -35,6 +35,28 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 		return invalidAuthority()
 	}
 	return requireTOTPSessionFactor(ctx, w, b, user, factorID, expected)
+}
+
+func nativeTOTPMFAFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {
+	if b.SchemaVersion != 1 || f.Operation.Owner != "identity/mfa" || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
+		return false
+	}
+	switch b.OperationID {
+	case "identity.mfa.totp-verify":
+		return b.SchemaID == "mfa-totp-step-up" || b.SchemaID == "mfa-totp-enrollment-confirm"
+	case "identity.mfa.totp-uri":
+		return b.SchemaID == "mfa-totp-uri"
+	case "identity.mfa.recovery-regenerate":
+		return b.SchemaID == "mfa-recovery-regenerate"
+	case "identity.mfa.factor-update":
+		return b.SchemaID == "mfa-factor-update"
+	case "identity.mfa.disable":
+		return b.SchemaID == "mfa-disable"
+	case "identity.mfa.trusted-device-revoke":
+		return b.SchemaID == "mfa-trusted-device-revoke"
+	default:
+		return false
+	}
 }
 
 // Callers must first establish their exact registered consumer scope. This
