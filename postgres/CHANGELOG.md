@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose only the retained input of an admitted keyed phone-reset request.
+  Exact keyed lookup can still return the original authorized receipt without
+  restoring input, generating output, or acknowledging the Password consumer.
+
 - Stage exact output-only erasure for an admitted original keyed phone-reset
   request. Preserve its receipt, grant and other custody and select the
   migration separately from the other password-output histories.

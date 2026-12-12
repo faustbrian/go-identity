@@ -179,6 +179,9 @@ INSERT INTO identity.user_anonymize_consumers
 	t.Run("bounded-native-queries", func(t *testing.T) {
 		probeUserAnonymizePhoneResetRequestOutputQueries(t, ctx, pool, scope, spec.Binding.CommandID, anonymizeID, selection)
 	})
+	t.Run("bounded-input-native-queries", func(t *testing.T) {
+		probeUserAnonymizePhoneResetRequestInputQueries(t, ctx, pool, scope, anonymizeID, UserAnonymizePhoneResetRequestInputSelection(selection))
+	})
 	read := func(q interface {
 		QueryRow(context.Context, string, ...any) pgx.Row
 	}) (string, bool) {

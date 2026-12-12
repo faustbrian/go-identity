@@ -360,6 +360,9 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				proveUserAnonymizePendingStatus(t, ctx, pool, restarted, spec.Binding, caller, result, contracts, func(v bool) { allow = v })
 			}
 			if mode == "held-target" {
+				t.Run("phone reset request input admission", func(t *testing.T) {
+					proveUserAnonymizePhoneResetRequestInputAdmission(t, ctx, pool, result, contracts[passwordOutputConsumer])
+				})
 				t.Run("password MFA origin", func(t *testing.T) {
 					proveUserAnonymizePasswordMFAOrigin(t, ctx, pool, result, contracts[passwordOutputConsumer])
 				})

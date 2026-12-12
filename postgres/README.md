@@ -14,6 +14,20 @@ only that original request's generated output. It does not erase original
 input, challenges, grants, or delivery records; exact receipt history remains
 available. A staged result is not a commit or a Password acknowledgement.
 
+## Dispose of retained phone-reset request input
+
+Install `UserAnonymizePhoneResetRequestInputMigrationSource` after the validated
+request-key disposition, Password change/signup input histories, and the same
+Capability phone-reset origin index. Upgrade the Password reader that preserves
+exact-key receipt recovery before selecting this eraser. The migration does not
+erase data, and generated-output erasure is independent.
+
+Call `StageUserAnonymizePhoneResetRequestInputErasure` in the admitted subject's
+bounded primary transaction with the exact original command. A hold prevents
+inspection and mutation; an ambiguous commit must retry the same scope and
+command. Only the original input ciphertext is erased. Its safe committed
+receipt, generated output, and other owners' data remain independent.
+
 ## Observe legacy SCIM preparation custody
 
 Install `SCIMStandalonePreparationLegacyPresenceMigrationSource` after the

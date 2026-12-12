@@ -63,21 +63,27 @@ func StageUserAnonymizePhoneResetRequestOutputErasure(ctx context.Context, tx pg
 }
 
 func validatePhoneResetRequestOutputOrigin(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, command identity.CommandID, key []byte) error {
+	_, err := authenticatePhoneResetRequestOrigin(ctx, tx, scope, command, key)
+	return err
+}
+
+func authenticatePhoneResetRequestOrigin(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, command identity.CommandID, key []byte) (identity.CommandBinding, error) {
+	var zero identity.CommandBinding
 	var safe, fingerprint, encoded []byte
 	var generation string
 	defer func() { clear(safe); clear(fingerprint); clear(encoded) }()
 	if err := tx.QueryRow(ctx, readPhoneResetRequestOutputOriginSQL, string(scope.TenantID), key).Scan(&safe, &fingerprint, &encoded, &generation); err != nil {
-		return readFailure(ctx, err)
+		return zero, readFailure(ctx, err)
 	}
 	binding, operation, err := decodeObservedScope(safe)
 	if err != nil || operation == nil || !riskInitiationOperation(*operation) || len(fingerprint) != 32 ||
 		binding.TenantID != scope.TenantID || binding.CommandID != command || binding.UserID != scope.UserID || binding.AnonymousFlowID != "" {
-		return identity.ConflictError{}
+		return zero, identity.ConflictError{}
 	}
 	plan, err := decodeFeaturePlan(binding, [32]byte(fingerprint), encoded)
 	if err != nil || plan.Feature == nil || plan.Feature.Operation != *operation || !phoneResetRequestPreparation(plan) ||
 		!validPhoneResetRequestIssuance(binding, plan) || plan.CapabilityIssuance == nil {
-		return identity.ConflictError{}
+		return zero, identity.ConflictError{}
 	}
 	// Issuer Apply records final Work generation and original keyed claim
 	// fingerprint, not preparation generation (Capability identity/issuer.go).
@@ -85,7 +91,7 @@ func validatePhoneResetRequestOutputOrigin(ctx context.Context, tx pgx.Tx, scope
 	// custody and cannot select a different grant or renew original output.
 	rows, err := tx.Query(ctx, readPhoneResetRequestOutputGrantSQL, string(scope.TenantID), string(scope.UserID), string(command))
 	if err != nil {
-		return readFailure(ctx, err)
+		return zero, readFailure(ctx, err)
 	}
 	defer rows.Close()
 	count := 0
@@ -93,21 +99,21 @@ func validatePhoneResetRequestOutputOrigin(ctx context.Context, tx pgx.Tx, scope
 		var capabilityID, originGeneration string
 		var originFingerprint []byte
 		if err := rows.Scan(&capabilityID, &originFingerprint, &originGeneration); err != nil {
-			return readFailure(ctx, err)
+			return zero, readFailure(ctx, err)
 		}
 		count++
 		if count != 1 || capabilityID != plan.CapabilityIssuance.Grants[0].CapabilityID ||
 			!bytes.Equal(originFingerprint, fingerprint) || originGeneration != generation {
-			return identity.ConflictError{}
+			return zero, identity.ConflictError{}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return readFailure(ctx, err)
+		return zero, readFailure(ctx, err)
 	}
 	if count != 1 {
-		return identity.ConflictError{}
+		return zero, identity.ConflictError{}
 	}
-	return nil
+	return binding, nil
 }
 
 const readPhoneResetRequestOutputOriginSQL = `SELECT k.safe_fields,k.fingerprint,c.command_plan,c.generation::text
