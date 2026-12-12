@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist a separate generation-bound phone password reset completion output
+  cursor for the admitted Password consumer, with atomic page progress and
+  no account-level acknowledgement.
+
 - Admit the distinct trusted-device completion command through the existing
   prepared journal. Bind its original browser, child and counters, and retain
   safe history without restoring a device credential.
