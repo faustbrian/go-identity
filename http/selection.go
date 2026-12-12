@@ -524,7 +524,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		// Durable preferences only accept the original stored synchronizer. An
 		// independently aged token cannot substitute for native session state.
 		switch r.OperationID {
-		case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
+		case "identity.i18n.set", "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw":
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Only stop uses the distinct child grant. These native impersonation

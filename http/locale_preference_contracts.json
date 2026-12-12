@@ -1,0 +1,96 @@
+{
+  "operations": [
+    {
+      "id": "identity.i18n.get",
+      "owner": "identity/i18n",
+      "declared_owners": ["identity/i18n", "identity/reference"],
+      "method": {"interface": "go:identity/i18n:PreferenceStore", "name": "GetPreference", "signature": "GetPreference(context.Context, PreferenceKey) (Preference, error)"},
+      "request_type": "identity.i18n.get.request.v1",
+      "result_type": "identity.i18n.get.result.v1",
+      "error_types": ["identity.i18n.get.errors.v1"],
+      "transport": {"exposure": "both", "http_method": "GET", "http_path": "/v1/i18n/preference", "openapi_operation_id": "identity.i18n.get"}
+    },
+    {
+      "id": "identity.i18n.set",
+      "owner": "identity/i18n",
+      "declared_owners": ["identity/i18n", "identity/reference"],
+      "method": {"interface": "go:identity/i18n:PreferenceStore", "name": "SetPreference", "signature": "SetPreference(context.Context, PreferenceCommand) (Preference, error)"},
+      "request_type": "identity.i18n.set.request.v1",
+      "result_type": "identity.i18n.set.result.v1",
+      "error_types": ["identity.i18n.set.errors.v1"],
+      "transport": {"exposure": "both", "http_method": "PUT", "http_path": "/v1/i18n/preference", "openapi_operation_id": "identity.i18n.set"}
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.i18n.get",
+      "owners": ["identity/i18n", "identity/reference"],
+      "access": "session",
+      "authorization": "Current primary password cookie session, exact tenant and subject, native preference read authorization and shared rate.safe admission.",
+      "csrf_origin": "none",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "read",
+      "idempotency_transport": "Idempotency-Key forbidden",
+      "event_semantics": "Read only the stored canonical locale, accepted notice and version. Absence is explicit and is not the selected display fallback.",
+      "exposure": "both",
+      "http_method": "GET",
+      "http_path": "/v1/i18n/preference",
+      "openapi_operation_id": "identity.i18n.get"
+    },
+    {
+      "id": "identity.i18n.set",
+      "owners": ["identity/i18n", "identity/reference"],
+      "access": "session",
+      "authorization": "Current primary password cookie session, exact tenant and subject, bound HTTPS Origin, original stored synchronizer, native preference set authorization and shared rate.safe admission.",
+      "csrf_origin": "CSRF",
+      "risk_class": "safe",
+      "rate_policy": "rate.safe",
+      "idempotency": "keyed",
+      "idempotency_transport": "Exactly one Idempotency-Key header parsed as the canonical native CommandID. Retry only with the original command and unchanged input.",
+      "event_semantics": "Persist the explicit supported locale and accepted notice at the expected version with existing audit and lifecycle effects. Exact replay returns the original projection without replacing a newer value.",
+      "exposure": "both",
+      "http_method": "PUT",
+      "http_path": "/v1/i18n/preference",
+      "openapi_operation_id": "identity.i18n.set"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.i18n.get.request.v1",
+      "owner": "identity/i18n",
+      "category": "operation_request",
+      "definition": {"name": "Stored locale preference read", "native": "PreferenceKey (tenant and subject) under the original bound password credential.", "http": "Original password session cookie, with routed tenant and current subject; no query, body, alternate credential or retry key."}
+    },
+    {
+      "id": "identity.i18n.set.request.v1",
+      "owner": "identity/i18n",
+      "category": "operation_request",
+      "definition": {"name": "Stored locale preference command", "native": "PreferenceCommand with exact PreferenceKey, expected version, canonical supported locale, accepted notice and CommandID, under bound original password credential and current synchronizer.", "http": "Closed JSON locale, noticeVersion and expectedVersion; versions are unsigned decimal strings. Exact HTTPS Origin, original cookie, X-CSRF-Token and canonical native command in Idempotency-Key."}
+    },
+    {
+      "id": "identity.i18n.get.result.v1",
+      "owner": "identity/i18n",
+      "category": "operation_result",
+      "definition": {"name": "Stored locale preference", "native": "Preference with exact tenant and subject, canonical stored locale, positive version and accepted notice.", "http": "No-store JSON with only locale, version and noticeVersion. Versions are positive decimal strings. No authority, cookie or fallback projection."}
+    },
+    {
+      "id": "identity.i18n.set.result.v1",
+      "owner": "identity/i18n",
+      "category": "operation_result",
+      "definition": {"name": "Originally committed locale preference", "native": "Preference with exact tenant and subject, original committed locale, positive version and accepted notice. An exact replay preserves this result after subsequent writes.", "http": "No-store JSON with only locale, version and noticeVersion. Versions are positive decimal strings. No authority, cookie or fallback projection."}
+    },
+    {
+      "id": "identity.i18n.get.errors.v1",
+      "owner": "identity/i18n",
+      "category": "operation_errors",
+      "definition": {"name": "Stored locale read failures", "variants": ["invalid_request", "denied", "preference_absent", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"]}
+    },
+    {
+      "id": "identity.i18n.set.errors.v1",
+      "owner": "identity/i18n",
+      "category": "operation_errors",
+      "definition": {"name": "Stored locale write failures", "variants": ["invalid_request", "denied", "origin_denied", "not_found", "method_not_allowed", "conflict", "misdirected_request", "rate_limited", "unavailable", "outcome_unknown"], "recovery": "Unknown outcome requires exactly the original command and intent; it is not evidence of rollback."}
+    }
+  ]
+}

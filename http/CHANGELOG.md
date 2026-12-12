@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Register opt-in saved-locale GET and PUT on the original password-session
+  cookie. PUT requires the stored synchronizer, exact HTTPS Origin and the
+  original canonical command ID. The catalog does not mount either route.
+
 - Keep the exact anonymization route on the router's protected write policy
   for request trailers.
 
