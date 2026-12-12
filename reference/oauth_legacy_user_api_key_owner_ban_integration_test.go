@@ -185,6 +185,19 @@ func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal("same-database bearer/legacy OAuth graph readiness", err)
 	}
+	var cachedFeatures [2]reference.FeatureSet
+	for i := range cachedFeatures {
+		cachedConfig := lean
+		exchangeConfig := *lean.OAuthUserAPIKeyExchange
+		verification := *exchangeConfig.ResourceVerification
+		verification.Cache = oauth.ResourceCachePolicy{Capacity: 8, ClockUncertainty: time.Millisecond, DecisionRaceBudget: time.Millisecond}
+		exchangeConfig.ResourceVerification = &verification
+		cachedConfig.OAuthUserAPIKeyExchange = &exchangeConfig
+		_, cachedFeatures[i] = composeReferenceAPIKeyGraph(t, cachedConfig, deps, []deliverypg.WorkerConfig{worker})
+		if err := cachedFeatures[i].Initialize(ctx); err != nil {
+			t.Fatal("independent cache-enabled Reference graph readiness", i, err)
+		}
+	}
 	leanServerConfig := serverConfig
 	leanServerConfig.HTTP.Network.Limits.MaximumBodyBytes = 65536
 	leanServerConfig.HTTP.Network.Limits.MaximumFields = 128
@@ -369,9 +382,62 @@ func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	type cachedBanWindow struct {
+		features reference.FeatureSet
+		token    access
+		original oauth.UserAPIKeyResourcePrincipal
+		copies   []oauth.UserAPIKeyResourcePrincipal
+	}
+	var windows []cachedBanWindow
+	var latestCutoff time.Time
+	for i, cached := range cachedFeatures {
+		for _, token := range []access{root, child} {
+			readBefore := time.Now().UTC().Truncate(time.Microsecond)
+			principal, err := cached.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: token.AccessToken, Scope: "invoice.read"})
+			readAfter := time.Now().UTC()
+			if err != nil || principal.Owner().Spec() != targetOwner.Spec() || principal.APIKeyActor() != targetKey || principal.TenantID() != otpTenant || principal.ClientID() != fixture.client.ID || principal.ClientVersion() != fixture.client.Version || principal.Resource() != fixture.client.Resource || principal.RequireScope("invoice.read") != nil {
+				t.Fatal("independent Reference cache did not warm genuine target authority", i, err)
+			}
+			wantLineage := rootLineage
+			if token.Scope == "invoice.read" {
+				wantLineage = childLineage
+				if principal.RequireScope("invoice.write") == nil {
+					t.Fatal("cached child broadened its genuine scope")
+				}
+			}
+			if principal.Lineage() != wantLineage || principal.ReadStartedAt().Before(readBefore) || principal.ReadStartedAt().After(readAfter) || !principal.ValidUntil().After(readAfter) || principal.ValidUntil().After(principal.ReadStartedAt().Add(20*time.Second)) {
+				t.Fatal("Reference cache did not retain a real original twenty-second evidence window", i)
+			}
+			windows = append(windows, cachedBanWindow{features: cached, token: token, original: principal, copies: []oauth.UserAPIKeyResourcePrincipal{principal}})
+			if principal.ValidUntil().After(latestCutoff) {
+				latestCutoff = principal.ValidUntil()
+			}
+		}
+	}
+	if !windows[2].original.ReadStartedAt().After(windows[0].original.ReadStartedAt()) || !windows[3].original.ReadStartedAt().After(windows[1].original.ReadStartedAt()) {
+		t.Fatal("independent Reference caches did not obtain their own wall-clock observations")
+	}
+	banStartedAt := time.Now().UTC()
 	banned, err := administrator.AdminUserBan(ctx, reference.AdminUserStatusRequest{TenantID: otpTenant, Bearer: auth.NewBearerCredential(actorCookies[0].Value), CSRF: csrf, Key: banKey, UserID: target.user, ExpectedVersion: status.User.Version, ExpectedAuthorityVersion: status.AuthorityVersion, Reason: "security"})
 	if err != nil || banned.CommitOutcome != identity.CommitOutcomeCommitted || banned.User.ID != target.user || banned.User.Status != identity.StatusBanned || banned.User.Version != status.User.Version+1 || banned.Revocation.Status != identity.RevocationPending || banned.Revocation.AuthorityVersion != status.AuthorityVersion+1 {
 		t.Fatal("genuine MFA-cookie public AdminUserBan did not commit target authority", err)
+	}
+	if !latestCutoff.After(time.Now()) || latestCutoff.After(banStartedAt.Add(30*time.Second)) {
+		t.Fatal("actual ban did not leave the original evidence cutoff inside its thirty-second withdrawal window")
+	}
+	for i := range windows {
+		window := &windows[i]
+		for range 2 {
+			if !time.Now().Before(window.original.ValidUntil()) {
+				t.Fatal("public ban setup consumed the original warm evidence window", i)
+			}
+			warm, err := window.features.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: window.token.AccessToken, Scope: "invoice.read"})
+			original := window.original
+			if err != nil || warm.Owner() != original.Owner() || warm.APIKeyActor() != original.APIKeyActor() || warm.TenantID() != original.TenantID() || warm.ClientID() != original.ClientID() || warm.ClientVersion() != original.ClientVersion() || warm.Resource() != original.Resource() || warm.Lineage() != original.Lineage() || warm.ReadStartedAt() != original.ReadStartedAt() || warm.ValidUntil() != original.ValidUntil() || warm.RequireScope("invoice.read") != nil {
+				t.Fatal("undelivered ban invalidation renewed or discarded independent Reference cache evidence", i, err)
+			}
+			window.copies = append(window.copies, warm)
+		}
 	}
 	// No lifecycle consumer is run after ban. Strict consumers must consult
 	// current owner authority without a delivered invalidation or explicit revoke.
@@ -400,6 +466,43 @@ func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
 	authorize(freshControl, controlOwner, controlKey)
 	if organizationHumanFromSession(t, ctx, sessions, actorCookies, actorCSRF).user != actor.user || readKeys() != beforeKeys {
 		t.Fatal("target ban changed administrator identity or imported key records")
+	}
+	// Reference requires clock.System. Wait once for the latest genuine cache
+	// deadline rather than replacing clocks or waiting a fixed thirty seconds.
+	deadline := time.NewTimer(time.Until(latestCutoff))
+	defer deadline.Stop()
+	select {
+	case <-deadline.C:
+	case <-ctx.Done():
+		t.Fatal("waiting for actual Reference cache evidence expiry", ctx.Err())
+	}
+	if now := time.Now(); now.Before(latestCutoff) || now.After(banStartedAt.Add(30*time.Second)) {
+		t.Fatal("Reference evidence expiry was not observed within thirty seconds of the actual ban")
+	}
+	for i, window := range windows {
+		for _, retained := range window.copies {
+			if !errors.Is(retained.RequireScope("invoice.read"), oauth.ErrInvalidResourceToken) {
+				t.Fatal("retained Reference principal authorized past its original cutoff", i)
+			}
+		}
+		principal, err := window.features.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: window.token.AccessToken, Scope: "invoice.read"})
+		if !errors.Is(err, oauth.ErrInvalidResourceToken) || principal.Owner().Spec().UserID != "" || principal.APIKeyActor() != "" {
+			t.Fatal("hot Reference cache retained banned owner authority after its original cutoff", i, err)
+		}
+		if time.Now().After(banStartedAt.Add(30 * time.Second)) {
+			t.Fatal("Reference owner withdrawal exceeded thirty seconds from the actual ban", i)
+		}
+	}
+	for i, cached := range cachedFeatures {
+		for _, token := range []access{controlRoot, controlChild} {
+			principal, err := cached.VerifyOAuthUserAPIKeyAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: token.AccessToken, Scope: "invoice.read"})
+			if err != nil || principal.Owner().Spec() != controlOwner.Spec() || principal.APIKeyActor() != controlKey || principal.RequireScope("invoice.read") != nil {
+				t.Fatal("expired target evidence denied the unrelated owner on a Reference instance", i, err)
+			}
+		}
+	}
+	if readKeys() != beforeKeys {
+		t.Fatal("Reference cache expiry or refresh changed imported source records")
 	}
 	for _, lineage := range []oauth.UserAPIKeyResourceLineage{rootLineage, childLineage, controlLineage, controlChildLineage} {
 		var state string
