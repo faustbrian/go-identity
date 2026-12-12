@@ -87,8 +87,8 @@ github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84 h1
 github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84/go.mod h1:K2jfWCzPKiN56IXLdZ2twfWrJ1u34Bhp98qTyp3xdJQ=
 github.com/faustbrian/go-identity/phone v0.0.0-20261212115503-7ae52a5fdc68 h1:ZU9MI8nfyA5p+U/dpiA2/jEvL89G5KtiiL4xtndyenY=
 github.com/faustbrian/go-identity/phone v0.0.0-20261212115503-7ae52a5fdc68/go.mod h1:fce6lT1atV1aymL141JOU00EU1YqSBpHPgpfugY5d4g=
-github.com/faustbrian/go-identity/postgres v0.0.0-20261212181450-93c29cf97e03 h1:fKvmP/NZHLDWFlO6GJWcYfK1e2+FmcMbRui5wC//3Xs=
-github.com/faustbrian/go-identity/postgres v0.0.0-20261212181450-93c29cf97e03/go.mod h1:MB6o2KM9NbIbtUCM/josOtrPLVopsG6VsiiRy7/sMes=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261212190339-ab7c72acc341 h1:N1qfWYdwxuxlJz+gdaeS5uFWjN8PArqCeqWrioR12es=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261212190339-ab7c72acc341/go.mod h1:MB6o2KM9NbIbtUCM/josOtrPLVopsG6VsiiRy7/sMes=
 github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab h1:cmvD6CmRIKiYzTb5B5icJ5C9C+b1YJJMvtQydh0IJWE=
 github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab/go.mod h1:zgNZ4X6AUlAWF12+6VIXijPginf0xGML8wBYVkv+FvY=
 github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261212064457-c52688c5298e h1:ifmIGOz6fYP17EbzCoH3V7lUEUEoE/NdBJbGhx1A19w=

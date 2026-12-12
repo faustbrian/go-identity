@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage one authenticated historical phone reset-input retirement through the
+  native Password owner and kernel claim arbiter. Preserve holds, other
+  recipients and unrelated effects; exact committed retries need no opener.
+
 - Expose read-only historical phone reset-input attribution for an admitted
   anonymization through the native Password owner. Preserve encrypted
   original custody and return no other recipient, input or cleanup authority.
