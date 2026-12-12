@@ -339,6 +339,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetCompletionOutputs       bool
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
+	anonymizePasswordResetRequestOutputDurable    *referenceResetRequestOutputDurableFixture
 	anonymizePhoneResetCompletionOutputs          bool
 	anonymizePhoneResetCompletionOutputDurable    *referencePhoneResetCompletionOutputDurableFixture
 	phoneResetDeliveryLocales                     bool
@@ -697,6 +698,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
 	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
+		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
+	}
+	if proof := extensions.anonymizePasswordResetRequestOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
 	}
 	if proof := extensions.anonymizePhoneResetCompletionOutputDurable; proof != nil {
@@ -1587,6 +1591,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress = extensions.anonymizePasswordResetCompletionOutputDurable != nil
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
+		c.UserAnonymization.EnablePasswordResetRequestOutputDurableProgress = extensions.anonymizePasswordResetRequestOutputDurable != nil
 		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
 		c.UserAnonymization.EnablePhoneResetCompletionOutputDurableProgress = extensions.anonymizePhoneResetCompletionOutputDurable != nil
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
@@ -5004,7 +5009,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		if extensions.anonymizeQueuedResetDelivery {
-			proveReferenceUserAnonymizationResetDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			proveReferenceUserAnonymizationResetDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, extensions.anonymizePasswordResetRequestOutputDurable)
 			return
 		}
 		if extensions.anonymizeQueuedSignupDelivery {

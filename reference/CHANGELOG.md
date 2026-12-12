@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable email password reset-request output cleanup. Resume from
+  committed progress after a lost reply without changing input, separate
+  delivery custody, or account and consumer completion.
+
 - Opt in to remembered-device completion for the original email/password
   browser continuation. Check risk on every use, rotate only a due device,
   and preserve ordinary session read and logout without adding fresh MFA.

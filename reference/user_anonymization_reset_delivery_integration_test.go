@@ -100,7 +100,7 @@ func installReferenceResetRequestOutputHistory(t *testing.T, ctx context.Context
 	}
 }
 
-func proveReferenceUserAnonymizationResetDelivery(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferenceUserAnonymizationResetDelivery(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, durable *referenceResetRequestOutputDurableFixture) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -263,7 +263,11 @@ func proveReferenceUserAnonymizationResetDelivery(t *testing.T, ctx context.Cont
 		t.Fatal("reset cleanup rewrote original request, receipt, grant or pending privacy evidence", err)
 	}
 	if c.UserAnonymization.EnablePasswordResetRequestOutputSweep {
-		proveReferenceResetRequestOutputSweep(t, ctx, f, features, scope, accepted.CommandID)
+		if durable != nil {
+			durable.prove(t, ctx, f, features, scope, accepted.CommandID)
+		} else {
+			proveReferenceResetRequestOutputSweep(t, ctx, f, features, scope, accepted.CommandID)
+		}
 		if again, err := reset.ResetRequest(ctx, request); err != nil || again != accepted {
 			t.Fatal("output disposal lost exact original keyed reset acknowledgement", err)
 		}

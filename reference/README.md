@@ -1055,6 +1055,16 @@ delivery custody are preserved. For a history-only rollout, use
 `UserAnonymization.RetainPasswordResetRequestOutputSweepHistory`. Neither
 selection enables an HTTP route, a job, or an account or consumer completion.
 
+For durable email reset-request output cleanup, also select
+`UserAnonymization.EnablePasswordResetRequestOutputDurableProgress` and apply
+the additional Reference transactional history. Call `SweepDurable` on the
+same worker with an empty predecessor initially and a page limit of 1–32.
+After a lost commit reply, call `DurableProgress` and use the persisted cursor
+as the next exact predecessor; a hold returns no cursor. The compatibility
+`Sweep` does not update this history. To retain installed history without
+durable dispatch, use
+`UserAnonymization.RetainPasswordResetRequestOutputDurableProgressHistory`.
+
 For native phone resets, independently select
 `UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep`. Apply the
 Reference transactional plan before running
