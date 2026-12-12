@@ -44,6 +44,26 @@ const retireSCIMStandaloneUnstartedPreparationSQL = `INSERT INTO identity.identi
 func (w Work) ReadSCIMStandalonePatchPreparationForRetirement(ctx context.Context, owner FeatureExecutionContributor,
 	command identity.Command, original identity.CommandID, keys RequestKeyConfig, actor identity.ActorID, scope SCIMStandalonePatchPreparationScope,
 ) (SCIMStandalonePatchRetirementInput, error) {
+	return w.readSCIMStandalonePatchPreparationForRetirement(ctx, owner, command, original, keys, actor, scope, false)
+}
+
+// ReadSCIMStandalonePatchPreparationForRetirementWithPrecondition is the
+// opt-in successor to ReadSCIMStandalonePatchPreparationForRetirement. It
+// additionally accepts an already aborted native PATCH with known immutable
+// provenance and its exact canonical typed precondition receipt. The original
+// journal and claim stay terminal; this does not restore HTTP PATCH replay or
+// allow pending or other aborted origins. Install the terminal precondition
+// preparation migration first. Keep the existing native fences and authenticate
+// the returned ciphertext before using the same Work to request erasure.
+func (w Work) ReadSCIMStandalonePatchPreparationForRetirementWithPrecondition(ctx context.Context, owner FeatureExecutionContributor,
+	command identity.Command, original identity.CommandID, keys RequestKeyConfig, actor identity.ActorID, scope SCIMStandalonePatchPreparationScope,
+) (SCIMStandalonePatchRetirementInput, error) {
+	return w.readSCIMStandalonePatchPreparationForRetirement(ctx, owner, command, original, keys, actor, scope, true)
+}
+
+func (w Work) readSCIMStandalonePatchPreparationForRetirement(ctx context.Context, owner FeatureExecutionContributor,
+	command identity.Command, original identity.CommandID, keys RequestKeyConfig, actor identity.ActorID, scope SCIMStandalonePatchPreparationScope, allowPrecondition bool,
+) (SCIMStandalonePatchRetirementInput, error) {
 	var zero SCIMStandalonePatchRetirementInput
 	current, err := w.requireSCIMStandalonePreparation(ctx, owner, command, original, true)
 	if err != nil {
@@ -56,7 +76,7 @@ func (w Work) ReadSCIMStandalonePatchPreparationForRetirement(ctx context.Contex
 	if err != nil {
 		return zero, err
 	}
-	input, err := w.classifySCIMStandalonePatchRetirement(ctx, bound, scope)
+	input, err := w.classifySCIMStandalonePatchRetirement(ctx, bound, scope, allowPrecondition)
 	if err != nil {
 		clear(wire)
 		return zero, err
@@ -67,7 +87,7 @@ func (w Work) ReadSCIMStandalonePatchPreparationForRetirement(ctx context.Contex
 }
 
 func (w Work) classifySCIMStandalonePatchRetirement(ctx context.Context, bound RequestKeyPreparationBinding,
-	scope SCIMStandalonePatchPreparationScope,
+	scope SCIMStandalonePatchPreparationScope, allowPrecondition bool,
 ) (SCIMStandalonePatchRetirementInput, error) {
 	var zero SCIMStandalonePatchRetirementInput
 	raw, _ := base64.RawURLEncoding.DecodeString(string(bound.Admission.CommandID))
@@ -76,7 +96,7 @@ func (w Work) classifySCIMStandalonePatchRetirement(ctx context.Context, bound R
 		return zero, err
 	}
 	if claimed {
-		binding, err := w.readSCIMStandalonePatchTerminal(ctx, raw, bound)
+		binding, precondition, err := w.readSCIMStandalonePatchDispositionOrigin(ctx, raw, bound, allowPrecondition)
 		if err != nil {
 			return zero, err
 		}
@@ -84,6 +104,9 @@ func (w Work) classifySCIMStandalonePatchRetirement(ctx context.Context, bound R
 		profile, err := w.readLockedSCIMStandalonePreparationProvenance(ctx, bound, scope)
 		if err != nil {
 			return zero, err
+		}
+		if precondition && profile == ([32]byte{}) {
+			return zero, w.fail(ctx, identity.ForbiddenError{})
 		}
 		return SCIMStandalonePatchRetirementInput{Binding: bound, RecordID: binding.RecordID, Profile: profile}, nil
 	}

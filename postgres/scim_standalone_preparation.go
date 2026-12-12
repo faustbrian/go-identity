@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/base64"
+	"errors"
 	"math"
 	"strings"
 
@@ -228,17 +229,22 @@ func (w Work) readSCIMStandalonePatchMapping(ctx context.Context, scope RequestK
 }
 
 func (w Work) readSCIMStandalonePatchTerminal(ctx context.Context, raw []byte, prepared RequestKeyPreparationBinding) (identity.CommandBinding, error) {
+	binding, _, err := w.readSCIMStandalonePatchDispositionOrigin(ctx, raw, prepared, false)
+	return binding, err
+}
+
+func (w Work) readSCIMStandalonePatchDispositionOrigin(ctx context.Context, raw []byte, prepared RequestKeyPreparationBinding, allowPrecondition bool) (identity.CommandBinding, bool, error) {
 	var zero identity.CommandBinding
 	rows, err := w.Query(ctx, retainedCommandObservationSQL, raw)
 	if err != nil {
-		return zero, err
+		return zero, false, err
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return zero, err
+			return zero, false, err
 		}
-		return zero, w.fail(ctx, identity.ForbiddenError{})
+		return zero, false, w.fail(ctx, identity.ForbiddenError{})
 	}
 	var observed commandObservation
 	defer func() {
@@ -248,24 +254,33 @@ func (w Work) readSCIMStandalonePatchTerminal(ctx context.Context, raw []byte, p
 		clear(observed.fingerprint)
 	}()
 	if err := observed.scan(rows.Scan); err != nil || rows.Next() || rows.Err() != nil {
-		return zero, w.fail(ctx, identity.UnavailableError{})
+		return zero, false, w.fail(ctx, identity.UnavailableError{})
 	}
 	b, op, err := decodeObservedScope(observed.scope)
 	original := prepared.Admission.CommandID
 	if err != nil || op == nil || *op != prepared.Feature.Operation || b.CommandID != original || b.TenantID != prepared.Scope.TenantID ||
 		b.ActorID != prepared.Scope.ActorID || b.ActorKind != prepared.Scope.ActorKind || b.CorrelationID != string(original) ||
-		!queryScopeText(b.RecordID) || observed.state == nil || *observed.state != "committed" {
-		return zero, w.fail(ctx, identity.ForbiddenError{})
+		!queryScopeText(b.RecordID) || observed.state == nil || (*observed.state != "committed" && !(allowPrecondition && *observed.state == "aborted")) {
+		return zero, false, w.fail(ctx, identity.ForbiddenError{})
 	}
 	plan, preparationOnly, err := observedCommandPlan(b, op, observed)
 	if err != nil || preparationOnly || plan.Feature == nil || *plan.Feature != prepared.Feature || plan.SubjectType != "scim_user" || plan.Lifecycle == nil {
-		return zero, w.fail(ctx, identity.ForbiddenError{})
+		return zero, false, w.fail(ctx, identity.ForbiddenError{})
 	}
 	query := identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, ActorID: b.ActorID, ActorKind: b.ActorKind,
 		UserID: b.UserID, OperationID: b.OperationID, RecordID: b.RecordID}
 	result, err := commandReceipt(query, observed, nil)
-	if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
-		return zero, w.fail(ctx, identity.ForbiddenError{})
+	if !allowsSCIMStandaloneRetirementTerminal(*observed.state, result.Outcome, err, allowPrecondition) {
+		return zero, false, w.fail(ctx, identity.ForbiddenError{})
 	}
-	return b, nil
+	return b, *observed.state == "aborted", nil
+}
+
+func allowsSCIMStandaloneRetirementTerminal(state string, outcome identity.CommitOutcome, receiptErr error, allowPrecondition bool) bool {
+	if state == "committed" {
+		return outcome == identity.CommitOutcomeCommitted && receiptErr == nil
+	}
+	var typed TypedFeatureFailureError
+	return allowPrecondition && state == "aborted" && outcome == identity.CommitOutcomeNotCommitted &&
+		errors.As(receiptErr, &typed) && typed.Code == FeatureFailurePrecondition
 }

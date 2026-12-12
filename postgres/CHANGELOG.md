@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let the protected SCIM retirement owner erase a managed standalone PATCH
+  preparation after an exact native precondition abort, when the original
+  provenance is known and the forward migration is selected. Keep the original
+  command claim and typed result unchanged; other aborts still refuse erasure.
+
 - Stage erasure of generated preparation from an exact committed email reset
   request, including the selected CAPTCHA profile. Verify the original native
   grant and recipient before erasure. Preserve the keyed replay and scoped
