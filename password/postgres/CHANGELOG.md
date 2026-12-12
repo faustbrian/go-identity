@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the admitted password retention worker page retained sign-in commands
+  and erase an exact committed signed payload when not held. Keep the original
+  command and session history recoverable without returning a disposed proof.
+
 - Page retained native email reset-request origins for one admitted account
   under its current hold. Discover candidates without reading preparation
   output, changing grants or acknowledging lifecycle completion.

@@ -17,7 +17,8 @@ var _ auth.SignInSource = (*Repository)(nil)
 
 // SignInAuthentication reads the immutable signed original password signin by
 // exact proof ID from the primary. Only a committed original password-signin
-// command is visible; missing, pending and aborted observations uniformly return
+// command with retained proof material is visible; missing, disposed, pending
+// and aborted observations uniformly return
 // authentication.ErrInvalidProof with zero data. The earlier caller deadline
 // bounds Config.MaximumDuration. Corrupt or unavailable storage is redacted
 // password.ErrPasswordWork; cancellation is preserved. Payloads are bounded in
@@ -44,7 +45,8 @@ func (r *Repository) SignInAuthentication(ctx context.Context, id auth.ProofID) 
 CASE WHEN octet_length(p.record)<=$2 THEN p.record ELSE ''::bytea END
 FROM identity_password.signin_records p
 JOIN identity.commands c USING(tenant_id,purpose,command_id)
-WHERE p.proof_id=$1 AND p.purpose IN('identity.password.signin','identity.username.signin','identity.phone.password-signin') AND c.state='committed' LIMIT 2`, string(id), maximumSigninRecordBytes)
+WHERE p.proof_id=$1 AND p.purpose IN('identity.password.signin','identity.username.signin','identity.phone.password-signin')
+AND c.state='committed' AND p.record IS NOT NULL LIMIT 2`, string(id), maximumSigninRecordBytes)
 	if err != nil {
 		return auth.SignedSignInRecord{}, readerFailure(bounded)
 	}

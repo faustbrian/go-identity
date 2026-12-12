@@ -318,6 +318,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		t.Fatal(err)
 	}
 	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: "signin-deployment", PolicyNamespace: "users", Audience: "backend", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
+	if scenario == "user anonymize signin record" {
+		testNativeUserAnonymizeSigninRecord(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+		return
+	}
 	effect, err := sessionpg.NewPasswordSigninEffect(sessionConfig, profile)
 	if err != nil {
 		t.Fatal(err)
