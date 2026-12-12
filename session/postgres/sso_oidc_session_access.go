@@ -78,7 +78,7 @@ func selectedSSOOIDCAdmission(c SelectedSessionAdmissionConfig) ([]session.Authe
 func selectedSSOSessionAdmission(c SelectedSessionAdmissionConfig, profile IdentifierAdmissionConfig, cacheDomain string) ([]session.AuthenticationKind, string, error) {
 	common := OTPAdmissionConfig{profile.GlobalAuthorityID, profile.PolicyNamespace, profile.Audience}
 	var existingProfiles []OTPAdmissionConfig
-	for _, profile := range []*IdentifierAdmissionConfig{c.SingleFactor.Verified, c.SingleFactor.OAuth, c.MFAPassword} {
+	for _, profile := range []*IdentifierAdmissionConfig{c.SingleFactor.Verified, c.SingleFactor.OAuth, c.MFAPassword, c.TrustedDevicePassword} {
 		if profile != nil {
 			existingProfiles = append(existingProfiles, OTPAdmissionConfig{profile.GlobalAuthorityID, profile.PolicyNamespace, profile.Audience})
 		}

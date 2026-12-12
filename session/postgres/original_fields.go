@@ -15,8 +15,8 @@ const originalSessionPrefix = "source-session."
 // session into the owner's closed scalar vocabulary, under source-session.
 // It preserves original authentication, remember policy, every authority
 // dimension, lookup commitment and optional CSRF state; no raw bearer is exposed.
-// Returned fields and byte slices are caller-owned. Credential, OTP and magic-link records
-// retain their separate historical provenance. Zero and anonymous records deny
+// Returned fields and byte slices are caller-owned. Credential, OTP, magic-link
+// and trusted-device records retain their separate historical provenance. Zero and anonymous records deny
 // with ErrInvalidSessionCommand; anonymous admission is a different profile.
 // This pure bounded mapping performs no IO, freshness renewal or authentication.
 // Native workflows must bind every field into their keyed command, authenticate
@@ -65,7 +65,7 @@ func OriginalSessionFromFields(tenant identity.TenantID, user identity.UserID, f
 		values[name] = f.Value
 	}
 	kind := values["authentication.kind"]
-	if kind.Kind != identity.FeatureUint64 || kind.Uint64 != uint64(session.AuthenticationVerified) && kind.Uint64 != uint64(session.AuthenticationOTP) && kind.Uint64 != uint64(session.AuthenticationMagicLink) {
+	if kind.Kind != identity.FeatureUint64 || kind.Uint64 != uint64(session.AuthenticationVerified) && kind.Uint64 != uint64(session.AuthenticationOTP) && kind.Uint64 != uint64(session.AuthenticationMagicLink) && kind.Uint64 != uint64(session.AuthenticationTrustedDevice) {
 		return deny()
 	}
 	binding := identity.CommandBinding{TenantID: tenant, UserID: user}

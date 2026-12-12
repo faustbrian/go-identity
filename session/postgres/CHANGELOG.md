@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add selected native remembered-device session completion, ordinary read
+  and cookie sign-out. Exact self-revoke can request fresh TOTP; historical
+  device provenance never supplies fresh-factor assurance.
+
 - Expand, validate, and cut over the optional trusted-device record
   constraints without rewriting legacy session rows.
 

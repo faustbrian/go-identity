@@ -39,7 +39,7 @@ func sessionRecordFields(record session.Session, otp bool) ([]identity.FeatureFi
 
 func sessionRecordFieldsKind(record session.Session, kind session.AuthenticationKind) ([]identity.FeatureField, error) {
 	s, err := record.Bindings()
-	if err != nil || s.Authentication.Kind != kind || kind != session.AuthenticationVerified && kind != session.AuthenticationOTP && kind != session.AuthenticationMagicLink && kind != session.AuthenticationAnonymous {
+	if err != nil || s.Authentication.Kind != kind || kind != session.AuthenticationVerified && kind != session.AuthenticationOTP && kind != session.AuthenticationMagicLink && kind != session.AuthenticationAnonymous && kind != session.AuthenticationTrustedDevice {
 		return nil, session.ErrInvalidSessionCommand
 	}
 	remember, _ := s.Remember.Bindings()
@@ -130,6 +130,27 @@ func sessionRecordFieldsKind(record session.Session, kind session.Authentication
 		instant("proof.expires", p.ExpiresAt)
 	}
 	instant("session.issued", s.IssuedAt)
+	// This kind is historical original-session metadata only. Generic issuance
+	// still selects AuthenticationVerified through sessionRecordFields.
+	if kind == session.AuthenticationTrustedDevice {
+		p, err := record.TrustedDeviceAuthentication().Bindings()
+		if err != nil {
+			return nil, session.ErrInvalidSessionCommand
+		}
+		text("trusted-device.command", string(p.CommandID))
+		text("trusted-device.primary-command", string(p.PrimaryCommandID))
+		text("trusted-device.continuation", string(p.ContinuationID))
+		add("trusted-device.scope", identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.ContinuationScopeDigest[:]})
+		number("trusted-device.continuation-version", p.ContinuationVersion)
+		text("trusted-device.id", string(p.DeviceID))
+		text("trusted-device.origin-command", string(p.DeviceOriginCommandID))
+		number("trusted-device.version", p.DeviceVersion)
+		text("trusted-device.factor", p.FactorID)
+		number("trusted-device.enrollment-version", p.EnrollmentVersion)
+		number("trusted-device.authority-version", p.FactorAuthorityVersion)
+		instant("trusted-device.checked", p.CheckedAt)
+		instant("trusted-device.valid-until", p.ValidUntil)
+	}
 	if p, err := record.MFAAuthentication().Bindings(); err == nil {
 		text("mfa.command", string(p.CommandID))
 		text("mfa.primary-command", string(p.PrimaryCommandID))
@@ -291,6 +312,27 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 		s.Authentication.Proof = p
 	}
 	s.IssuedAt, s.LastActivityAt = instant("session.issued"), instant("session.activity")
+	var device session.TrustedDeviceAuthentication
+	if kind == session.AuthenticationTrustedDevice {
+		p := session.TrustedDeviceAuthenticationSpec{
+			TenantID: s.TenantID, UserID: s.UserID,
+			CommandID: identity.CommandID(text("trusted-device.command")), PrimaryCommandID: identity.CommandID(text("trusted-device.primary-command")),
+			ContinuationID: identity.CommandID(text("trusted-device.continuation")), ContinuationVersion: number("trusted-device.continuation-version"),
+			DeviceID: identity.CommandID(text("trusted-device.id")), DeviceOriginCommandID: identity.CommandID(text("trusted-device.origin-command")), DeviceVersion: number("trusted-device.version"),
+			FactorID: text("trusted-device.factor"), EnrollmentVersion: number("trusted-device.enrollment-version"), FactorAuthorityVersion: number("trusted-device.authority-version"),
+			Remember: remember, CheckedAt: instant("trusted-device.checked"), ValidUntil: instant("trusted-device.valid-until"),
+		}
+		digest := take("trusted-device.scope", identity.FeatureBytes).Bytes
+		if len(digest) != len(p.ContinuationScopeDigest) {
+			return fail()
+		}
+		copy(p.ContinuationScopeDigest[:], digest)
+		var err error
+		device, err = session.NewTrustedDeviceAuthentication(p)
+		if err != nil {
+			return fail()
+		}
+	}
 	var factor session.MFAAuthentication
 	if _, hasMFA := values["mfa.command"]; hasMFA {
 		p := session.MFAAuthenticationSpec{CommandID: identity.CommandID(text("mfa.command")), PrimaryCommandID: identity.CommandID(text("mfa.primary-command")), ContinuationID: identity.CommandID(text("mfa.continuation")), Method: text("mfa.method"), FactorID: text("mfa.factor"), EnrollmentVersion: number("mfa.enrollment-version"), FactorAuthorityVersion: number("mfa.authority-version"), ContinuationVersion: number("mfa.continuation-version"), Remember: remember, VerifiedAt: instant("mfa.verified"), ValidUntil: instant("mfa.valid-until")}
@@ -309,7 +351,7 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 		}
 	}
 	authority := session.AuthoritySnapshotSpec{Global: binding("authority.global"), Tenant: binding("authority.tenant"), User: binding("authority.user"), Identifier: binding("authority.identifier"), Credential: binding("authority.credential"), SessionFamily: binding("authority.family"), Session: binding("authority.session"), Authorization: binding("authority.authorization"), ActiveOrganizationID: text("authority.organization.id"), Organization: optional("authority.organization"), Factor: optional("authority.factor"), Passkey: optional("authority.passkey")}
-	if !valid || s.Authentication.Kind != kind || kind != session.AuthenticationVerified && kind != session.AuthenticationOTP && kind != session.AuthenticationMagicLink && kind != session.AuthenticationAnonymous {
+	if !valid || s.Authentication.Kind != kind || kind != session.AuthenticationVerified && kind != session.AuthenticationOTP && kind != session.AuthenticationMagicLink && kind != session.AuthenticationAnonymous && kind != session.AuthenticationTrustedDevice {
 		return fail()
 	}
 	var err error
@@ -320,6 +362,30 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 	s.Authority, err = session.NewAuthoritySnapshot(authority)
 	if err != nil {
 		return fail()
+	}
+	if kind == session.AuthenticationTrustedDevice {
+		if factor != (session.MFAAuthentication{}) {
+			return fail()
+		}
+		_, hasKey := values["csrf.key-version"]
+		_, hasDigest := values["csrf.digest"]
+		if !hasKey && !hasDigest {
+			if len(values) != 0 {
+				return fail()
+			}
+			return session.NewSessionWithTrustedDevice(s, device)
+		}
+		csrf := session.CSRFStateSpec{Binding: session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version}, KeyVersion: uint32(small("csrf.key-version", uint64(^uint32(0))))}
+		digest := take("csrf.digest", identity.FeatureBytes).Bytes
+		if !valid || len(values) != 0 || len(digest) != len(csrf.Digest) {
+			return fail()
+		}
+		copy(csrf.Digest[:], digest)
+		state, err := session.NewCSRFState(csrf)
+		if err != nil {
+			return fail()
+		}
+		return session.NewSessionWithTrustedDeviceAndCSRF(s, device, state)
 	}
 	record, err := sessionFromCSRFFieldsWithMFA(values, "", s, metadata, magic, factor)
 	if err != nil || len(values) != 0 {

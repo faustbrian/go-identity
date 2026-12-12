@@ -12,16 +12,17 @@ import (
 )
 
 type revokeRecordAuthority struct {
-	directory    kernel.DirectoryAuthorityAdmission
-	credential   *kernel.CredentialAdmission
-	identifier   *kernel.VerifiedIdentifierAdmission
-	policy       kernel.UserAuthorizationAdmission
-	factor       *session.MFAAuthenticationSpec
-	passkey      bool
-	mfaPasskey   bool
-	organization bool
-	oauth        bool
-	ssoMethod    string
+	directory     kernel.DirectoryAuthorityAdmission
+	credential    *kernel.CredentialAdmission
+	identifier    *kernel.VerifiedIdentifierAdmission
+	policy        kernel.UserAuthorizationAdmission
+	factor        *session.MFAAuthenticationSpec
+	trustedDevice *session.TrustedDeviceAuthenticationSpec
+	passkey       bool
+	mfaPasskey    bool
+	organization  bool
+	oauth         bool
+	ssoMethod     string
 }
 
 func (r *Repository) ssoRevokeProfile(method, operationID string) (IdentifierAdmissionConfig, OrganizationSessionAuthority) {
@@ -82,6 +83,22 @@ func (r *Repository) revokeRecordAdmission(record session.Session, b identity.Co
 	s, err := record.Bindings()
 	if r == nil || err != nil || s.TenantID != b.TenantID || s.UserID != b.UserID || string(b.ActorID) != string(s.UserID) || b.ActorKind != authorization.SubjectUser {
 		return deny()
+	}
+	if s.Authentication.Kind == session.AuthenticationTrustedDevice {
+		op := session.RevokeOneOperation()
+		if r.revokeTrustedDevicePassword == nil || r.cookieRevoke == nil || b.OperationID != op.OperationID || b.SchemaID != op.SchemaID || b.SchemaVersion != op.SchemaVersion || b.RecordID != s.SessionID {
+			return deny()
+		}
+		csrf, csrfErr := record.CSRFState().Bindings()
+		if csrfErr != nil || record.CSRFState().Check(csrf.Binding, r.cookieRevoke.token, r.cookieRevoke.key) != nil {
+			return deny()
+		}
+		directory, credential, policy, err := trustedDevicePasswordSessionAdmission(*r.revokeTrustedDevicePassword, record, b)
+		device, deviceErr := record.TrustedDeviceAuthentication().Bindings()
+		if err != nil || deviceErr != nil {
+			return deny()
+		}
+		return revokeRecordAuthority{directory: directory, credential: &credential, policy: policy, trustedDevice: &device}, nil
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
 		vector, _ := s.Authority.Bindings()
@@ -303,6 +320,9 @@ func (r *Repository) requireRevokeRecordAuthorityFor(ctx context.Context, w kern
 	}
 	if a.passkey {
 		return r.revokePasskey.authority.RequirePasskeySession(ctx, w, owner, r.revokePasskey.profile.RPNamespace, record)
+	}
+	if a.trustedDevice != nil {
+		return mfapg.RequireTOTPSessionFactor(ctx, w, owner, b.UserID, a.trustedDevice.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: a.trustedDevice.EnrollmentVersion, AuthorityVersion: a.trustedDevice.FactorAuthorityVersion})
 	}
 	if a.factor != nil {
 		var err error

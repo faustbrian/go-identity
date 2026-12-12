@@ -18,6 +18,10 @@ type SelectedSessionAdmissionConfig struct {
 	// MFAPassword selects genuine password-plus-TOTP/OTP/recovery owners independently
 	// of single-factor password and magic-link profiles. No fallback is allowed.
 	MFAPassword *IdentifierAdmissionConfig
+	// TrustedDevicePassword selects completed password/device-use sessions.
+	// Historical device metadata is not fresh MFA. Nil rejects this method,
+	// independently of ordinary password and MFAPassword selections.
+	TrustedDevicePassword *IdentifierAdmissionConfig
 	// Passkey selects the owned RP/mapping and known-empty factor authority.
 	// Stored passkey provenance selects only this owner, never another method.
 	Passkey *PasskeySessionAdmission
@@ -42,6 +46,9 @@ type SelectedSessionServiceConfig struct {
 }
 
 func selectedSessionAdmission(c SelectedSessionAdmissionConfig) ([]session.AuthenticationKind, string, error) {
+	if c.TrustedDevicePassword != nil {
+		return selectedTrustedDeviceSessionAdmission(c)
+	}
 	if c.SSOOIDC != nil {
 		return selectedSSOOIDCAdmission(c)
 	}
@@ -236,7 +243,7 @@ func NewSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConf
 }
 
 func newSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConfig, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
-	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.SSOOIDC, peers, methods, profile)
+	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPassword, c.Admission.TrustedDevicePassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.SSOOIDC, peers, methods, profile)
 }
 
 // Format redacts deployment, profile and key configuration.

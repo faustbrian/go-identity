@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -17,11 +18,14 @@ import (
 // PasswordMFAActionSessionGuard admits an original password session for native
 // authenticated TOTP step-up or recovery-code regeneration. Existing MFA
 // records retain their factor fence; they never enter a single-factor profile.
+// Remembered-device originals require the native source's separate selection
+// and retain their historical TOTP fence without supplying fresh factor proof.
 // This borrowed participant owns no transaction, pool, cache or goroutine.
 // Immutable configuration is safe for concurrent independent invocations.
 type PasswordMFAActionSessionGuard struct {
-	config  Config
-	profile IdentifierAdmissionConfig
+	config                  Config
+	profile                 IdentifierAdmissionConfig
+	trustedDeviceSelfRevoke bool
 }
 
 // PasswordMFAActionSessionInput borrows exact command-frozen original session
@@ -55,9 +59,28 @@ func nativeMFAActionBinding(b identity.CommandBinding) bool {
 	return b.SchemaVersion == 1 && (b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-step-up" || b.OperationID == "identity.mfa.recovery-regenerate" && b.SchemaID == "mfa-recovery-regenerate" || b.OperationID == "identity.mfa.factor-update" && b.SchemaID == "mfa-factor-update" || b.OperationID == "identity.mfa.disable" && b.SchemaID == "mfa-disable" || b.OperationID == "identity.mfa.trusted-device-revoke" && b.SchemaID == "mfa-trusted-device-revoke" || b.OperationID == "identity.mfa.totp-uri" && b.SchemaID == "mfa-totp-uri" || b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-enrollment-confirm" || b.OperationID == "identity.mfa.otp-send" && b.SchemaID == "mfa-otp-step-up-send" || b.OperationID == "identity.mfa.otp-verify" && b.SchemaID == "mfa-otp-step-up")
 }
 
+func nativeTrustedDeviceSelfRevokeBinding(b identity.CommandBinding) bool {
+	return b.SchemaVersion == 1 && (b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-step-up" || b.OperationID == "identity.mfa.trusted-device-revoke" && b.SchemaID == "mfa-trusted-device-revoke")
+}
+
 func (g *PasswordMFAActionSessionGuard) admission(original session.Session, b identity.CommandBinding) (revokeRecordAuthority, error) {
 	if g == nil || !nativeMFAActionBinding(b) {
 		return revokeRecordAuthority{}, identity.ForbiddenError{}
+	}
+	s, err := original.Bindings()
+	if err != nil {
+		return revokeRecordAuthority{}, identity.ForbiddenError{}
+	}
+	if s.Authentication.Kind == session.AuthenticationTrustedDevice {
+		if !g.trustedDeviceSelfRevoke || !nativeTrustedDeviceSelfRevokeBinding(b) || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(s.UserID) {
+			return revokeRecordAuthority{}, identity.ForbiddenError{}
+		}
+		directory, credential, policy, err := trustedDevicePasswordSessionAdmission(g.profile, original, b)
+		device, deviceErr := original.TrustedDeviceAuthentication().Bindings()
+		if err != nil || deviceErr != nil {
+			return revokeRecordAuthority{}, identity.ForbiddenError{}
+		}
+		return revokeRecordAuthority{directory: directory, credential: &credential, policy: policy, trustedDevice: &device}, nil
 	}
 	r := Repository{revokeAdmission: &SingleFactorSessionAdmissionConfig{Verified: &g.profile}, revokeMFAPassword: &g.profile}
 	return r.revokeRecordAdmission(original, b)
@@ -146,6 +169,11 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 			return err
 		}
 	}
+	if device := a.trustedDevice; device != nil {
+		if err := mfapg.RequireTOTPSessionFactor(bounded, w, owner, b.UserID, device.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: device.EnrollmentVersion, AuthorityVersion: device.FactorAuthorityVersion}); err != nil {
+			return err
+		}
+	}
 	if err := RequireCSRF(bounded, w, g.config, input.Original, input.CSRFToken, input.CSRFKey); err != nil {
 		return err
 	}
@@ -205,8 +233,32 @@ func (g *PasswordMFAActionSessionGuard) originalInput(input PasswordMFAActionSes
 		return identity.ForbiddenError{}
 	}
 	s, err := input.Original.Bindings()
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if s.Authentication.Kind == session.AuthenticationTrustedDevice {
+		if !g.trustedDeviceSelfRevoke || !nativeTrustedDeviceSelfRevokeBinding(p.Binding) {
+			return identity.ForbiddenError{}
+		}
+		if p.Binding.SchemaID == "mfa-totp-step-up" {
+			// The MFA owner verifies the actual TOTP separately. This retained
+			// purpose only prevents remembered custody from reaching sibling actions.
+			purposes := 0
+			for _, field := range p.Fields {
+				if field.Name == "mfa.step-up-purpose" {
+					if field.Value.Kind != identity.FeatureText || field.Value.Text != "identity.mfa.trusted-device-revoke" {
+						return identity.ForbiddenError{}
+					}
+					purposes++
+				}
+			}
+			if purposes != 1 {
+				return identity.ForbiddenError{}
+			}
+		}
+	}
 	borrowed, ok := input.Command.SessionToken()
-	if err != nil || !ok {
+	if !ok {
 		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(borrowed.Token())

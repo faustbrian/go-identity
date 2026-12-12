@@ -36,6 +36,11 @@ type RevokeOneExecutorConfig struct {
 	// authority for both caller and target. Select the identical native reader
 	// profile; nil never downgrades an MFA session to single-factor admission.
 	MFAPassword *IdentifierAdmissionConfig
+	// TrustedDevicePassword enables only current-session cookie signout for
+	// stored password/device sessions. Select the identical native reader
+	// profile and use NewCookieRevokeOneExecutor. Nil denies these sessions;
+	// device history never becomes fresh MFA or bearer admission.
+	TrustedDevicePassword *IdentifierAdmissionConfig
 	// Passkey selects the same trusted RP/current-authority port as the source
 	// session reader. Nil keeps passkey callers/targets disabled; it never
 	// converts their original factor/passkey dimensions into password authority.
@@ -66,6 +71,9 @@ type RevokeOneExecutor struct {
 // be the exact configured reader that prepared each request, not a request-
 // supplied substitute. It grants no permission to a structural mapped command.
 func NewRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig) (*RevokeOneExecutor, error) {
+	if c.TrustedDevicePassword != nil {
+		return nil, session.ErrInvalidInput
+	}
 	return newRevokeOneExecutor(pool, c, enterpriseCookiePeers{})
 }
 
@@ -122,6 +130,14 @@ func newRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, peers 
 		}
 		copied := *p
 		owned.native.revokeMFAPassword = &copied
+	}
+	if p := c.TrustedDevicePassword; p != nil {
+		base := c.Execution.Profile
+		if !p.valid() || p.AuthenticationMethod != "password" || p.CredentialKind != identity.CredentialPassword || p.CredentialOwner != "identity/password" || p.GlobalAuthorityID != base.GlobalAuthorityID || p.PolicyNamespace != base.PolicyNamespace || p.Audience != base.Audience {
+			return nil, session.ErrInvalidInput
+		}
+		copied := *p
+		owned.native.revokeTrustedDevicePassword = &copied
 	}
 	if p := c.Passkey; p != nil {
 		base := c.Execution.Profile

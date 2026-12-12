@@ -77,6 +77,10 @@ func newCookieRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, 
 		p := *c.MFAPassword
 		c.MFAPassword = &p
 	}
+	if c.TrustedDevicePassword != nil {
+		p := *c.TrustedDevicePassword
+		c.TrustedDevicePassword = &p
+	}
 	if c.Passkey != nil {
 		p := *c.Passkey
 		p.Profile = freezePasskeyProfile(p.Profile)

@@ -109,29 +109,31 @@ func nativeAdmissionCacheProfile(fields ...string) string {
 
 // Kept private: consumers configure the factory, not arbitrary owner readers.
 type primarySessionReader struct {
-	native                     *Repository
-	domain                     *kernel.Repository
-	policy                     *authority.AuthorityStore
-	profile                    IdentifierAdmissionConfig
-	oauthReader                *primarySessionReader
-	clock                      session.IssuerClock
-	otp                        *OTPAdmissionConfig
-	magicLink                  *MagicLinkAdmissionConfig
-	mfaMagicLink               *MagicLinkAdmissionConfig
-	mfaFactors                 *mfapg.TOTPSessionFactorReader
-	mfaOTPFactors              *mfapg.OTPSessionFactorReader
-	mfaPassword                bool
-	mfaPasswordReader          *primarySessionReader
-	passkey                    *passkeySessionSelection
-	passkeyReader              *primarySessionReader
-	mfaPasskey                 *mfaPasskeySessionSelection
-	mfaPasskeyReader           *primarySessionReader
-	organizationPassword       *OrganizationPasswordSessionAdmission
-	organizationPasswordReader *primarySessionReader
-	ssoOrganization            OrganizationSessionAuthority
-	ssoOIDCReader              *primarySessionReader
-	ssoOAuth2Reader            *primarySessionReader
-	ssoSAMLReader              *primarySessionReader
+	native                      *Repository
+	domain                      *kernel.Repository
+	policy                      *authority.AuthorityStore
+	profile                     IdentifierAdmissionConfig
+	oauthReader                 *primarySessionReader
+	clock                       session.IssuerClock
+	otp                         *OTPAdmissionConfig
+	magicLink                   *MagicLinkAdmissionConfig
+	mfaMagicLink                *MagicLinkAdmissionConfig
+	mfaFactors                  *mfapg.TOTPSessionFactorReader
+	mfaOTPFactors               *mfapg.OTPSessionFactorReader
+	mfaPassword                 bool
+	mfaPasswordReader           *primarySessionReader
+	trustedDevicePassword       bool
+	trustedDevicePasswordReader *primarySessionReader
+	passkey                     *passkeySessionSelection
+	passkeyReader               *primarySessionReader
+	mfaPasskey                  *mfaPasskeySessionSelection
+	mfaPasskeyReader            *primarySessionReader
+	organizationPassword        *OrganizationPasswordSessionAdmission
+	organizationPasswordReader  *primarySessionReader
+	ssoOrganization             OrganizationSessionAuthority
+	ssoOIDCReader               *primarySessionReader
+	ssoOAuth2Reader             *primarySessionReader
+	ssoSAMLReader               *primarySessionReader
 }
 
 var _ session.SessionReader = (*primarySessionReader)(nil)
@@ -179,6 +181,12 @@ func (r *primarySessionReader) ObserveSession(ctx context.Context, lookup sessio
 	spec, err := stored.Session.Bindings()
 	if err != nil {
 		return session.SessionObservation{}, session.ErrUnavailable
+	}
+	if spec.Authentication.Kind == session.AuthenticationTrustedDevice {
+		if r.trustedDevicePasswordReader == nil {
+			return session.SessionObservation{}, session.ErrUnauthenticated
+		}
+		return r.trustedDevicePasswordReader.observeCredential(bounded, stored, start)
 	}
 	if spec.Authentication.Kind == session.AuthenticationVerified && spec.Authentication.Proof.Method == "sso-oidc" {
 		if r.ssoOIDCReader == nil {
@@ -269,6 +277,9 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	}
 	if r.mfaPassword {
 		directory, credential, policy, err = passwordMFASessionAdmission(r.profile, stored.Session, binding, spec.SessionID, spec.Version)
+	}
+	if r.trustedDevicePassword {
+		directory, credential, policy, err = trustedDevicePasswordSessionAdmission(r.profile, stored.Session, binding)
 	}
 	if r.passkey != nil {
 		directory, credential, policy, err = passkeySessionAdmission(r.passkey.profile, stored.Session, binding)
@@ -394,6 +405,12 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 			factorVersion = factor.AuthorityVersion
 		}
 	}
+	if r.trustedDevicePassword {
+		factorVersion, err = readTrustedDeviceSessionFactor(bounded, r.mfaFactors, stored.Session)
+		if err != nil {
+			return session.SessionObservation{}, observationError(err)
+		}
+	}
 	now := r.clock.Now()
 	if bounded.Err() != nil {
 		return session.SessionObservation{}, readError(bounded, bounded.Err())
@@ -410,7 +427,7 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	vector.Credential.Version = currentCredential.AuthorityVersion
 	vector.SessionFamily.Version, vector.Session.Version = stored.CurrentFamilyVersion, spec.Version
 	vector.Authorization.Version = currentPolicy.Version
-	if r.mfaPassword || r.mfaPasskey != nil {
+	if r.mfaPassword || r.mfaPasskey != nil || r.trustedDevicePassword {
 		vector.Factor.Binding.Version = factorVersion
 	}
 	current, err := session.NewAuthoritySnapshot(vector)

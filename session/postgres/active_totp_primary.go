@@ -20,12 +20,17 @@ import (
 )
 
 // PasswordActiveTOTPPrimaryConfig selects native password and password/MFA
-// session reads plus retained synchronizer keys. No application SessionReader
+// session reads plus retained synchronizer keys. Remembered-device reads need
+// their separate self-revocation selection. No application SessionReader
 // or reauthentication callback is accepted. Cookie transport is mandatory in
 // this profile; unsupported method/organization/passkey owners deny.
 type PasswordActiveTOTPPrimaryConfig struct {
 	Session  SessionServiceConfig
 	CSRFKeys []session.CSRFKey
+	// TrustedDeviceSelfRevoke selects remembered password/device sessions only
+	// for fresh TOTP proof and exact same-subject trusted-device revocation.
+	// Historical device authentication never supplies fresh factor evidence.
+	TrustedDeviceSelfRevoke bool
 }
 
 // PasswordActiveTOTPPrimarySource borrows the primary pool and owns immutable
@@ -59,7 +64,12 @@ func NewPasswordActiveTOTPPrimarySource(pool *database.Pool, c PasswordActiveTOT
 		return nil, err
 	}
 	profile := c.Session.Profile
-	native, err := NewSelectedSessionService(pool, SelectedSessionServiceConfig{Repository: c.Session.Repository, Validation: c.Session.Validation, Admission: SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{Verified: &profile}, MFAPassword: &profile}})
+	admission := SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{Verified: &profile}, MFAPassword: &profile}
+	if c.TrustedDeviceSelfRevoke {
+		admission.TrustedDevicePassword = &profile
+		guard.trustedDeviceSelfRevoke = true
+	}
+	native, err := NewSelectedSessionService(pool, SelectedSessionServiceConfig{Repository: c.Session.Repository, Validation: c.Session.Validation, Admission: admission})
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +100,13 @@ type passwordActiveTOTPPrimary struct {
 }
 
 type activeSessionRequest struct {
-	TenantID    identity.TenantID
-	UserID      identity.UserID
-	CommandID   identity.CommandID
-	OperationID string
-	Session     auth.BearerCredential
-	CSRFToken   session.CSRFToken
+	TenantID      identity.TenantID
+	UserID        identity.UserID
+	CommandID     identity.CommandID
+	OperationID   string
+	Session       auth.BearerCredential
+	CSRFToken     session.CSRFToken
+	StepUpPurpose string
 }
 
 // PrepareStepUp authenticates the actual submitted cookie using the configured
@@ -107,7 +118,7 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareStepUp(ctx context.Context, r m
 	if ctx == nil || s == nil || s.sessions == nil || r.StepUp == nil || r.Validate() != nil {
 		return nil, zero, session.ErrInvalidSessionCommand
 	}
-	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.totp-verify", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken})
+	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.totp-verify", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken, StepUpPurpose: string(r.StepUp.Purpose)})
 }
 
 // PrepareRegeneration authenticates a real current cookie/synchronizer without
@@ -170,7 +181,7 @@ func (s *PasswordActiveTOTPPrimarySource) prepareCurrent(ctx context.Context, r 
 		return nil, zero, err
 	}
 	b, err := got.Session.Bindings()
-	if err != nil || got.ValidateAt(time.Now()) != nil || b.TenantID != r.TenantID || b.UserID != r.UserID {
+	if err != nil || got.ValidateAt(time.Now()) != nil || b.TenantID != r.TenantID || b.UserID != r.UserID || !s.permitsOriginal(got.Session, r) {
 		return nil, zero, identity.ForbiddenError{}
 	}
 	p := &passwordActiveTOTPPrimary{source: s, request: r, original: got.Session, until: got.ValidUntil()}
@@ -188,7 +199,7 @@ func (s *PasswordActiveTOTPPrimarySource) RestoreStepUp(ctx context.Context, r m
 	if ctx == nil || s == nil || s.sessions == nil || r.StepUp == nil || r.Validate() != nil || len(wire) < 1 || len(wire) > 32768 {
 		return nil, session.ErrInvalidSessionCommand
 	}
-	return s.restoreCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.totp-verify", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken}, wire)
+	return s.restoreCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: r.CommandID, OperationID: "identity.mfa.totp-verify", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken, StepUpPurpose: string(r.StepUp.Purpose)}, wire)
 }
 
 // RestoreRegeneration restores only native-envelope-authenticated original
@@ -327,11 +338,28 @@ func (s *PasswordActiveTOTPPrimarySource) restoreCurrent(ctx context.Context, r 
 	if err != nil {
 		return nil, err
 	}
+	if !s.permitsOriginal(original, r) {
+		return nil, identity.ForbiddenError{}
+	}
 	p := &passwordActiveTOTPPrimary{source: s, request: r, original: original, until: v.Until}
 	if _, err := p.keys(); err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+func (s *PasswordActiveTOTPPrimarySource) permitsOriginal(original session.Session, r activeSessionRequest) bool {
+	b, err := original.Bindings()
+	if s == nil || err != nil {
+		return false
+	}
+	if b.Authentication.Kind != session.AuthenticationTrustedDevice {
+		return true
+	}
+	if !s.config.TrustedDeviceSelfRevoke {
+		return false
+	}
+	return r.OperationID == "identity.mfa.trusted-device-revoke" || r.OperationID == "identity.mfa.totp-verify" && r.StepUpPurpose == "identity.mfa.trusted-device-revoke"
 }
 
 func decodeActivePrimary(wire []byte, v *activePrimarySnapshot) error {
@@ -347,7 +375,7 @@ func decodeActivePrimary(wire []byte, v *activePrimarySnapshot) error {
 
 func (p *passwordActiveTOTPPrimary) keys() (PasswordMFAActionSessionInput, error) {
 	zero := PasswordMFAActionSessionInput{}
-	if p == nil || p.source == nil {
+	if p == nil || p.source == nil || !p.source.permitsOriginal(p.original, p.request) {
 		return zero, identity.ForbiddenError{}
 	}
 	s, err := p.original.Bindings()
@@ -432,7 +460,14 @@ func (p *passwordActiveTOTPPrimary) Snapshot() ([]byte, error) {
 	return wire, nil
 }
 func (p *passwordActiveTOTPPrimary) Command(b identity.CommandBinding, fields []identity.FeatureField) (identity.Command, error) {
-	if p == nil || p.source == nil || b.CommandID != p.request.CommandID || b.TenantID != p.request.TenantID || b.UserID != p.request.UserID || b.OperationID != p.request.OperationID || !nativeMFAActionBinding(b) {
+	if p == nil || p.source == nil || b.CommandID != p.request.CommandID || b.TenantID != p.request.TenantID || b.UserID != p.request.UserID || b.OperationID != p.request.OperationID || !nativeMFAActionBinding(b) || !p.source.permitsOriginal(p.original, p.request) {
+		return identity.Command{}, identity.ForbiddenError{}
+	}
+	spec, err := p.original.Bindings()
+	if err != nil {
+		return identity.Command{}, err
+	}
+	if spec.Authentication.Kind == session.AuthenticationTrustedDevice && !nativeTrustedDeviceSelfRevokeBinding(b) {
 		return identity.Command{}, identity.ForbiddenError{}
 	}
 	original, err := OriginalSessionFields(p.original)
@@ -440,6 +475,9 @@ func (p *passwordActiveTOTPPrimary) Command(b identity.CommandBinding, fields []
 		return identity.Command{}, err
 	}
 	original = append(original, fields...)
+	if spec.Authentication.Kind == session.AuthenticationTrustedDevice && b.SchemaID == "mfa-totp-step-up" {
+		original = append(original, identity.FeatureField{Name: "mfa.step-up-purpose", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.request.StepUpPurpose}})
+	}
 	original = append(original, identity.FeatureField{Name: "mfa.session-valid-until", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.until.UTC().Format(storedTimeLayout)}})
 	op := identity.FeatureOperation{Owner: "identity/mfa", OperationID: b.OperationID, SchemaID: b.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	c, err := identity.NewFeatureSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: original}, p.request.Session)

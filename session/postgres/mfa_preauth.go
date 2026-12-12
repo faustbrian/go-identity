@@ -47,12 +47,18 @@ func requireMFAConsumedPreAuthProfile(ctx context.Context, w kernel.Work, owner 
 	spec, ok := command.Feature()
 	_, cookie := command.PreAuthCookie()
 	_, code := command.OneTimeCode()
+	_, recovery := command.RecoveryCode()
 	operation := mfaTOTPCompletionSessionOperation()
+	validSubmission := code
 	if ok && spec.Operation == mfaRecoveryCompletionSessionOperation() {
 		operation = mfaRecoveryCompletionSessionOperation()
-		_, code = command.RecoveryCode()
+		validSubmission = recovery
+	} else if ok && spec.Operation == trustedDeviceCompletionSessionOperation() {
+		operation = trustedDeviceCompletionSessionOperation()
+		// A remembered-device check proves no fresh factor and carries no code.
+		validSubmission = !code && !recovery
 	}
-	if err != nil || !ok || !cookie || !code || spec.Binding != b || spec.Operation != feature.Operation || feature.Operation != operation || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || transition.EventType != "session.created.v1" || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
+	if err != nil || !ok || !cookie || !validSubmission || spec.Binding != b || spec.Operation != feature.Operation || feature.Operation != operation || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || transition.EventType != "session.created.v1" || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
 		return identity.ForbiddenError{}
 	}
 	if passkey && operation != mfaTOTPCompletionSessionOperation() {

@@ -69,7 +69,7 @@ func (r *Repository) writeIssuedSession(ctx context.Context, w kernel.Work, b id
 		if err != nil {
 			return err
 		}
-		if created != 1 && (b.OperationID == kernel.OneTapCallbackOperation().OperationID || b.OperationID == ssoOIDCSessionOperation().OperationID || b.OperationID == ssoOAuth2SessionOperation().OperationID || b.OperationID == kernel.SSOSAMLSigninOperation().OperationID || b.OperationID == kernel.SSOSAMLIDPConfirmationOperation().OperationID) {
+		if created != 1 && (b.OperationID == "identity.mfa.trusted-device-use" || b.OperationID == kernel.OneTapCallbackOperation().OperationID || b.OperationID == ssoOIDCSessionOperation().OperationID || b.OperationID == ssoOAuth2SessionOperation().OperationID || b.OperationID == kernel.SSOSAMLSigninOperation().OperationID || b.OperationID == kernel.SSOSAMLIDPConfirmationOperation().OperationID) {
 			return identity.ConflictError{}
 		}
 	}
@@ -101,6 +101,8 @@ func (r *Repository) writeIssuedSession(ctx context.Context, w kernel.Work, b id
 		digest = mfaOTPIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.mfa.recovery-use" {
 		digest = mfaRecoveryIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
+	} else if b.OperationID == "identity.mfa.trusted-device-use" {
+		digest = trustedDeviceIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.email.verification-signin" {
 		digest = verificationIssuanceDigest(digest, string(s.UserID), s.SessionID, s.FamilyID, recordDigest[:])
 	} else if b.OperationID == "identity.anonymous.signin" {
