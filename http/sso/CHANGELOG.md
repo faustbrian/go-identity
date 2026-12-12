@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to keyed static OAuth2 registration through the browser. The
+  original cookie, CSRF synchronizer and shared admin budget guard one
+  disabled provider and its pending domain requirements.
+
 - Allow the existing OIDC registration route to accept discovery metadata
   when expressly selected. Deployment configuration owns the issuer and
   source; the browser supplies only domains, mapping, and the original key.
