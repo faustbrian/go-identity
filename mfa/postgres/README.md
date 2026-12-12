@@ -1,5 +1,22 @@
 # PostgreSQL MFA authority (in development)
 
+## Erase native TOTP material after account anonymization admission
+
+Install the native TOTP, recovery and factor-management histories. A trusted
+cleanup caller can then invoke `EraseUserAnonymizeTOTPFactorPage` in its bounded
+primary transaction using the original account cascade scope and the frozen
+`identity/mfa` consumer selection. A current hold leaves the factor untouched.
+Released pages revoke TOTP factors and erase the encrypted secret, replay step
+and label without deleting the original factor record. Other factor methods
+and other accounts remain unchanged.
+
+Start with an empty `AfterFactorID` and a limit of 1–64. Roll back on any
+error. After a successful commit, retain `NextFactorID` only as a traversal
+cursor. An empty page or `More=false` does not confirm MFA cleanup; separate
+recovery-code, continuation and other retained material still need their own
+disposition. This operation neither acknowledges the MFA consumer nor
+transitions the account to a terminal state.
+
 ## Enterprise OAuth 2.0 single-factor sessions
 
 Use `ReadSSOOAuth2SigninFactors` to observe the selected existing account's

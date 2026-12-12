@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Revoke and erase bounded native TOTP material for an admitted, unheld
+  anonymization target, preserving retained factor history and other methods.
+
 - Recheck the original known-empty factor generation for exact native
   single-factor passkey session rotation. This guard does not issue or
   rotate a session by itself.
