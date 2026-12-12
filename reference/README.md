@@ -1849,6 +1849,17 @@ or credentials. Native registration keeps the approved metadata from the
 original keyed request and does not resolve it again on exact retries. Without
 `Discovery`, the route and OpenAPI remain static-only.
 
+Select `SSOProviderRegisterOAuth` for the separate static enterprise OAuth2
+registration profile, then opt into `HTTPSSOProviderRegisterOAuth` to expose
+`POST /v1/sso/provider/register-oauth`. Apply the Reference migration plan
+including the OAuth2 provider protocol prefix. The route requires the current
+original password-session cookie, same-origin CSRF synchronizer, keyed retry
+and administrative budget. The browser sends the configured HTTPS endpoints,
+identity-proof policy, domains and attribute mapping. The native owner returns
+the original disabled provider and pending domain requirements on exact retry.
+The route does not fetch endpoints, install credentials, verify domains or
+select OAuth2 sign-in. OIDC registration stays independently configured.
+
 Select `SSOProviderEnable` for one configured tenant and organization to
 enable a disabled provider. The default profile is static OIDC. To select
 static OAuth2 instead, set `Protocol` to `oauth2` and supply the dedicated

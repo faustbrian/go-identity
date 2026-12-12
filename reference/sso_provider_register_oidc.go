@@ -96,8 +96,11 @@ func (s *ssoProviderRegisterOIDCState) close() {
 }
 
 func validateSSOProviderRegisterOIDCSelection(c StoreConfiguration) error {
-	native, browser := c.SSOProviderRegisterOIDC, c.HTTPSSOProviderRegisterOIDC
-	invalid := identity.InvalidInputError{Field: "reference_sso_provider_register_oidc"}
+	return validateSSOProviderRegistrationSelection(c, c.SSOProviderRegisterOIDC, c.HTTPSSOProviderRegisterOIDC, "reference_sso_provider_register_oidc")
+}
+
+func validateSSOProviderRegistrationSelection(c StoreConfiguration, native *SSOProviderRegisterOIDCConfiguration, browser *HTTPSSOProviderRegisterOIDCConfiguration, field string) error {
+	invalid := identity.InvalidInputError{Field: field}
 	if native == nil {
 		if browser != nil {
 			return invalid
@@ -123,13 +126,18 @@ func validateSSOProviderRegisterOIDCSelection(c StoreConfiguration) error {
 }
 
 func composeSSOProviderRegisterOIDC(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter) (*ssoProviderRegisterOIDCState, error) {
-	if err := validateSSOProviderRegisterOIDCSelection(c); err != nil {
+	return composeSSOProviderRegistration(c, d, crypto, sessions, org, rate, candidates,
+		c.SSOProviderRegisterOIDC, c.HTTPSSOProviderRegisterOIDC, "reference_sso_provider_register_oidc")
+}
+
+func composeSSOProviderRegistration(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, rate *httpRateState, candidates []*organizationhttp.AdminRateLimiter, selection *SSOProviderRegisterOIDCConfiguration, browser *HTTPSSOProviderRegisterOIDCConfiguration, field string) (*ssoProviderRegisterOIDCState, error) {
+	if err := validateSSOProviderRegistrationSelection(c, selection, browser, field); err != nil {
 		return nil, err
 	}
-	if c.SSOProviderRegisterOIDC == nil {
+	if selection == nil {
 		return nil, nil
 	}
-	invalid := identity.InvalidInputError{Field: "reference_sso_provider_register_oidc"}
+	invalid := identity.InvalidInputError{Field: field}
 	if d.PostgreSQL == nil || crypto == nil || sessions == nil || sessions.cookie == nil || org == nil || len(c.Session.CSRFKeys) < 1 || len(c.Session.CSRFKeys) > 4 {
 		return nil, invalid
 	}
@@ -154,7 +162,7 @@ func composeSSOProviderRegisterOIDC(c StoreConfiguration, d ReferenceDependencie
 		coordinator.FinalAuthentication = &final
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
-	scope := *c.SSOProviderRegisterOIDC
+	scope := *selection
 	if scope.Discovery != nil {
 		discovery := *scope.Discovery
 		discovery.Resolver, err = discovery.registrationResolver()
@@ -173,7 +181,6 @@ func composeSSOProviderRegisterOIDC(c StoreConfiguration, d ReferenceDependencie
 			RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
 		},
 	}
-	browser := c.HTTPSSOProviderRegisterOIDC
 	if browser == nil {
 		return native, nil
 	}
@@ -254,6 +261,10 @@ func (s *Server) appendSSOProviderRegisterOIDCFeature(contributions []identityht
 	if err != nil {
 		return nil, err
 	}
+	return s.appendSSOProviderRegistrationContribution(contributions, feature)
+}
+
+func (s *Server) appendSSOProviderRegistrationContribution(contributions []identityhttp.Feature, feature identityhttp.Feature) ([]identityhttp.Feature, error) {
 	guarded, err := s.guardEnterpriseFeatures([]identityhttp.Feature{feature})
 	if err != nil {
 		return nil, err
@@ -276,6 +287,10 @@ func (s StoreSet) ssoProviderRegisterOIDCMigrationCatalog(ctx context.Context, c
 	if s.state.features == nil || s.state.features.ssoProviderRegisterOIDC == nil {
 		return catalog, nil
 	}
+	return appendSSOProviderRegistrationMigrationHistory(ctx, catalog)
+}
+
+func appendSSOProviderRegistrationMigrationHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	catalog, err := organizationCredentialAuthorityMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

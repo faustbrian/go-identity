@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select the keyed static OAuth2 browser registration route.
+  Keep the configured tenant/organization, original browser, shared admin
+  quota and native disabled-provider result separate from OIDC selection.
+
 - Optionally register a disabled OIDC provider from deployment-approved
   discovery metadata on the existing browser route. Authorized retries return
   the original result without resolving metadata again.

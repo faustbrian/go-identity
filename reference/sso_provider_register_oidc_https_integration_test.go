@@ -33,6 +33,14 @@ func TestReferencePostgresSSOProviderRegisterOIDCHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderRegisterOIDCHTTPS: true})
 }
 
+func TestReferencePostgresSSOProviderRegisterOAuthHTTPS(t *testing.T) {
+	for _, history := range []string{"fresh", "installed-oidc"} {
+		t.Run(history, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderRegisterOAuthHTTPS: history})
+		})
+	}
+}
+
 // Every observation delegates to the real ACL engine. Replacing the snapshot
 // withdraws the trusted organization's grant without changing native epochs or
 // manufacturing authorization evidence, including on historical recovery.
@@ -56,10 +64,13 @@ func (resolve referenceSSOProviderRegistrationMetadataFunc) ResolveOIDCRegistrat
 	return resolve(ctx, issuer, source)
 }
 
-func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
-	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
+func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf, protocol, history string,
 ) {
 	t.Helper()
+	if protocol != "oidc" && protocol != "oauth2" || history != "fresh" && history != "installed-oidc" || protocol == "oidc" && history != "fresh" {
+		t.Fatal("registration witness requires an explicit supported protocol and install history")
+	}
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
 		t.Fatal("registration requires the genuine original browser cookie and synchronizer")
 	}
@@ -127,28 +138,42 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		base, origin string
 		close        func()
 	}
-	compose := func(tenant identity.TenantID, org organization.ID, browser, migrate bool, suffix string) graph {
+	compose := func(selectedProtocol string, tenant identity.TenantID, org organization.ID, browser, migrate bool, suffix string) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
 		t.Cleanup(api.Close)
 		selectedOrigin := "https://" + api.Listener.Addr().String()
 		selected := c
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
-		selected.SSOProviderRegisterOIDC = &reference.SSOProviderRegisterOIDCConfiguration{TenantID: tenant, OrganizationID: string(org),
-			PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, Discovery: discoveryConfiguration}
-		selected.HTTPSSOProviderRegisterOIDC = nil
-		if browser {
-			selected.HTTPSSOProviderRegisterOIDC = &reference.HTTPSSOProviderRegisterOIDCConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
-				AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
-					t.Error("healthy registration journey unexpectedly exhausted administrative admission")
-					return ctx.Err()
-				}}
+		selected.SSOProviderRegisterOIDC, selected.HTTPSSOProviderRegisterOIDC = nil, nil
+		selected.SSOProviderRegisterOAuth, selected.HTTPSSOProviderRegisterOAuth = nil, nil
+		denied := func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
+			t.Error("healthy registration journey unexpectedly exhausted administrative admission")
+			return ctx.Err()
+		}
+		switch selectedProtocol {
+		case "oidc":
+			selected.SSOProviderRegisterOIDC = &reference.SSOProviderRegisterOIDCConfiguration{TenantID: tenant, OrganizationID: string(org),
+				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, Discovery: discoveryConfiguration}
+			if browser {
+				selected.HTTPSSOProviderRegisterOIDC = &reference.HTTPSSOProviderRegisterOIDCConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
+					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
+			}
+		case "oauth2":
+			selected.SSOProviderRegisterOAuth = &reference.SSOProviderRegisterOAuthConfiguration{TenantID: tenant, OrganizationID: string(org),
+				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy}
+			if browser {
+				selected.HTTPSSOProviderRegisterOAuth = &reference.HTTPSSOProviderRegisterOAuthConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
+					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
+			}
+		default:
+			t.Fatal("registration fixture selected an unsupported protocol")
 		}
 		stores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workers)
 		if migrate {
 			apply := applyRequest(t, ctx, stores, []reference.ModuleID{"organization/postgres", "sso/postgres"})
 			apply.CommandID = enterpriseCommand(t)
-			apply.IdempotencyKey = enterpriseKey(t, "provider-register-migrations")
+			apply.IdempotencyKey = enterpriseKey(t, "provider-register-"+selectedProtocol+"-migrations")
 			if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
 				t.Fatal("apply actual selected registration migrations", err)
 			}
@@ -171,18 +196,28 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		return graph{client, api.URL, selectedOrigin, api.Close}
 	}
-	nativeOnly := compose(otpTenant, trusted, false, true, "native")
+	if history == "installed-oidc" {
+		installed := compose("oidc", otpTenant, trusted, true, true, "installed-oidc")
+		installed.close()
+	}
+	nativeOnly := compose(protocol, otpTenant, trusted, false, true, "native")
+	operation, path, key := "identity.sso.provider.register-oidc", "/v1/sso/provider/register-oidc", "reference-register-oidc-original"
+	oppositeProtocol, oppositePath := "oauth2", "/v1/sso/provider/register-oauth"
+	if protocol == "oauth2" {
+		operation, path, key = "identity.sso.provider.register-oauth", "/v1/sso/provider/register-oauth", "reference-register-oauth-original"
+		oppositeProtocol, oppositePath = "oidc", "/v1/sso/provider/register-oidc"
+	}
 	type effects struct{ providers, commands, mappings, effects, audits, events int64 }
 	state := func() effects {
 		t.Helper()
 		var found effects
 		err := f.pool.Raw().QueryRow(ctx, `SELECT
  (SELECT count(*) FROM sso_providers.providers WHERE tenant_id=$1),
- (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.sso.provider.register-oidc'),
- (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND actor_id=$2 AND route_id='identity.sso.provider.register-oidc'),
+ (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose=$3),
+ (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND actor_id=$2 AND route_id=$3),
  (SELECT count(*) FROM sso_providers.command_effects WHERE tenant_id=$1),
- (SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND action='identity.sso.provider.register-oidc' AND outcome=1),
- (SELECT count(*) FROM public.identity_outbox_bindings b JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose='identity.sso.provider.register-oidc')`, otpTenant, string(actor.UserID)).Scan(
+ (SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND action=$3 AND outcome=1),
+ (SELECT count(*) FROM public.identity_outbox_bindings b JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose=$3)`, otpTenant, string(actor.UserID), operation).Scan(
 			&found.providers, &found.commands, &found.mappings, &found.effects, &found.audits, &found.events)
 		if err != nil {
 			t.Fatal("read narrow provider registration and atomic effect counts", err)
@@ -198,6 +233,12 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		"tokenEndpoint": metadata.TokenEndpoint, "jwksURI": metadata.JWKSURI}, "domains": domains,
 		"mapping": map[string]any{"version": mapping.Version, "subjectClaim": mapping.SubjectClaim, "emailClaim": mapping.EmailClaim,
 			"verifiedEmailClaim": mapping.VerifiedEmailClaim, "displayNameClaim": mapping.DisplayNameClaim}}
+	proof := sso.IdentityProofPolicySpec{Version: 4, Issuer: issuer, SubjectKind: sso.OAuthSubjectString, EmailVerification: sso.OAuthEmailBooleanClaim}
+	if protocol == "oauth2" {
+		intent = map[string]any{"authorizationEndpoint": issuer + "/authorize", "tokenEndpoint": issuer + "/token", "identityEndpoint": issuer + "/identity", "revocationEndpoint": issuer + "/revoke",
+			"identityProofPolicy": map[string]any{"version": proof.Version, "issuer": proof.Issuer, "subjectKind": "string", "emailVerification": "boolean-claim"},
+			"domains":             domains, "mapping": intent["mapping"]}
+	}
 	type response struct {
 		status int
 		body   []byte
@@ -248,16 +289,24 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		}
 		return response{result.StatusCode, data}
 	}
-	const path = "/v1/sso/provider/register-oidc"
-	const key = "reference-register-oidc-original"
 	for _, target := range []graph{{client: originalClient, base: originalBase, origin: origin}, nativeOnly} {
 		if out := post(target, path, intent, key, csrf); out.status != http.StatusNotFound || state() != before {
 			t.Fatal("default-off or native-only graph exposed browser registration", out.status)
 		}
 	}
-	selected := compose(otpTenant, trusted, true, false, "selected")
-	foreignOrganization := compose(otpTenant, foreign, true, false, "foreign-org")
-	foreignTenant := compose("register-other-tenant", trusted, true, false, "foreign-tenant")
+	selected := compose(protocol, otpTenant, trusted, true, false, "selected")
+	if out := post(selected, oppositePath, intent, key, csrf); out.status != http.StatusNotFound || state() != before {
+		t.Fatal("one registration profile silently selected the other protocol", out.status)
+	}
+	if protocol == "oauth2" {
+		oidcOnly := compose(oppositeProtocol, otpTenant, trusted, true, false, "oidc-only")
+		if out := post(oidcOnly, path, intent, key, csrf); out.status != http.StatusNotFound || state() != before {
+			t.Fatal("OIDC-only registration graph silently selected OAuth", out.status)
+		}
+		oidcOnly.close()
+	}
+	foreignOrganization := compose(protocol, otpTenant, foreign, true, false, "foreign-org")
+	foreignTenant := compose(protocol, "register-other-tenant", trusted, true, false, "foreign-tenant")
 	for _, denial := range []struct {
 		name   string
 		target graph
@@ -308,15 +357,15 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 	}
 	var audits, events, nativeEffects int64
 	err = f.pool.Raw().QueryRow(ctx, `SELECT
- (SELECT count(*) FROM audit.identity_command_bindings b JOIN audit.records r ON r.record_id=b.event_id WHERE b.command_id=$1 AND r.tenant_id=$2 AND r.action='identity.sso.provider.register-oidc' AND r.outcome=1 AND r.actor_id=$3 AND r.subject_id=$4),
+ (SELECT count(*) FROM audit.identity_command_bindings b JOIN audit.records r ON r.record_id=b.event_id WHERE b.command_id=$1 AND r.tenant_id=$2 AND r.action=$7 AND r.outcome=1 AND r.actor_id=$3 AND r.subject_id=$4),
  (SELECT count(*) FROM public.identity_outbox_bindings b JOIN public.outbox_messages m ON m.id=b.effect_id WHERE b.command_id=$1 AND b.tenant_id=$2 AND m.topic='sso.provider_registered.v1'),
  (SELECT count(*) FROM sso_providers.command_effects WHERE command_id=$5 AND tenant_id=$2 AND organization_id=$6 AND provider_id=$4)`,
-		command, otpTenant, string(actor.UserID), reply.ProviderID, reply.Completion.CommandID, string(trusted)).Scan(&audits, &events, &nativeEffects)
+		command, otpTenant, string(actor.UserID), reply.ProviderID, reply.Completion.CommandID, string(trusted), operation).Scan(&audits, &events, &nativeEffects)
 	if err != nil || audits != 1 || events != 1 || nativeEffects != 1 {
 		t.Fatal("registration receipt did not identify one exact actor-bound audit, lifecycle event and native effect", err)
 	}
 	selected.close()
-	reconstructed := compose(otpTenant, trusted, true, false, "reconstructed")
+	reconstructed := compose(protocol, otpTenant, trusted, true, false, "reconstructed")
 	if retry := post(reconstructed, path, intent, key, csrf); retry.status != http.StatusOK || !bytes.Equal(retry.body, first.body) || state() != after {
 		t.Fatal("fresh HTTP graph lost the original registration receipt or duplicated durable effects", retry.status)
 	}
@@ -328,6 +377,21 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 	if out := post(reconstructed, path, changed, key, csrf); out.status != http.StatusConflict || state() != after {
 		t.Fatal("changed static intent reused original keyed registration", out.status)
 	}
+	if protocol == "oauth2" {
+		for _, field := range []string{"authorizationEndpoint", "tokenEndpoint", "identityEndpoint", "revocationEndpoint", "identityProofPolicy"} {
+			changed := make(map[string]any, len(intent))
+			for name, value := range intent {
+				changed[name] = value
+			}
+			changed[field] = issuer + "/changed-" + field
+			if field == "identityProofPolicy" {
+				changed[field] = map[string]any{"version": proof.Version + 1, "issuer": proof.Issuer, "subjectKind": "string", "emailVerification": "boolean-claim"}
+			}
+			if out := post(reconstructed, path, changed, key, csrf); out.status != http.StatusConflict || state() != after {
+				t.Fatal("changed original OAuth profile reused its keyed registration", field, out.status)
+			}
+		}
+	}
 	policy.current.Store(&withdrawnPolicy)
 	for _, deniedKey := range []string{key, "registration-after-withdrawal"} {
 		if out := post(reconstructed, path, intent, deniedKey, csrf); out.status != http.StatusForbidden || state() != after {
@@ -335,10 +399,16 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		}
 	}
 	reader := referenceSSOProviderNativeSetup(t, f, c, deps, bearer)
+	if protocol == "oauth2" {
+		reader, err = reader.WithOAuthRegistration()
+		if err != nil {
+			t.Fatal("select the independent native OAuth2 reader", err)
+		}
+	}
 	observed, err := reader.ProviderGet(ctx, sso.ProviderGetRequest{OrganizationID: string(trusted), ProviderID: sso.ProviderID(reply.ProviderID)})
-	if err != nil || observed.Provider.ID != reply.ProviderID || observed.Provider.OrganizationID != string(trusted) || observed.Provider.Protocol != "oidc" ||
+	if err != nil || observed.Provider.ID != reply.ProviderID || observed.Provider.OrganizationID != string(trusted) || observed.Provider.Protocol != protocol ||
 		observed.Provider.Enabled || observed.Provider.Version != 1 || observed.Provider.MappingVersion != 1 || len(observed.Provider.VerifiedDomains) != 0 {
-		t.Fatal("independent native reader did not retain disabled OIDC v1 without verified-domain authority", err)
+		t.Fatal("independent native reader did not retain the selected disabled v1 without verified-domain authority", err)
 	}
 	var enabled bool
 	var version, mappingVersion string
@@ -355,7 +425,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal(err)
 	}
 	binding, err := envelope.NewContext(map[string]string{"owner": "sso/provider", "tenant": otpTenant, "organization": string(trusted), "provider": reply.ProviderID,
-		"protocol": "oidc", "purpose": "static-configuration", "version": "1"})
+		"protocol": protocol, "purpose": "static-configuration", "version": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,6 +438,18 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal("read native encrypted static registration configuration", err)
 	}
 	defer clear(plain)
+	if protocol == "oauth2" {
+		var retained struct {
+			AuthorizationEndpoint, TokenEndpoint, IdentityEndpoint, RevocationEndpoint string
+			Proof                                                                      sso.IdentityProofPolicySpec
+			Mapping                                                                    sso.AttributeMappingSpec
+			Domains                                                                    []string
+		}
+		if json.Unmarshal(plain, &retained) != nil || retained.AuthorizationEndpoint != issuer+"/authorize" || retained.TokenEndpoint != issuer+"/token" || retained.IdentityEndpoint != issuer+"/identity" || retained.RevocationEndpoint != issuer+"/revoke" || retained.Proof != proof || retained.Mapping != mapping || !reflect.DeepEqual(retained.Domains, domains) || state() != after {
+			t.Fatal("native encrypted OAuth endpoints, proof policy, mapping or pending domains differ from original input")
+		}
+		return
+	}
 	var retained struct {
 		Metadata sso.OIDCStaticMetadataSpec
 		Mapping  sso.AttributeMappingSpec
@@ -409,9 +491,9 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal("unchanged static Reference graph accepted discovery or resolved metadata", out.status)
 	}
 	policy.current.Store(&trustedPolicy)
-	discovered := compose(otpTenant, trusted, true, false, "discovered")
-	discoveredForeign := compose(otpTenant, foreign, true, false, "discovered-foreign-org")
-	discoveredForeignTenant := compose("register-other-tenant", trusted, true, false, "discovered-foreign-tenant")
+	discovered := compose("oidc", otpTenant, trusted, true, false, "discovered")
+	discoveredForeign := compose("oidc", otpTenant, foreign, true, false, "discovered-foreign-org")
+	discoveredForeignTenant := compose("oidc", "register-other-tenant", trusted, true, false, "discovered-foreign-tenant")
 	for _, denial := range []struct {
 		name   string
 		target graph
@@ -453,7 +535,7 @@ func proveReferenceSSOProviderRegisterOIDCHTTPS(t *testing.T, ctx context.Contex
 	if err != nil {
 		t.Fatal(err)
 	}
-	discoveredReconstructed := compose(otpTenant, trusted, true, false, "discovered-reconstructed")
+	discoveredReconstructed := compose("oidc", otpTenant, trusted, true, false, "discovered-reconstructed")
 	if retry := post(discoveredReconstructed, path, discoveredIntent, discoveredKey, csrf); retry.status != http.StatusOK || !bytes.Equal(retry.body, discoveredFirst.body) || state() != discoveryAfter || resolveCalls.Load() != 1 {
 		t.Fatal("Reference reconstruction refetched metadata or lost original discovered custody/effects", retry.status)
 	}

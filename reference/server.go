@@ -234,6 +234,10 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if err != nil {
 		return nil, err
 	}
+	contributions, err = server.appendSSOProviderRegisterOAuthFeature(contributions, c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
 	contributions, err = server.appendSSOEnforcementUpdateFeature(contributions, c.HTTP.Network)
 	if err != nil {
 		return nil, err
