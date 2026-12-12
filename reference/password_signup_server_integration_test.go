@@ -340,6 +340,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
 	anonymizePasswordResetRequestOutputDurable    *referenceResetRequestOutputDurableFixture
+	anonymizePhoneResetRequestOutputDurable       *referencePhoneResetRequestOutputDurableFixture
 	anonymizePhoneResetCompletionOutputs          bool
 	anonymizePhoneResetCompletionOutputDurable    *referencePhoneResetCompletionOutputDurableFixture
 	phoneResetDeliveryLocales                     bool
@@ -703,6 +704,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if proof := extensions.anonymizePasswordResetRequestOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
+	}
+	if proof := extensions.anonymizePhoneResetRequestOutputDurable; proof != nil {
+		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
+		f.phoneResetRequestOutputDurable = proof
 	}
 	if proof := extensions.anonymizePhoneResetCompletionOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
@@ -1597,6 +1602,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePhoneResetCompletionOutputDurableProgress = extensions.anonymizePhoneResetCompletionOutputDurable != nil
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 			fixture.configure(&c)
+			c.UserAnonymization.EnablePhoneResetRequestOutputDurableProgress = extensions.anonymizePhoneResetRequestOutputDurable != nil
 			f.phoneResetRequestOutputs = true
 			f.phoneResetRequestInputs = fixture.includeInputs
 		}

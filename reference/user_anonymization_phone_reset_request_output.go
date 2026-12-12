@@ -73,10 +73,14 @@ func (w *UserAnonymizationPhoneResetRequestOutputWorker) Sweep(ctx context.Conte
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetRequestOutputHistorySelected() bool {
-	return c != nil && (c.EnablePhonePasswordResetRequestOutputSweep || c.RetainPhonePasswordResetRequestOutputSweepHistory)
+	return c != nil && (c.EnablePhonePasswordResetRequestOutputSweep || c.RetainPhonePasswordResetRequestOutputSweepHistory ||
+		c.EnablePhoneResetRequestOutputDurableProgress || c.RetainPhoneResetRequestOutputDurableProgressHistory)
 }
 
 func validatePhoneResetRequestOutputSelection(c StoreConfiguration) error {
+	if n := c.UserAnonymization; n != nil && n.EnablePhoneResetRequestOutputDurableProgress && !n.EnablePhonePasswordResetRequestOutputSweep {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_output_progress"}
+	}
 	if c.UserAnonymization.phoneResetRequestOutputHistorySelected() && c.PhonePasswordReset == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_output"}
 	}

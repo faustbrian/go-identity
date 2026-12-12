@@ -159,6 +159,12 @@ type UserAnonymizationConfiguration struct {
 	// index/guard and immutable predecessor histories without exposing dispatch.
 	// Keep PhonePasswordReset selected for original code-free recovery.
 	RetainPhonePasswordResetRequestOutputSweepHistory bool
+	// EnablePhoneResetRequestOutputDurableProgress selects resumable progress
+	// for the enabled phone reset-request output worker; Sweep is unchanged.
+	EnablePhoneResetRequestOutputDurableProgress bool
+	// RetainPhoneResetRequestOutputDurableProgressHistory keeps installed
+	// progress and prerequisites without selecting durable dispatch.
+	RetainPhoneResetRequestOutputDurableProgressHistory bool
 	// EnablePhonePasswordResetRequestInputSweep selects trusted Go disposal of
 	// exact keyed phone-reset inputs, independently of generated output disposal.
 	EnablePhonePasswordResetRequestInputSweep bool
@@ -307,6 +313,8 @@ type userAnonymizationState struct {
 	phoneResetOutputs                     *passwordpg.Repository
 	phoneResetRequestOutputHistory        bool
 	phoneResetRequestOutputs              *passwordpg.Repository
+	phoneResetRequestOutputDurableHistory bool
+	phoneResetRequestOutputDurable        bool
 	phoneResetRequestInputHistory         bool
 	phoneResetRequestInputs               *passwordpg.Repository
 	passwordSelection                     passwordpg.UserAnonymizeMaterialSelection
@@ -711,7 +719,9 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		phoneResetOutputHistory:          n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
 		phoneResetOutputDurableHistory: durablePhoneResetOutputHistory, phoneResetOutputDurable: n.EnablePhoneResetCompletionOutputDurableProgress,
 		phoneResetRequestOutputHistory: n.phoneResetRequestOutputHistorySelected(), phoneResetRequestOutputs: phoneResetRequestOutputs,
-		phoneResetRequestInputHistory: n.phoneResetRequestInputHistorySelected(), phoneResetRequestInputs: phoneResetRequestInputs,
+		phoneResetRequestOutputDurableHistory: n.EnablePhoneResetRequestOutputDurableProgress || n.RetainPhoneResetRequestOutputDurableProgressHistory,
+		phoneResetRequestOutputDurable:        n.EnablePhoneResetRequestOutputDurableProgress,
+		phoneResetRequestInputHistory:         n.phoneResetRequestInputHistorySelected(), phoneResetRequestInputs: phoneResetRequestInputs,
 		signupOutputHistory: n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled: n.EnableSignupOutputErasure,
 		// The phone input guard extends this history without enabling signup dispatch.

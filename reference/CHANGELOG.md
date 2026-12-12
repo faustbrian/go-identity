@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable generated phone reset-request output cleanup. Resume at
+  the committed cursor after an uncertain reply, without retiring original
+  requests, input, or delivery custody.
+
 - Opt in to keyed browser SSO enforcement updates for one configured
   organization. Require genuine password/TOTP and native lockout safety.
   Exact retries return the original successor policy.

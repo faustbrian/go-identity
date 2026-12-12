@@ -110,6 +110,10 @@ func proveReferencePhoneResetRequestOutputSweep(t *testing.T, ctx context.Contex
 	if err != nil || worker == nil {
 		t.Fatal("selected phone request output worker unavailable", err)
 	}
+	if p := f.phoneResetRequestOutputDurable; p != nil {
+		p.prove(t, ctx, f, features, scope, completion, caller)
+		return
+	}
 	rows, err := f.pool.Raw().Query(ctx, `SELECT g.origin_command_id,
  j.state='committed' AND j.terminal_class='committed' AND j.preparation_profile=2
  AND j.command_plan IS NOT NULL AND j.preparation_ciphertext IS NOT NULL

@@ -1081,6 +1081,19 @@ The original authorized `PhonePasswordReset.RecoverPasswordResetComplete`
 result survives output removal. The sweep does not activate phone reset
 routes, acknowledge the password consumer or finalize the account.
 
+For generated phone reset-request output, keep `PhonePasswordReset` selected
+and enable `UserAnonymization.EnablePhonePasswordResetRequestOutputSweep`.
+Apply the Reference transactional plan and the required origin-index histories
+before dispatch. Also select `EnablePhoneResetRequestOutputDurableProgress`
+on the same configuration to use `SweepDurable` and `DurableProgress` on
+`FeatureSet.UserAnonymizationPhoneResetRequestOutputs()`. Start with an empty
+predecessor and page in native text order, with at most 32 origins per call.
+After a lost commit reply, read fresh progress before choosing the next
+predecessor. Holds hide progress; the compatibility `Sweep` does not update
+durable history. Retain installed history without durable dispatch using
+`RetainPhoneResetRequestOutputDurableProgressHistory`. This does not erase
+input, acknowledge Password, or finalize the account.
+
 Current password-verifier disposal has its own rollout. First select
 `UserAnonymization.PreparePasswordMaterialErasureHistory` and include
 `identity/password/postgres` in the Reference migration plan. Apply it to add and validate the
