@@ -225,7 +225,7 @@ func (send signupDeliveryRetrySender) Send(ctx context.Context, attempt delivery
 	return send(ctx, attempt)
 }
 
-func prepareSignupDeliveryRetry(t *testing.T, ctx context.Context, pool *database.Pool, signup SignupConfig, keys *keyring.Provider, request password.SignupRequest, effect string) {
+func newSignupDeliveryWorkerService(t *testing.T, ctx context.Context, pool *database.Pool, signup SignupConfig, keys *keyring.Provider) *deliverypg.EnqueueService {
 	t.Helper()
 	crypto, err := envelope.NewService(keys)
 	if err != nil {
@@ -244,6 +244,12 @@ func prepareSignupDeliveryRetry(t *testing.T, ctx context.Context, pool *databas
 	if err != nil {
 		t.Fatal("compose the actual retained native delivery worker", err)
 	}
+	return queue
+}
+
+func prepareSignupDeliveryRetry(t *testing.T, ctx context.Context, pool *database.Pool, signup SignupConfig, keys *keyring.Provider, request password.SignupRequest, effect string) {
+	t.Helper()
+	queue := newSignupDeliveryWorkerService(t, ctx, pool, signup, keys)
 	scope := authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "signup-retry-worker", Request: authorization.Request{Tenant: authorization.TenantID(request.TenantID), Action: "identity.delivery.process", Subject: authorization.Subject{ID: "worker-service", Kind: authorization.SubjectServiceAccount}, Resource: authorization.Resource{Type: "identity.delivery-worker", ID: "signup-worker"}}}
 	calls := 0
 	worker, err := queue.NewWorker(deliverypg.WorkerConfig{Scope: scope, ProviderConfigVersion: 1}, signupDeliveryRetrySender(func(_ context.Context, attempt delivery.Attempt) (delivery.DeliveryResult, error) {
