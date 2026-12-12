@@ -332,6 +332,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordResetCompletionOutputs  bool
 	anonymizePasswordResetRequestOutputs     bool
 	anonymizePhoneResetCompletionOutputs     bool
+	phoneResetRequestOutputs                 *referencePhoneResetRequestOutputFixture
 	anonymizeSignupOutput                    bool
 	anonymizeSignupInput                     bool
 	anonymizePasswordMaterial                bool
@@ -1531,6 +1532,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordResetCompletionOutputSweep = extensions.anonymizePasswordResetCompletionOutputs
 		c.UserAnonymization.EnablePasswordResetRequestOutputSweep = extensions.anonymizePasswordResetRequestOutputs
 		c.UserAnonymization.EnablePhonePasswordResetCompletionOutputSweep = extensions.anonymizePhoneResetCompletionOutputs
+		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
+			fixture.configure(&c)
+			f.phoneResetRequestOutputs = true
+		}
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
 		}
@@ -2647,6 +2652,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizePasswordResetRequestOutputs {
 		installReferenceResetRequestOutputHistory(t, ctx, f, stores, features)
+	}
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
+		fixture.install(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeQueuedMagicLinkDelivery {
 		installReferenceMagicLinkDeliveryAnonymizationIndex(t, ctx, f, stores, features)

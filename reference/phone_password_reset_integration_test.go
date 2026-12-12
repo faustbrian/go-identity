@@ -491,6 +491,98 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 	// login is the ordinary committed consumer, not another transport fault.
 	f.completionFault = nil
 	proveReferencePhoneTOTP(t, ctx, f, features, origin, factor, secret)
+	if f.phoneResetRequestOutputs {
+		// Create a second original while the real target is still active, before
+		// administrator admission. The independent browser, initiation risk,
+		// challenge, canonical grant and both deliveries retain their real owners.
+		// The native send-family key intentionally excludes browser/challenge
+		// identities (otp/postgres/send_window.go). Wait for its actual primary
+		// cooldown, not the unrelated authenticator-step boundary above. Issuing
+		// both before completion would revoke the first issued challenge under
+		// the selected ReplacePrevious policy (otp/postgres/issuance.go).
+		var remainingMicros int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT GREATEST(0,
+ (extract(epoch FROM (family.sent_at[cardinality(family.sent_at)]
+  +challenge.resend_interval_us*interval '1 microsecond'-clock_timestamp()))*1000000)::bigint)
+ FROM otp_store.challenges challenge JOIN otp_store.send_families family
+ ON family.tenant_id=challenge.tenant_id AND family.scope_digest=challenge.send_family_digest
+ WHERE challenge.tenant_id=$1 AND challenge.subject_id=$2 AND challenge.issue_command_purpose='identity.phone.password-reset-request'
+ ORDER BY challenge.issued_at DESC LIMIT 1`, otpTenant, string(binding.UserID)).Scan(&remainingMicros); err != nil || remainingMicros < 0 || remainingMicros > (30*time.Second).Microseconds() {
+			t.Fatal("original phone reset send-family cooldown unavailable", err)
+		}
+		if remainingMicros > 0 {
+			timer := time.NewTimer(time.Duration(remainingMicros)*time.Microsecond + 10*time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				t.Fatal("second genuine phone reset cooldown did not become eligible")
+			}
+		}
+		extraFlow, extraBrowser := start("phone-reset")
+		extraCommand, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		extraIssuance, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		extraResponse, extraWire := call("/v1/phone/password-reset-request", map[string]any{
+			"commandID": extraCommand, "riskIssuanceCommandID": extraIssuance,
+			"flowID": extraFlow.FlowID, "number": "+12025550123",
+		}, "second-phone-reset-output", extraBrowser)
+		var extraAccepted phonehttp.PasswordResetResponse
+		if extraResponse.StatusCode != 202 || json.Unmarshal(extraWire, &extraAccepted) != nil || !extraAccepted.Accepted ||
+			extraAccepted.CommandID != extraCommand || extraAccepted.CommitOutcome != "" || len(extraResponse.Cookies()) != 0 {
+			t.Fatal("second genuine keyed phone reset was not accepted", extraResponse.StatusCode, extraAccepted.Error)
+		}
+		// HTTP deliberately acknowledges native denials identically. Require
+		// actual committed issuance before interpreting an empty delivery queue.
+		var originals int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.capability_identity_one_use g
+ JOIN identity.commands j ON j.tenant_id=g.tenant_id AND j.purpose='identity.phone.password-reset-request'
+ AND j.command_id=decode(translate(g.origin_command_id,'-_','+/')||'==','base64')
+ JOIN identity.identity_command_id_claims k ON (k.tenant_id,k.purpose,k.command_id)=(j.tenant_id,j.purpose,j.command_id)
+ WHERE g.tenant_id=$1 AND g.subject_id=$2 AND g.purpose='identity.phone.password-reset-complete'
+ AND j.state='committed' AND j.terminal_class='committed' AND j.preparation_profile=2
+ AND j.preparation_ciphertext IS NOT NULL AND NOT k.retired AND g.origin_fingerprint=k.fingerprint AND g.origin_generation=j.generation`,
+			otpTenant, string(binding.UserID)).Scan(&originals); err != nil || originals != 2 {
+			t.Fatal("second genuine native phone reset issuance did not commit despite its enumeration-safe HTTP acknowledgment", originals, err)
+		}
+		for range 2 {
+			dispatched, err := workers.ProcessDeliveryOne(ctx, 1)
+			if err != nil || !dispatched.Claimed {
+				t.Fatal("second genuine phone reset delivery missing", err)
+			}
+		}
+		seenCode, seenLink := false, false
+		for range 2 {
+			select {
+			case message := <-messages:
+				switch {
+				case strings.HasPrefix(message, "Phone reset code: "):
+					if seenCode || len(strings.TrimPrefix(message, "Phone reset code: ")) != 6 {
+						t.Fatal("second reset did not deliver exactly its original SMS code")
+					}
+					seenCode = true
+				case strings.HasPrefix(message, "Phone reset link: "):
+					link, err := url.Parse(strings.TrimPrefix(message, "Phone reset link: "))
+					if err != nil || seenLink || link.Scheme != "https" || link.Query().Get("token") == "" {
+						t.Fatal("second reset did not deliver exactly its canonical capability link")
+					}
+					seenLink = true
+				default:
+					t.Fatal("second phone reset delivered an unexpected message profile")
+				}
+			case <-ctx.Done():
+				t.Fatal("second genuine phone reset sender observation absent")
+			}
+		}
+		if !seenCode || !seenLink {
+			t.Fatal("second genuine phone reset lost a delivery owner")
+		}
+	}
 	if consumer := f.phoneResetConsumer; consumer.anonymizationPolicy != nil {
 		sweep, err := features.UserAnonymizationPhoneResetCompletionOutputs()
 		if err != nil {

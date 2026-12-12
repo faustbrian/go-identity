@@ -55,6 +55,7 @@ type liveStores struct {
 	phoneTOTPRollback                  bool
 	phoneTOTPCompleted                 *bool
 	phonePasswordReset                 bool
+	phoneResetRequestOutputs           bool
 	phoneResetRollback                 bool
 	phoneResetCompleted                *bool
 	phoneResetConsumer                 *phoneResetConsumer

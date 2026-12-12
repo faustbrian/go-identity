@@ -165,6 +165,7 @@ func proveReferencePhoneResetOutputErasure(t *testing.T, ctx context.Context, f 
 		t.Fatal("phone cursor exhaustion or recovery regenerated output, changed effects or acknowledged cleanup")
 	}
 	assertReferencePendingStatus(t, ctx, owner, admitted, admin, false, "")
+	proveReferencePhoneResetRequestOutputSweep(t, ctx, f, features, scope, query, caller)
 	select {
 	case <-messages:
 		t.Fatal("phone output disposal or recovery emitted another delivery")

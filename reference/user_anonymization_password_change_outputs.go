@@ -69,6 +69,7 @@ const (
 	passwordResetOutputSweep            passwordSweepKind = "password_reset_completion_output_sweep"
 	passwordResetRequestOutputSweep     passwordSweepKind = "password_reset_request_output_sweep"
 	phoneResetOutputSweep               passwordSweepKind = "phone_reset_completion_output_sweep"
+	phoneResetRequestOutputSweep        passwordSweepKind = "phone_reset_request_output_sweep"
 	passwordSigninRecordSweep           passwordSweepKind = "password_signin_record_sweep"
 	passwordReauthenticationRecordSweep passwordSweepKind = "password_reauthentication_record_sweep"
 	passwordMFAPrimarySweep             passwordSweepKind = "password_mfa_primary_sweep"
@@ -101,6 +102,8 @@ func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context
 		origins = s.resetRequestOutputs
 	case phoneResetOutputSweep:
 		origins = s.phoneResetOutputs
+	case phoneResetRequestOutputSweep:
+		origins = s.phoneResetRequestOutputs
 	case passwordSigninRecordSweep:
 		origins = s.passwordSigninRecords
 	case passwordReauthenticationRecordSweep:
@@ -133,7 +136,7 @@ func (service UserAnonymizationService) sweepPasswordOrigins(ctx context.Context
 	if page.Held {
 		return UserAnonymizationPasswordChangeOutputSweepResult{Held: true}, nil
 	}
-	if len(page.Commands) == 0 {
+	if len(page.Commands) == 0 && (kind != phoneResetRequestOutputSweep || page.NextCursor == "") {
 		return zero, call.Err()
 	}
 	result := UserAnonymizationPasswordChangeOutputSweepResult{NextAfter: page.NextCursor, More: page.HasMore}
@@ -183,6 +186,12 @@ func readPasswordSweepOrigins(ctx context.Context, tx pgx.Tx, origins *passwordp
 		page, err := origins.ListUserAnonymizePhoneResetCompletionOrigins(ctx, tx, scope, selection,
 			passwordpg.UserAnonymizePhoneResetCompletionOriginPage{After: after, Limit: limit})
 		return passwordpg.UserAnonymizePasswordChangeOrigins(page), err
+	case phoneResetRequestOutputSweep:
+		page, err := origins.ListUserAnonymizePhoneResetRequestOrigins(ctx, tx, scope, selection,
+			passwordpg.UserAnonymizePhoneResetRequestOriginPage{After: after, Limit: limit})
+		return passwordpg.UserAnonymizePasswordChangeOrigins{
+			Commands: page.Commands, NextCursor: page.NextCursor, HasMore: !page.Drained, Held: page.Held,
+		}, err
 	case passwordSigninRecordSweep:
 		page, err := origins.ListUserAnonymizeSigninRecordOrigins(ctx, tx, scope, selection,
 			passwordpg.UserAnonymizeSigninRecordOriginPage{After: after, Limit: limit})
@@ -286,6 +295,19 @@ func stagePasswordSweep(ctx context.Context, tx pgx.Tx, origins *passwordpg.Repo
 		case kernel.UserAnonymizePasswordResetRequestOutputAbsent:
 			return passwordChangeStageAbsent, nil
 		case kernel.UserAnonymizePasswordResetRequestOutputHeld:
+			return passwordChangeStageHeld, nil
+		}
+	case phoneResetRequestOutputSweep:
+		result, err := kernel.StageUserAnonymizePhoneResetRequestOutputErasure(ctx, tx, scope, command, kernel.UserAnonymizePhoneResetRequestOutputSelection(selected))
+		if err != nil {
+			return 0, err
+		}
+		switch result.Status {
+		case kernel.UserAnonymizePhoneResetRequestOutputStaged:
+			return passwordChangeStageDisposed, nil
+		case kernel.UserAnonymizePhoneResetRequestOutputAbsent:
+			return passwordChangeStageAbsent, nil
+		case kernel.UserAnonymizePhoneResetRequestOutputHeld:
 			return passwordChangeStageHeld, nil
 		}
 	}

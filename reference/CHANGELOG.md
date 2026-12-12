@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to bounded phone password-reset request output cleanup for an
+  admitted, unheld account. Original recovery receipts are preserved.
+
 - Opt in to trusted-device issuance during original password/TOTP completion.
   Known fresh commits can deliver a dedicated host-only cookie; retries and
   unknown outcomes retain only original outcome history.

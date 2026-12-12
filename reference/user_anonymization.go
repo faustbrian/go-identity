@@ -125,6 +125,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainPhonePasswordResetCompletionOutputSweepHistory preserves the
 	// phone disposal schema and origin index without selecting dispatch.
 	RetainPhonePasswordResetCompletionOutputSweepHistory bool
+	// EnablePhonePasswordResetRequestOutputSweep selects only trusted Go
+	// disposal of original keyed phone-reset request generated output.
+	EnablePhonePasswordResetRequestOutputSweep bool
+	// RetainPhonePasswordResetRequestOutputSweepHistory keeps its exact native
+	// index/guard and immutable predecessor histories without exposing dispatch.
+	// Keep PhonePasswordReset selected for original code-free recovery.
+	RetainPhonePasswordResetRequestOutputSweepHistory bool
 	// EnableSignupOutputErasure selects trusted Go disposal of the original
 	// keyed password-signup output. It does not expose a route or start jobs.
 	EnableSignupOutputErasure bool
@@ -257,6 +264,8 @@ type userAnonymizationState struct {
 	resetRequestOutputs                   *passwordpg.Repository
 	phoneResetOutputHistory               bool
 	phoneResetOutputs                     *passwordpg.Repository
+	phoneResetRequestOutputHistory        bool
+	phoneResetRequestOutputs              *passwordpg.Repository
 	passwordSelection                     passwordpg.UserAnonymizeMaterialSelection
 	signupOutputHistory                   bool
 	signupOutputEnabled                   bool
@@ -295,6 +304,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.resetRequestOutputHistorySelected() && c.PasswordReset == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_request_output"}
+	}
+	if err := validatePhoneResetRequestOutputSelection(c); err != nil {
+		return err
 	}
 	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
@@ -568,6 +580,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_request_output"}
 		}
 	}
+	var phoneResetRequestOutputs *passwordpg.Repository
+	if n.EnablePhonePasswordResetRequestOutputSweep {
+		phoneResetRequestOutputs = verification.proofs
+		if phoneResetRequestOutputs == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_phone_reset_request_output"}
+		}
+	}
 	var material *passwordpg.Repository
 	if n.EnablePasswordMaterialErasure {
 		material = verification.proofs
@@ -610,9 +629,12 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeInputs:        passwordChangeInputs,
 		passwordResetOutputHistory:  n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory,
 		passwordResetOutputs:        passwordResetOutputs,
-		resetRequestOutputHistory:   n.resetRequestOutputHistorySelected(),
-		resetRequestOutputs:         resetRequestOutputs,
-		phoneResetOutputHistory:     n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
+		// The phone guard requires this existing email-request guard/index as
+		// immutable predecessors; retaining them never enables email dispatch.
+		resetRequestOutputHistory: n.resetRequestOutputHistorySelected() || n.phoneResetRequestOutputHistorySelected(),
+		resetRequestOutputs:       resetRequestOutputs,
+		phoneResetOutputHistory:   n.phoneResetOutputHistorySelected(), phoneResetOutputs: phoneResetOutputs,
+		phoneResetRequestOutputHistory: n.phoneResetRequestOutputHistorySelected(), phoneResetRequestOutputs: phoneResetRequestOutputs,
 		signupOutputHistory:     n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled:     n.EnableSignupOutputErasure,
 		signupInputHistory:      n.EnableSignupInputErasure || n.RetainSignupInputErasureHistory,
