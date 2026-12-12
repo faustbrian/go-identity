@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Observe one original unclaimed phone reset input under locked Password
+  anonymization admission. Require the installed native cutoff and
+  authenticated owner before returning a match or different recipient.
+
 - Offer an explicit phone reset-request preparation cutoff after all active
   writers record subject provenance. Keep original historical mappings and
   their retries intact; do not erase or attribute older input.
