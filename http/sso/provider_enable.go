@@ -68,10 +68,11 @@ func (ProviderEnableRequest) MarshalText() ([]byte, error) {
 }
 
 // ProviderEnableOwner authenticates the original cookie and separate CSRF
-// synchronizer in its fixed trusted tenant/organization. It invokes only native
-// static OIDC enablement with current org:sso-write, primary session authority
-// and real organization-owned readiness checkpoints. Original checkpoints and
-// stable keyed identity must be retained by the existing native preparation,
+// synchronizer in its fixed trusted tenant/organization. It invokes native
+// enablement for its selected static OIDC or OAuth2 profile with current
+// org:sso-write, primary session authority and real organization-owned readiness
+// checkpoints. Original checkpoints and stable keyed identity must be retained
+// by the existing native preparation,
 // never refreshed on retries. The protected write/recovery and disclosure
 // boundaries must retain native current-authority and readiness checks.
 // Calls must honor ctx and support concurrency. Transport checks confer no
@@ -88,9 +89,12 @@ type ProviderEnableAdminRate interface {
 	AdmitProviderEnable(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
 }
 
-// ProviderEnableConfig opts into only static OIDC browser enablement. Sessions
-// must read current primary authority. TrustedOrganizationID must equal the
-// native owner's fixed organization and cannot be overridden by request input.
+// ProviderEnableConfig opts into one static OIDC or OAuth2 browser profile.
+// Sessions must read current primary authority. TrustedOrganizationID must equal
+// the native owner's fixed organization and cannot be overridden by request input.
+// TrustedProtocol must equal the native owner's fixed protocol: exactly "oidc"
+// or "oauth2". Empty retains the original OIDC profile. Neither selector grants
+// readiness or authority; both corroborate the native committed result.
 // Origins are exact mapped HTTPS origins; bearer and Referer fallbacks are
 // forbidden. Dependencies remain caller-owned, live and concurrency-safe for
 // the handler's lifetime. Construction performs no provider IO or native work.
@@ -102,6 +106,7 @@ type ProviderEnableConfig struct {
 	AdminRate             ProviderEnableAdminRate
 	Owner                 ProviderEnableOwner
 	TrustedOrganizationID string
+	TrustedProtocol       string
 	Now                   func() time.Time
 	MaximumDuration       time.Duration
 }
@@ -128,6 +133,12 @@ type providerEnableHTTPState struct {
 // disablement, enforcement or sign-in operation.
 func NewProviderEnableFeature(c ProviderEnableConfig) (identityhttp.Feature, error) {
 	invalid := func() (identityhttp.Feature, error) { return identityhttp.Feature{}, identityhttp.ErrInvalidInput }
+	if c.TrustedProtocol == "" {
+		c.TrustedProtocol = "oidc"
+	}
+	if c.TrustedProtocol != "oidc" && c.TrustedProtocol != "oauth2" {
+		return invalid()
+	}
 	if !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !validProviderID(c.TrustedOrganizationID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
 		return invalid()
 	}
@@ -160,7 +171,7 @@ func NewProviderEnableFeature(c ProviderEnableConfig) (identityhttp.Feature, err
 	if err != nil {
 		return invalid()
 	}
-	op.Wire = providerEnableWire(cookie.Name)
+	op.Wire = providerEnableWire(cookie.Name, c.TrustedProtocol)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -258,16 +269,16 @@ func (h providerEnableHTTP) execute(w http.ResponseWriter, r *http.Request, s pr
 		writeSigninError(w, r, err)
 		return
 	}
-	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !providerEnableResultValid(s, out, h.config.TrustedOrganizationID) {
+	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !providerEnableResultValid(s, out, h.config.TrustedOrganizationID, h.config.TrustedProtocol) {
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
 	writeDiscoveryJSON(w, http.StatusOK, providerEnableResponse{out.Provider.ID, out.Provider.Version, out.Provider.Enabled, directoryCompletion{out.Completion.Binding.CommandID, "committed"}})
 }
 
-func providerEnableResultValid(s providerEnableHTTPState, out sso.ProviderEnableResult, organizationID string) bool {
+func providerEnableResultValid(s providerEnableHTTPState, out sso.ProviderEnableResult, organizationID, protocol string) bool {
 	p, receipt := out.Provider, out.Completion
-	if p.ID != s.request.ProviderID || p.OrganizationID != organizationID || p.Protocol != "oidc" || !p.Enabled || p.Version != s.request.ExpectedVersion+1 || p.MappingVersion == 0 || len(p.VerifiedDomains) == 0 || len(p.VerifiedDomains) > 128 {
+	if p.ID != s.request.ProviderID || p.OrganizationID != organizationID || p.Protocol != protocol || !p.Enabled || p.Version != s.request.ExpectedVersion+1 || p.MappingVersion == 0 || len(p.VerifiedDomains) == 0 || len(p.VerifiedDomains) > 128 {
 		return false
 	}
 	selected := false

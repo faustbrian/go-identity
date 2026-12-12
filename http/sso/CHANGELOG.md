@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow the existing keyed browser enable route to select static OAuth2
+  through trusted configuration. The request contract and OIDC default
+  remain unchanged.
+
 - Add opt-in keyed browser enablement for an exact static OIDC provider
   and verified domain. Keep readiness checkpoints inside the native owner.
 
