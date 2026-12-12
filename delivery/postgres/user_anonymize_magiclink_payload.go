@@ -31,6 +31,13 @@ type UserAnonymizeMagicLinkPayloadResult struct {
 // same scope and cursor. Prospective and unclassified messages are not erased;
 // the operation preserves original grants, command history and in-flight work.
 func (s *UserAnonymizePayloadCleaner) EraseQueuedMagicLink(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int) (UserAnonymizeMagicLinkPayloadResult, error) {
+	return s.eraseMagicLinkPayloadWindow(ctx, scope, after, limit, s.lockedMagicLinkPayload, s.eraseQueuedPayload)
+}
+
+func (s *UserAnonymizePayloadCleaner) eraseMagicLinkPayloadWindow(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int,
+	lockedPayload func(context.Context, pgx.Tx, identity.TenantID, identity.CommandID) (payloadBinding, bool, error),
+	erase func(context.Context, pgx.Tx, payloadBinding) error,
+) (UserAnonymizeMagicLinkPayloadResult, error) {
 	var page UserAnonymizeMagicLinkPayloadResult
 	if limit < 1 || limit > 16 {
 		return page, delivery.ErrInvalidInput
@@ -54,7 +61,7 @@ func (s *UserAnonymizePayloadCleaner) EraseQueuedMagicLink(ctx context.Context, 
 			if origin.CommandID == page.NextAfter {
 				return nil, false, delivery.ErrUnavailable
 			}
-			binding, found, err := s.lockedMagicLinkPayload(ctx, tx, origin.TenantID, origin.CommandID)
+			binding, found, err := lockedPayload(ctx, tx, origin.TenantID, origin.CommandID)
 			if err != nil {
 				return nil, false, err
 			}
@@ -77,7 +84,7 @@ func (s *UserAnonymizePayloadCleaner) EraseQueuedMagicLink(ctx context.Context, 
 			page.NextAfter = origin.CommandID
 		}
 		return batch, page.More, nil
-	}, s.eraseQueuedPayload)
+	}, erase)
 	if err != nil {
 		return UserAnonymizeMagicLinkPayloadResult{}, err
 	}
@@ -148,6 +155,10 @@ const queuedMagicLinkPayloadCandidateSQL = `SELECT binding_aad,envelope_key_id,c
  FOR UPDATE`
 
 func (s *UserAnonymizePayloadCleaner) lockedMagicLinkPayload(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, original identity.CommandID) (payloadBinding, bool, error) {
+	return s.lockedOriginalMagicLinkPayload(ctx, tx, tenant, original, queuedMagicLinkPayloadCandidateSQL)
+}
+
+func (s *UserAnonymizePayloadCleaner) lockedOriginalMagicLinkPayload(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, original identity.CommandID, candidateSQL string) (payloadBinding, bool, error) {
 	var zero payloadBinding
 	command, err := base64.RawURLEncoding.Strict().DecodeString(string(original))
 	if err != nil || len(command) != 16 {
@@ -157,7 +168,7 @@ func (s *UserAnonymizePayloadCleaner) lockedMagicLinkPayload(ctx context.Context
 	effect := deliveryEffectID(deployment, identity.CommandBinding{TenantID: tenant, CommandID: original}, 0)
 	var aad []byte
 	var envelope kernel.DeliveryEnvelope
-	err = tx.QueryRow(ctx, queuedMagicLinkPayloadCandidateSQL, deployment, string(tenant), effect, command).Scan(&aad, &envelope.KeyID, &envelope.Ciphertext)
+	err = tx.QueryRow(ctx, candidateSQL, deployment, string(tenant), effect, command).Scan(&aad, &envelope.KeyID, &envelope.Ciphertext)
 	defer clear(envelope.Ciphertext)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, false, nil

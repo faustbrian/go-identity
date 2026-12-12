@@ -352,6 +352,17 @@ outcome-unknown effect and preserves original signup replay, provider
 uncertainty and reconciliation. Held and still-live messages remain unchanged.
 No delivery acknowledgement is produced.
 
+For native magic-link deliveries, call `EraseExpiredUncertainMagicLink` with
+the admitted scope and the existing Capability magic-link origin index. Start
+with an empty cursor and process 1–16 origins per page. Continue from `NextAfter`
+when `More` is true, even if the page erased nothing; a hold or error does not
+advance the cursor. Only expired submitted or outcome-unknown messages for a
+provable existing account qualify. Prospective messages are excluded;
+`Unclassified` counts historical messages the retained request cannot classify.
+The original request result, attempt and reconciliation custody are unchanged.
+Begin a new traversal later for messages not yet due. This does not acknowledge
+the delivery consumer or finish account anonymization.
+
 ## Custody and security
 
 Select `EnqueueConfig.Cancellation=true` with `StateTracking=true` and install

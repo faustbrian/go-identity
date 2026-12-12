@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Erase expired in-flight native magic-link delivery for admitted, unheld
+  existing accounts while retaining the original request and provider custody.
+
 - Erase expired in-flight native email/password signup delivery using the
   original registration binding. Preserve provider uncertainty, original
   signup recovery, and unrelated or unexpired messages.
