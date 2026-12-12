@@ -170,6 +170,7 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 		toolkit.binary = os.Getenv(referenceInvitationToolkitBinaryEnv)
 	}
 	listConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_LIST_BINARY")
+	getConsumer := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_GET_BINARY")
 	call := func(h organizationTestHuman, method, path string, value any, key string) (int, []byte) {
 		t.Helper()
 		var wire []byte
@@ -196,7 +197,7 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 		if err != nil {
 			t.Fatal("organization HTTPS failed", err)
 		}
-		if (toolkit.binary != "" || listConsumer != "") && toolkit.certificate == nil &&
+		if (toolkit.binary != "" || listConsumer != "" || getConsumer != "") && toolkit.certificate == nil &&
 			response.TLS != nil && len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 {
 			// Use the original test server certificate authenticated by this
 			// fixture's existing client, not one selected by the child.
@@ -392,16 +393,22 @@ func proveReferenceOrganizationHTTPS(t *testing.T, ctx context.Context, f liveSt
 	if code, _ := call(recipient, http.MethodGet, "/v1/organization/list?limit=1&cursor="+url.QueryEscape(string(ownerPage.NextCursor)), nil, ""); code != 400 {
 		t.Fatal("another subject reused the owner's scope-bound continuation", code)
 	}
-	if listConsumer != "" {
+	if listConsumer != "" || getConsumer != "" {
 		if toolkit.certificate == nil {
-			t.Fatal("organization list consumer needs the verified native test server certificate")
+			t.Fatal("organization read consumer needs the verified native test server certificate")
 		}
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: toolkit.certificate.Raw})
 		fixture := struct {
 			Origin, Certificate, OwnerBearer, OutsiderBearer, FirstOrganizationID, SecondOrganizationID string
 		}{base, string(cert), owner.auth.Bearer.Token(), recipient.auth.Bearer.Token(), string(first.OrganizationID), string(second.OrganizationID)}
-		runExternalPasswordSessionConsumer(t, ctx, listConsumer, "^TestReferenceOrganizationListLoopback$",
-			"IDENTITYTEST_REFERENCE_ORGANIZATION_LIST_STDIN=1", "identitytest organization list verified", fixture)
+		if listConsumer != "" {
+			runExternalPasswordSessionConsumer(t, ctx, listConsumer, "^TestReferenceOrganizationListLoopback$",
+				"IDENTITYTEST_REFERENCE_ORGANIZATION_LIST_STDIN=1", "identitytest organization list verified", fixture)
+		}
+		if getConsumer != "" {
+			runExternalPasswordSessionConsumer(t, ctx, getConsumer, "^TestReferenceOrganizationGetLoopback$",
+				"IDENTITYTEST_REFERENCE_ORGANIZATION_GET_STDIN=1", "identitytest organization get verified", fixture)
+		}
 	}
 	sentBody := map[string]any{"organizationID": second.OrganizationID, "organizationVersion": uint64(1), "recipientUserID": recipient.user, "recipientIdentifierID": recipient.identifier}
 	code, wire = call(owner, http.MethodPost, "/v1/organization/invitation-send", sentBody, "reference-original-invitation-send")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a typed exact-ID organization reader using the original bearer.
+  Keep the native organization and membership response unread and unchanged.
+
 - Add a typed current-user organization list client preserving the original
   bearer, exact opaque cursor and unread native response for each page.
 

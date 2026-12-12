@@ -17,6 +17,8 @@ On an intentional retry, preserve the original command and preference fields.
 Use `IdentitytestOrganizationList` with the original bearer and an explicit
 limit from 1 to 200. Pass an unchanged native cursor for the next page. The
 helper does not supply cookies, switch subjects, or follow pages automatically.
+Use `IdentitytestOrganizationGet` with that bearer and an exact native
+organization ID to read its authorized organization and membership projection.
 
 ## Drive a real password sign-in
 
