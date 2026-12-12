@@ -63,6 +63,9 @@ type PasswordResetConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// DeliveryLocales opts the request handler into language negotiation for
+	// both SMS templates. Nil ignores language hints. Completion ignores it.
+	DeliveryLocales *PasswordResetDeliveryLocaleConfig
 }
 
 // PasswordResetResponse is credential-free selected transport metadata.
@@ -88,6 +91,7 @@ type passwordResetInput struct {
 	command, issuance identity.CommandID
 	key               identity.IdempotencyKey
 	number            phone.Number
+	deliveryLocales   []string
 	phoneCode, totp   auth.OneTimeCode
 	caller            authorization.DecisionContext
 	token             string
@@ -136,6 +140,14 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 	}
 	policy := *c.NumberPolicy
 	c.NumberPolicy = &policy
+	var deliveryLocale *passwordResetDeliveryLocaleSelector
+	if !complete && c.DeliveryLocales != nil {
+		var err error
+		deliveryLocale, err = newPasswordResetDeliveryLocaleSelector(*c.DeliveryLocales)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cookie, err := c.Cookie.DeletionAttributes()
 	if err != nil || cookie.Name != "__Host-identity_flow" {
 		return nil, identityhttp.ErrInvalidInput
@@ -286,7 +298,8 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 				if err != nil {
 					return state, identityhttp.ErrInvalidInput
 				}
-				return state, nil
+				s.deliveryLocales, err = deliveryLocale.selectLocales(r.Header)
+				return state, err
 			}
 			if len(s.token) < 32 || len(s.token) > 4096 || len(code) > 128 || len(totp) > 128 || len(value) == 0 || len(value) > 1<<20 {
 				return state, identityhttp.ErrInvalidInput
@@ -447,7 +460,7 @@ func attemptPasswordResetRequest(ctx context.Context, c PasswordResetConfig, s *
 	if err != nil || !passwordResetRiskAdmitted(evaluated, "phone-password-reset-initiate", c.Now()) {
 		return
 	}
-	request, err := phone.NewPasswordResetRequestRequest(phone.PasswordResetRequestRequestSpec{TenantID: s.facts.TenantID(), CommandID: s.command, Number: s.number, Flow: s.flow, RiskEvidence: evaluated.Evidence.Reference, RiskIssuanceCommandID: s.issuance, IdempotencyKey: s.key, Caller: s.caller, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()})
+	request, err := phone.NewPasswordResetRequestRequest(phone.PasswordResetRequestRequestSpec{TenantID: s.facts.TenantID(), CommandID: s.command, Number: s.number, Flow: s.flow, RiskEvidence: evaluated.Evidence.Reference, RiskIssuanceCommandID: s.issuance, IdempotencyKey: s.key, Caller: s.caller, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID(), DeliveryLocales: s.deliveryLocales})
 	if err == nil {
 		_, _ = c.Service.PasswordResetRequest(ctx, request)
 	}

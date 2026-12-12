@@ -32,7 +32,7 @@ func NewPasswordResetFeatureWithMiddleware(c PasswordResetConfig, m []identityht
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = passwordResetWire(complete, id)
+		op.Wire = passwordResetWire(complete, id, c.DeliveryLocales != nil)
 		if complete {
 			op.Wire.SecuritySchemes = nil
 		}
@@ -41,7 +41,7 @@ func NewPasswordResetFeatureWithMiddleware(c PasswordResetConfig, m []identityht
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/phone", Operations: operations})
 }
 
-func passwordResetWire(complete bool, operation string) *identityhttp.WireOperation {
+func passwordResetWire(complete bool, operation string, deliveryLocales bool) *identityhttp.WireOperation {
 	text := func(maximum int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": maximum}
 	}
@@ -67,6 +67,12 @@ func passwordResetWire(complete bool, operation string) *identityhttp.WireOperat
 		fields["number"] = secret(64)
 		required = append(required, "number")
 		parameters = append(parameters, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$"}})
+		if deliveryLocales {
+			parameters = append(parameters, map[string]any{
+				"name": "Accept-Language", "in": "header", "schema": text(passwordResetMaximumLanguageBytes),
+				"description": "Selects only the code and link SMS templates. Preserve the effective locale order across retries. The acknowledgement is unchanged.",
+			})
+		}
 	}
 	failure := object([]string{"error"}, map[string]any{"error": text(64), "commandID": id, "commitOutcome": map[string]any{"type": "string", "enum": []string{"committed", "not_committed", "unknown", "conflict", "in_progress"}}})
 	response := func(schema any) map[string]any {

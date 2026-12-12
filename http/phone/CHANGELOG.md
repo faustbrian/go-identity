@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to phone-reset SMS template selection through `Accept-Language` on
+  initiation. Preserve the existing acknowledgment and completion contract.
+
 - Adopt authentication v3 proof and opaque code contracts while retaining v2
   bearer credentials. Selected routes, request/response formats, error mapping,
   original proof age, phone authorization and recovery policy remain unchanged.
