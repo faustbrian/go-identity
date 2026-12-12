@@ -108,6 +108,7 @@ type featureState struct {
 	directorySync                *directorySyncState
 	ssoProviderUpdate            *ssoProviderUpdateState
 	ssoProviderDisable           *ssoProviderDisableState
+	ssoProviderEnable            *ssoProviderEnableState
 	ssoEnforcementUpdate         *ssoEnforcementUpdateState
 	ssoProviderInventory         *ssoProviderInventoryState
 	scimBulk                     *scimBulkState
@@ -300,6 +301,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOProviderDisableSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderEnableSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOEnforcementUpdateSelection(c); err != nil {
@@ -926,6 +930,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderDisable != nil && ssoProviderDisable.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderDisable.admin)
 	}
+	ssoProviderEnable, err := composeSSOProviderEnable(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderEnable.close()
+		}
+	}()
+	if ssoProviderEnable != nil && ssoProviderEnable.admin != nil {
+		adminCandidates = append(adminCandidates, ssoProviderEnable.admin)
+	}
 	ssoEnforcementUpdate, err := composeSSOEnforcementUpdate(c, d, crypto, sessionOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1496,6 +1512,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.directorySync = directorySync
 	s.features.ssoProviderUpdate = ssoProviderUpdate
 	s.features.ssoProviderDisable = ssoProviderDisable
+	s.features.ssoProviderEnable = ssoProviderEnable
 	s.features.ssoEnforcementUpdate = ssoEnforcementUpdate
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk

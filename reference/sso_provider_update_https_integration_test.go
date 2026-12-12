@@ -334,6 +334,15 @@ func proveReferenceSSOProviderUpdateHTTPS(t *testing.T, ctx context.Context, f l
 
 func referenceSSOProviderUpdateSetup(t *testing.T, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, bearer auth.BearerCredential) *ssopg.ProviderService {
 	t.Helper()
+	setup, err := referenceSSOProviderNativeSetup(t, f, c, deps, bearer).WithOAuthRegistration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return setup
+}
+
+func referenceSSOProviderNativeSetup(t *testing.T, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, bearer auth.BearerCredential) *ssopg.ProviderService {
+	t.Helper()
 	native := c.Session.Native
 	validation := native.Validation
 	validation.Clock = native.Execution.Clock
@@ -365,10 +374,6 @@ func referenceSSOProviderUpdateSetup(t *testing.T, f liveStores, c reference.Sto
 		organization.Authentication{TenantID: otpTenant, Bearer: bearer}, "127.0.0.1")
 	if err != nil {
 		t.Fatal("compose genuine bearer-only native provider registration", err)
-	}
-	setup, err = setup.WithOAuthRegistration()
-	if err != nil {
-		t.Fatal(err)
 	}
 	return setup
 }

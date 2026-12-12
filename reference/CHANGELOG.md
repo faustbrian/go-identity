@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to keyed browser enablement for one configured organization's
+  static OIDC providers. Validate primary readiness natively and recover
+  only the original result under current browser authority.
+
 - Opt in to durable generated phone reset-request output cleanup. Resume at
   the committed cursor after an uncertain reply, without retiring original
   requests, input, or delivery custody.

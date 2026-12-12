@@ -362,6 +362,38 @@ func referenceSSOProviderDisableEnable(t *testing.T, ctx context.Context, f live
 	bearer auth.BearerCredential, org organization.ID, protocol string, domain organization.DomainProof,
 ) (*ssopg.ProviderService, string) {
 	t.Helper()
+	setup, provider := referenceSSOProviderDisablePrepare(t, ctx, f, c, deps, bearer, org, protocol, domain)
+	policy := referenceEnterpriseOIDCPolicy{allowOAuth2: protocol == "oauth2"}
+	setup, err := setup.WithProviderEnableAuthorization(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if protocol == "oauth2" {
+		setup, err = setup.WithProviderDisableAuthorization(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	observe := setup.ObserveProviderCredentialCheckpoint
+	if protocol == "oauth2" {
+		observe = setup.ObserveOAuth2ProviderCredentialCheckpoint
+	}
+	checkpoint, err := observe(ctx, provider, 2)
+	if err != nil {
+		t.Fatal("native installed protocol credential was not observable", err)
+	}
+	enabled, err := setup.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: provider, ExpectedVersion: 2, CredentialCheckpoint: checkpoint,
+		DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(domain), ProofVersion: domain.ProofVersion}, IdempotencyKey: enterpriseKey(t, "disable-enable-"+domain.Domain)})
+	if err != nil || enabled.Completion.Outcome != identity.CommitOutcomeCommitted || !enabled.Provider.Enabled || enabled.Provider.Version != 3 || enabled.Provider.Protocol != protocol {
+		t.Fatal("native owner did not enable the exact provider from real domain proof and installed credential", err)
+	}
+	return setup, provider
+}
+
+func referenceSSOProviderDisablePrepare(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	bearer auth.BearerCredential, org organization.ID, protocol string, domain organization.DomainProof,
+) (*ssopg.ProviderService, string) {
+	t.Helper()
 	setup := referenceSSOProviderUpdateSetup(t, f, c, deps, bearer)
 	mapping, err := sso.NewAttributeMapping(sso.AttributeMappingSpec{Version: 1, SubjectClaim: "sub"})
 	if err != nil {
@@ -448,29 +480,6 @@ func referenceSSOProviderDisableEnable(t *testing.T, ctx context.Context, f live
 		CredentialReference: credential, OverlapPolicy: sso.NewNoCredentialOverlapPolicy()})
 	if err != nil || rotated.Version != 2 || rotated.Completion.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("native owner did not install the protocol-bound encrypted credential", err)
-	}
-	setup, err = setup.WithProviderEnableAuthorization(policy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if protocol == "oauth2" {
-		setup, err = setup.WithProviderDisableAuthorization(policy)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	observe := setup.ObserveProviderCredentialCheckpoint
-	if protocol == "oauth2" {
-		observe = setup.ObserveOAuth2ProviderCredentialCheckpoint
-	}
-	checkpoint, err := observe(ctx, provider, 2)
-	if err != nil {
-		t.Fatal("native installed protocol credential was not observable", err)
-	}
-	enabled, err := setup.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: provider, ExpectedVersion: 2, CredentialCheckpoint: checkpoint,
-		DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(domain), ProofVersion: domain.ProofVersion}, IdempotencyKey: enterpriseKey(t, "disable-enable-"+domain.Domain)})
-	if err != nil || enabled.Completion.Outcome != identity.CommitOutcomeCommitted || !enabled.Provider.Enabled || enabled.Provider.Version != 3 || enabled.Provider.Protocol != protocol {
-		t.Fatal("native owner did not enable the exact provider from real domain proof and installed credential", err)
 	}
 	return setup, provider
 }

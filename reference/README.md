@@ -1830,6 +1830,22 @@ provider, verified domain and existing member link remain native authorities.
 Linked-member sign-in is the default. Apply the selected Reference migration
 plan before initialization.
 
+Select `SSOProviderEnable` for one configured tenant and organization to
+enable a disabled static OIDC provider. Provide the native current
+`org:sso-write` authorization owner, then apply the selected Reference
+migration plan. Select `HTTPSSOProviderEnable` separately to expose
+`POST /v1/sso/provider/enable` with trusted HTTPS origins and the shared
+administrative quota.
+
+The browser sends the original cookie, CSRF synchronizer, one
+`Idempotency-Key`, and the exact `providerID`, `expectedVersion` and
+`domain`. The chosen provider must already have an installed credential
+and an authoritative verified domain. Native preparation retains the first
+readiness observations; retry with the same body and key without supplying
+freshness data. Success exposes only the original committed provider ID,
+version, enabled flag and completion. Authorization withdrawal hides the
+outcome until a currently authorized retry.
+
 For a Reference graph using native required SSO, select
 `ssopg.EnforcementSigninPolicy{}` (`github.com/faustbrian/go-sso/postgres`) in
 `PasswordSignin.Native.SigninPolicy`. Keep the common session and OTP sending

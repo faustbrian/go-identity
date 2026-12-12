@@ -199,6 +199,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.ssoProviderEnableMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.scimBulkMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -307,6 +311,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil ||
 				f.ssoProviderUpdate != nil && f.ssoProviderUpdate.admin != nil ||
 				f.ssoProviderDisable != nil && f.ssoProviderDisable.admin != nil ||
+				f.ssoProviderEnable != nil && f.ssoProviderEnable.admin != nil ||
 				f.ssoEnforcementUpdate != nil && f.ssoEnforcementUpdate.admin != nil ||
 				f.auditPolicyHTTP != nil || f.auditGetHTTP != nil || f.auditListHTTP != nil || f.auditSearchHTTP != nil || f.archiveHoldHTTP != nil ||
 				f.httpMFAActiveStepUp != nil || f.httpMFATrustedDeviceRevoke != nil ||
