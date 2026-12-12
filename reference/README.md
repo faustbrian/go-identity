@@ -1830,6 +1830,17 @@ provider, verified domain and existing member link remain native authorities.
 Linked-member sign-in is the default. Apply the selected Reference migration
 plan before initialization.
 
+Select `SSOProviderRegisterOIDC` with the native registration authorization
+owner for one configured tenant and organization. Apply the Reference
+migration plan, then select `HTTPSSOProviderRegisterOIDC` separately to expose
+`POST /v1/sso/provider/register-oidc` with trusted HTTPS origins and the shared
+administrative quota. The original password-session cookie, CSRF synchronizer,
+and one `Idempotency-Key` are required. Registration stores explicitly supplied
+static metadata and mappings as a disabled initial version; domains remain
+pending. It neither performs discovery nor installs credentials, verifies
+domains, or enables sign-in. Under current authorization an exact retry
+returns the original result, without creating another provider.
+
 Select `SSOProviderEnable` for one configured tenant and organization to
 enable a disabled provider. The default profile is static OIDC. To select
 static OAuth2 instead, set `Protocol` to `oauth2` and supply the dedicated

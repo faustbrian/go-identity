@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser registration of a disabled static OIDC provider for one
+  configured organization. Apply native authorization and the shared
+  administrative quota; exact retries recover only the original result.
+
 - Opt in to the static OAuth2 profile on the existing keyed provider
   enable route. Native enable and disable authorization are required;
   OIDC remains the default and no sign-in feature is enabled.

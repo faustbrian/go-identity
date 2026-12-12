@@ -109,6 +109,7 @@ type featureState struct {
 	ssoProviderUpdate            *ssoProviderUpdateState
 	ssoProviderDisable           *ssoProviderDisableState
 	ssoProviderEnable            *ssoProviderEnableState
+	ssoProviderRegisterOIDC      *ssoProviderRegisterOIDCState
 	ssoEnforcementUpdate         *ssoEnforcementUpdateState
 	ssoProviderInventory         *ssoProviderInventoryState
 	scimBulk                     *scimBulkState
@@ -304,6 +305,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOProviderEnableSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderRegisterOIDCSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOEnforcementUpdateSelection(c); err != nil {
@@ -942,6 +946,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderEnable != nil && ssoProviderEnable.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderEnable.admin)
 	}
+	ssoProviderRegisterOIDC, err := composeSSOProviderRegisterOIDC(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoProviderRegisterOIDC.close()
+		}
+	}()
+	if ssoProviderRegisterOIDC != nil && ssoProviderRegisterOIDC.admin != nil {
+		adminCandidates = append(adminCandidates, ssoProviderRegisterOIDC.admin)
+	}
 	ssoEnforcementUpdate, err := composeSSOEnforcementUpdate(c, d, crypto, sessionOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1513,6 +1529,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderUpdate = ssoProviderUpdate
 	s.features.ssoProviderDisable = ssoProviderDisable
 	s.features.ssoProviderEnable = ssoProviderEnable
+	s.features.ssoProviderRegisterOIDC = ssoProviderRegisterOIDC
 	s.features.ssoEnforcementUpdate = ssoEnforcementUpdate
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk
