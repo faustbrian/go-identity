@@ -390,5 +390,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if accountCount() != wantAccounts {
 		t.Fatal("signup/replay did not create exactly one intended account")
 	}
+	if config.HTTPMagicLinkSessionRefresh {
+		proveReferenceMagicLinkSessionRefresh(t, ctx, config, features, client, base, origin, cookies, csrf, result.SessionID)
+		return
+	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, cookies, csrf, result.SessionID, f, features)
 }

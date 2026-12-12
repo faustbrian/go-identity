@@ -540,6 +540,14 @@ remember choice. This profile requires primary reads and refuses a
 separately selected positive session cache. It does not auto-retry,
 issue a bearer, or turn an old login into fresh authentication.
 
+When that refresh route and the matching native magic-link consumer are
+selected, set `StoreConfiguration.HTTPMagicLinkSessionRefresh` to also
+refresh sessions issued by verified-email single-factor magic-link sign-in.
+The route, cookie scope, origin and synchronizer checks remain the same.
+Refresh preserves the original magic-link assurance and absolute expiry;
+it does not enable MFA, anonymous or other session profiles. Leave the flag
+off to retain the original refresh behavior.
+
 ## Production OAuth preview callback
 
 Use `NewOAuthProxyProduction` with a dedicated production PostgreSQL pool,

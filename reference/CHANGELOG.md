@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optionally refresh single-factor magic-link sessions on the existing
+  browser refresh route. Preserve original authentication and expiry and
+  retire the old cookie without changing the default password profile.
+
 - Optionally expose persisted locale preferences to original password-cookie
   sessions. Saved preferences feed selected localization without changing the
   machine-readable error or writing a language cookie.

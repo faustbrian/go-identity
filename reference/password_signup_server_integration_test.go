@@ -417,6 +417,7 @@ type signupGraphExtensions struct {
 	localeEmailDenial           bool
 	localeEmailHints            bool
 	sessionRefresh              bool
+	magicLinkSessionRefresh     bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
@@ -585,7 +586,7 @@ type signupGraphExtensions struct {
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	budget := 60 * time.Second
-	if extensions.sessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
 		budget = 120 * time.Second
 	}
 	if extensions.socialOIDCFailure == socialAttachedRPExpiry {
@@ -758,7 +759,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCookieLabel {
 		selectedAuthorization = referenceCookieLabelPolicy{}
 	}
-	if extensions.sessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
 		selectedAuthorization = referenceSessionRefreshPolicy{}
 	}
 	if extensions.sessionTransfer {
@@ -1122,9 +1123,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected := referenceOrganizationSelectionBearerConfiguration(t, c)
 		organizationSelectionConfig = &selected
 	}
-	if extensions.sessionRefresh {
+	if extensions.sessionRefresh || extensions.magicLinkSessionRefresh {
 		configureReferenceSessionRefresh(t, &c)
 	}
+	c.HTTPMagicLinkSessionRefresh = extensions.magicLinkSessionRefresh
 	if extensions.sessionTransfer {
 		configureReferenceSessionTransfer(t, &c)
 	}
@@ -2741,10 +2743,11 @@ END $$`); err != nil {
 			wantOperations += 3
 		}
 	}
-	if seen["identity.session.refresh"] != extensions.sessionRefresh {
+	refreshSelected := extensions.sessionRefresh || extensions.magicLinkSessionRefresh
+	if seen["identity.session.refresh"] != refreshSelected {
 		t.Fatal("session refresh OpenAPI selection differs from configured HTTP")
 	}
-	if extensions.sessionRefresh {
+	if refreshSelected {
 		wantOperations++
 	}
 	if seen["identity.session.select-active"] != extensions.sessionAccountSets {
@@ -4503,6 +4506,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, network.Certificate(), cookies, csrf)
 		}
 	}
+	if extensions.magicLinkSessionRefresh {
+		f.config = c
+	}
 	if extensions.sessionSelfDeviceList {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, _ string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if ready := server.Readiness(ctx); !ready.Ready {
@@ -5446,7 +5452,28 @@ CREATE TRIGGER session_fixture_fail BEFORE INSERT ON public.identity_outbox_bind
 	r, p = call("POST", "/v1/session/signout", csrf)
 	var logout sessionhttp.SignOutResponse
 	decodeErr := json.Unmarshal(p, &logout)
-	if r.StatusCode != 200 || decodeErr != nil || !logout.SignedOut || logout.CommitOutcome != "committed" || len(r.Cookies()) != 1 || r.Cookies()[0].MaxAge != -1 {
+	deletions := r.Cookies()
+	cleared := len(deletions) == 1 && deletions[0].MaxAge == -1
+	if f.config.HTTPMagicLinkSessionRefresh {
+		// The shared signout route now owns the additional refresh cookie
+		// scope, even when the baseline password session did not rotate.
+		sessionCookie, err := f.config.Session.Native.Cookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		csrfCookie, err := f.config.HTTPSession.Refresh.CSRFCookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{sessionCookie.Name: true, csrfCookie.Name: true}
+		cleared = len(deletions) == len(want)
+		for _, cookie := range deletions {
+			cleared = cleared && want[cookie.Name] && cookie.MaxAge == -1 && cookie.Value == "" && cookie.Secure && cookie.Domain == "" && cookie.Path == "/"
+			delete(want, cookie.Name)
+		}
+		cleared = cleared && len(want) == 0
+	}
+	if r.StatusCode != 200 || decodeErr != nil || !logout.SignedOut || logout.CommitOutcome != "committed" || !cleared {
 		var shape map[string]json.RawMessage
 		_ = json.Unmarshal(p, &shape)
 		keys := make([]string, 0, len(shape))

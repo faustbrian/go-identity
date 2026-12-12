@@ -18,7 +18,7 @@ type sessionRefreshState struct {
 	csrfCookie session.CSRFCookiePolicy
 }
 
-func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService) (*sessionRefreshState, error) {
+func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, magicProfile *sessionpg.MagicLinkAdmissionConfig) (*sessionRefreshState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.Refresh == nil {
 		return nil, nil
 	}
@@ -38,7 +38,22 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 	if sessionErr != nil || csrfErr != nil || sessionCookie.Name == csrfCookie.Name {
 		return nil, invalid
 	}
-	executor, err := sessionpg.NewRotationExecutor(d.PostgreSQL, sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader})
+	config := sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader}
+	var executor *sessionpg.RotationExecutor
+	var err error
+	if c.HTTPMagicLinkSessionRefresh {
+		// The reader's profile must come from the actual magic-link consumer,
+		// not another producer of similarly shaped email-possession evidence.
+		magic := c.MagicLink
+		if magicProfile == nil || magic == nil || magic.Consume == nil ||
+			magic.Request.Session != n.Execution.Repository ||
+			!sessionIssuanceMatches(*c.Session, magic.Consume.Issuer, magic.Consume.CSRF) {
+			return nil, invalid
+		}
+		executor, err = sessionpg.NewMagicLinkRotationExecutor(d.PostgreSQL, config, *magicProfile)
+	} else {
+		executor, err = sessionpg.NewRotationExecutor(d.PostgreSQL, config)
+	}
 	if err != nil {
 		return nil, invalid
 	}

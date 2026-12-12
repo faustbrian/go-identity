@@ -398,6 +398,10 @@ type StoreConfiguration struct {
 	// HTTPMagicLink independently selects native magic-link routes and the named
 	// original-flow method, requiring real strict rate and signed device custody.
 	HTTPMagicLink *HTTPMagicLinkConfiguration
+	// HTTPMagicLinkSessionRefresh additionally admits single-factor magic-link
+	// sessions on the existing cookie refresh route. It needs HTTPSession.Refresh
+	// and the matching native magic-link consumer, and does not admit MFA.
+	HTTPMagicLinkSessionRefresh bool
 	// HTTPMFA explicitly selects native TOTP completion transport, not other MFA
 	// routes. Original pre-auth/device, TOTP and strict rate owners are required.
 	HTTPMFA *HTTPMFAConfiguration
