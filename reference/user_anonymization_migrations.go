@@ -429,7 +429,7 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	if n.phoneResetHistoricalInputHistory {
-		catalog, err = appendPhoneResetHistoricalInputRetirementHistory(ctx, catalog, n.phoneResetModernInputHistory)
+		catalog, err = appendPhoneResetHistoricalInputRetirementHistory(ctx, catalog, n.phoneResetModernInputHistory, n.phoneResetHistoricalDiscoveryHistory)
 		if err != nil {
 			return nil, err
 		}

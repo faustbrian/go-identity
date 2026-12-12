@@ -40,6 +40,7 @@ type referencePhoneResetRequestHistoricalInputContextKey struct{}
 
 type referencePhoneResetRequestHistoricalInputFixture struct {
 	armed, prepared, hit atomic.Bool
+	discovery            bool
 	config               reference.StoreConfiguration
 	dependencies         reference.ReferenceDependencies
 	workerConfigs        []deliverypg.WorkerConfig
@@ -181,6 +182,10 @@ func (p *referencePhoneResetRequestHistoricalInputFixture) prove(t *testing.T, c
 	worker, err := features.UserAnonymizationPhoneResetRequestHistoricalInputs()
 	if err != nil || worker == nil {
 		t.Fatal("selected historical phone request retirement unavailable", err)
+	}
+	if p.discovery {
+		p.proveDiscovery(t, ctx, f, features, scope)
+		return
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(string(p.original))
 	if err != nil || len(key) != 16 {

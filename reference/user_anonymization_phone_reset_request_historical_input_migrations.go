@@ -69,7 +69,7 @@ func appendPhoneResetRequestProvenanceHistory(ctx context.Context, catalog []mig
 	}), nil
 }
 
-func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catalog []migrationHistory, includeModern bool) ([]migrationHistory, error) {
+func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catalog []migrationHistory, includeModern, includeDiscovery bool) ([]migrationHistory, error) {
 	var provenance, base []migrations.Migration
 	for _, h := range catalog {
 		switch h.namespace {
@@ -106,6 +106,12 @@ func appendPhoneResetHistoricalInputRetirementHistory(ctx context.Context, catal
 				constraints: []string{"identity_command_id_claims.identity_phone_historical_preparation_retirement_shape"}},
 		},
 	})
+	if includeDiscovery {
+		catalog, err = appendPhoneResetHistoricalInputDiscoveryHistory(ctx, catalog, full)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if includeModern {
 		return appendPhoneResetModernInputRetirementHistory(ctx, catalog, full, provenance)
 	}

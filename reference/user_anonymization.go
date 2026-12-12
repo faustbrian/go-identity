@@ -178,6 +178,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPhonePasswordResetRequestHistoricalInputRetirementHistory keeps the
 	// irreversible native cutoff and retirement history without selecting a worker.
 	RetainPhonePasswordResetRequestHistoricalInputRetirementHistory bool
+	// EnablePhonePasswordResetRequestHistoricalInputDiscovery adds bounded
+	// discovery to the selected exact historical retirement worker.
+	EnablePhonePasswordResetRequestHistoricalInputDiscovery bool
+	// RetainPhonePasswordResetRequestHistoricalInputDiscoveryHistory keeps the
+	// installed discovery index history without enabling discovery.
+	RetainPhonePasswordResetRequestHistoricalInputDiscoveryHistory bool
 	// EnablePhonePasswordResetRequestModernInputRetirement selects trusted Go
 	// observation and exact retirement of provenanced, unclaimed phone inputs.
 	// It retains the required cutoff without selecting legacy dispatch.
@@ -333,6 +339,8 @@ type userAnonymizationState struct {
 	phoneResetRequestInputs               *passwordpg.Repository
 	phoneResetHistoricalInputHistory      bool
 	phoneResetHistoricalInputs            *passwordpg.PhonePasswordResetRequestService
+	phoneResetHistoricalDiscoveryHistory  bool
+	phoneResetHistoricalDiscovery         bool
 	phoneResetModernInputHistory          bool
 	phoneResetModernInputs                *passwordpg.PhonePasswordResetRequestService
 	passwordSelection                     passwordpg.UserAnonymizeMaterialSelection
@@ -758,6 +766,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		phoneResetRequestOutputDurable:        n.EnablePhoneResetRequestOutputDurableProgress,
 		phoneResetRequestInputHistory:         n.phoneResetRequestInputHistorySelected(), phoneResetRequestInputs: phoneResetRequestInputs,
 		phoneResetHistoricalInputHistory: n.phoneResetHistoricalInputHistorySelected(), phoneResetHistoricalInputs: phoneResetHistoricalInputs,
+		phoneResetHistoricalDiscoveryHistory: n.phoneResetHistoricalDiscoveryHistorySelected(), phoneResetHistoricalDiscovery: n.EnablePhonePasswordResetRequestHistoricalInputDiscovery,
 		phoneResetModernInputHistory: n.phoneResetModernInputHistorySelected(), phoneResetModernInputs: phoneResetModernInputs,
 		signupOutputHistory: n.EnableSignupOutputErasure || n.RetainSignupOutputErasureHistory,
 		signupOutputEnabled: n.EnableSignupOutputErasure,

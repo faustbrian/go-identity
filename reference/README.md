@@ -1110,10 +1110,24 @@ retirement guards. It does not erase existing inputs by itself.
 Get `FeatureSet.UserAnonymizationPhoneResetRequestHistoricalInputs()` and
 call `Retire` with the exact admitted cascade and original command ID. Retry
 that same pair after an uncertain commit; a hold returns no disposition of
-the original input. This dispatch never enumerates inputs, acknowledges
+the original input. Exact retirement never enumerates inputs, acknowledges
 Password, or finalizes the account. To remove the worker after cutover, use
 `RetainPhonePasswordResetRequestHistoricalInputRetirementHistory` and keep
 all writers on the provenance profile. No HTTP route or job is selected.
+
+To **find** those historical originals, additionally select
+`UserAnonymization.EnablePhonePasswordResetRequestHistoricalInputDiscovery`.
+Apply the exact retirement history first, then run
+`StoreSet.UserAnonymizationPhoneResetRequestHistoricalInputDiscoveryMigrationSource(ctx)`
+in `UserAnonymizationPhoneResetRequestHistoricalInputDiscoveryMigrationNamespace`
+with the native runner. The index is created concurrently. After initialization,
+call `Observe` on the same worker with the exact admitted cascade, a zero
+cursor, and a limit of 1–16. Finish or retry each returned original with
+`Retire` before moving to `Next`. A page may be empty even while more rows
+remain; a hold returns no progress. The cursor is in-process only. After a
+restart, begin again at zero. To remove discovery while retaining its ledger,
+select `RetainPhonePasswordResetRequestHistoricalInputDiscoveryHistory`.
+Neither discovery nor retirement acknowledges Password or finalizes the account.
 
 For **modern** provenanced but unclaimed originals, select
 `UserAnonymization.EnablePhonePasswordResetRequestModernInputRetirement`.

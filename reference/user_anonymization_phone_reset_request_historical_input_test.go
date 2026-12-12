@@ -49,11 +49,32 @@ func TestPhoneResetHistoricalInputLedgerNamesAcceptedByNativeRunner(t *testing.T
 	for _, name := range []string{
 		phoneResetPreparationHistory,
 		UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace,
+		UserAnonymizationPhoneResetRequestHistoricalInputDiscoveryMigrationNamespace,
 		UserAnonymizationPhoneResetRequestModernInputRetirementMigrationNamespace,
 	} {
 		if _, err := backend.ForNamespace(name); err != nil {
 			t.Errorf("native runner rejected migration namespace %q: %v", name, err)
 		}
+	}
+}
+
+func TestPhoneResetHistoricalDiscoveryRequiresExactRetirement(t *testing.T) {
+	n := &UserAnonymizationConfiguration{EnablePhonePasswordResetRequestHistoricalInputDiscovery: true}
+	c := StoreConfiguration{UserAnonymization: n, PhonePasswordReset: &PhonePasswordResetConfiguration{}}
+	c.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+	if err := validatePhoneResetHistoricalInputSelection(c); !errors.As(err, new(identity.InvalidInputError)) {
+		t.Fatalf("discovery selected without exact retirement: %v", err)
+	}
+	n.EnablePhonePasswordResetRequestHistoricalInputRetirement = true
+	if err := validatePhoneResetHistoricalInputSelection(c); err != nil || !n.phoneResetHistoricalDiscoveryHistorySelected() {
+		t.Fatalf("discovery with its required retirement profile: %v", err)
+	}
+	n.EnablePhonePasswordResetRequestHistoricalInputRetirement = false
+	n.EnablePhonePasswordResetRequestHistoricalInputDiscovery = false
+	n.RetainPhonePasswordResetRequestHistoricalInputDiscoveryHistory = true
+	if err := validatePhoneResetHistoricalInputSelection(c); err != nil || !n.phoneResetHistoricalDiscoveryHistorySelected() ||
+		!n.phoneResetHistoricalInputHistorySelected() || !n.phoneResetRequestInputHistorySelected() {
+		t.Fatalf("retained discovery lost an installed predecessor: %v", err)
 	}
 }
 

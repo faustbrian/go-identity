@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to bounded discovery of prepared, unclaimed legacy phone reset
+  requests through the actual Password owner. Retire each authorized original
+  separately; exhaustion never acknowledges account cleanup.
+
 - Opt in to browser remembered-device signin using the existing native
   device owner and password endpoint. Preserve TOTP when no device is
   sent, and never deliver credentials for an uncertain completion.
