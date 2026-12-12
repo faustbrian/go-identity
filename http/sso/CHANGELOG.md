@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in browser enforcement update handler for an exact OIDC
+  activation and ordinary disablement. Require the original request key and
+  delegate current authority and lockout safety to the native owner.
+
 - Add an opt-in browser provider-disable route with explicit drain or revoke,
   current browser and organization custody, and safe canonical repeat results.
 

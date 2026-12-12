@@ -1,0 +1,315 @@
+package ssohttp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/netip"
+	"time"
+
+	authentication "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/session"
+	organization "github.com/faustbrian/go-organization"
+	"github.com/faustbrian/go-sso"
+)
+
+const (
+	enforcementUpdateOperation = "identity.sso.enforcement.update"
+	enforcementUpdatePath      = "/v1/sso/enforcement/update"
+	// Canonical HTTP synchronizers retain the original issuance-plus-24-hour
+	// bound, independently of native fresh-factor and current-authority leases.
+	enforcementUpdateCSRFMaximumAge = 24 * time.Hour
+)
+
+// EnforcementUpdateBrowser preserves original cookie and CSRF custody from
+// the mapped HTTPS tenant. It is not a principal or org:sso-enforce proof.
+type EnforcementUpdateBrowser struct {
+	TenantID identity.TenantID
+	Network  netip.Addr
+	Cookie   authentication.BearerCredential
+	CSRF     session.CSRFToken
+}
+
+func (EnforcementUpdateBrowser) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("ssohttp.EnforcementUpdateBrowser(redacted)"))
+}
+func (EnforcementUpdateBrowser) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (EnforcementUpdateBrowser) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// EnforcementUpdateRequest selects only the native disabled-to-required or
+// required-to-disabled profile. Required mode carries one explicit OIDC provider
+// and verified domain; disabled mode carries neither. OrganizationID only
+// corroborates the native owner's trusted scope and grants no authority.
+// Preserve all fields and Key across retries; the owner retains command identity.
+type EnforcementUpdateRequest struct {
+	OrganizationID  organization.ID
+	ExpectedVersion uint64
+	Mode            sso.EnforcementMode
+	ProviderID      sso.ProviderID
+	Domain          string
+	Key             identity.IdempotencyKey
+}
+
+// EnforcementUpdateOwner authenticates the original cookie and synchronizer
+// and binds the requested organization to its configured trusted scope. It must
+// invoke the real native activation/deactivation owner, preserving exact keyed
+// command identity, fresh org:sso-enforce, original password/TOTP custody,
+// expected policy revision and native lockout/recovery safety checks at mutation
+// and recovery/disclosure. Recovery exclusions come only from native authority,
+// never client input. Transport checks do not replace these invariants. Calls
+// must honor ctx and support concurrency; unknown outcomes return no policy.
+type EnforcementUpdateOwner interface {
+	UpdateEnforcement(context.Context, EnforcementUpdateBrowser, EnforcementUpdateRequest) (sso.EnforcementPolicy, identity.CommandResult, error)
+}
+
+// EnforcementUpdateAdminRate enters the shared canonical rate.admin budget
+// using the current primary session user, not request-selected actor data. It
+// must share counters across administrative operations and fail closed when
+// unavailable. Retry-After is meaningful only with ErrRateLimited.
+type EnforcementUpdateAdminRate interface {
+	Configured() bool
+	AdmitEnforcementUpdate(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
+}
+
+// EnforcementUpdateConfig opts into only the canonical browser policy update.
+// Sessions must read current primary authority. TrustedOrigins are exact mapped
+// HTTPS origins; bearer and Referer fallbacks are forbidden. Borrowed dependencies
+// must remain alive and concurrency-safe for the handler's lifetime. Construction
+// starts no I/O, factors, policy storage or recovery-capability issuance.
+type EnforcementUpdateConfig struct {
+	Network         identityhttp.NetworkConfig
+	TrustedOrigins  []identityhttp.Origin
+	Cookie          session.CookiePolicy
+	Sessions        *session.SessionService
+	AdminRate       EnforcementUpdateAdminRate
+	Owner           EnforcementUpdateOwner
+	Now             func() time.Time
+	MaximumDuration time.Duration
+}
+
+type enforcementUpdateHTTP struct {
+	config  EnforcementUpdateConfig
+	network *identityhttp.NetworkResolver
+	decoder *identityhttp.RequestDecoder
+	csrf    *identityhttp.CSRFDecoder
+	cookie  string
+}
+
+type enforcementUpdateHTTPState struct {
+	facts      identityhttp.NetworkFacts
+	browser    EnforcementUpdateBrowser
+	credential session.Credential
+	read       session.GetResult
+	user       identity.UserID
+	request    EnforcementUpdateRequest
+}
+
+// NewEnforcementUpdateFeature selects only POST /v1/sso/enforcement/update
+// and its closed keyed wire. It exposes no general exclusion editor, protocol
+// migration, factor verifier or emergency-recovery operation. Unsupported modes
+// are invalid, never interpreted as disabled. Dependencies remain caller-owned.
+func NewEnforcementUpdateFeature(c EnforcementUpdateConfig) (identityhttp.Feature, error) {
+	invalid := func() (identityhttp.Feature, error) { return identityhttp.Feature{}, identityhttp.ErrInvalidInput }
+	if !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) {
+		return invalid()
+	}
+	if c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
+		return invalid()
+	}
+	network, err := identityhttp.NewNetworkResolver(c.Network)
+	if err != nil {
+		return invalid()
+	}
+	decoder, err := identityhttp.NewRequestDecoder(c.Network.Limits)
+	if err != nil {
+		return invalid()
+	}
+	cookie, err := c.Cookie.DeletionAttributes()
+	if err != nil {
+		return invalid()
+	}
+	origins, err := identityhttp.NewOriginGuard(identityhttp.OriginGuardConfig{Network: network, TrustedOrigins: c.TrustedOrigins, RefererFallback: identityhttp.RefererFallbackDeny})
+	if err != nil {
+		return invalid()
+	}
+	csrf, err := identityhttp.NewCSRFDecoder(identityhttp.CSRFDecoderConfig{Origins: origins, FormField: "csrf_token"})
+	if err != nil {
+		return invalid()
+	}
+	h := enforcementUpdateHTTP{c, network, decoder, csrf, cookie.Name}
+	handler, err := h.pipeline()
+	if err != nil {
+		return invalid()
+	}
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: enforcementUpdateOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: enforcementUpdateCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
+	if err != nil {
+		return invalid()
+	}
+	op.Wire = enforcementUpdateWire(cookie.Name)
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
+}
+
+func (h enforcementUpdateHTTP) pipeline() (http.Handler, error) {
+	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[enforcementUpdateHTTPState]{
+		MaximumDuration: h.config.MaximumDuration, Reject: writeSigninError, Decode: h.decode,
+		Authenticate: func(r *http.Request, s enforcementUpdateHTTPState) (enforcementUpdateHTTPState, error) {
+			read, err := h.config.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.browser.TenantID, Credential: s.credential})
+			if err != nil {
+				return s, sso.ErrUnavailable
+			}
+			bound, err := read.Session.Bindings()
+			if err != nil || bound.TenantID != s.browser.TenantID || read.ValidateAt(h.config.Now()) != nil || read.Session.CSRFState() == (session.CSRFState{}) || !h.config.Now().Before(bound.IssuedAt.Add(enforcementUpdateCSRFMaximumAge)) {
+				return s, sso.ErrForbidden
+			}
+			s.read, s.user = read, bound.UserID
+			return s, nil
+		},
+		Admit: func(r *http.Request, s enforcementUpdateHTTPState) error {
+			retry, err := h.config.AdminRate.AdmitEnforcementUpdate(r.Context(), s.facts, enforcementUpdateOperation, s.user)
+			if errors.Is(err, identityhttp.ErrRateLimited) {
+				return discoveryRateDenial{retry: retry}
+			}
+			if err != nil || s.read.ValidateAt(h.config.Now()) != nil {
+				return sso.ErrUnavailable
+			}
+			return nil
+		},
+		Handle: h.execute,
+	})
+}
+
+func (h enforcementUpdateHTTP) decode(r *http.Request) (enforcementUpdateHTTPState, error) {
+	var s enforcementUpdateHTTPState
+	if r.URL == nil || r.Method != http.MethodPost || r.URL.Path != enforcementUpdatePath || r.URL.EscapedPath() != enforcementUpdatePath || r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
+		return s, identityhttp.ErrInvalidInput
+	}
+	facts, err := h.network.Resolve(r)
+	if err != nil || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !discoveryHeadersAllowed(r, facts) {
+		return s, sso.ErrForbidden
+	}
+	if _, _, err = h.decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
+		return s, identityhttp.ErrInvalidInput
+	}
+	key, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
+	if err != nil {
+		return s, identityhttp.ErrInvalidInput
+	}
+	cookie, _, err := h.decoder.CookieBearer(r, h.cookie, identityhttp.HeaderRequired)
+	if err != nil {
+		return s, sso.ErrForbidden
+	}
+	token, err := session.ParseToken(cookie.Token())
+	if err != nil {
+		return s, sso.ErrForbidden
+	}
+	s.credential, err = session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		return s, sso.ErrForbidden
+	}
+	s.facts = facts
+	s.browser = EnforcementUpdateBrowser{TenantID: facts.TenantID(), Network: facts.ClientIP(), Cookie: cookie}
+	s.browser.CSRF, _, err = identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)
+	if err != nil {
+		return s, sso.ErrForbidden
+	}
+	body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](h.decoder, r)
+	if err != nil {
+		return s, identityhttp.ErrInvalidInput
+	}
+	s.request, err = enforcementUpdateDecode(body, key)
+	return s, err
+}
+
+func enforcementUpdateDecode(body map[string]json.RawMessage, key identity.IdempotencyKey) (EnforcementUpdateRequest, error) {
+	var request EnforcementUpdateRequest
+	var organizationID, mode string
+	invalid := func() (EnforcementUpdateRequest, error) {
+		return EnforcementUpdateRequest{}, identityhttp.ErrInvalidInput
+	}
+	if !providerUpdateString(body, "organizationID", &organizationID, true) || !directoryProviderID(sso.ProviderID(organizationID)) || json.Unmarshal(body["expectedVersion"], &request.ExpectedVersion) != nil || request.ExpectedVersion == 0 || request.ExpectedVersion == math.MaxUint64 || !providerUpdateString(body, "mode", &mode, true) {
+		return invalid()
+	}
+	var err error
+	request.Mode, err = sso.ParseEnforcementMode(mode)
+	if err != nil {
+		return invalid()
+	}
+	request.OrganizationID, request.Key = organization.ID(organizationID), key
+	switch mode {
+	case "required":
+		// Native activation reserves the final revision for a later ordinary
+		// or emergency disable (EnforcementActivationService's predecessor bound).
+		if request.ExpectedVersion >= math.MaxUint64-1 {
+			return invalid()
+		}
+		var provider string
+		if len(body) != 5 || !providerUpdateString(body, "providerID", &provider, true) || !directoryProviderID(sso.ProviderID(provider)) || !providerUpdateString(body, "domain", &request.Domain, true) {
+			return invalid()
+		}
+		// Native activation uses organization.CanonicalDomain. Require its exact
+		// canonical spelling here so retries never silently change request bytes.
+		canonical, err := organization.CanonicalDomain(request.Domain)
+		if err != nil || canonical != request.Domain {
+			return invalid()
+		}
+		request.ProviderID = sso.ProviderID(provider)
+	case "disabled":
+		if len(body) != 3 {
+			return invalid()
+		}
+	}
+	return request, nil
+}
+
+func (h enforcementUpdateHTTP) execute(w http.ResponseWriter, r *http.Request, s enforcementUpdateHTTPState) {
+	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil {
+		writeSigninError(w, r, sso.ErrUnavailable)
+		return
+	}
+	policy, receipt, err := h.config.Owner.UpdateEnforcement(r.Context(), s.browser, s.request)
+	if err != nil {
+		writeSigninError(w, r, err)
+		return
+	}
+	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !enforcementUpdateResultValid(s, policy, receipt) {
+		writeSigninError(w, r, sso.ErrUnavailable)
+		return
+	}
+	bound, _ := policy.Spec()
+	writeDiscoveryJSON(w, http.StatusOK, enforcementUpdateResponse{bound.OrganizationID, bound.Version, bound.Mode.Name(), directoryCompletion{receipt.Binding.CommandID, "committed"}})
+}
+
+func enforcementUpdateResultValid(s enforcementUpdateHTTPState, policy sso.EnforcementPolicy, receipt identity.CommandResult) bool {
+	p, err := policy.Spec()
+	if err != nil || p.TenantID != s.browser.TenantID || p.OrganizationID != s.request.OrganizationID || p.Mode != s.request.Mode || p.Version != s.request.ExpectedVersion+1 {
+		return false
+	}
+	if receipt.Validate() != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
+		return false
+	}
+	binding, feature := receipt.Binding, receipt.Feature
+	if feature.Operation.Owner != "sso" || binding.OperationID != enforcementUpdateOperation || binding.RecordID != string(p.OrganizationID) {
+		return false
+	}
+	if binding.ActorKind != authorization.SubjectUser || binding.TenantID != s.browser.TenantID || binding.UserID != s.user || binding.ActorID != identity.ActorID(s.user) {
+		return false
+	}
+	return feature.BeforeVersion == s.request.ExpectedVersion && feature.AfterVersion == p.Version
+}
+
+type enforcementUpdateResponse struct {
+	OrganizationID organization.ID     `json:"organizationID"`
+	Version        uint64              `json:"version"`
+	Mode           string              `json:"mode"`
+	Completion     directoryCompletion `json:"completion"`
+}

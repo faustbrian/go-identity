@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge organization SSO enforcement updates and retries to the existing
+  shared administrative budgets, preserving exact denial attribution.
+
 - Apply the existing shared administrative budgets to exact SSO provider
   disable attempts, with the original operation retained in denial audits.
 
