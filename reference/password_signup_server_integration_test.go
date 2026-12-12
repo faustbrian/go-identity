@@ -337,6 +337,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
 	anonymizePasswordChangeInputs                 bool
+	anonymizePasswordChangeInputObservation       bool
 	anonymizePasswordResetCompletionOutputs       bool
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
@@ -2715,6 +2716,9 @@ END $$`); err != nil {
 	if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
 		installReferenceUserAnonymizationPasswordChangeOriginIndex(t, ctx, stores, features, f.pool, extensions.anonymizePasswordChangeInputs)
 	}
+	if extensions.anonymizePasswordChangeInputObservation {
+		installReferencePasswordChangeInputObservation(t, ctx, f)
+	}
 	if extensions.anonymizePasswordResetCompletionOutputs {
 		installReferenceUserAnonymizationPasswordResetCompletionOriginIndex(t, ctx, stores, features, f.pool)
 	}
@@ -5042,7 +5046,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.userAnonymizationHTTP {
 			anonymizationToolkit = selectReferenceUserAnonymizationToolkit(t, network.Certificate())
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation)
 		return
 	}
 	if extensions.privacyArchiveHolds {
