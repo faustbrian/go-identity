@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Definitively deny fresh legacy USER-key exchange and strict token use
+  when the current account owner is banned, even before invalidation is
+  delivered. Unrelated owners remain unaffected.
+
 - Independently select the keyed static OAuth2 browser registration route.
   Keep the configured tenant/organization, original browser, shared admin
   quota and native disabled-provider result separate from OIDC selection.
