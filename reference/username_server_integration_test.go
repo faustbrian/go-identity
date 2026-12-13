@@ -135,7 +135,7 @@ func TestReferencePostgresUsernameTOTPWithdrawalsHTTPS(t *testing.T) {
 
 // The existing graph/bootstrap/worker fixture supplies actual native owners.
 // Only external HIBP IO and the application's email sender are controlled.
-func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, captcha *referenceUsernameSigninCaptchaJourney) {
 	t.Helper()
 	call := func(method, path string, body any, key, csrf string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
@@ -251,7 +251,9 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		}
 		return r, out, browser
 	}
-	login("STRASSE", false)
+	if captcha == nil {
+		login("STRASSE", false)
+	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("username actual encrypted delivery", err)
 	}
@@ -273,6 +275,11 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	var verified emailhttp.ConfirmationResponse
 	if r.StatusCode != 200 || json.Unmarshal(data, &verified) != nil || !verified.Confirmed || verified.Address == nil || len(r.Cookies()) != 0 {
 		t.Fatal("username original verification", r.StatusCode)
+	}
+	if captcha != nil {
+		original, cookies := issue("username")
+		captcha.prove(t, ctx, f, features, client, base, origin, verified.Address.UserID, original, cookies)
+		return
 	}
 	r, signed, browser := login("STRASSE", true)
 	originalSignin := r

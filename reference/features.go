@@ -243,6 +243,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	resetCaptcha := profiles.resetCaptcha
 	signinCaptcha := profiles.signinCaptcha
 	phoneSigninCaptcha := profiles.phoneSigninCaptcha
+	usernameSigninCaptcha := profiles.usernameSigninCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -558,6 +559,19 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 		phoneSigninCaptchaNative = &selected
 		migrationConfig.captchaSchema = phoneSigninCaptcha.Schema
+	}
+	var usernameSigninCaptchaNative *passwordpg.SigninCaptchaConfig
+	if usernameSigninCaptcha != nil {
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := usernameSigninCaptcha.composeUsername(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		usernameSigninCaptchaNative = &selected
+		migrationConfig.captchaSchema = usernameSigninCaptcha.Schema
 	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
@@ -1213,7 +1227,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if anonymousOwner != nil {
 		migrationConfig.preauthIssue = true
 	}
-	usernameOwner, err := composeUsername(c, d, evaluator, passwordVerificationOwner)
+	usernameOwner, err := composeUsernameSelected(c, d, evaluator, passwordVerificationOwner, usernameSigninCaptchaNative)
 	if err != nil {
 		return err
 	}

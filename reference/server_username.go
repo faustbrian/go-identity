@@ -110,6 +110,7 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		return nil, nil
 	}
 	config := passwordhttp.UsernameFeatureConfig{}
+	selectFeature := passwordhttp.NewUsernameFeature
 	p := s.state.features.httpPreAuth
 	if selected := h.signup; selected != nil {
 		owner, err := f.UsernameSignup()
@@ -123,7 +124,14 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		if err != nil {
 			return nil, err
 		}
-		config.Signin = &passwordhttp.SigninConfig{Network: network, Service: owner.(composedIdentifierSignin), Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, SessionCookie: selected.sessionCookie, Device: *p.device, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Audience: selected.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
+		service, ok := owner.(passwordhttp.SigninService)
+		if !ok {
+			return nil, identity.InvalidInputError{Field: "reference_http_username"}
+		}
+		if _, selected := owner.(composedUsernameSigninCaptcha); selected {
+			selectFeature = passwordhttp.NewUsernameFeatureWithSigninCaptcha
+		}
+		config.Signin = &passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, SessionCookie: selected.sessionCookie, Device: *p.device, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Audience: selected.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
 		config.Signin.MFAContinuation = selected.mfaContinuation
 	}
 	if h.available {
@@ -140,7 +148,7 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		}
 		config.Rename = &passwordhttp.UsernameRenameConfig{Network: network, Service: owner, Proofs: s.state.features.passwordVerification.proofs, Rate: h.rate, Cookie: s.state.features.session.config.Cookie, TrustedOrigins: h.rename.TrustedOrigins, PolicyRevision: h.revision, MaximumDuration: s.state.features.timeout}
 	}
-	feature, err := passwordhttp.NewUsernameFeature(config)
+	feature, err := selectFeature(config)
 	if err != nil {
 		return nil, err
 	}

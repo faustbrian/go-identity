@@ -8,7 +8,7 @@ import (
 )
 
 func TestUsernameCompositionIsExplicitAndRequiresRealOwners(t *testing.T) {
-	if selected, err := composeUsername(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil); err != nil || selected != nil {
+	if selected, err := composeUsernameSelected(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil, nil); err != nil || selected != nil {
 		t.Fatal("unselected username acquired owners", err)
 	}
 	p, err := username.NewPolicy(username.ReferencePolicySpec())
@@ -16,7 +16,7 @@ func TestUsernameCompositionIsExplicitAndRequiresRealOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, selected := range []*UsernameConfiguration{{}, {Policy: p}, {Policy: p, Signup: true}, {Policy: p, Signin: true}} {
-		if state, err := composeUsername(StoreConfiguration{Username: selected}, ReferenceDependencies{}, risk.Evaluator{}, nil); err == nil || state != nil {
+		if state, err := composeUsernameSelected(StoreConfiguration{Username: selected}, ReferenceDependencies{}, risk.Evaluator{}, nil, nil); err == nil || state != nil {
 			t.Fatal("username selection accepted absent real upstream owner")
 		}
 	}

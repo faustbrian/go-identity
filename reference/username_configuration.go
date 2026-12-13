@@ -54,6 +54,7 @@ type UsernameRenameConfiguration struct {
 type usernameState struct {
 	signup                       *passwordpg.SignupService
 	signin                       *passwordpg.SigninService
+	signinCaptcha                bool
 	totp                         *magicLinkTOTPService
 	available                    *passwordpg.UsernameAvailabilityService
 	rename                       *passwordpg.UsernameRenameService
@@ -61,7 +62,7 @@ type usernameState struct {
 	availabilitySchema           string
 }
 
-func composeUsername(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState) (*usernameState, error) {
+func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, captcha *passwordpg.SigninCaptchaConfig) (*usernameState, error) {
 	if c.Username == nil {
 		return nil, nil
 	}
@@ -104,10 +105,11 @@ func composeUsername(c StoreConfiguration, d ReferenceDependencies, evaluation r
 		}
 		selected.PasswordSignin = &profile
 		var err error
-		state.signin, err = composeNativePasswordSignin(selected, d, evaluation, true)
+		state.signin, err = composePasswordSigninOwner(selected, d, evaluation, true, captcha)
 		if err != nil {
 			return nil, err
 		}
+		state.signinCaptcha = captcha != nil
 		state.totp, err = composePasswordTOTP(selected, d, state.signin, evaluation)
 		if err != nil {
 			return nil, err

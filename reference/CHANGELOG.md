@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to username/password CAPTCHA on the existing username sign-in route.
+  Keep the original username pre-authentication, cookie and durable session
+  owner. Ordinary username, email and phone selections remain separate.
+
 - Verify the configured Auth0 provider against native PostgreSQL account
   linking, original callback recovery and a readable existing-account
   session. The witness adds no HTTP route or live-provider requirement.

@@ -54,6 +54,16 @@ requires explicit cookie-only protection, trusted HTTPS origins and a separate
 keyed rate namespace/key. Disabled operations expose neither routes nor method
 metadata. Selected operations with missing native dependencies fail composition.
 
+For one-use CAPTCHA on username sign-in, opt into
+`ComposeStoresWithUsernameSigninCaptcha` with the original username sign-in
+selection and `PasswordSigninCaptchaConfiguration`. This alone mounts no
+route. If `HTTPUsername.Signin` is also selected, include the provider response
+as `captchaToken` on the existing request. The native owner enforces the
+original username pre-authentication and finalizes evidence with the session.
+Use original recovery after uncertainty; it does not reissue credentials.
+This option does not change signup, availability or rename, and cannot be
+combined with username TOTP continuation.
+
 When username signup and HTTP registration confirmation are selected, the
 existing canonical email confirmation route authenticates signed issuance
 provenance and chooses the persisted original email or username registration

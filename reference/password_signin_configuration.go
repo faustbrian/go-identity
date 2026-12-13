@@ -46,11 +46,7 @@ type PasswordSigninConfiguration struct {
 }
 
 func composePasswordSignin(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator) (*passwordpg.SigninService, error) {
-	return composeNativePasswordSignin(c, d, evaluator, false)
-}
-
-func composeNativePasswordSignin(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator, username bool) (*passwordpg.SigninService, error) {
-	return composePasswordSigninOwner(c, d, evaluator, username, nil)
+	return composePasswordSigninOwner(c, d, evaluator, false, nil)
 }
 
 func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator, username bool, captcha *passwordpg.SigninCaptchaConfig) (*passwordpg.SigninService, error) {
@@ -73,7 +69,10 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 	n.Risk.Evaluation = evaluator
 	if captcha != nil {
 		if username {
-			return nil, invalidPasswordSigninCaptcha()
+			if c.Username == nil || !c.Username.Signin || c.Username.TOTP != nil || c.PasswordSignin.MFA != nil {
+				return nil, invalidUsernameSigninCaptcha()
+			}
+			return passwordpg.NewUsernameSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 		}
 		if n.Phone != nil {
 			if c.PhoneSignin == nil || c.PhoneSignin.TOTP != nil || c.PhoneSignin.TrustedDeviceUse != nil {

@@ -57,6 +57,7 @@ func (f FeatureSet) UsernameRegistrationVerification() (email.RegistrationVerifi
 // Without Username.TOTP, enrolled or unknown MFA state denies. The explicit
 // TOTP selection preserves known-empty signin but returns only a challenge for
 // an enrolled account; UsernameTOTP owns actual factor/session completion.
+// Only an explicitly CAPTCHA-selected handle also exposes SigninWithCaptcha.
 func (f FeatureSet) UsernameSignin() (password.SigninService, error) {
 	u, err := f.selectedUsername()
 	if err != nil {
@@ -65,7 +66,11 @@ func (f FeatureSet) UsernameSignin() (password.SigninService, error) {
 	if u.signin == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return composedIdentifierSignin{state: f.state, owner: u.signin}, nil
+	owner := composedIdentifierSignin{state: f.state, owner: u.signin}
+	if u.signinCaptcha {
+		return composedUsernameSigninCaptcha{owner}, nil
+	}
+	return owner, nil
 }
 
 // UsernameAvailability returns the selected durable advisory owner. Each call

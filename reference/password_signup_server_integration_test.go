@@ -648,6 +648,7 @@ type signupGraphExtensions struct {
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
+	usernameSigninCaptcha       *referenceUsernameSigninCaptchaJourney
 	phoneTOTP                   bool
 	phoneTOTPOnly               bool
 	phoneTrustedDeviceIssuance  *referencePhoneTrustedDeviceIssuanceFixture
@@ -1048,6 +1049,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.username {
 		selectedAuthorization = referenceUsernamePolicy{}
+	}
+	if captcha := extensions.usernameSigninCaptcha; captcha != nil {
+		selectedAuthorization = referenceUsernameSigninCaptchaPolicy{checks: &captcha.checks}
 	}
 	if extensions.phonePassword || extensions.phoneOTP != "" {
 		selectedAuthorization = referencePhoneSigninPolicy{}
@@ -2662,6 +2666,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.phoneSigninCaptcha != nil {
 		captcha := extensions.phoneSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPhoneSigninCaptcha(c, deps, captcha)
+	} else if extensions.usernameSigninCaptcha != nil {
+		captcha := extensions.usernameSigninCaptcha.configure(t, &c)
+		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -5121,7 +5128,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.username {
-		proveReferenceUsername(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		if extensions.usernameSigninCaptcha != nil {
+			assertReferenceUsernameSigninCaptchaWire(t, server)
+		}
+		proveReferenceUsername(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.usernameSigninCaptcha)
 		return
 	}
 	if extensions.phoneTOTP || extensions.mfaOTPEnrollment {
