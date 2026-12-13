@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into organization Get and member listing with a current passkey-only
+  or ordinary social OAuth cookie in the Reference HTTPS graph.
+
 - Verify native organization reads from genuine passkey and ordinary social
   OAuth cookies using the published Organization PostgreSQL adapter.
 

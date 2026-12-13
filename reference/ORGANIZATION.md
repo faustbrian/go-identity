@@ -26,6 +26,15 @@ the native profile and the existing organization policy. The Reference
 integration tests exercise both against committed sessions and current
 memberships. Selecting a native reader does not mount HTTP routes.
 
+To opt into those same read-only HTTPS routes for either of these cookie
+profiles, use `ComposeStoresWithOrganizationCookieReads` with
+`OrganizationReadPasskey` or `OrganizationReadSocialOAuth`, the existing
+shared rate backend and the explicit organization policy. The regular
+Reference passkey graph must select passkeys for sessions without passkey MFA;
+the social graph must select its sign-in owner. Apply the organization
+migration prefix before serving. Only the chosen profile can authorize the
+selected reads; this does not enable writes, active selection or a fallback.
+
 ## Custom roles and effective permissions
 
 Select a bounded immutable `Organization.Core.DynamicRoles` catalog explicitly:

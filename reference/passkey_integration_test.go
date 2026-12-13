@@ -286,7 +286,7 @@ func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, featur
 	proveReferencePasskeyWithSessionWitness(t, ctx, features, c, user, cookies, csrfWire, currentPassword, discoverable, sessionHandler, nil, afterRegistration...)
 }
 
-func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, whileAuthenticated func(session.Credential) func(), afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
+func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, whileAuthenticated func(session.Credential, string) func(), afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
 	t.Helper()
 	owner, err := features.Passkeys()
 	if err != nil {
@@ -581,7 +581,7 @@ func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, 
 	}
 	var afterLogout func()
 	if whileAuthenticated != nil {
-		afterLogout = whileAuthenticated(browser)
+		afterLogout = whileAuthenticated(browser, wire)
 	}
 	foreign := read
 	foreign.TenantID = "foreign-tenant"

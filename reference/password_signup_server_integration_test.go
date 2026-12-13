@@ -347,6 +347,21 @@ type usernameSignupCaptchaWitness interface {
 	prove(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, *http.Client, string, string, <-chan string, *reference.Server)
 }
 
+type organizationCookieReadHTTPSelection interface {
+	selection() reference.OrganizationCookieReadConfiguration
+	authorize(authorization.Service) authorization.Service
+}
+
+type organizationPasskeyReadHTTPWitness interface {
+	organizationCookieReadHTTPSelection
+	prove(*testing.T, context.Context, liveStores, *http.Client, string, session.Credential, string, identity.UserID) func()
+}
+
+type organizationOAuthReadHTTPWitness interface {
+	organizationCookieReadHTTPSelection
+	prove(*testing.T, context.Context, liveStores, *http.Client, string, *http.Cookie, identity.UserID) func()
+}
+
 type signupGraphExtensions struct {
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthMembershipSessionAccess            bool
@@ -656,6 +671,8 @@ type signupGraphExtensions struct {
 	organizationMFARead         func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAReadHTTP     organizationMFAReadHTTPWitness
 	organizationPasskeyRead     func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
+	organizationPasskeyReadHTTP organizationPasskeyReadHTTPWitness
+	organizationOAuthReadHTTP   organizationOAuthReadHTTPWitness
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
@@ -1160,6 +1177,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.organizationMFAReadHTTP; witness != nil {
 		selectedAuthorization = witness.authorize(selectedAuthorization)
+	}
+	var organizationCookieReadHTTP organizationCookieReadHTTPSelection
+	if extensions.organizationPasskeyReadHTTP != nil {
+		organizationCookieReadHTTP = extensions.organizationPasskeyReadHTTP
+	} else if extensions.organizationOAuthReadHTTP != nil {
+		organizationCookieReadHTTP = extensions.organizationOAuthReadHTTP
+	}
+	if organizationCookieReadHTTP != nil {
+		selectedAuthorization = organizationCookieReadHTTP.authorize(selectedAuthorization)
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -2697,6 +2723,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
 	} else if extensions.organizationMFAReadHTTP != nil {
 		stores, err = reference.ComposeStoresWithOrganizationMFAReads(c, deps, extensions.organizationMFAReadHTTP.selection())
+	} else if organizationCookieReadHTTP != nil {
+		stores, err = reference.ComposeStoresWithOrganizationCookieReads(c, deps, organizationCookieReadHTTP.selection())
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -2808,7 +2836,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || extensions.oauthSessionAccess {
 		modules = append(modules, "oauth-server/postgres")
 	}
-	if c.Organization != nil || extensions.organizationMFAReadHTTP != nil || extensions.enforcementActivation {
+	if c.Organization != nil || extensions.organizationMFAReadHTTP != nil || organizationCookieReadHTTP != nil || extensions.enforcementActivation {
 		modules = append(modules, "organization/postgres")
 	}
 	if c.Impersonation != nil {
@@ -3850,6 +3878,19 @@ END $$`); err != nil {
 			}
 		}
 	}
+	if organizationCookieReadHTTP != nil {
+		selected := organizationCookieReadHTTP.selection()
+		for operation, enabled := range map[string]bool{
+			"identity.organization.get": selected.Get, "identity.organization.member.list": selected.MemberList,
+		} {
+			if seen[operation] != enabled {
+				t.Fatal("cookie organization read selection differs from the Reference document", operation)
+			}
+			if enabled {
+				wantOperations++
+			}
+		}
+	}
 	if !seen["identity.password.signup"] || !seen["identity.email.verification-confirm"] || !seen["identity.password.signin"] || (c.HTTPSession != nil && (!seen["identity.session.get"] || !seen["identity.session.signout"])) || len(seen) != wantOperations {
 		t.Fatal("selected public registration routes missing")
 	}
@@ -4804,7 +4845,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
 			}
 			if extensions.socialOIDCHTTPSignin {
-				proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, extensions.socialOIDCHTTPRemember, extensions.socialOIDCHTTPDenial)
+				if witness := extensions.organizationOAuthReadHTTP; witness != nil {
+					proveReferenceSocialSigninHTTPWithWitness(t, ctx, client, network.URL, origin, socialIssuer, user, extensions.socialOIDCHTTPRemember,
+						extensions.socialOIDCHTTPDenial, func(browser *http.Client, cookie *http.Cookie) func() {
+							return witness.prove(t, ctx, liveStores{pool: f.pool, config: c}, browser, network.URL, cookie, user)
+						})
+				} else {
+					proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, extensions.socialOIDCHTTPRemember, extensions.socialOIDCHTTPDenial)
+				}
 			}
 			if (extensions.socialOIDCFailure == socialAttachedProofExpiry || extensions.socialOIDCFailure == socialAttachedRPExpiry) && !f.completionFault.hit.Load() {
 				t.Fatal("callback never lost its actual attachment COMMIT acknowledgement")
@@ -4910,9 +4958,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					removalConsumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_DELETE_BINARY")
 				}
 				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer)
+			} else if witness := extensions.organizationPasskeyReadHTTP; witness != nil {
+				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {
+						return witness.prove(t, ctx, liveStores{pool: f.pool, config: selectedConfig}, client, network.URL, credential, wire, user)
+					})
 			} else if witness := extensions.organizationPasskeyRead; witness != nil {
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
-					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential) func() {
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, _ string) func() {
 						return witness(ctx, f, selectedConfig, credential, user)
 					})
 			} else {

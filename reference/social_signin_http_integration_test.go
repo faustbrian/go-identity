@@ -88,6 +88,11 @@ func configureReferenceSocialSigninHTTP(t *testing.T, c *reference.StoreConfigur
 // strict logout all enter the actual configured public HTTP server.
 func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, remember, denied bool, unlinked ...bool) {
 	t.Helper()
+	proveReferenceSocialSigninHTTPWithWitness(t, ctx, base, endpoint, origin, provider, user, remember, denied, nil, unlinked...)
+}
+
+func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, remember, denied bool, whileAuthenticated func(*http.Client, *http.Cookie) func(), unlinked ...bool) {
+	t.Helper()
 	removed := len(unlinked) == 1 && unlinked[0]
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -203,6 +208,7 @@ func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *htt
 		t.Fatal("configured callback did not deliver one committed browser session", callback.StatusCode)
 	}
 	csrf := ""
+	var sessionCookie *http.Cookie
 	for _, cookie := range callback.Cookies() {
 		if !cookie.Secure || cookie.Path != "/" || cookie.Domain != "" || cookie.SameSite != http.SameSiteLaxMode {
 			t.Fatal("OAuth cookie scope changed")
@@ -217,6 +223,8 @@ func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *htt
 			csrf = cookie.Value
 		} else if !cookie.HttpOnly {
 			t.Fatal("OAuth authentication cookie became browser-readable")
+		} else {
+			sessionCookie = cookie
 		}
 	}
 	if csrf == "" {
@@ -240,6 +248,13 @@ func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *htt
 		}
 	}
 	read(true)
+	var afterLogout func()
+	if whileAuthenticated != nil {
+		if sessionCookie == nil {
+			t.Fatal("configured OAuth callback did not supply the original session cookie")
+		}
+		afterLogout = whileAuthenticated(&client, sessionCookie)
+	}
 	wrong := post("/v1/session/signout", `{}`, map[string]string{"X-CSRF-Token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
 	io.Copy(io.Discard, wrong.Body)
 	wrong.Body.Close()
@@ -253,6 +268,9 @@ func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *htt
 		t.Fatal("strict configured OAuth logout failed", logout.StatusCode)
 	}
 	read(false)
+	if afterLogout != nil {
+		afterLogout()
+	}
 	// The original native callback is historical: replay never reveals either
 	// credential or performs another provider exchange after logout.
 	replay, err := client.Get(callbackURL)

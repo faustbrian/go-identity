@@ -140,6 +140,9 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 	if f.httpOrganizationMFAReads != nil {
 		return s.organizationMFAReadFeature(network, f.httpOrganizationMFAReads)
 	}
+	if f.httpOrganizationCookieReads != nil {
+		return s.organizationCookieReadFeature(network, f.httpOrganizationCookieReads)
+	}
 	if f.httpOrganization == nil {
 		return nil, nil
 	}

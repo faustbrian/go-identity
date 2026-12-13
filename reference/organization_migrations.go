@@ -43,7 +43,7 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return catalog, nil
 	}
 	if s.state.features.organization == nil {
-		if s.state.features.httpOrganizationMFAReads == nil {
+		if s.state.features.httpOrganizationMFAReads == nil && s.state.features.httpOrganizationCookieReads == nil {
 			return catalog, nil
 		}
 		history, err := organizationBaseMigrationHistory(ctx)
