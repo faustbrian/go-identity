@@ -39,7 +39,7 @@ func TestReferencePostgresOTPEnrollmentWithoutLogin(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, mfaOTPEnrollmentOnly: true}, true)
 }
 
-func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfiguration, origin string, standalone bool) {
+func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfiguration, origin string, standalone bool, maximumSends uint32) {
 	t.Helper()
 	configureReferencePasswordMFA(t, c, origin)
 	configureReferenceMFAEnrollment(t, c, origin)
@@ -56,7 +56,7 @@ func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfigur
 	n.MaximumDuration, n.TTL = shared.Native.MaximumDuration, shared.Native.TTL
 	n.Coordinator, n.Risk, n.Counters = shared.Native.Coordinator, shared.Native.Risk, shared.Native.Counters
 	n.Risk.ConfigurationID = n.ConfigurationID
-	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposeMFA, Alphabet: "0123456789", Length: 6, TTL: time.Minute, ResendInterval: 30 * time.Second, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
+	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposeMFA, Alphabet: "0123456789", Length: 6, TTL: time.Minute, ResendInterval: 30 * time.Second, MaximumSends: maximumSends, Attempts: 3, Replacement: otp.ReplacePrevious})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfigur
 
 // All identity, session, primary proof and factor state comes from public
 // workflows. Only delivery provider IO is captured, at the supported sender seam.
-func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, messages <-chan string, recipient identity.IdentifierID) {
+func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, messages <-chan string, recipient identity.IdentifierID, replacement func(mfa.FactorUpdateRequest, [][]*http.Cookie)) {
 	t.Helper()
 	if len(cookies) != 1 {
 		t.Fatal("original primary cookie missing")
@@ -245,10 +245,16 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 		t.Fatal("original resend window exceeded journey budget")
 	}
 	previous := mfa.OTPAuthenticatedStepUp{Session: enable.Session, CSRFToken: csrf, Purpose: "identity.mfa.factor-update"}
-	proveReferencePasswordOTPHTTP(t, ctx, f, features, workers, client, base, origin, send.FactorID, messages, previous)
+	var replace func(mfa.FactorUpdateRequest, []*http.Cookie)
+	if replacement != nil {
+		replace = func(request mfa.FactorUpdateRequest, issued []*http.Cookie) {
+			replacement(request, [][]*http.Cookie{cookies, issued})
+		}
+	}
+	proveReferencePasswordOTPHTTP(t, ctx, f, features, workers, client, base, origin, send.FactorID, messages, previous, replace)
 }
 
-func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, factor mfa.FactorID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp, expectedLabel ...string) {
+func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, factor mfa.FactorID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp, replacement func(mfa.FactorUpdateRequest, []*http.Cookie), expectedLabel ...string) {
 	t.Helper()
 	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
@@ -385,7 +391,18 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 		}
 	}
 	if f.config.MFAOTPEnrollment.ActiveStepUp != nil {
-		label := proveReferenceMFAOTPActive(t, ctx, f, features, workers, issued[0].Value, csrf, origin, factor, binding.UserID, messages, previous)
+		replaced := false
+		var replace func(mfa.FactorUpdateRequest)
+		if replacement != nil {
+			replace = func(request mfa.FactorUpdateRequest) {
+				replacement(request, issued)
+				replaced = true
+			}
+		}
+		label := proveReferenceMFAOTPActive(t, ctx, f, features, workers, issued[0].Value, csrf, origin, factor, binding.UserID, messages, previous, replace)
+		if replaced {
+			return
+		}
 		if f.mfaOTPRemoval {
 			proveOTPInventoryLoggedOut(t, ctx, features, issued)
 			passwordSession := proveOTPRemovalPasswordSignin(t, ctx, f, features, client, base, origin, issued, factor)
@@ -414,7 +431,7 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 			selection := *f.config.MFAOTPEnrollment
 			selection.ActiveStepUp = nil
 			f.config.MFAOTPEnrollment = &selection
-			proveReferencePasswordOTPHTTP(t, ctx, f, features, workers, client, base, origin, factor, messages, previous, label)
+			proveReferencePasswordOTPHTTP(t, ctx, f, features, workers, client, base, origin, factor, messages, previous, nil, label)
 			return
 		}
 	}

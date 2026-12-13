@@ -5268,6 +5268,25 @@ the removed-factor session cannot continue, and delivered email reset remains
 usable. This selects no HTTP route, disable, replacement or weaker-factor
 fallback.
 
+For same-recipient email-OTP replacement, set
+`ActiveStepUp.FactorManagement.Replacement` with an explicit recovery code
+count. Apply the transactional Reference migration plan first. Then run the
+source from `StoreSet.MFAOTPReplacementIndexMigrations` with the native Go
+migrations runner in `MFAOTPReplacementIndexNamespace` before calling
+`Initialize`. The latter history creates concurrent indexes and must not run
+inside the transactional plan. Initialization rejects missing or invalid
+indexes.
+
+Call `MFAOTPFactorReplacement().FactorUpdate` with `mfa.Replace`, a fresh
+factor-update proof, and the current factor version. Use the original
+replacement handle with `MFAOTPReplacementConfirmation` to send and verify the
+code through the existing delivery worker. The old factor and sessions remain
+usable until confirmation commits; confirmation retires the old factor,
+replaces its recovery set, and revokes existing sessions without issuing a new
+session. The successor signs in through ordinary password/OTP. Replacement
+adds no HTTP route and does not change ordinary rename, removal, or enrollment.
+`TestReferencePostgresOTPFactorReplacement` exercises this complete flow.
+
 For native OTP disable, select `ActiveStepUp.Disable` with positive proof/primary
 maximum ages and `RecoveryPath: authentication.RecoveryPathEmail`. Leave its
 `Primary`, `Sessions` and `Recovery` absent. Select complete `PasswordReset`

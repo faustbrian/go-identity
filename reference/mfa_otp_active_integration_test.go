@@ -63,7 +63,7 @@ func configureReferenceMFAOTPActive(t *testing.T, c *reference.StoreConfiguratio
 	c.MFAOTPEnrollment.ActiveStepUp = &reference.MFAOTPActiveStepUpConfiguration{Native: mfapg.OTPActiveStepUpConfig{AllowedOrigins: []string{origin}, AttemptKeyVersion: 7, SigningKey: signing, VerificationKeys: map[string]ed25519.PublicKey{"reference-otp-factor-proof": key.Public().(ed25519.PublicKey)}, Issuer: origin, Environment: "reference", Audience: "reference-mfa-factor-update", TTL: time.Minute}, Policy: policy}
 }
 
-func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, bearer, csrfWire, origin string, factor mfa.FactorID, user identity.UserID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp) string {
+func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, bearer, csrfWire, origin string, factor mfa.FactorID, user identity.UserID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp, replacement func(mfa.FactorUpdateRequest)) string {
 	t.Helper()
 	if f.mfaOTPDisable {
 		if owner, err := features.MFAOTPDisable(); err != nil || owner == nil {
@@ -214,6 +214,10 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 		caller.Request.Action = "identity.mfa.factor-update"
 		key, _ := identity.NewIdempotencyKey([]byte("reference-otp-factor-rename"))
 		request := mfa.FactorUpdateRequest{TenantID: otpTenant, FactorID: factor, Action: mfa.Rename, Name: "mail factor <work>", ExpectedVersion: version, FactorProof: proof.Proof, Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key}
+		if replacement != nil {
+			replacement(request)
+			return ""
+		}
 		if f.mfaOTPRemoval {
 			request.Action, request.Name = mfa.Remove, ""
 			proveOTPRemovalRecoveryDenials(t, ctx, f, management, request)

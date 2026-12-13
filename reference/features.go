@@ -1966,8 +1966,18 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if enrollment := s.features.mfaOTPEnrollment; enrollment != nil {
+		if enrollment.replacement != nil {
+			if err := (StoreSet{state: s}).requireMFAOTPReplacementMigrations(w); err != nil {
+				return err
+			}
+		}
 		if err := enrollment.issuer.Initialize(w, s.pool); err != nil {
 			return err
+		}
+		if enrollment.replacement != nil {
+			if err := enrollment.replacement.issuer.Initialize(w, s.pool); err != nil {
+				return err
+			}
 		}
 		if enrollment.activeIssuer != nil {
 			if err := enrollment.activeIssuer.Initialize(w, s.pool); err != nil {

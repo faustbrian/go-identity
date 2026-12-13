@@ -55,6 +55,7 @@ type mfaOTPEnrollmentState struct {
 	activeIssuer *otppg.MFAActiveIssuer
 	manage       *mfapg.FactorUpdateService
 	disable      *mfapg.DisableService
+	replacement  *mfaOTPReplacementState
 }
 
 func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService) (*mfaOTPEnrollmentState, error) {
@@ -109,7 +110,13 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 	}
 	store := o.Store
 	store.Codec, store.PreAuth, store.PreAuthCookieKeys = codec, sessionpg.Config{}, nil
-	issuer, err := otppg.NewMFAEnrollmentIssuer(otppg.MFAEnrollmentIssuerConfig{Store: store, Session: otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: p.SessionKeys, FreshnessLimit: p.FreshnessLimit}, Delivery: delivery, Policy: p.Policy, TemplateID: p.TemplateID, TemplateVersion: p.TemplateVersion, ProviderVersion: o.ProviderVersion, LocaleChain: p.LocaleChain, Templates: c.Delivery.Templates})
+	issuerConfig := otppg.MFAEnrollmentIssuerConfig{
+		Store: store, Delivery: delivery, Policy: p.Policy,
+		Session:    otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: p.SessionKeys, FreshnessLimit: p.FreshnessLimit},
+		TemplateID: p.TemplateID, TemplateVersion: p.TemplateVersion, ProviderVersion: o.ProviderVersion,
+		LocaleChain: p.LocaleChain, Templates: c.Delivery.Templates,
+	}
+	issuer, err := otppg.NewMFAEnrollmentIssuer(issuerConfig)
 	if err != nil {
 		return nil, invalid
 	}
@@ -123,7 +130,7 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 	}
 	state := &mfaOTPEnrollmentState{enable: enable, send: send, confirm: confirm, issuer: issuer}
 	if p.ActiveStepUp != nil {
-		if err := composeMFAOTPActiveStepUp(c, d, state, store, delivery, reset); err != nil {
+		if err := composeMFAOTPActiveStepUp(c, d, state, issuerConfig, primary, reset); err != nil {
 			return nil, invalid
 		}
 	}

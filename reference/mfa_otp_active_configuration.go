@@ -5,7 +5,6 @@ import (
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
-	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
@@ -20,10 +19,11 @@ import (
 type MFAOTPActiveStepUpConfiguration struct {
 	Native mfapg.OTPActiveStepUpConfig
 	Policy otp.AttemptPolicy
-	// FactorManagement explicitly selects native OTP rename and atomic session
-	// revocation. Explicit email recovery also enables sole-active-OTP removal.
-	// Primary/Sessions/RemovalRecovery and replacement overrides must be nil;
-	// the graph supplies the actual selected password-reset recovery owner.
+	// FactorManagement selects native OTP rename and atomic session revocation.
+	// Email recovery separately enables sole-active-OTP removal. Replacement
+	// selects a same-recipient email OTP successor with the configured recovery
+	// codes. Primary, Sessions and RemovalRecovery are graph-owned and must be nil.
+	// Replacement neither changes ordinary enrollment nor registers an HTTP route.
 	FactorManagement *mfapg.FactorUpdateConfig
 	// Disable separately selects native sole-active-OTP disable and one/all
 	// pending-sibling disposition. Native.AllowedPurposes must include disable.
@@ -33,7 +33,7 @@ type MFAOTPActiveStepUpConfiguration struct {
 	Disable *mfapg.DisableConfig
 }
 
-func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, state *mfaOTPEnrollmentState, store otppg.ContributorConfig, delivery *deliverypg.Contributor, reset *passwordpg.ResetService) error {
+func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, state *mfaOTPEnrollmentState, enrollment otppg.MFAEnrollmentIssuerConfig, enrollmentPrimary *passwordpg.MFAEnablePrimarySource, reset *passwordpg.ResetService) error {
 	invalid := identity.InvalidInputError{Field: "reference_mfa_otp_active"}
 	p := c.MFAOTPEnrollment
 	if p == nil || p.ActiveStepUp == nil || c.PasswordSignin == nil || c.PasswordSignin.OTP == nil || c.Session == nil || c.PasswordVerification == nil {
@@ -49,7 +49,11 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 	if err != nil {
 		return err
 	}
-	issuer, err := otppg.NewMFAActiveIssuerForPurposes(otppg.MFAActiveIssuerConfig{Store: store, Session: otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: p.SessionKeys, FreshnessLimit: p.FreshnessLimit}, Delivery: delivery, Policy: p.ActiveStepUp.Policy, TemplateID: p.TemplateID, TemplateVersion: p.TemplateVersion, ProviderVersion: c.OTP.ProviderVersion, LocaleChain: p.LocaleChain, Templates: c.Delivery.Templates}, native.AllowedPurposes)
+	issuer, err := otppg.NewMFAActiveIssuerForPurposes(otppg.MFAActiveIssuerConfig{
+		Store: enrollment.Store, Session: enrollment.Session, Delivery: enrollment.Delivery,
+		Policy: p.ActiveStepUp.Policy, TemplateID: enrollment.TemplateID, TemplateVersion: enrollment.TemplateVersion,
+		ProviderVersion: enrollment.ProviderVersion, LocaleChain: enrollment.LocaleChain, Templates: enrollment.Templates,
+	}, native.AllowedPurposes)
 	if err != nil {
 		return err
 	}
@@ -60,7 +64,8 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 	}
 	state.activeIssuer = issuer
 	if selected := p.ActiveStepUp.FactorManagement; selected != nil {
-		if selected.Primary != nil || selected.Sessions != nil || selected.RemovalRecovery != nil || selected.RemovalRecoveryPath != 0 && selected.RemovalRecoveryPath != auth.RecoveryPathEmail || selected.Replacement != nil {
+		if selected.Primary != nil || selected.Sessions != nil || selected.RemovalRecovery != nil ||
+			selected.RemovalRecoveryPath != 0 && selected.RemovalRecoveryPath != auth.RecoveryPathEmail {
 			return invalid
 		}
 		effects, e := sessionpg.NewMFAFactorUpdateSessionEffect(c.PasswordVerification.Native.Session, c.PasswordVerification.Native.Profile)
@@ -68,6 +73,9 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 			return e
 		}
 		management := *selected
+		// Native management commits its configuration identity to the command.
+		// Keep the ordinary owner unchanged so retained rename/removal can recover.
+		management.Replacement = nil
 		management.Primary, management.Sessions = primary, effects
 		if management.RemovalRecoveryPath == auth.RecoveryPathEmail {
 			management.RemovalRecovery, err = passwordpg.NewFactorRemovalRecoverySource(reset)
@@ -78,6 +86,14 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 		state.manage, err = mfapg.NewOTPFactorUpdateService(state.enable, state.active, management)
 		if err != nil {
 			return err
+		}
+		if selected.Replacement != nil {
+			replacement := *selected.Replacement
+			management.Replacement = &replacement
+			state.replacement, err = composeMFAOTPReplacement(c, state, enrollment, enrollmentPrimary, primary, management)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if selected := p.ActiveStepUp.Disable; selected != nil {

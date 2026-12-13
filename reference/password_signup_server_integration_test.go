@@ -626,6 +626,7 @@ type signupGraphExtensions struct {
 	mfaOTPDisableAll            bool
 	mfaOTPActiveCase            string
 	mfaOTPManage                bool
+	mfaOTPReplacement           referenceOTPFactorReplacementHook
 	mfaOTPRemoval               bool
 	mfaOTPRemovalRace           bool
 	mfaOTPActive                bool
@@ -873,7 +874,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.phonePasswordReset {
 		resetRiskVersion = 9
 	}
-	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !extensions.mfaOTPRemoval && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
+	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil
+	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
 	if extensions.userAnonymization {
 		c.OTP.Store.UserPolicyNamespace = "identity-self"
 		c.OTP.Signin.Profile.PolicyNamespace = "identity-self"
@@ -1246,7 +1248,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
+	if extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
@@ -1568,7 +1570,30 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	if extensions.mfaOTPEnrollment {
-		configureReferenceMFAOTPEnrollment(t, &c, origin, extensions.mfaOTPEnrollmentOnly)
+		maximumSends := uint32(3)
+		if extensions.mfaOTPReplacement != nil {
+			// Setup, original sign-in, replacement, and successor sign-in
+			// deliberately share a single native per-recipient MFA budget.
+			maximumSends = 4
+			// The replacement witness spans multiple complete verification
+			// ceremonies. Keep the five-attempt ceiling, but let prior setup
+			// charges expire during the real OTP resend interval.
+			admitted, err := c.Velocity.Native.Policy.Admit("identity.mfa.otp-verify")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixturePolicy := registrationRiskPolicyConfig(admitted.PolicyVersion, false)
+			for i := range fixturePolicy.Profiles {
+				if p := &fixturePolicy.Profiles[i]; p.Class == risk.CredentialMutation {
+					p.Window, p.EvidenceTTL = 15*time.Second, 15*time.Second
+				}
+			}
+			c.Velocity.Native.Policy, err = risk.NewPolicy(fixturePolicy)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		configureReferenceMFAOTPEnrollment(t, &c, origin, extensions.mfaOTPEnrollmentOnly, maximumSends)
 		c.MFAOTPEnrollment.Listing = extensions.mfaOTPListing
 		if extensions.mfaOTPActive {
 			configureReferenceMFAOTPActive(t, &c, origin)
@@ -1578,6 +1603,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if extensions.mfaOTPManage {
 				c.MFAOTPEnrollment.Listing = true
 				c.MFAOTPEnrollment.ActiveStepUp.FactorManagement = &mfapg.FactorUpdateConfig{MaximumAge: time.Minute, PrimaryMaximumAge: 5 * time.Minute}
+				if extensions.mfaOTPReplacement != nil {
+					c.MFAOTPEnrollment.ActiveStepUp.FactorManagement.Replacement = &mfapg.TOTPReplacementConfig{RecoveryCodes: referenceOTPReplacementRecoveryCodes}
+				}
 				if extensions.mfaOTPRemoval {
 					c.MFAOTPEnrollment.ActiveStepUp.FactorManagement.RemovalRecoveryPath = auth.RecoveryPathEmail
 				}
@@ -1600,7 +1628,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, true)
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, true, 3)
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
 	if extensions.mfaListing {
@@ -2833,6 +2861,9 @@ END $$`); err != nil {
 		}
 		applyReferenceSCIMDeletionNativeMigrations(t, ctx, f, stores)
 	}
+	if extensions.mfaOTPReplacement != nil {
+		installReferenceOTPReplacementIndexes(t, ctx, f, stores, features)
+	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
@@ -3757,6 +3788,9 @@ END $$`); err != nil {
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if extensions.mfaOTPReplacement != nil {
+		proveReferenceOTPReplacementLateDisable(t, ctx, c, deps, workerConfigs)
 	}
 	if extensions.signinCaptcha != nil {
 		assertReferenceSigninCaptchaWire(t, server)
@@ -5446,7 +5480,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}
@@ -5487,7 +5521,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 }
 
-func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, recoveryLogin ...bool) {
+func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, replacement referenceOTPFactorReplacementHook, recoveryLogin ...bool) {
 	t.Helper()
 	wantSigninCookies := 1
 	if csrfCookie {
@@ -5753,7 +5787,18 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 		return
 	}
 	if f.mfaOTPEnrollment {
-		proveReferenceMFAOTPEnrollment(t, ctx, f, features, workers, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), messages, identity.IdentifierID(correlation.RecordID))
+		replaced := false
+		var replace func(mfa.FactorUpdateRequest, [][]*http.Cookie)
+		if replacement != nil {
+			replace = func(request mfa.FactorUpdateRequest, cookies [][]*http.Cookie) {
+				replacement(t, ctx, referenceOTPFactorReplacementJourney{Stores: f, Features: features, Workers: workers, Client: client, Base: base, Messages: messages, Request: request, SourceCookies: cookies})
+				replaced = true
+			}
+		}
+		proveReferenceMFAOTPEnrollment(t, ctx, f, features, workers, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), messages, identity.IdentifierID(correlation.RecordID), replace)
+		if replacement != nil && !replaced {
+			t.Fatal("OTP replacement handoff never reached the genuine pre-rename action proof")
+		}
 		return
 	}
 	if enrollment {

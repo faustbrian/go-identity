@@ -36,7 +36,8 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 			owners[18] = "identity/mfa/postgres"
 			catalog[i].history = steps
 			catalog[i].guards = append(catalog[i].guards, migrationGuard{version: 18, schema: "identity_mfa", tables: []string{"otp_factor_update_effects"}, columns: []string{"otp_factors.label"}})
-			if otp.disable != nil || otp.manage.RemovalConfigured() {
+			replacementSelected := otp.replacement != nil
+			if otp.disable != nil || replacementSelected || otp.manage.RemovalConfigured() {
 				steps, err = (mfapg.OTPFactorRemovalMigrationSource{Base: fixedMigrationSource(steps), Version: 19}).Load(ctx)
 				if err != nil {
 					return nil, err
@@ -45,7 +46,9 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 				catalog[i].history = steps
 				catalog[i].guards = append(catalog[i].guards, migrationGuard{version: 19, schema: "identity_mfa", columns: []string{"otp_factor_update_effects.action", "otp_factor_update_effects.recovery_identity"}})
 			}
-			if otp.disable != nil {
+			// Keep the full existing prefix before replacement so a later
+			// disable selection cannot insert an older step into its ledger.
+			if otp.disable != nil || replacementSelected {
 				steps, err = (mfapg.OTPDisableMigrationSource{Base: fixedMigrationSource(steps), Version: 20}).Load(ctx)
 				if err != nil {
 					return nil, err
@@ -53,6 +56,12 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 				owners[20] = "identity/mfa/postgres"
 				catalog[i].history = steps
 				catalog[i].guards = append(catalog[i].guards, migrationGuard{version: 20, schema: "identity_mfa", columns: []string{"otp_factor_update_effects.disable_target"}})
+			}
+			if replacementSelected {
+				catalog, err = appendMFAOTPReplacementFactorHistory(ctx, catalog, i)
+				if err != nil {
+					return nil, err
+				}
 			}
 			// Reuse the existing session disposition history when TOTP management
 			// already selected it. OTP does not create another session-effect owner.
@@ -70,7 +79,7 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 						}
 						catalog[j].owners[2] = "identity/session/postgres"
 					}
-					return appendOTPDisableSessionHistory(ctx, catalog, j, s.state.features.migrations.passwordSigninSchema, otp.disable != nil)
+					return s.appendOTPActiveSessionHistory(ctx, catalog, j, s.state.features.migrations.passwordSigninSchema, otp)
 				}
 			}
 			schema := s.state.features.migrations.passwordSigninSchema
@@ -83,11 +92,52 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 				return nil, e
 			}
 			catalog = append(catalog, migrationHistory{namespace: "identity_mfa_recovery_dispositions", history: append(dispositions, extension...), owners: map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres"}, guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"mfa_recovery_dispositions"}}}})
-			return appendOTPDisableSessionHistory(ctx, catalog, len(catalog)-1, schema, otp.disable != nil)
+			return s.appendOTPActiveSessionHistory(ctx, catalog, len(catalog)-1, schema, otp)
 		}
 		return catalog, nil
 	}
 	return nil, identity.InvalidInputError{Field: "reference_mfa_otp_active_history"}
+}
+
+func (s StoreSet) appendOTPActiveSessionHistory(ctx context.Context, catalog []migrationHistory, index int, schema string, otp *mfaOTPEnrollmentState) ([]migrationHistory, error) {
+	var records []migrations.Record
+	if otp.replacement != nil && catalog[index].owners[3] == "" {
+		var err error
+		records, err = s.mfaOTPDispositionRecords(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return appendOTPActiveSessionHistory(ctx, catalog, index, schema, otp, records)
+}
+
+func appendOTPActiveSessionHistory(ctx context.Context, catalog []migrationHistory, index int, schema string, otp *mfaOTPEnrollmentState, records []migrations.Record) ([]migrationHistory, error) {
+	if otp.replacement == nil {
+		return appendOTPDisableSessionHistory(ctx, catalog, index, schema, otp.disable != nil)
+	}
+	catalog, err := retainMFAOTPDisableHistory(ctx, catalog, index, schema, records)
+	if err != nil {
+		return nil, err
+	}
+	h := &catalog[index]
+	if h.owners[4] == "" {
+		steps, err := (sessionpg.MFATOTPReplacementSessionMigrationSource{Schema: schema, Version: 4}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Retain the published TOTP-compatible purpose prefix even if the
+		// caller enables only OTP replacement today.
+		h.history = append(h.history, steps...)
+		h.owners[4] = "identity/session/postgres"
+	}
+	steps, err := (sessionpg.MFAOTPReplacementSessionMigrationSource{Schema: schema, Version: 5, ValidationVersion: 6}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.history = append(h.history, steps...)
+	h.owners[5], h.owners[6] = "identity/session/postgres", "identity/session/postgres"
+	h.guards = append(h.guards, migrationGuard{version: 6, schema: schema, constraints: []string{"mfa_recovery_dispositions.mfa_recovery_dispositions_purpose_check"}, constraintValue: "identity.mfa.otp-verify"})
+	return appendOTPDisableSessionHistory(ctx, catalog, index, schema, otp.disable != nil)
 }
 
 func appendOTPDisableSessionHistory(ctx context.Context, catalog []migrationHistory, index int, schema string, selected bool) ([]migrationHistory, error) {
