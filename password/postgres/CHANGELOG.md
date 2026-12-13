@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence creation of the initial verifier in the same Work as the user's
+  first password reference. Retain the original authority and reject any
+  prior material. This is native material custody, not an enabled workflow.
+
 - Keep the normal anonymous reset acknowledgement if the selected account is
   suspended before output retention. Do not retain recipient-specific output,
   issue a reset grant, stage delivery, or repeat CAPTCHA verification.
