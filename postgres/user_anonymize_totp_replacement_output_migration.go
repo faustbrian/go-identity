@@ -14,15 +14,20 @@ import (
 // anonymization cascade. Select preceding optional preparation-trigger
 // replacements first; their installed predicates are preserved. Upgrade replay
 // readers before enabling disposition and retain this schema when disabling it.
+// Keep this history if the expansion has already been applied, even when
+// validation is pending. For a new populated installation, select the numeric
+// migration source instead: PostgreSQL 18 rewrites the command journal when
+// adding this legacy CHECK-constrained domain column.
 type UserAnonymizeTOTPReplacementOutputMigrationSource struct {
 	Version           migrations.Version
 	ValidationVersion migrations.Version
 }
 
-// Load supplies metadata-only expansion with a bounded DDL lock and separately
-// committed constraint validation. It performs no IO, erasure or backfill.
-// Budget validation's commands scan before enabling the caller. There is no
-// destructive downgrade; reverting the caller leaves retained custody intact.
+// Load supplies the published expansion with a bounded lock acquisition and
+// separately committed constraint validation. It performs no IO, erasure or
+// backfill. On PostgreSQL 18 the lock timeout does not bound the journal
+// rewrite once the lock is held. There is no destructive downgrade; reverting
+// the caller leaves retained custody intact.
 func (s UserAnonymizeTOTPReplacementOutputMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	if ctx == nil || s.Version == 0 || s.ValidationVersion <= s.Version || s.ValidationVersion > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "user_anonymize_totp_replacement_output_migration"}

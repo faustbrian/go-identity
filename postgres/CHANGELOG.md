@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer a TOTP replacement output migration source that avoids rewriting
+  populated commands. Select it only if the legacy expansion was never
+  applied; existing or partially applied histories retain the original source.
+
 - Dispose of one known-original committed OTP replacement's generated
   output under the pending MFA anonymization admission. Keep the original
   factor, recovery history and receipt intact, honor legal holds, and preserve
