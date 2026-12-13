@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select authenticated, exact-pre-auth CAPTCHA admission for
+  ordinary phone/password signin without changing verified-email selection,
+  default signin policy, evidence expiry or existing counter scopes.
+
 - Select fresh protected risk admission and original-continuation counters
   for the exact trusted-device use action. Existing MFA profiles are unchanged.
 

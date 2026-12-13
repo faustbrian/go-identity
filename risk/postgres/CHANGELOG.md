@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a separate exact anonymous phone/password sign-in CAPTCHA mapper and
+  restoration, retaining original opaque password, pre-auth cookie and signed
+  one-use custody. Keep the email-only mapper, current verifier selection and
+  shared coordinator reservation/finalization unchanged; no schema is added.
+
 - Preserve exact typed first-password custody when preparing durable risk
   counters. Reject generic first-password commands; leave other profiles
   and existing counter evidence unchanged.

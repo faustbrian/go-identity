@@ -13,6 +13,24 @@ import "context"
 // permission to issue a session. The native command still owns current journal
 // authority, one-use reservation and atomic finalization with its effect.
 func (e Evaluator) EvaluateSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateSigninWithCaptcha(ctx, request, flow, passwordSigninCaptchaAction, read)
+}
+
+// EvaluatePhoneSigninWithCaptcha evaluates only explicitly selected,
+// non-issuing identity.phone.password-signin. flow must be the complete
+// server-resolved anonymous pre-auth binding. The bounded reader must resolve
+// authenticated opaque use for this exact flow and consuming command, obey
+// cancellation, own cleanup and be safe for concurrent calls. Missing, foreign,
+// unavailable, panicking or expired use fails closed without a generic source.
+// Original evidence dates, other mandatory signals and counter scopes remain
+// unchanged. This prepares risk admission only: credential comparison, current
+// durable authority, one-use reservation and atomic finalization remain with
+// the native command. It does not cover phone OTP, username or MFA signin.
+func (e Evaluator) EvaluatePhoneSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateSigninWithCaptcha(ctx, request, flow, phonePasswordSigninCaptchaAction, read)
+}
+
+func (e Evaluator) evaluateSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, operation Action, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
 	if e.state == nil {
 		return evaluationFailure(ErrInvalidPolicy)
 	}
@@ -25,7 +43,7 @@ func (e Evaluator) EvaluateSigninWithCaptcha(ctx context.Context, request Evalua
 	if request.Phase != NonIssuing {
 		return evaluationFailure(ErrUnsupportedIssuance)
 	}
-	if request.Context.Operation != passwordSigninCaptchaAction || !e.state.policy.state.passwordSigninCaptcha {
+	if request.Context.Operation != operation || !e.state.policy.state.ownsAnonymousCaptcha(operation) {
 		return evaluationFailure(ErrInvalidAction)
 	}
 	if flow.state == nil || read == nil {
@@ -35,7 +53,7 @@ func (e Evaluator) EvaluateSigninWithCaptcha(ctx context.Context, request Evalua
 	if want.Kind != FlowPreAuth || want.Subject != "" || want.AnonymousFlow == "" || want.Tenant != request.Context.Tenant || want.Operation != request.Context.Operation {
 		return evaluationFailure(ErrInvalidContext)
 	}
-	return e.evaluateAnonymousCaptcha(ctx, request, passwordSigninCaptchaAction, func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
+	return e.evaluateAnonymousCaptcha(ctx, request, operation, func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
 		use, err := read(call, scope)
 		if err != nil {
 			return CaptchaEvidenceUse{}, err

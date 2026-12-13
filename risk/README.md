@@ -337,6 +337,18 @@ This is risk admission only: native issuance recovery, current journal checks,
 replay reservation and atomic protected-command finalization remain mandatory;
 an allowed decision does not establish a password match or committed session.
 
+`Policy.WithPhonePasswordSigninCaptcha()` independently selects exactly
+`identity.phone.password-signin`. Use that returned policy for both counters
+and evaluation, then call `EvaluatePhoneSigninWithCaptcha(ctx, request, flow,
+read)` with the complete server-resolved anonymous pre-auth flow and opaque use
+for the consuming command. The same complete binding, original exclusive
+expiry, mandatory signals and fail-closed behavior apply. Selection preserves
+the policy version and original counter identities. Missing usable evidence
+denies even if a generic CAPTCHA source is clean. It does not select or change
+verified-email, username, phone OTP, bearer or MFA paths; unselected phone
+signin retains its existing behavior. An allowed decision does not consume
+evidence or establish authentication or a committed session.
+
 `CaptchaEvidenceIssuer.PrepareUse(ctx, originalIntent, request)` resolves the
 exact committed original through the configured native executor, then prepares
 signed, opaque custody for a distinct consuming command. It does not send a

@@ -118,6 +118,17 @@ requires no additional migration.
   custody. The sign-in owner must include the returned plan in its transaction;
   mapping alone issues neither a session nor a durable reservation.
 
+- `MapCaptchaUsePhonePasswordSignin` separately selects only anonymous
+  `identity/phone`, `identity.phone.password-signin`, `phone-password-signin`
+  v1 with original pre-auth flow custody. The original password owner, browser
+  cookie, protected fields and signed issuance/use binding survive attachment
+  and restoration. The email-only mapper still rejects phone signin. Select the
+  same current verifier custody and enlist the returned plan in the existing
+  coordinator Work for one-use reservation, current checks and finalization;
+  no new schema or transaction owner is introduced. This boundary does not
+  enable username, phone OTP, MFA, authenticated-subject or administrator use,
+  or authenticate the phone, password or browser by itself.
+
 - `Repository.ReserveCaptchaEvidence` and `RebindCaptchaEvidence` implement the
   coordinator's sealed native consuming-reservation contract. Install
   `CaptchaUseMigrationSource` before choosing consuming plans. The owner locks

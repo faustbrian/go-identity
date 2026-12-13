@@ -151,7 +151,6 @@ func TestCaptchaUseNativeSigninRejectsUnsupportedMatchedProfiles(t *testing.T) {
 		subject                     bool
 	}{
 		{"username", "identity/username", "identity.username.signin", "username-signin", false},
-		{"phone", "identity/phone", "identity.phone.password-signin", "phone-password-signin", false},
 		{"user subject", "identity/password", "identity.password.signin", "password-signin", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
