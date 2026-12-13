@@ -20,15 +20,22 @@ import (
 )
 
 func TestReferencePostgresUserAnonymizationNativeTOTPReplacementOutputErasure(t *testing.T) {
+	runReferenceNativeTOTPReplacementOutputErasure(t, kernel.UserAnonymizeTOTPReplacementOutputMigrationSource{Version: 1, ValidationVersion: 2})
+}
+
+func runReferenceNativeTOTPReplacementOutputErasure(t *testing.T, history migrations.Source) {
+	t.Helper()
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, mfaListing: true, passwordMFA: true,
 		passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true,
 		activeStepUp: true, factorManagement: true, factorReplacement: true,
-		anonymizeNativeTOTPReplacementOutput: proveReferenceNativeTOTPReplacementOutputSelection,
+		anonymizeNativeTOTPReplacementOutput: func(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, admitted identity.CommandResult, original identity.CommandID, recovered func(context.Context) (mfa.FactorUpdateResult, error)) {
+			proveReferenceNativeTOTPReplacementOutputSelection(t, ctx, f, config, admitted, original, recovered, history)
+		},
 	}, true)
 }
 
-func proveReferenceNativeTOTPReplacementOutputSelection(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, admitted identity.CommandResult, original identity.CommandID, recovered func(context.Context) (mfa.FactorUpdateResult, error)) {
+func proveReferenceNativeTOTPReplacementOutputSelection(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, admitted identity.CommandResult, original identity.CommandID, recovered func(context.Context) (mfa.FactorUpdateResult, error), history migrations.Source) {
 	t.Helper()
 	receipt := admitted.UserAnonymize
 	if admitted.Outcome != identity.CommitOutcomeCommitted || admitted.Binding.OperationID != "identity.user.anonymize" || receipt == nil || !receipt.LegalHold ||
@@ -53,7 +60,7 @@ func proveReferenceNativeTOTPReplacementOutputSelection(t *testing.T, ctx contex
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err := migrations.NewRunner(kernel.UserAnonymizeTOTPReplacementOutputMigrationSource{Version: 1, ValidationVersion: 2}, ledger)
+	runner, err := migrations.NewRunner(history, ledger)
 	if err != nil {
 		t.Fatal(err)
 	}
