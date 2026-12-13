@@ -680,6 +680,7 @@ type signupGraphExtensions struct {
 	organizationOAuthReadHTTP   organizationOAuthReadHTTPWitness
 	phoneEnrollment             bool
 	phonePassword               bool
+	phonePasswordToolkit        string
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
 	usernameSignupCaptcha       usernameSignupCaptchaWitness
 	usernameSigninCaptcha       *referenceUsernameSigninCaptchaJourney
@@ -5007,6 +5008,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			var afterVerified func()
 			if extensions.phonePassword && extensions.phoneTrustedDeviceIssuance == nil && extensions.phoneRemoval == "" && !extensions.phoneChange {
 				afterVerified = func() {
+					if binary := extensions.phonePasswordToolkit; binary != "" {
+						policy, err := c.Session.Native.Cookie.DeletionAttributes()
+						if err != nil {
+							t.Fatal("phone/password toolkit requires the selected native session cookie policy")
+						}
+						proveReferencePhonePasswordToolkit(t, ctx, binary, network, c.PasswordSignin.PreAuth.CallbackURL, policy, user)
+						return
+					}
 					if captcha := extensions.phoneSigninCaptcha; captcha != nil {
 						assertReferencePhoneSigninCaptchaWire(t, server)
 						captcha.prove(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, readSession)

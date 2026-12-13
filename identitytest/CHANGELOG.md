@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a test-only verified-phone/password HTTPS login driver for the native
+  target-bound preauth and phone signin routes. Preserve the caller's remember
+  choice and original unread response without retries or authentication fallback.
+
 - Add a separate native completed-MFA organization self-list consumer using
   only the original adopted ordinary cookie, explicit limit and unchanged
   opaque cursor. Preserve the unread server response and current server policy

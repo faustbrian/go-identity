@@ -154,6 +154,37 @@ the server may still have denied signin, required a challenge, or returned a
 redirect. Assert the native outcome before adopting any session. Signup,
 verification, OTP and server logout retain their existing owners.
 
+## Drive a verified-phone password sign-in
+
+Use `IdentitytestPhonePasswordLogin` with `PhonePasswordLoginRequest` for the
+separate native phone/password profile. First provision and verify the phone
+through the public disposable Reference flow. Supply the verified loopback
+`Client`, exact `Origin`, original `PhoneNumber`, `Password`, configured
+`CallbackURL` and optional `Remember` choice. Client trust, cookie-jar ownership,
+deadlines and response cleanup follow the password driver above.
+
+The helper sends `method: "phone-password"` and the exact phone identifier to
+`/v1/session/preauth-issue`, then sends the same unmodified phone as `phoneNumber`
+to `/v1/phone/password-signin`. It sends the same remember choice in both
+requests. It bounds encoded bodies without normalizing the phone or replacing
+the server's configured number-validation profile. There is no endpoint or
+preauth-mode selector, automatic retry, redirect, authentication fallback,
+account creation, OTP or CAPTCHA step.
+
+Inspect the original unread response, including native denials and redirects;
+a nil error means the HTTP dialog completed, not successful authentication.
+Only adopt its original cookie after establishing a committed native signin.
+Do not log or serialize the request or response: they can retain the original
+phone, password, cookies and synchronizer.
+
+For the optional native consumer proof, build this module's test binary with
+`go test -race -c -o /absolute/path/identitytest.test .` and supply it to the
+Reference harness through `IDENTITYTEST_REFERENCE_PHONE_PASSWORD_LOGIN_BINARY`.
+The existing verified-phone PostgreSQL/HTTPS journey supplies the private
+fixture to `TestReferencePhonePasswordLoginLoopback`; the child drives browser
+and persistent choices and authenticates each original issued session.
+Synthetic HTTPS tests alone do not prove native phone ownership or signin.
+
 ## Transfer an original browser session to a distinct target
 
 `IdentitytestSessionTransfer` takes a `SessionTransferRequest` with the original
