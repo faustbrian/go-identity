@@ -89,6 +89,29 @@ func MapCaptchaUsePhonePasswordSignin(use risk.CaptchaEvidenceUse, command ident
 	})
 }
 
+// MapCaptchaUseUsernamePasswordSignin attaches signed CAPTCHA use only to the
+// exact anonymous username/password signin command with original pre-auth flow
+// custody. It preserves the original opaque password, paired cookie and native
+// fields without exposing them through ordinary feature custody. The username
+// signin owner must enlist the returned plan in its existing coordinator Work;
+// this pure mapping authenticates neither password nor browser and reserves or
+// consumes nothing. Email, phone, OTP, MFA and user-subject profiles remain
+// unsupported here. Invalid inputs return ErrInvalidEvidenceExecution and zero
+// outputs; inputs must not be concurrently mutated.
+func MapCaptchaUseUsernamePasswordSignin(use risk.CaptchaEvidenceUse, command identity.Command) (identity.Command, identitypostgres.CaptchaEvidencePlan, error) {
+	spec, ok := command.PasswordSigninFeature()
+	if !ok || !captchaUsernamePasswordSigninOperation(spec.Operation) || use.Prepared().Original.Binding.Replay.Flow.Kind != risk.FlowPreAuth {
+		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
+	}
+	secret, cookie, owned := command.PasswordSigninCustody()
+	if !owned {
+		return identity.Command{}, identitypostgres.CaptchaEvidencePlan{}, risk.ErrInvalidEvidenceExecution
+	}
+	return mapCaptchaUseCommand(use, spec, func(s identity.FeatureCommandSpec) (identity.Command, error) {
+		return identity.NewFeaturePasswordSigninCommand(s, secret, cookie)
+	})
+}
+
 func captchaPasswordSignupOperation(op identity.FeatureOperation) bool {
 	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.signup",
 		SchemaID: "password-signup", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
@@ -104,6 +127,12 @@ func captchaPasswordSigninOperation(op identity.FeatureOperation) bool {
 func captchaPhonePasswordSigninOperation(op identity.FeatureOperation) bool {
 	return op == (identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-signin",
 		SchemaID: "phone-password-signin", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
+		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+}
+
+func captchaUsernamePasswordSigninOperation(op identity.FeatureOperation) bool {
+	return op == (identity.FeatureOperation{Owner: "identity/username", OperationID: "identity.username.signin",
+		SchemaID: "username-signin", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
 		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
 }
 
@@ -146,7 +175,7 @@ func captchaUseFeature(command identity.Command) (identity.FeatureCommandSpec, b
 	if spec, ok := command.PasswordSignupFeature(); ok && captchaPasswordSignupOperation(spec.Operation) {
 		return spec, true
 	}
-	if spec, ok := command.PasswordSigninFeature(); ok && (captchaPasswordSigninOperation(spec.Operation) || captchaPhonePasswordSigninOperation(spec.Operation)) {
+	if spec, ok := command.PasswordSigninFeature(); ok && (captchaPasswordSigninOperation(spec.Operation) || captchaPhonePasswordSigninOperation(spec.Operation) || captchaUsernamePasswordSigninOperation(spec.Operation)) {
 		return spec, true
 	}
 	return identity.FeatureCommandSpec{}, false

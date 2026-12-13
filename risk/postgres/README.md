@@ -129,6 +129,17 @@ requires no additional migration.
   enable username, phone OTP, MFA, authenticated-subject or administrator use,
   or authenticate the phone, password or browser by itself.
 
+- `MapCaptchaUseUsernamePasswordSignin` separately selects only anonymous
+  `identity/username`, `identity.username.signin`, `username-signin` v1 with
+  original pre-auth flow custody. It preserves the original opaque password
+  owner, cookie, protected fields and signed issuance/use binding through
+  attachment and restoration. Email and phone still require their explicit
+  mappers. Select the same current verifier custody and enlist the returned
+  plan in the original coordinator Work for one-use reservation, current checks
+  and finalization; no new schema or transaction owner is introduced. This
+  boundary enables no OTP, MFA, authenticated-subject or administrator use and
+  authenticates neither username, password nor browser by itself.
+
 - `Repository.ReserveCaptchaEvidence` and `RebindCaptchaEvidence` implement the
   coordinator's sealed native consuming-reservation contract. Install
   `CaptchaUseMigrationSource` before choosing consuming plans. The owner locks

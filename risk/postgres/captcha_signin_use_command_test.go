@@ -149,9 +149,10 @@ func TestCaptchaUseNativeSigninRejectsUnsupportedMatchedProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, action, schema string
 		subject                     bool
+		restorable                  bool
 	}{
-		{"username", "identity/username", "identity.username.signin", "username-signin", false},
-		{"user subject", "identity/password", "identity.password.signin", "password-signin", true},
+		{"username", "identity/username", "identity.username.signin", "username-signin", false, true},
+		{"user subject", "identity/password", "identity.password.signin", "password-signin", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			flow := captchaFlowFixture()
@@ -172,18 +173,24 @@ func TestCaptchaUseNativeSigninRejectsUnsupportedMatchedProfiles(t *testing.T) {
 			if !errors.Is(err, risk.ErrInvalidEvidenceExecution) || out != (identity.Command{}) || plan != (identitypostgres.CaptchaEvidencePlan{}) {
 				t.Fatal("typed mapper admitted an unsupported profile with matching signed evidence", err)
 			}
-			if _, ok := captchaUseFeature(command); ok {
-				t.Fatal("native reservation selected an unsupported typed profile")
+			if _, ok := captchaUseFeature(command); ok != tc.restorable {
+				t.Fatal("native reservation selected the wrong typed profile")
 			}
-			// Signed custody must not make unsupported typed profiles executable
-			// when callers attach it through their own typed reconstruction.
+			// Username has its own explicit mapper and shares signed restoration,
+			// but remains unsupported by the email mapper above. User-subject
+			// custody remains unsupported even with matching signed evidence.
 			wrapped, _, err := mapCaptchaUseCommand(use, spec, func(s identity.FeatureCommandSpec) (identity.Command, error) {
 				return identity.NewFeaturePasswordSigninCommand(s, secret, cookie)
 			})
 			if err != nil {
 				t.Fatal("fixture did not attach matching signed custody", err)
 			}
-			if _, err := restoreCaptchaUseCommand(wrapped, []risk.EvidenceKey{key}, 3); !errors.Is(err, risk.ErrInvalidEvidenceExecution) {
+			claim, err := restoreCaptchaUseCommand(wrapped, []risk.EvidenceKey{key}, 3)
+			if tc.restorable {
+				if err != nil || !reflect.DeepEqual(claim.Prepared(), use.Prepared()) {
+					t.Fatal("native reservation did not restore exact supported typed custody", err)
+				}
+			} else if !errors.Is(err, risk.ErrInvalidEvidenceExecution) {
 				t.Fatal("native reservation restored unsupported typed custody", err)
 			}
 		})

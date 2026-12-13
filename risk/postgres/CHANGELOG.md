@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a separate exact anonymous username/password sign-in CAPTCHA mapper and
+  restoration, preserving original opaque password, pre-auth cookie, protected
+  fields and signed one-use custody. Retain the explicit email/phone mappers,
+  selected verifier and shared coordinator without adding a schema.
+
 - Add a separate exact anonymous phone/password sign-in CAPTCHA mapper and
   restoration, retaining original opaque password, pre-auth cookie and signed
   one-use custody. Keep the email-only mapper, current verifier selection and

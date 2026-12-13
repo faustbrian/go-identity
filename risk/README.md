@@ -349,6 +349,23 @@ verified-email, username, phone OTP, bearer or MFA paths; unselected phone
 signin retains its existing behavior. An allowed decision does not consume
 evidence or establish authentication or a committed session.
 
+`Policy.WithUsernamePasswordSigninCaptcha()` independently selects exactly
+`identity.username.signin`. Use the same returned policy for counters and
+evaluation, then call `EvaluateUsernameSigninWithCaptcha(ctx, request, flow,
+read)` before password comparison with the complete server-resolved anonymous
+pre-auth flow and authenticated opaque use for the consuming command. The
+existing username policy still owns canonicalization and the canonical
+identifier supplied to counters; this selection neither parses display names
+nor changes the username operation's profile or counter identities. Evidence
+must match the complete binding described above and retain its original
+exclusive expiry. Ordinary evaluation and missing or unavailable scoped use
+deny without a generic CAPTCHA fallback. Phone and verified-email selection
+remain independent and can be composed; username signup, availability, rename,
+OTP and MFA are unchanged. This admission decision neither consumes evidence
+nor establishes a password match or committed session; the native command
+still owns current durable authority, one-use reservation and atomic effect
+finalization.
+
 `CaptchaEvidenceIssuer.PrepareUse(ctx, originalIntent, request)` resolves the
 exact committed original through the configured native executor, then prepares
 signed, opaque custody for a distinct consuming command. It does not send a

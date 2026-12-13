@@ -30,6 +30,21 @@ func (e Evaluator) EvaluatePhoneSigninWithCaptcha(ctx context.Context, request E
 	return e.evaluateSigninWithCaptcha(ctx, request, flow, phonePasswordSigninCaptchaAction, read)
 }
 
+// EvaluateUsernameSigninWithCaptcha evaluates only explicitly selected,
+// non-issuing identity.username.signin. flow must bind the complete trusted
+// anonymous pre-auth context, and read must resolve authenticated opaque use
+// for that exact flow and consuming command. The reader receives a bounded
+// context, must obey cancellation, own cleanup and be safe for concurrent calls.
+// Missing, mismatched, unavailable, panicking or expired evidence fails closed
+// without consulting a generic CAPTCHA source or renewing original validity.
+// Existing username policy, counter scopes, mandatory signals and audit remain.
+// This prepares admission only; credential comparison, current durable
+// authority, one-use reservation and atomic finalization remain with the native
+// command. It does not cover email, phone, signup, rename or MFA operations.
+func (e Evaluator) EvaluateUsernameSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateSigninWithCaptcha(ctx, request, flow, usernamePasswordSigninCaptchaAction, read)
+}
+
 func (e Evaluator) evaluateSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, operation Action, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
 	if e.state == nil {
 		return evaluationFailure(ErrInvalidPolicy)

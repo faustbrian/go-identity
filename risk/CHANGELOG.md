@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Independently select authenticated, exact-pre-auth CAPTCHA admission for
+  username/password signin without changing canonical username policy, phone
+  or email selection, default admission, evidence expiry or counter scopes.
+
+- Independently select authenticated, exact-pre-auth CAPTCHA admission for
   ordinary phone/password signin without changing verified-email selection,
   default signin policy, evidence expiry or existing counter scopes.
 
