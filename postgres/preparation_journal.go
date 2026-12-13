@@ -18,6 +18,7 @@ import (
 // retains only its bounded ciphertext and original generation provenance.
 type preparationReservation struct {
 	admission        FeaturePreparationAdmission
+	emailResetUser   identity.UserID
 	journal          journalReservation
 	generate         bool
 	output           []byte

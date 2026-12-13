@@ -255,7 +255,7 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 			return identity.CommandResult{}, err
 		}
 		if r.generate {
-			if err := c.markAdmittedPreparation(ctx, original, q, admitted, phase, r, owner); err != nil {
+			if err := c.markAdmittedPreparation(ctx, original, q, admitted, phase, &r, owner); err != nil {
 				return identity.CommandResult{}, err
 			}
 		}
@@ -279,7 +279,8 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 				return result, err
 			}
 		}
-		if err := c.retainFeaturePreparation(ctx, q, r.journal, owner, wire); err != nil {
+		wire, err = c.retainGeneratedFeaturePreparation(ctx, q, r, owner, wire)
+		if err != nil {
 			return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 		}
 	}
@@ -752,7 +753,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 		return r, result, featureFailureError(r.journal.failureCode)
 	}
 	if r.generate {
-		if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner); err != nil {
+		if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner, nil); err != nil {
 			return preparationReservation{}, result, err
 		}
 	}
@@ -794,7 +795,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	return r, featureOutcome(p.binding, q.feature, identity.CommitOutcomeInProgress, c.leaseDuration), nil
 }
 
-func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, original identity.Command, q claimRequest, p *admittedKernelPlan, phase FeaturePreparationContributor, j journalReservation, owner [16]byte) (err error) {
+func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, original identity.Command, q claimRequest, p *admittedKernelPlan, phase FeaturePreparationContributor, j journalReservation, owner [16]byte, emailResetUser *identity.UserID) (err error) {
 	fence, err := beginJournal(ctx, tx, q, c.keys, j, owner)
 	if err != nil {
 		return err
@@ -822,6 +823,13 @@ func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, or
 	if privacyDownloadIssuanceSelected(p.feature) && !w.state.privacyDownloadArtifact.manifest.Valid() {
 		return w.fail(ctx, invalidWork())
 	}
+	if emailResetUser != nil && q.purpose == passwordResetRequestOutputPurpose && w.state.resetRecipient != nil {
+		selected := w.state.resetRecipient
+		if !sameParticipant(phase, selected.owner) || selected.recipient.Suppressed || selected.recipient.User.ID == "" {
+			return w.fail(ctx, invalidWork())
+		}
+		*emailResetUser = selected.recipient.User.ID
+	}
 	return nil
 }
 
@@ -829,6 +837,10 @@ const lockActivePasswordPreparationUserSQL = `SELECT 1 FROM identity.users
  WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`
 
 func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte) error {
+	return c.retainSubjectFeaturePreparation(ctx, q, j, owner, wire, "")
+}
+
+func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte, emailResetUser identity.UserID) error {
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return readFailure(ctx, err)
@@ -846,8 +858,8 @@ func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimReque
 		// Generation runs outside the transaction. Anonymization suspends the
 		// account under this row lock, so it must serialize with retention.
 		// The caller can differ from the bound reset subject. Lock that subject
-		// before touching the scoped journal. Anonymous email reset requests
-		// lack a bound recipient here and are not part of this fence.
+		// before touching the scoped journal. Anonymous email reset has its
+		// own invocation-local selection rather than a bound subject.
 		if q.source == nil {
 			return invalidPreparation()
 		}
@@ -858,6 +870,17 @@ func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimReque
 		var active int
 		if err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(spec.Binding.UserID)).Scan(&active); err != nil {
 			return readFailure(ctx, err)
+		}
+	case passwordResetRequestOutputPurpose:
+		if emailResetUser != "" {
+			var active int
+			err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(emailResetUser)).Scan(&active)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errEmailResetPreparationRecipientInactive
+			}
+			if err != nil {
+				return readFailure(ctx, err)
+			}
 		}
 	}
 	if err := retainJournalPreparation(ctx, tx, q, j, owner, wire); err != nil {
@@ -1025,7 +1048,7 @@ func (c *Coordinator) attachFeaturePreparation(ctx context.Context, original, ge
 
 // External work sees an acknowledged existing journal lease, never SQL locks.
 // Reacquire and check that same owner and current native authority afterwards.
-func (c *Coordinator) markAdmittedPreparation(ctx context.Context, original identity.Command, q claimRequest, p *admittedKernelPlan, phase FeaturePreparationContributor, r preparationReservation, owner [16]byte) (err error) {
+func (c *Coordinator) markAdmittedPreparation(ctx context.Context, original identity.Command, q claimRequest, p *admittedKernelPlan, phase FeaturePreparationContributor, r *preparationReservation, owner [16]byte) (err error) {
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return readFailure(ctx, err)
@@ -1042,7 +1065,7 @@ func (c *Coordinator) markAdmittedPreparation(ctx context.Context, original iden
 	if d != claimReplay {
 		return identity.ConflictError{}
 	}
-	if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner); err != nil {
+	if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner, &r.emailResetUser); err != nil {
 		return err
 	}
 	if err := startJournalPreparation(ctx, tx, q, r.journal, owner); err != nil {

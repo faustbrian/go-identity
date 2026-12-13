@@ -380,7 +380,7 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 	}
 	if authentication {
 		first.admission = authenticationAdmission
-		if err := c.markAdmittedPreparation(ctx, command, q, admitted, native, first, firstOwner); err != nil {
+		if err := c.markAdmittedPreparation(ctx, command, q, admitted, native, &first, firstOwner); err != nil {
 			t.Fatal("original authentication admission cannot acknowledge generation", err)
 		}
 	}
