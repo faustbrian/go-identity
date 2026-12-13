@@ -24,7 +24,14 @@ func (s *LinkService) storedProviderRefreshMetadata(p rpPreparedTokenSet) (oauth
 	}
 	details, ordinary := s.oauth2Profiles[profile.ID]
 	facts := oauth.OAuth2UserInfoProfile{Profile: profile, Details: details}
-	if !ordinary || s.oauth2TokenPolicies[profile.ID] != "" || facts.ValidateForTokenPolicy("") != nil || p.AccessExpiresAt.IsZero() {
+	policy := s.oauth2TokenPolicies[profile.ID]
+	refreshSupported := policy == "" || policy == oauth.OAuth2DiscordOAuthAppPolicy
+	if !ordinary || !refreshSupported || facts.ValidateForTokenPolicy(policy) != nil || p.AccessExpiresAt.IsZero() {
+		return oauth.ProviderProfile{}, identity.ForbiddenError{}
+	}
+	// The selected Discord contract admits only explicitly reported identify
+	// grants, both for the original link and each stored refresh successor.
+	if policy == oauth.OAuth2DiscordOAuthAppPolicy && (!p.ScopeReported || !slices.Equal(p.RequestedScopes, profile.Scopes) || !slices.Equal(p.GrantedScopes, profile.Scopes)) {
 		return oauth.ProviderProfile{}, identity.ForbiddenError{}
 	}
 	if p.Version == 1 {

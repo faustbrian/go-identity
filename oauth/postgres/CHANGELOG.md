@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select stored refresh for the exact Discord OAuth2 profile and explicit
+  `identify` grant. Rotate confirmed successor custody through the existing
+  versioned refresh journal without adding session or HTTP behavior.
+
 - Optionally detach the exact encrypted grant with local unlink, then consume
   its committed lifecycle event to attempt provider refresh-token revocation
   once. Acknowledgement, refusal and uncertainty clear detached custody and

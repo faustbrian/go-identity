@@ -14,7 +14,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.0
 	github.com/faustbrian/go-identity v0.0.0-20261204065715-af2fc185bde8
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261130090601-1f3708a884d5
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261127054005-4f4c9ad64628
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261213140601-f4639dbd314b
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127033843-935b75ea80cc
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261130100526-40c4f1038ccf

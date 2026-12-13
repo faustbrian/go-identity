@@ -671,6 +671,12 @@ network, and `identity.account.refresh-token` authorization context. The
 service selects the configured provider and derives the original command key
 from the account and grant version; neither can be overridden by the request.
 
+For the exact configured Discord OAuth2 profile, the original link must have
+reported the `identify` grant explicitly. Refresh requires the same reported
+scope, bounded positive access expiry and a distinct successor refresh token.
+A response without confirmed successor custody is uncertain; it does not
+authorize another exchange or establish whether the old token remains valid.
+
 The result contains command and vault versions, access expiry on success, or
 `Rejected` when the provider definitively refused the original grant. Refusal
 retires local custody; it does not claim remote revocation. For an uncertain
