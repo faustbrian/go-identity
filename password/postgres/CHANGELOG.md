@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let an existing passwordless user set an initial password with the original
+  verified Email OTP session and a separately issued step-up. Commit the
+  credential and OTP consumption together and preserve existing sessions.
+
 - Fence creation of the initial verifier in the same Work as the user's
   first password reference. Retain the original authority and reject any
   prior material. This is native material custody, not an enabled workflow.
