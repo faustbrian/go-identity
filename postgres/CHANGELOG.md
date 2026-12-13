@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dispose of one known-original TOTP provisioning URI under the exact MFA
+  anonymization admission. Honor current lawful holds and keep the original
+  factor, command, receipt and credential-free recovery. The optional journal
+  migration preserves populated relations and validates its marker separately.
+
 - Offer a TOTP replacement output migration source that avoids rewriting
   populated commands. Select it only if the legacy expansion was never
   applied; existing or partially applied histories retain the original source.
