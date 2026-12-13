@@ -241,6 +241,11 @@ func (r *Repository) RecoverParticipant(ctx context.Context, recovery RecoveryWo
 		return recoverAccountUnlink(ctx, recovery)
 	}
 	if err == nil && recovery.state.plan.feature != nil {
+		if recovery.state.plan.feature.Operation == FirstPasswordRegistration().Operation {
+			// Current absence cannot prove this command never committed before
+			// terminal erasure. Only the original journal/native recovery can.
+			return RecoveryUnknown, nil
+		}
 		if scimUserUpdateSelected(recovery.state.plan.feature.Operation) {
 			return recoverSCIMUserUpdate(ctx, recovery)
 		}

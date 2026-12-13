@@ -65,6 +65,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if plan.Feature != nil && plan.Feature.Operation.OperationID == FirstPasswordRegistration().Operation.OperationID {
+		native, ok := phase.(FirstPasswordContributor)
+		if !ok {
+			return invalidFirstPassword()
+		}
+		_, err := firstPasswordCommand(native, command, plan)
+		return err
+	}
 	if auditExportSelected(plan.Feature) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
@@ -961,6 +969,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if e = lockManagedEmailFamily(ctx, w, command); e != nil {
 		return result, e
 	}
+	if p.feature.Operation == FirstPasswordRegistration().Operation {
+		if e = prepareFirstPassword(ctx, w, command, phase); e != nil {
+			return result, e
+		}
+	}
 	if e = c.checkCommandCounters(ctx, w, command); e != nil {
 		return result, e
 	}
@@ -1150,6 +1163,9 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != before || receipt.AfterVersion != after {
 		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_receipt"})
 	}
+	if p.feature.Operation == FirstPasswordRegistration().Operation && (w.state.firstPassword == nil || !w.state.firstPassword.created) {
+		return result, w.fail(ctx, invalidFirstPassword())
+	}
 	if p.passkeyRegistration != nil && w.state.registrationUser == nil {
 		return result, w.fail(ctx, invalidPasskeyRegistration())
 	}
@@ -1332,6 +1348,9 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	// A bounded native final read can still span credential expiry. Fence
 	// successor authority after that work, not before it, without renewing
 	// the original recipient or proof observation.
+	if err := w.checkFirstPasswordFinal(); err != nil {
+		return err
+	}
 	if w.state.feature.Operation == SSOOIDCExplicitLinkCallbackOperation() {
 		return w.checkSSOOIDCExplicitLinkFinal()
 	}

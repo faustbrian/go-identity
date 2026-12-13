@@ -96,6 +96,7 @@ type workState struct {
 	featurePreparationPlan    *admittedKernelPlan
 	oauthHandoff              *oauthContinuationHandoff
 	passwordUpgrade           *passwordHashUpgradeState
+	firstPassword             *firstPasswordProgress
 	delivery                  *workDelivery
 	issuance                  *workIssuance
 	credentialIntent          *CredentialCompromiseIntent

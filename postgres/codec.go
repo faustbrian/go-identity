@@ -253,6 +253,11 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 				return claimRequest{}, err
 			}
 		}
+		if _, ok := c.PasswordFirstSetFeature(); ok {
+			if err := encodePasswordFirstSetCustody(c, key, payload); err != nil {
+				return claimRequest{}, err
+			}
+		}
 		if _, ok := c.PasswordResetFeature(); ok {
 			if err := encodePasswordResetCustody(c, key, payload); err != nil {
 				return claimRequest{}, err
@@ -382,6 +387,9 @@ func isUserAnonymize(c identity.Command) bool {
 // The authenticated variant additionally binds every original hash/bearer/proof
 // field; this selection does not replace native policy validation/consumption.
 func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.PasswordFirstSetFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.SAMLIDPConfirmationFeature(); ok {
 		return s, true
 	}
@@ -398,6 +406,9 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return s, true
 	}
 	if s, ok := c.Feature(); ok {
+		if s.Operation.OperationID == "identity.password.set" {
+			return identity.FeatureCommandSpec{}, false
+		}
 		// Signin's scalar metadata alone cannot stand in for the paired
 		// password/cookie variant, including preparation and restored plans.
 		if passwordSigninOperation(s.Operation) || passwordRegistrationOperation(s.Operation) || passwordResetOperation(s.Operation) || s.Operation.OperationID == "identity.phone.password-reset-complete" || s.Operation.OperationID == ssoSAMLIDPConfirmationPurpose {
@@ -422,6 +433,37 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return identity.FeatureCommandSpec{}, false
 	}
 	return s, true
+}
+
+// First-password intent must bind the original verifier, OTP and source-session
+// bearer together. Only keyed digests enter the claim; admission and verifier
+// persistence remain the native password owner's responsibility.
+func encodePasswordFirstSetCustody(c identity.Command, key [32]byte, payload map[string][]byte) error {
+	hash, code, bearer, ok := c.PasswordFirstSetCustody()
+	if !ok {
+		return codecError()
+	}
+	for _, input := range []struct {
+		path    string
+		value   []byte
+		maximum int
+	}{
+		{"password-first-set-hash", []byte(hash.String()), 16384},
+		{"password-first-set-session", []byte(bearer.Token()), 86},
+	} {
+		digest, err := commandSecret(key, input.path, input.value, input.maximum)
+		clear(input.value)
+		if err != nil {
+			return err
+		}
+		payload[input.path] = cborBytes(digest)
+	}
+	digest, err := code.CommandDigest(key, "password-first-set-code")
+	if err != nil {
+		return codecError()
+	}
+	payload["password-first-set-code"] = cborBytes(digest[:])
+	return nil
 }
 
 func commandScope(b identity.CommandBinding) map[string][]byte {

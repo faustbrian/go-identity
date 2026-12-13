@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add typed first-password command custody for an existing user. Keep the
+  verifier, submitted OTP, and original bearer out of normal feature metadata
+  and serialization. Constructing the command grants no authority.
+
 - Define the administrative anonymization command and exact pending-cascade
   receipt. Neither structural validation nor a pending receipt enables
   anonymization or reports completed cleanup.

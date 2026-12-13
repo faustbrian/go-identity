@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the native existing-user first-password initial reference effect and
+  keyed typed-command custody. Require an absent password and fence the
+  original authority in the same Work. This does not select a Password
+  caller or consume an OTP.
+
 - Fence the original verified identifier during native OTP attempt,
   reservation, and protected apply. Terminal checks retain the same Work's
   original admission without treating a new credential epoch as authority.
