@@ -27,7 +27,7 @@ import (
 // Actual registration, verified phone, confirmed independent factor, original
 // browser, risk issuance and delivered SMS/capability precede this boundary.
 // Only the external HIBP observation is controlled; no domain authority is fake.
-func testNativePhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, config SigninConfig, source phonePasswordRecoverySelection, fresh func() *PhonePasswordResetRequestService, crypto *envelope.Service, request phone.PasswordResetRequestRequestSpec, caller authorization.DecisionContext, command, issuance identity.CommandID, proof capability.Proof, code string, totpSecret []byte, evidence risk.RiskEvidenceRef, profile nativePhoneResetProfile, origin password.ResetGrantSpec) {
+func testNativePhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, config SigninConfig, source phonePasswordRecoverySelection, fresh func() *PhonePasswordResetRequestService, crypto *envelope.Service, request phone.PasswordResetRequestRequestSpec, caller authorization.DecisionContext, command, issuance identity.CommandID, proof capability.Proof, code string, totpSecret []byte, evidence risk.RiskEvidenceRef, profile nativePhoneResetProfile, origin password.ResetGrantSpec, beforeAnonymization func()) {
 	t.Helper()
 	// Install only the actual newly selected forward histories; prior password
 	// and session tables contain the genuine enrollment/signin consumer state.
@@ -243,6 +243,9 @@ ALTER TABLE audit.records ADD CONSTRAINT phone_reset_complete_stop CHECK(outcome
 				t.Fatal("changed terminal retry was accepted or repeated providers", err)
 			}
 		})
+	}
+	if beforeAnonymization != nil {
+		beforeAnonymization()
 	}
 	// This full native slice uses the real existing material/session owners;
 	// reference signin after replacement remains a separate composition check.

@@ -371,38 +371,49 @@ func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *d
 			t.Fatal("completion evidence replay changed original issuance", err)
 		}
 		if complete >= phoneResetCompleteProfile {
-			testNativePhoneResetCompletion(t, ctx, pool, config, selected, fresh, crypto, input, completionCaller, completion, completionIssuance, proof, code, totpSecret, completionEvidence.Evidence.Reference, complete, origin)
+			var verifyTerminalRisk func()
 			if complete == phoneResetCompleteProfile {
-				recovered, err := fresh().EvaluatePasswordResetCompletionRisk(ctx, completionRisk)
-				if err != nil || recovered != completionEvidence {
-					t.Fatal("matching completion risk retry lost original evidence after its own browser/factor consumption", err)
+				// Consumption alone preserves exact terminal replay. Exercise
+				// that state before the output-erasure witness suspends the user.
+				verifyTerminalRisk = func() {
+					recovered, err := fresh().EvaluatePasswordResetCompletionRisk(ctx, completionRisk)
+					if err != nil || recovered != completionEvidence {
+						t.Fatal("matching completion risk retry lost original evidence after its own browser/factor consumption", err)
+					}
+					for _, name := range []string{"network", "device", "issuance", "new-attempt"} {
+						t.Run("risk-terminal-retry-"+name, func(t *testing.T) {
+							changed, err := completionRisk.Bindings()
+							if err != nil {
+								t.Fatal(err)
+							}
+							switch name {
+							case "network":
+								changed.Network = "192.0.2.2"
+							case "device":
+								changed.Device = "different-recovery-browser"
+							case "issuance":
+								changed.IssuanceCommandID, _ = identity.NewCommandID()
+							case "new-attempt":
+								changed.CommandID, _ = identity.NewCommandID()
+								changed.IssuanceCommandID, _ = identity.NewCommandID()
+							}
+							other, err := phone.NewPasswordResetCompletionRiskRequest(changed)
+							if err != nil {
+								t.Fatal(err)
+							}
+							got, err := fresh().EvaluatePasswordResetCompletionRisk(ctx, other)
+							if err == nil && got.Outcome == risk.EvidenceCommitted {
+								t.Fatal("changed terminal risk intent accepted")
+							}
+						})
+					}
 				}
-				for _, name := range []string{"network", "device", "issuance", "new-attempt"} {
-					t.Run("risk-terminal-retry-"+name, func(t *testing.T) {
-						changed, err := completionRisk.Bindings()
-						if err != nil {
-							t.Fatal(err)
-						}
-						switch name {
-						case "network":
-							changed.Network = "192.0.2.2"
-						case "device":
-							changed.Device = "different-recovery-browser"
-						case "issuance":
-							changed.IssuanceCommandID, _ = identity.NewCommandID()
-						case "new-attempt":
-							changed.CommandID, _ = identity.NewCommandID()
-							changed.IssuanceCommandID, _ = identity.NewCommandID()
-						}
-						other, err := phone.NewPasswordResetCompletionRiskRequest(changed)
-						if err != nil {
-							t.Fatal(err)
-						}
-						got, err := fresh().EvaluatePasswordResetCompletionRisk(ctx, other)
-						if err == nil && got.Outcome == risk.EvidenceCommitted {
-							t.Fatal("changed terminal risk intent accepted")
-						}
-					})
+			}
+			testNativePhoneResetCompletion(t, ctx, pool, config, selected, fresh, crypto, input, completionCaller, completion, completionIssuance, proof, code, totpSecret, completionEvidence.Evidence.Reference, complete, origin, verifyTerminalRisk)
+			if complete == phoneResetCompleteProfile {
+				denied, err := fresh().EvaluatePasswordResetCompletionRisk(ctx, completionRisk)
+				if !errors.As(err, new(identity.ForbiddenError)) || denied != (risk.PhoneEvidenceResult{}) {
+					t.Fatal("anonymization-pending user still received terminal completion risk evidence", err)
 				}
 			}
 			return

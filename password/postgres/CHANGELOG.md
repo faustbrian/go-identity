@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the native retention guard for subject-bound reset output. A late
+  suspension of the target prevents newly retained output.
+
 - Discover bounded pages of retained audited password-change noncommits through
   the original bearer/browser input owner. Preserve kernel admission and current
   holds; exact erasure requires a separate transaction and no output is opened.

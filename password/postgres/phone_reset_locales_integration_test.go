@@ -291,6 +291,6 @@ func testPhonePasswordRecoveryLocalized(t *testing.T, ctx context.Context, pool 
 	if err != nil || completionEvidence.Outcome != risk.EvidenceCommitted || completionEvidence.Evidence.Reference == input.RiskEvidence {
 		t.Fatal("localized reset lost distinct actual completion evidence", err)
 	}
-	testNativePhoneResetCompletion(t, ctx, pool, config, selected, fresh, crypto, input, caller, command, issuance, proof, code, totpSecret, completionEvidence.Evidence.Reference, phoneResetCompleteProfile, origin)
+	testNativePhoneResetCompletion(t, ctx, pool, config, selected, fresh, crypto, input, caller, command, issuance, proof, code, totpSecret, completionEvidence.Evidence.Reference, phoneResetCompleteProfile, origin, nil)
 	return true
 }
