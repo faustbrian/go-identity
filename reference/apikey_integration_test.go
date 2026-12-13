@@ -30,6 +30,12 @@ import (
 	ratepg "github.com/faustbrian/go-rate-limit/v2/postgres"
 )
 
+func TestReferencePostgresAPIKeyRequestAuthenticationHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		apiKey: true, apiKeyUpgrade: true, apiKeyRequestAuthentication: true, postgresBaseline: true,
+	})
+}
+
 func TestReferencePostgresAPIKeyHTTPS(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {
 		name := "fresh"

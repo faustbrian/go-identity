@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify the opt-in API-key request extractor over HTTPS with the native
+  PostgreSQL quota store. A request debits quota once, even when its principal
+  is reused, and does not issue a browser session.
+
 - Independently select bounded Group inventory preview and encrypted,
   read-only continuation. Reuse the same native SCIM epoch as User preview;
   Group selection does not enable User, Apply, HTTP, or a worker.
