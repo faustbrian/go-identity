@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prove opt-in native trusted-device disposal after genuine password/TOTP
+  issuance, preserving the original session and issuance history under hold,
+  rollback, completion and retry. This does not acknowledge the MFA cascade.
+
 - Verify exact native TOTP provisioning output disposal against genuine
   Reference issuance, lawful hold release and credential-free recovery.
 

@@ -290,7 +290,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
-		prepareTarget, nil, observeSignin != nil, observeEnrollment, observeSignin, func(first organizationTestHuman) {
+		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput, observeEnrollment, observeSignin, func(first organizationTestHuman) {
 			if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 				// Registration already signs in both accounts. Only the target needs
 				// a second original sign-in for a genuine two-page sweep.
@@ -603,6 +603,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if f.anonymizeNativeTOTPURIOutput {
 		proveReferenceNativeTOTPURIOutputErasure(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+	if f.anonymizeNativeTrustedDeviceOutput {
+		proveReferenceNativeTrustedDeviceOutputErasure(t, ctx, f, c, result)
 	}
 	if witness := f.anonymizeNativeTOTPReplacementOutput; witness != nil {
 		if replacementOriginal == "" || recoverReplacement == nil {

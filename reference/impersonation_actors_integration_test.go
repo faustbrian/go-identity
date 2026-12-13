@@ -50,10 +50,10 @@ func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Cl
 
 func referenceAdminThroughMFAWithStepUp(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
-	return referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, stepUp, nil, nil, afterRegistration...)
+	return referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, stepUp, false, nil, nil, afterRegistration...)
 }
 
-func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext), observeSignin func(organizationTestHuman, mfa.FactorID, string), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, trustDevice bool, observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext), observeSignin func(organizationTestHuman, mfa.FactorID, string), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -241,11 +241,33 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 			FactorID: string(activated.FactorID), Token: response.Header.Get("X-MFA-Token"), Code: code, NextCode: nextCode})
 		return nil, ""
 	}
-	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": activated.FactorID, "token": response.Header.Get("X-MFA-Token"), "code": code, "callbackURL": origin + "/reset", "trustDevice": false}, flowCookies, "", "", "password")
+	response, wire = post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": activated.FactorID, "token": response.Header.Get("X-MFA-Token"), "code": code, "callbackURL": origin + "/reset", "trustDevice": trustDevice}, flowCookies, "", "", "password")
 	var completed mfahttp.TOTPVerifyResponse
 	decodeErr = json.Unmarshal(wire, &completed)
 	clear(wire)
 	approverCookies, approverCSRF := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	if trustDevice {
+		var trusted *http.Cookie
+		ordinary := make([]*http.Cookie, 0, 1)
+		for _, cookie := range approverCookies {
+			if cookie.Name != "__Host-identity_trusted_device" {
+				ordinary = append(ordinary, cookie)
+				continue
+			}
+			if trusted != nil || cookie.Value == "" || !cookie.Secure || !cookie.HttpOnly ||
+				cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" ||
+				cookie.MaxAge <= 0 || cookie.Expires.IsZero() {
+				t.Fatal("requested trusted-device issuance lost its unique credential or browser policy")
+			}
+			trusted = cookie
+		}
+		if trusted == nil || len(ordinary) != 1 || ordinary[0].Value == "" || ordinary[0].Value == trusted.Value {
+			t.Fatal("requested trusted-device issuance did not retain a distinct ordinary session cookie")
+		}
+		// Shared session readers take only their original ordinary credential;
+		// the independently issued device cookie is not session authority.
+		approverCookies = ordinary
+	}
 	if decodeErr != nil || !completed.SignedIn || completed.CommitOutcome != "committed" || completed.CommandID != command || completed.SessionID == "" || len(approverCookies) != 1 || approverCSRF == "" {
 		t.Fatal("approver genuine password/TOTP session unavailable")
 	}

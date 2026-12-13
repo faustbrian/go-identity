@@ -54,6 +54,7 @@ type liveStores struct {
 
 	anonymizeNativeRecoveryRegenerationOutput bool
 	anonymizeNativeTOTPURIOutput              bool
+	anonymizeNativeTrustedDeviceOutput        bool
 	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
 
 	recomposeMFAContinuationScopes     func(retain bool) (reference.StoreSet, reference.FeatureSet)
