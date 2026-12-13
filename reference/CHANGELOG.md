@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify exact native TOTP provisioning output disposal against genuine
+  Reference issuance, lawful hold release and credential-free recovery.
+
 - Sweep retained TOTP and OTP enrollment output and recovery regeneration
   output in the existing trusted anonymization worker without supplying
   original command IDs or changing selected migration histories.

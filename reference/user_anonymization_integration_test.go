@@ -236,7 +236,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
 	selectedMaterial := f.recomposeMFAMaterialCleanup != nil
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
-	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || selectedMaterial {
+	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial {
 		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
@@ -600,6 +600,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if nativeTOTPEnrollmentOutput {
 		proveReferenceNativeTOTPEnrollmentOutputSelection(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+	if f.anonymizeNativeTOTPURIOutput {
+		proveReferenceNativeTOTPURIOutputErasure(t, ctx, f, features, c, result, recoveryOrigin)
 	}
 	if witness := f.anonymizeNativeTOTPReplacementOutput; witness != nil {
 		if replacementOriginal == "" || recoverReplacement == nil {
