@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase retained output from an exact, attached, denied native TOTP
+  enrollment through the opt-in Reference cleanup worker. Preserve the
+  original sealed input, denied receipt and audit; honor holds and retries.
+
 - Explicitly select `DirectoryGroupApplyConfiguration.TargetedUserPreview`
   with validated Group preview to resolve only each page's direct User IDs.
   Preserve native budget, edge, mapping, permission and epoch checks across

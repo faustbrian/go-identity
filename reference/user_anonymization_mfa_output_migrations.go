@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	totpProvisioningOutputNamespace = "identity_mfa_totp_provisioning_disposition"
-	trustedDeviceOutputNamespace    = "identity_mfa_trusted_device_payload_erasure"
-	totpStepUpOutputNamespace       = "identity_totp_stepup_output_disposition"
+	totpProvisioningOutputNamespace      = "identity_mfa_totp_provisioning_disposition"
+	trustedDeviceOutputNamespace         = "identity_mfa_trusted_device_payload_erasure"
+	totpStepUpOutputNamespace            = "identity_totp_stepup_output_disposition"
+	totpAbortedEnrollmentOutputNamespace = "identity_totp_aborted_enrollment_output"
 
 	// TrustedDeviceOutputIndexNamespace is the separate native runner ledger
 	// for the concurrent index, after Reference applies expansion and validation.
@@ -92,6 +93,21 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 			},
 		)
 	}
+	if selected := n.totpAbortedEnrollmentOutputCleanup; selected != nil && !selected.UseInstalledHistory {
+		history, err := (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: totpAbortedEnrollmentOutputNamespace, history: history,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"commands.totp_aborted_enrollment_output_erased_cascade_id", "commands.totp_aborted_enrollment_output_erased_generation"},
+				functions:   []string{"guard_totp_aborted_enrollment_output_disposition"},
+				constraints: []string{"commands.identity_totp_aborted_enrollment_output_shape"},
+			}},
+		})
+	}
 	return catalog, nil
 }
 
@@ -138,12 +154,12 @@ func (s StoreSet) UserAnonymizationTrustedDeviceOutputIndexMigrationSource() (mi
 }
 
 func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, n *userAnonymizationState) error {
-	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil && n.totpStepUpOutputCleanup == nil {
+	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil && n.totpStepUpOutputCleanup == nil && n.totpAbortedEnrollmentOutputCleanup == nil {
 		return nil
 	}
 	var ready bool
 	if err := s.state.pool.Raw().QueryRow(ctx, mfaOutputStorageReadySQL,
-		n.totpProvisioningOutputCleanup != nil, n.trustedDeviceOutputCleanup != nil, n.trustedDeviceOutputRevocationHistory, n.totpStepUpOutputCleanup != nil,
+		n.totpProvisioningOutputCleanup != nil, n.trustedDeviceOutputCleanup != nil, n.trustedDeviceOutputRevocationHistory, n.totpStepUpOutputCleanup != nil, n.totpAbortedEnrollmentOutputCleanup != nil,
 	).Scan(&ready); err != nil {
 		return checkFailure(ctx, err)
 	}
@@ -154,8 +170,8 @@ func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, 
 }
 
 // These published migrations replace the whole preparation-trigger predicate.
-// Native TOTP URI and step-up disposition histories require these migrations
-// first. Match immutable source names rather than changing published SQL.
+// Native TOTP URI, step-up and aborted-enrollment disposition histories require
+// these migrations first. Match immutable source names rather than changing SQL.
 // Attributed phases are harmless on replay of an already applied command.
 func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
 	receipts := progress.Receipts()
@@ -183,14 +199,17 @@ func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progr
 const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kind) AS (VALUES
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_insert','identity.guard_totp_uri_output_disposition()',7),
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_update','identity.guard_totp_uri_output_disposition()',19),
- ($1::boolean OR $4::boolean,'identity.commands','identity_command_preparation_immutable','identity.guard_command_preparation()',19),
+ ($1::boolean OR $4::boolean OR $5::boolean,'identity.commands','identity_command_preparation_immutable','identity.guard_command_preparation()',19),
  ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_insert','identity.guard_totp_stepup_output_disposition()',7),
  ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_update','identity.guard_totp_stepup_output_disposition()',19),
+ ($5::boolean,'identity.commands','identity_totp_aborted_enrollment_output_insert','identity.guard_totp_aborted_enrollment_output_disposition()',7),
+ ($5::boolean,'identity.commands','identity_totp_aborted_enrollment_output_update','identity.guard_totp_aborted_enrollment_output_disposition()',19),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_guard','identity_mfa.trusted_device_payload_erasure_guard_v1()',31),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_no_truncate','identity_mfa.trusted_device_payload_erasure_guard_v1()',34)),
  shapes(selected,relation,name) AS (VALUES
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_shape'),
  ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_shape'),
+ ($5::boolean,'identity.commands','identity_totp_aborted_enrollment_output_shape'),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_payload_shape'))
  SELECT NOT EXISTS (SELECT 1 FROM guards g WHERE g.selected AND NOT EXISTS (
    SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass(g.relation) AND t.tgname=g.name
@@ -215,6 +234,40 @@ const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kin
      AND ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY n(attnum,ordinality)
       JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=n.attnum
       WHERE n.ordinality<=i.indnkeyatts ORDER BY n.ordinality)=ARRAY['tenant_id','user_id','proof_id'])))
+ AND (NOT $5::boolean OR (
+   EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_class r ON r.oid=pg_catalog.to_regclass('identity.commands')
+    JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+    WHERE p.oid=pg_catalog.to_regprocedure('identity.guard_totp_aborted_enrollment_output_disposition()')
+     AND p.proowner=r.relowner AND NOT p.prosecdef AND p.prokind='f' AND NOT p.proisstrict AND NOT p.proleakproof
+     AND p.provolatile='v' AND l.lanname='plpgsql' AND p.prorettype='pg_catalog.trigger'::pg_catalog.regtype
+     AND p.proconfig=ARRAY['search_path=pg_catalog']::text[])
+   AND NOT EXISTS (SELECT 1 FROM (VALUES
+    ('identity_totp_aborted_enrollment_output_insert',7,'CREATE TRIGGER identity_totp_aborted_enrollment_output_insert BEFORE INSERT ON identity.commands FOR EACH ROW WHEN (((new.totp_aborted_enrollment_output_erased_cascade_id IS NOT NULL) OR (new.totp_aborted_enrollment_output_erased_generation IS NOT NULL))) EXECUTE FUNCTION identity.guard_totp_aborted_enrollment_output_disposition()'),
+    ('identity_totp_aborted_enrollment_output_update',19,'CREATE TRIGGER identity_totp_aborted_enrollment_output_update BEFORE UPDATE ON identity.commands FOR EACH ROW WHEN (((old.totp_aborted_enrollment_output_erased_cascade_id IS NOT NULL) OR (old.totp_aborted_enrollment_output_erased_generation IS NOT NULL) OR (new.totp_aborted_enrollment_output_erased_cascade_id IS NOT NULL) OR (new.totp_aborted_enrollment_output_erased_generation IS NOT NULL))) EXECUTE FUNCTION identity.guard_totp_aborted_enrollment_output_disposition()')
+   ) required(name,kind,definition) WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+    WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands') AND t.tgname=required.name
+     AND t.tgfoid=pg_catalog.to_regprocedure('identity.guard_totp_aborted_enrollment_output_disposition()') AND t.tgtype=required.kind
+     AND NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgnargs=0 AND t.tgparentid=0
+     AND NOT t.tgdeferrable AND NOT t.tginitdeferred AND t.tgconstraint=0
+     AND pg_catalog.pg_get_triggerdef(t.oid)=required.definition))
+   AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
+    JOIN pg_catalog.pg_class r ON r.oid=t.tgrelid
+    WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands') AND t.tgname='identity_command_preparation_immutable'
+     AND t.tgfoid=pg_catalog.to_regprocedure('identity.guard_command_preparation()') AND t.tgtype=19
+     AND NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgnargs=0 AND t.tgparentid=0
+     AND NOT t.tgdeferrable AND NOT t.tginitdeferred AND t.tgconstraint=0
+     AND p.proowner=r.relowner AND NOT p.prosecdef AND p.prorettype='pg_catalog.trigger'::pg_catalog.regtype
+     AND ARRAY(SELECT a.attname::text FROM unnest(t.tgattr::smallint[]) n(attnum)
+      JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=n.attnum ORDER BY a.attname)
+      =ARRAY['preparation_ciphertext','preparation_ciphertext_generation','preparation_profile','preparation_started_generation']
+     AND t.tgqual IS NOT NULL
+     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'totp_aborted_enrollment_output_erased_cascade_id')>0
+     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'totp_aborted_enrollment_output_erased_generation')>0
+     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'old.purpose = ''identity.mfa.enable''::text')>0
+     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'old.state = ''aborted''::text')>0
+     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'old.terminal_class = ''denied''::text')>0)))
  AND (NOT $2::boolean OR (
    (pg_catalog.to_regclass('identity_mfa.trusted_device_revocation_authorities') IS NOT NULL)=$3::boolean
    AND EXISTS(SELECT 1 FROM pg_catalog.pg_index

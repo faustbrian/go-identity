@@ -281,6 +281,7 @@ func (s StoreSet) ReferenceMigrationApply(ctx context.Context, input ReferenceMi
 		protected := []migrationdb.CatalogIdentity{
 			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_uri_output_erased_cascade_id"},
 			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_stepup_output_erased_cascade_id"},
+			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_aborted_enrollment_output_erased_cascade_id"},
 		}
 		present, err := owned.CatalogPresence(bounded, protected)
 		if err != nil {

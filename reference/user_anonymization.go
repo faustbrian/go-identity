@@ -408,6 +408,9 @@ type userAnonymizationState struct {
 	totpProvisioningOutputSelection       kernel.UserAnonymizeConsumerSelection
 	totpStepUpOutputCleanup               *TOTPStepUpOutputCleanupConfiguration
 	totpStepUpOutputSelection             kernel.UserAnonymizeConsumerSelection
+	totpAbortedEnrollmentOutputCleanup    *TOTPAbortedEnrollmentOutputCleanupConfiguration
+	totpAbortedEnrollmentOutputSelection  kernel.UserAnonymizeTOTPEnrollmentOutputSelection
+	totpAbortedEnrollmentOutputOwner      *mfapg.TOTPEnrollmentService
 	trustedDeviceOutputCleanup            *TrustedDeviceOutputCleanupConfiguration
 	trustedDeviceOutputSelection          kernel.UserAnonymizeConsumerSelection
 	trustedDeviceOutputRevocationHistory  bool

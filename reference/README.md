@@ -1383,6 +1383,23 @@ without an attributable original fail closed. Keep the chosen history
 selected when disabling dispatch. Neither operation acknowledges MFA or
 completes account anonymization.
 
+For a known attached, denied TOTP enrollment with retained preparation
+output, select `ComposeStoresWithTOTPAbortedEnrollmentOutputCleanup` with
+native enrollment and user anonymization configured. Before initializing,
+apply both planned native migration phases and upgrade terminal replay
+readers. Apply any selected legacy signup, password-change, or password-reset
+preparation guards first. If you already manage the complete native history,
+choose `UseInstalledHistory` from the start. Disabling dispatch does not
+remove the history or its physical readiness check.
+
+With `Enable` selected and initialization complete, obtain
+`UserAnonymizationTOTPAbortedEnrollmentOutputs` and call `Erase` with the
+exact admitted cascade scope and the original enrollment command ID. A
+`Held` result means no change. Retry an uncertain result with the same scope
+and original. The worker does not need the enrollment session credential,
+discover originals, change the denied receipt, acknowledge MFA, or complete
+anonymization.
+
 For authenticated TOTP step-up preparation, select
 `ComposeStoresWithTOTPStepUpOutputCleanup` with native active step-up and user
 anonymization configured. Apply the planned native expansion and validation

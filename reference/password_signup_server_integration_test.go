@@ -388,26 +388,27 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
-	anonymizeNativeTOTPFactorErasure          bool
-	anonymizeNativeTOTPProofOrigin            bool
-	anonymizeNativeTOTPEnrollmentOutput       bool
-	anonymizeNativeTOTPURIOutput              bool
-	anonymizeNativeTOTPStepUpOutput           bool
-	anonymizeNativeTrustedDeviceOutput        bool
-	anonymizeReferenceTOTPURIOutputs          bool
-	anonymizeReferenceTOTPStepUpOutputs       bool
-	anonymizeReferenceTrustedDeviceOutputs    bool
-	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
-	anonymizeNativeRecoveryCodeErasure        bool
-	anonymizeNativeOTPFactorErasure           bool
-	anonymizeNativeOTPEnrollmentOutput        bool
-	anonymizeNativeMFAOTPInput                bool
-	anonymizeMFAOTPInputPages                 bool
-	anonymizeNativeOTPReplacementOutput       referenceNativeOTPReplacementOutputWitness
-	anonymizeNativeRecoveryRegenerationOutput bool
-	anonymizeMFAMaterialCleanup               bool
-	anonymizeMFAReplacementOutputCleanup      bool
-	anonymizeMFAGeneratedOutputPages          bool
+	anonymizeNativeTOTPFactorErasure               bool
+	anonymizeNativeTOTPProofOrigin                 bool
+	anonymizeNativeTOTPEnrollmentOutput            bool
+	anonymizeNativeTOTPURIOutput                   bool
+	anonymizeNativeTOTPStepUpOutput                bool
+	anonymizeNativeTrustedDeviceOutput             bool
+	anonymizeReferenceTOTPURIOutputs               bool
+	anonymizeReferenceTOTPStepUpOutputs            bool
+	anonymizeReferenceTOTPAbortedEnrollmentOutputs bool
+	anonymizeReferenceTrustedDeviceOutputs         bool
+	anonymizeNativeTOTPReplacementOutput           referenceNativeTOTPReplacementOutputWitness
+	anonymizeNativeRecoveryCodeErasure             bool
+	anonymizeNativeOTPFactorErasure                bool
+	anonymizeNativeOTPEnrollmentOutput             bool
+	anonymizeNativeMFAOTPInput                     bool
+	anonymizeMFAOTPInputPages                      bool
+	anonymizeNativeOTPReplacementOutput            referenceNativeOTPReplacementOutputWitness
+	anonymizeNativeRecoveryRegenerationOutput      bool
+	anonymizeMFAMaterialCleanup                    bool
+	anonymizeMFAReplacementOutputCleanup           bool
+	anonymizeMFAGeneratedOutputPages               bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -5593,6 +5594,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
+		if extensions.anonymizeReferenceTOTPAbortedEnrollmentOutputs {
+			f.recomposeTOTPAbortedEnrollmentOutputs = func(selected reference.TOTPAbortedEnrollmentOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
+				return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+					return reference.ComposeStoresWithTOTPAbortedEnrollmentOutputCleanup(c, deps, selected)
+				})
+			}
+		}
 		if extensions.anonymizeReferenceTOTPStepUpOutputs {
 			f.recomposeTOTPStepUpOutputs = func(selected reference.TOTPStepUpOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
 				return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {

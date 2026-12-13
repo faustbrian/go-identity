@@ -608,11 +608,12 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
-	mfaReplacementOutputCleanup   *MFAReplacementOutputCleanupConfiguration
-	totpProvisioningOutputCleanup *TOTPProvisioningOutputCleanupConfiguration
-	totpStepUpOutputCleanup       *TOTPStepUpOutputCleanupConfiguration
-	trustedDeviceOutputCleanup    *TrustedDeviceOutputCleanupConfiguration
-	mfaOTPInputCleanup            *MFAOTPInputCleanupConfiguration
+	mfaReplacementOutputCleanup        *MFAReplacementOutputCleanupConfiguration
+	totpProvisioningOutputCleanup      *TOTPProvisioningOutputCleanupConfiguration
+	totpStepUpOutputCleanup            *TOTPStepUpOutputCleanupConfiguration
+	totpAbortedEnrollmentOutputCleanup *TOTPAbortedEnrollmentOutputCleanupConfiguration
+	trustedDeviceOutputCleanup         *TrustedDeviceOutputCleanupConfiguration
+	mfaOTPInputCleanup                 *MFAOTPInputCleanupConfiguration
 
 	resetCaptcha                 *PasswordResetCaptchaConfiguration
 	signinCaptcha                *PasswordSigninCaptchaConfiguration

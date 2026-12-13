@@ -867,6 +867,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			userAnonymization.totpStepUpOutputCleanup = &choice
 			userAnonymization.totpStepUpOutputSelection = selection
 		}
+		if profiles.totpAbortedEnrollmentOutputCleanup != nil {
+			choice := *profiles.totpAbortedEnrollmentOutputCleanup
+			userAnonymization.totpAbortedEnrollmentOutputCleanup = &choice
+			userAnonymization.totpAbortedEnrollmentOutputSelection = kernel.UserAnonymizeTOTPEnrollmentOutputSelection{
+				Contract: selection.Contract, RetentionPolicyVersion: selection.RetentionPolicyVersion,
+			}
+		}
 		if profiles.trustedDeviceOutputCleanup != nil {
 			choice := *profiles.trustedDeviceOutputCleanup
 			userAnonymization.trustedDeviceOutputCleanup = &choice
@@ -1338,6 +1345,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if userAnonymization != nil {
+		if userAnonymization.totpAbortedEnrollmentOutputCleanup != nil && mfaEnrollmentOwner != nil {
+			userAnonymization.totpAbortedEnrollmentOutputOwner = mfaEnrollmentOwner.enable
+		}
 		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner); err != nil {
 			return err
 		}

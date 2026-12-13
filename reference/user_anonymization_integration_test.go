@@ -234,9 +234,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		targetTransport.Transport = signupReplay
 	}
 	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
+	var abortedEnrollment identity.CommandID
 	selectedMaterial := f.recomposeMFAMaterialCleanup != nil
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
-	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial {
+	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial || f.recomposeTOTPAbortedEnrollmentOutputs != nil {
 		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
@@ -291,6 +292,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
 		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput, observeEnrollment, observeSignin, func(first organizationTestHuman) {
+			if f.recomposeTOTPAbortedEnrollmentOutputs != nil {
+				abortedEnrollment = prepareReferenceNativeAbortedTOTP(t, ctx, f, features, first, targetPassword)
+			}
 			if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 				// Registration already signs in both accounts. Only the target needs
 				// a second original sign-in for a genuine two-page sweep.
@@ -680,6 +684,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordReauthenticationRecordSweep(t, ctx, f, features, result, targetReauth, actorReauth)
 	} else if worker, err := features.UserAnonymizationPasswordReauthenticationRecords(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the password reauthentication worker")
+	}
+	if f.recomposeTOTPAbortedEnrollmentOutputs != nil {
+		proveReferenceTOTPAbortedEnrollmentOutputErasure(t, ctx, f, features, result, abortedEnrollment, recoveryOrigin)
 	}
 }
 
