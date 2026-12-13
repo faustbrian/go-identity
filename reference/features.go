@@ -1538,7 +1538,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	oauthSessionAccess, err := s.composeOAuthSessionAccess(c, d, sessionOwner, profiles.oauthSessionAccess)
+	oauthSessionAccess, err := s.composeOAuthSessionAccess(c, d, sessionOwner, organizationOwner, profiles.oauthSessionAccess, profiles.oauthSessionAccessMembership)
 	if err != nil {
 		return err
 	}

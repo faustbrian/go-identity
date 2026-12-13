@@ -314,6 +314,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 
 type signupGraphExtensions struct {
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
+	oauthMembershipSessionAccess            bool
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderDisableHTTPS                 string
@@ -933,6 +934,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organization || extensions.enforcementAdminAdmission {
 		selectedAuthorization = referenceOrganizationPolicy{}
+	}
+	if extensions.oauthMembershipSessionAccess {
+		selectedAuthorization = referenceMembershipSessionAccessPolicy{}
 	}
 	if extensions.ssoProviderUpdateHTTPS {
 		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
@@ -5100,6 +5104,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("private access requires a genuine current password session")
 			}
 			proveReferenceOAuthSessionAccessHTTPS(t, ctx, features, client, origin, cookies, csrf, user)
+		}
+	}
+	if extensions.oauthMembershipSessionAccess {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages)
+			proveReferenceOAuthMembershipSessionAccess(t, ctx, c, deps, workerConfigs, origin, user, recipient.user, cookies, csrf)
 		}
 	}
 	if extensions.mfaRecoveryToolkit {

@@ -2623,6 +2623,26 @@ token or a standard OAuth grant. This profile does not mount `/oauth2/token`,
 publish discovery, or require device authorization.
 See the [PostgreSQL and HTTPS journey](oauth_session_access_journey_integration_test.go).
 
+For human membership-bound access, explicitly select
+`ComposeStoresWithOAuthMembershipSessionAccess` with
+`OAuthMembershipSessionAccessConfiguration`, the existing session-access
+configuration and one trusted `OrganizationID`. Enable native organization
+`ActiveSelection` and password bearer sign-in. Apply the complete Reference
+migration plan before initialization: organization credential authority and
+session selection precede the native private issuance membership sidecar.
+The original private issuance versions remain unchanged; existing ordinary
+JWTs are not adopted as member credentials.
+
+Use the common `OAuthSessionAccess` handle for consent and signing. After the
+real password bearer has selected the configured organization, use
+`OAuthMembershipSessionAccess.Prepare` and `SessionToken`, then its typed
+`Verify` at the resource. Membership is read by the native organization owner;
+tenant identity or a creator's identity does not establish membership. An
+explicit cache preserves the original authority deadline and cannot renew it
+after removal. This native bearer profile rejects `EnableHTTP`: the existing
+cookie/CSRF private HTTP routes remain a separate opt-in profile. Disabling
+the member profile is the code rollback; retain its append-only sidecar.
+
 ## Optional OAuth device authorization
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native

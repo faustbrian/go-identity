@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into Reference membership-bound OAuth session access for genuine
+  organization-selected password bearer sessions. Keep private cookie routes
+  disabled for the membership profile and reuse the native membership window.
+
 - Opt into Go-only adoption of an already-enabled provider's missing native
   directory source. Apply expansion and validation separately. The existing
   provider keeps serving, exact retries recover their original receipt, and

@@ -57,19 +57,20 @@ func (OAuthSessionAccessConfiguration) MarshalText() ([]byte, error) {
 }
 
 type oauthSessionAccessState struct {
-	tenant  identity.TenantID
-	schema  string
-	issuer  oauth.Issuer
-	client  string
-	clock   oauth.Clock
-	maximum time.Duration
-	cookie  session.CookiePolicy
-	core    *oauth.Service
-	signing *oauth.SigningService
-	proofs  *oauthpg.SessionAccessProofService
-	access  *oauthpg.SessionAccessService
-	verify  *oauth.ResourceVerifier
-	rate    *identityhttp.KeyedSecretRateLimiter
+	tenant           identity.TenantID
+	schema           string
+	issuer           oauth.Issuer
+	client           string
+	clock            oauth.Clock
+	maximum          time.Duration
+	cookie           session.CookiePolicy
+	core             *oauth.Service
+	signing          *oauth.SigningService
+	proofs           *oauthpg.SessionAccessProofService
+	access           *oauthpg.SessionAccessService
+	verify           *oauth.ResourceVerifier
+	membershipVerify *oauth.HumanMembershipResourceVerifier
+	rate             *identityhttp.KeyedSecretRateLimiter
 }
 
 // ComposeStoresWithOAuthSessionAccess opts into the private session JWT profile
@@ -95,9 +96,12 @@ func ComposeStoresWithOAuthSessionAccess(c StoreConfiguration, d ReferenceDepend
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oauthSessionAccess: &selection})
 }
 
-func (s *storeState) composeOAuthSessionAccess(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, p *OAuthSessionAccessConfiguration) (*oauthSessionAccessState, error) {
+func (s *storeState) composeOAuthSessionAccess(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, organizations *organizationState, p *OAuthSessionAccessConfiguration, membership *OAuthMembershipSessionAccessConfiguration) (*oauthSessionAccessState, error) {
 	if p == nil {
 		return nil, nil
+	}
+	if err := validateOAuthMembershipSessionAccess(c, organizations, membership); err != nil {
+		return nil, err
 	}
 	invalid := func(part string) error {
 		return identity.InvalidInputError{Field: "reference_oauth_session_access_" + part}
@@ -156,10 +160,16 @@ func (s *storeState) composeOAuthSessionAccess(c StoreConfiguration, d Reference
 	if err != nil {
 		return nil, invalid("proof_preparation")
 	}
-	proofs, err := oauthpg.NewSessionAccessProofService(store, oauthpg.SessionAccessProofConfig{
+	proofConfig := oauthpg.SessionAccessProofConfig{
 		Capabilities: issuer, Preparation: codec, ProofAudience: p.ProofIssuer.Audience,
 		ClientID: client.ID, Resource: client.Resource, Scopes: client.Scopes, Lifetime: p.ProofLifetime,
-	})
+	}
+	var proofs *oauthpg.SessionAccessProofService
+	if membership != nil {
+		proofs, err = oauthpg.NewHumanMembershipSessionAccessProofService(store, proofConfig, membership.OrganizationID)
+	} else {
+		proofs, err = oauthpg.NewSessionAccessProofService(store, proofConfig)
+	}
 	if err != nil {
 		return nil, invalid("proof_policy")
 	}
@@ -171,11 +181,18 @@ func (s *storeState) composeOAuthSessionAccess(c StoreConfiguration, d Reference
 	if err != nil {
 		return nil, invalid("scopes")
 	}
-	verify, err := oauthpg.NewSessionAccessResourceVerifier(access, oauth.ResourceVerificationConfig{
+	verification := oauth.ResourceVerificationConfig{
 		Issuer: protocol.Issuer, Environment: protocol.Environment, TenantID: p.TenantID, ClientID: client.ID,
 		ClientVersion: client.Version, Resource: client.Resource, Scopes: scope, MaximumDuration: protocol.MaximumDuration,
-		Cache: p.ResourceCache,
-	})
+		Cache: p.ResourceCache, Clock: protocol.Clock,
+	}
+	var verify *oauth.ResourceVerifier
+	var membershipVerify *oauth.HumanMembershipResourceVerifier
+	if membership != nil {
+		membershipVerify, err = newOAuthMembershipSessionAccessVerifier(access, verification, membership.OrganizationID)
+	} else {
+		verify, err = oauthpg.NewSessionAccessResourceVerifier(access, verification)
+	}
 	if err != nil {
 		return nil, invalid("verifier")
 	}
@@ -185,7 +202,7 @@ func (s *storeState) composeOAuthSessionAccess(c StoreConfiguration, d Reference
 	}
 	result := &oauthSessionAccessState{tenant: p.TenantID, schema: p.Schema, issuer: protocol.Issuer, client: client.ID,
 		clock: protocol.Clock, maximum: protocol.MaximumDuration, cookie: selected.Cookie,
-		core: core, signing: signing, proofs: proofs, access: access, verify: verify}
+		core: core, signing: signing, proofs: proofs, access: access, verify: verify, membershipVerify: membershipVerify}
 	if p.EnableHTTP {
 		result.rate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
 			Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
@@ -335,5 +352,8 @@ func (a OAuthSessionAccess) Verify(ctx context.Context, r oauth.ResourceVerifyRe
 		return oauth.ResourcePrincipal{}, err
 	}
 	defer done()
+	if n.verify == nil {
+		return oauth.ResourcePrincipal{}, identity.UnavailableError{}
+	}
 	return n.verify.Verify(work, r)
 }

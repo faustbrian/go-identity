@@ -11,6 +11,7 @@ import (
 )
 
 const oauthSessionAccessMigrationVersion = 4
+const oauthSessionAccessMembershipMigrationVersion = 5
 
 func oauthSessionAccessMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -33,6 +34,30 @@ func oauthSessionAccessMigrationHistory(ctx context.Context, schema string) (mig
 	}}, nil
 }
 
+func oauthSessionAccessMembershipMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	history, err := oauthSessionAccessMigrationHistory(ctx, schema)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	steps, err := (oauthpg.SessionAccessMembershipMigrationSource{Base: fixedMigrationSource(history.history), Schema: schema, Version: oauthSessionAccessMembershipMigrationVersion}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	history.history = steps
+	history.owners[oauthSessionAccessMembershipMigrationVersion] = "oauth-server/postgres"
+	history.guards = append(history.guards, migrationGuard{version: oauthSessionAccessMembershipMigrationVersion, schema: schema,
+		tables: []string{"session_access_memberships"}, columns: []string{"session_access_memberships.organization_id", "session_access_memberships.member_version", "session_access_memberships.authorization_version"}})
+	return history, nil
+}
+
+func (s StoreSet) selectedOAuthSessionAccessMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	selected := s.state.features.oauthSessionAccess
+	if selected.membershipVerify != nil {
+		return oauthSessionAccessMembershipMigrationHistory(ctx, selected.schema)
+	}
+	return oauthSessionAccessMigrationHistory(ctx, selected.schema)
+}
+
 func (s StoreSet) oauthSessionAccessMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if s.state.features == nil || s.state.features.oauthSessionAccess == nil {
 		return catalog, nil
@@ -53,7 +78,13 @@ func (s StoreSet) oauthSessionAccessMigrationCatalog(ctx context.Context, catalo
 		}
 		catalog = append(catalog, capability)
 	}
-	history, err := oauthSessionAccessMigrationHistory(ctx, s.state.features.oauthSessionAccess.schema)
+	if s.state.features.oauthSessionAccess.membershipVerify != nil {
+		catalog, err = organizationCredentialAuthorityMigrationCatalog(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
+	history, err := s.selectedOAuthSessionAccessMigrationHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +93,11 @@ func (s StoreSet) oauthSessionAccessMigrationCatalog(ctx context.Context, catalo
 
 func (s StoreSet) requireOAuthSessionAccessMigrations(ctx context.Context) error {
 	modules := []ModuleID{"oauth-server/postgres", "capability/postgres/identity"}
+	expectedVersion := oauthSessionAccessMigrationVersion
+	if s.state.features.oauthSessionAccess.membershipVerify != nil {
+		modules = append(modules, "organization/postgres", "identity/session/postgres")
+		expectedVersion = oauthSessionAccessMembershipMigrationVersion
+	}
 	if s.state.features.oauthSessionAccess.rate != nil {
 		modules = append(modules, "rate-limit/postgres")
 	}
@@ -73,11 +109,11 @@ func (s StoreSet) requireOAuthSessionAccessMigrations(ctx context.Context) error
 		return identity.UnavailableError{}
 	}
 	for _, status := range checked.Statuses {
-		if status.Compatibility != MigrationCompatible || status.Module == "oauth-server/postgres" && status.CurrentVersion != oauthSessionAccessMigrationVersion {
+		if status.Compatibility != MigrationCompatible || status.Module == "oauth-server/postgres" && status.CurrentVersion != uint64(expectedVersion) {
 			return identity.UnavailableError{}
 		}
 	}
-	history, err := oauthSessionAccessMigrationHistory(ctx, s.state.features.oauthSessionAccess.schema)
+	history, err := s.selectedOAuthSessionAccessMigrationHistory(ctx)
 	if err != nil {
 		return err
 	}
