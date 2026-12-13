@@ -372,6 +372,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPEnrollmentOutput bool
 	anonymizeNativeRecoveryCodeErasure  bool
 	anonymizeNativeOTPFactorErasure     bool
+	anonymizeNativeOTPEnrollmentOutput  bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -1622,7 +1623,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
 	}
-	if extensions.anonymizeNativeOTPFactorErasure {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
 		selected := c
 		signin := *c.PasswordSignin
 		verification := *c.PasswordVerification
@@ -2872,7 +2873,7 @@ END $$`); err != nil {
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
-	if extensions.anonymizeNativeOTPFactorErasure {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
 		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
 	}
 	if extensions.anonymizePasswordMaterial {
@@ -5313,9 +5314,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
-		if extensions.anonymizeNativeOTPFactorErasure {
+		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
 			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
-			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF)
+			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF, extensions.anonymizeNativeOTPEnrollmentOutput)
 			return
 		}
 		if extensions.anonymizePasswordResetCompletionOutputs {

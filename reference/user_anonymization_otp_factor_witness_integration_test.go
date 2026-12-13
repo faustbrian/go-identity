@@ -35,7 +35,7 @@ func TestReferencePostgresUserAnonymizationNativeOTPFactorErasure(t *testing.T) 
 // The parent supplies an actual independently registered TOTP administrator.
 // This consumer creates its own non-TOTP target; it does not reuse the existing
 // anonymization fixture that enrolls a TOTP factor on every target.
-func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, adminCookies []*http.Cookie, adminWire string) {
+func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, adminCookies []*http.Cookie, adminWire string, observeEnrollmentOutput bool) {
 	t.Helper()
 	if c.MFAOTPEnrollment == nil || c.UserAnonymization == nil || policy == nil || client == nil || len(adminCookies) != 1 {
 		t.Fatal("OTP factor witness requires selected native enrollment, anonymization and real administrator custody")
@@ -56,7 +56,15 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 	if target.user == "" || target.user == actor.user || target.identifier == "" {
 		t.Fatal("OTP factor witness requires a distinct genuinely registered target")
 	}
-	pendingID, activeID := prepareReferenceAnonymizationOTPFactors(t, ctx, f, features, workers, origin, messages, target)
+	var outputOrigins []referenceNativeEnrollmentRecoveryOrigin
+	var observe func(identity.RecoveryQuery, authorization.DecisionContext)
+	if observeEnrollmentOutput {
+		observe = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
+			outputOrigins = append(outputOrigins, referenceNativeEnrollmentRecoveryOrigin{query: query, caller: caller.Clone(),
+				original: mfa.EnableResult{CommandID: query.CommandID, Outcome: identity.CommitOutcomeCommitted}})
+		}
+	}
+	pendingID, activeID := prepareReferenceAnonymizationOTPFactors(t, ctx, f, features, workers, origin, messages, target, observe)
 	before := observeReferenceAnonymizationOTPFactors(t, ctx, f.pool.Raw(), target.user)
 	if len(before.factors) != 2 || before.activeFactors != 1 {
 		t.Fatal("genuine target did not retain one pending and one confirmed OTP factor")
@@ -77,6 +85,17 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		t.Fatal("the unrelated administrator must retain its genuine active TOTP factor")
 	}
 	policy.admin, policy.target = actor.user, target.user
+	if observeEnrollmentOutput {
+		if len(outputOrigins) != 2 || outputOrigins[0].query.RecordID != pendingID ||
+			outputOrigins[1].query.RecordID != activeID || outputOrigins[1].query.UserID != target.user {
+			t.Fatal("OTP enrollment output origins do not match the two genuine target factors")
+		}
+		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1
+ WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, otpTenant, string(target.user))
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("set current hold through disposable target fixture authority", err)
+		}
+	}
 	owner, err := features.UserAnonymization()
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +116,13 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		t.Fatal("real administrator could not admit the independent OTP target", err)
 	}
 	receipt := admitted.UserAnonymize
+	if observeEnrollmentOutput {
+		if !receipt.LegalHold || receipt.Status != identity.RevocationPending {
+			t.Fatal("OTP enrollment disposition needs the genuine held pending admission")
+		}
+		proveReferenceNativeOTPEnrollmentOutputErasure(t, ctx, f, features, c, admitted, outputOrigins[1], outputOrigins[0])
+		return
+	}
 	if receipt.LegalHold || receipt.Status != identity.RevocationPending {
 		t.Fatal("OTP factor witness needs the actual released pending anonymization admission")
 	}
@@ -170,7 +196,7 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 	}
 }
 
-func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, origin string, messages <-chan string, target organizationTestHuman) (string, string) {
+func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, origin string, messages <-chan string, target organizationTestHuman, observe func(identity.RecoveryQuery, authorization.DecisionContext)) (string, string) {
 	t.Helper()
 	var totp int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)).Scan(&totp); err != nil || totp != 0 {
@@ -244,6 +270,11 @@ func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, 
 		}
 		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Enrollment.ID == "" || result.Enrollment.FactorMethod != "otp" {
 			t.Fatal("real target pending OTP enrollment failed", err)
+		}
+		if observe != nil {
+			observe(identity.RecoveryQuery{TenantID: otpTenant, UserID: target.user, ActorID: identity.ActorID(target.user),
+				ActorKind: authorization.SubjectUser, OperationID: "identity.mfa.enable", CommandID: result.CommandID,
+				RecordID: string(result.Enrollment.ID)}, enableCaller)
 		}
 		return result.Enrollment
 	}
