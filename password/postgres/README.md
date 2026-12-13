@@ -1,5 +1,13 @@
 # Password PostgreSQL adapter
 
+For username signup with CAPTCHA, select both `SignupConfig.Username` and
+`SignupConfig.Captcha`, and apply `risk.Policy.WithUsernameSignupCaptcha` to
+the risk admission and password screening policies. Use the original username
+pre-auth flow and CAPTCHA token. The native transaction consumes CAPTCHA with
+registration, retains mandatory HIBP before hashing, and queues verification
+email without issuing a session. An exact keyed retry does not contact the
+provider again. Leave CAPTCHA unset for ordinary username signup.
+
 `SignupDeliveryConfig.RequestLocales` admits a trusted, bounded effective
 locale chain supplied in `password.SignupRequest.DeliveryLocales`. Configure
 the canonical allowlist in `SignupDeliveryConfig.Locales` and provide the

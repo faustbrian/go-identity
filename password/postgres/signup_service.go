@@ -141,7 +141,7 @@ var _ password.SignupService = (*SignupService)(nil)
 // migrations or password work. Local keyring custody excludes remote decrypt
 // callbacks under the kernel's restoration locks. Zero/mixed profiles deny.
 func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provider) (*SignupService, error) {
-	if validateSignupDeliveryLocalePolicy(c.Delivery) != nil || c.Delivery.RequestLocales && c.Username != nil || c.Captcha != nil && c.Username != nil {
+	if validateSignupDeliveryLocalePolicy(c.Delivery) != nil || c.Delivery.RequestLocales && c.Username != nil {
 		return nil, password.ErrPasswordWork
 	}
 	captcha, err := freezeSignupCaptcha(c.Captcha)
@@ -150,7 +150,15 @@ func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provide
 	}
 	c.Captcha = captcha
 	if captcha != nil {
-		admission, err := c.Screening.Policy.Admit("identity.password.signup")
+		action := risk.Action(passwordSignupOperation().OperationID)
+		if c.Username != nil {
+			action = risk.Action(usernameSignupOperation().OperationID)
+			selected, err := c.Screening.Policy.WithUsernameSignupCaptcha()
+			if err != nil || selected != c.Screening.Policy {
+				return nil, password.ErrPasswordWork
+			}
+		}
+		admission, err := c.Screening.Policy.Admit(action)
 		if err != nil || admission.Preflight != "" || admission.Profile.Class != risk.Authentication ||
 			!slices.Contains(admission.Profile.RequiredSignals, "captcha") || !slices.Contains(admission.Profile.RequiredSignals, "hibp") {
 			return nil, password.ErrPasswordWork

@@ -228,7 +228,9 @@ func (p *signupPhase) evaluateAdmission(ctx context.Context, read func(context.C
 	evaluator := p.service.config().Risk.Evaluation
 	var evaluation risk.EvaluateResult
 	var err error
-	if read != nil {
+	if read != nil && spec.Operation == usernameSignupOperation() {
+		evaluation, err = evaluator.EvaluateUsernameSignupWithCaptcha(ctx, request, read)
+	} else if read != nil {
 		evaluation, err = evaluator.EvaluateSignupWithCaptcha(ctx, request, read)
 	} else {
 		evaluation, err = evaluator.Evaluate(ctx, request)

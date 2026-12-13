@@ -40,7 +40,15 @@ type signupCaptchaCheckpoint struct {
 }
 
 func prepareSignupCaptchaCheckpoint(command identity.Command, use risk.CaptchaEvidenceUse) (*signupCaptchaCheckpoint, error) {
-	mapped, plan, err := riskpostgres.MapCaptchaUsePasswordSignup(use, command)
+	original, ok := command.PasswordSignupFeature()
+	if !ok {
+		return nil, password.ErrPasswordWork
+	}
+	mapUse := riskpostgres.MapCaptchaUsePasswordSignup
+	if original.Operation == usernameSignupOperation() {
+		mapUse = riskpostgres.MapCaptchaUseUsernameSignup
+	}
+	mapped, plan, err := mapUse(use, command)
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}

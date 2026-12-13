@@ -14,7 +14,7 @@ import (
 	riskpostgres "github.com/faustbrian/go-identity/risk/postgres"
 )
 
-// SignupCaptchaConfig selects native CAPTCHA issuance for password signup.
+// SignupCaptchaConfig selects native CAPTCHA issuance for password or username signup.
 // Nil disables this optional composition. ConfigurationID versions the borrowed
 // provider and clock semantics; callbacks must honor cancellation and support
 // concurrent calls. Repository must select the matching immutable CAPTCHA
@@ -68,13 +68,18 @@ func freezeSignupCaptcha(c *SignupCaptchaConfig) (*SignupCaptchaConfig, error) {
 }
 
 func signupCaptchaIssuanceID(b identity.CommandBinding) (identity.CommandID, error) {
-	if b.ValidateFor(passwordSignupOperation()) != nil {
+	operation := signupBindingOperation(b)
+	if b.ValidateFor(operation) != nil {
 		return "", risk.ErrInvalidEvidenceRequest
 	}
 	// Native CAPTCHA use requires an issuance command distinct from its consumer.
 	// The original journal-owned tenant/command select one stable issuance across
 	// retries; canonical directory IDs exclude the NUL framing delimiter.
-	digest := sha256.Sum256([]byte("identity-password-signup-captcha-issuance-v1\x00" + string(b.TenantID) + "\x00" + string(b.CommandID)))
+	domain := "identity-password-signup-captcha-issuance-v1"
+	if operation == usernameSignupOperation() {
+		domain = "identity-username-signup-captcha-issuance-v1"
+	}
+	digest := sha256.Sum256([]byte(domain + "\x00" + string(b.TenantID) + "\x00" + string(b.CommandID)))
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(digest[:16]))
 	if err != nil || id == b.CommandID {
 		return "", risk.ErrInvalidEvidenceRequest
@@ -83,7 +88,7 @@ func signupCaptchaIssuanceID(b identity.CommandBinding) (identity.CommandID, err
 }
 
 func signupCaptchaExecutor(executor riskpostgres.ExecutorConfig, b identity.CommandBinding, intentDigest [32]byte) (riskpostgres.CaptchaExecutorConfig, error) {
-	if b.ValidateFor(passwordSignupOperation()) != nil || intentDigest == ([32]byte{}) || executor.PolicyID != b.PolicyID || executor.Caller.Validate() != nil || uint64(executor.Caller.PolicyRevision) != b.PolicyVersion {
+	if b.ValidateFor(signupBindingOperation(b)) != nil || intentDigest == ([32]byte{}) || executor.PolicyID != b.PolicyID || executor.Caller.Validate() != nil || uint64(executor.Caller.PolicyRevision) != b.PolicyVersion {
 		return riskpostgres.CaptchaExecutorConfig{}, risk.ErrInvalidEvidenceRequest
 	}
 	r := executor.Caller.Request

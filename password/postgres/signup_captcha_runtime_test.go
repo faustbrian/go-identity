@@ -93,12 +93,19 @@ func TestSignupCaptchaIssuanceKeepsStableDistinctOriginalBinding(t *testing.T) {
 			t.Fatal("foreign original command shared issuance identity", err)
 		}
 	}
+	username := b
+	username.OperationID, username.SchemaID = "identity.username.signup", "username-signup"
+	id, err := signupCaptchaIssuanceID(username)
+	again, againErr := signupCaptchaIssuanceID(username)
+	if err != nil || againErr != nil || id == first || id == username.CommandID || id != again {
+		t.Fatal("username signup issuance was not stable and distinct", err, againErr)
+	}
 	for _, change := range []func(*identity.CommandBinding){
 		func(b *identity.CommandBinding) { b.CommandID = "not-canonical" },
 		func(b *identity.CommandBinding) { b.AnonymousFlowID = "" },
 		func(b *identity.CommandBinding) { b.UserID = "invented-user" },
 		func(b *identity.CommandBinding) {
-			b.OperationID, b.SchemaID = "identity.username.signup", "username-signup"
+			b.OperationID = "identity.username.signup"
 		},
 		func(b *identity.CommandBinding) { b.RecordID = "invented-record" },
 		func(b *identity.CommandBinding) { b.PolicyVersion = 0 },

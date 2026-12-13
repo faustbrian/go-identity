@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native CAPTCHA for username/password signup. Bind it to the
+  original attempt, keep HIBP before hashing, and consume the evidence with
+  verification-required registration. Do not issue a session at signup.
+
 - Opt in to native CAPTCHA for username/password cookie signin. Use the existing
   username and verified-mailbox authority, and consume CAPTCHA with the original
   flow and committed session. Recovery does not compare the password or repeat
