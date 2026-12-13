@@ -432,6 +432,8 @@ func proveReferenceMappedGroupApply(t *testing.T, ctx context.Context, f liveSto
 	}
 	policy := referenceDirectoryPolicy{}
 	worker := bind(ctx, reference.DirectoryGroupApplyConfiguration{Mapping: mapping, Authorization: policy, ApplyAuthorization: policy})
+	observeInventory := prepareReferenceGroupInventoryDriftWitness(t, ctx, f, source, member, team, mapping, generation, worker, bind, status)
+	observeInventory(predecessor, scimorganization.DirectoryMembershipDriftMissingSourceGrant)
 	mapping.Members[0].UserID = human.user // The graph owns the installed mapping snapshot.
 	command := commandIDForReference(t)
 	delta, err := sso.NewDirectoryGroupMembershipDelta(command, member.groupID, member.userID, sso.DirectoryMembershipAdd)
@@ -508,6 +510,7 @@ func proveReferenceMappedGroupApply(t *testing.T, ctx context.Context, f liveSto
 	if err != nil || len(result.ChildOutcomes) != 1 || result.ChildOutcomes[0].Outcome != identity.CommitOutcomeCommitted || result.ChildOutcomes[0].Binding.ActorID != referenceDirectorySCIMActor || result.ChildOutcomes[0].Binding.UserID != target {
 		t.Fatal("direct Apply did not settle the exact service-account child and target", err)
 	}
+	observeInventory(result.Checkpoint, scimorganization.DirectoryMembershipDriftInSync)
 	replayed, err := worker.Apply(ctx, request)
 	if err != nil || len(replayed.ChildOutcomes) != 1 || replayed.ChildOutcomes[0].Binding != result.ChildOutcomes[0].Binding || replayed.ChildOutcomes[0].AuditEventID != result.ChildOutcomes[0].AuditEventID || replayed.Checkpoint != result.Checkpoint || result.Checkpoint == predecessor {
 		t.Fatal("direct Apply did not replay the exact original receipt and checkpoint", err)

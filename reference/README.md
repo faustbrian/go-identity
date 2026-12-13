@@ -3022,6 +3022,14 @@ that same checkpoint. Supply the ordered Group children in the same request
 shape as `Apply`. The returned classifications follow the input order. An
 error returns no classifications, and the report does not authorize repairs.
 
+Use `ObserveInventoryDrift` when the worker does not know the Group or member
+IDs. Supply the generation, provider, mapping version, current Status
+checkpoint, and Group, User, and direct-member budgets. Grant the service
+account `identity.sso.directory-sync-inspect-group-inventory-drift` separately
+from Apply or target-known inspection. An incomplete result contains no
+partial memberships. Nested references and deleted Groups are not classified
+as absent; this preview neither removes access nor advances the checkpoint.
+
 To run User Apply, opt into `DirectorySync.UserSource`. Supply the SCIM
 configuration for a User-only graph; if GroupSource is also selected, leave
 UserSource.SCIM unset to use that exact same source. User-only does not

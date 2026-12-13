@@ -203,6 +203,22 @@ func (s *DirectoryGroupApplyService) ObserveBatchDrift(ctx context.Context, requ
 	return s.executor.ObserveBatchDrift(bounded, request)
 }
 
+// ObserveInventoryDrift discovers bounded positive direct Group membership
+// drift without caller-supplied Group or member IDs. The configured service
+// account needs independent inventory inspection permission. Nested and
+// omitted references do not establish absence or authority to make changes.
+func (s *DirectoryGroupApplyService) ObserveInventoryDrift(ctx context.Context, request ssopg.DirectoryGroupInventoryDriftRequest) (ssopg.DirectoryGroupInventoryDrift, error) {
+	if s == nil || s.executor == nil {
+		return ssopg.DirectoryGroupInventoryDrift{}, identity.InvalidInputError{Field: "reference_directory_group_inventory_drift"}
+	}
+	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	if err != nil {
+		return ssopg.DirectoryGroupInventoryDrift{}, err
+	}
+	defer done()
+	return s.executor.ObserveInventoryDrift(bounded, request)
+}
+
 func (DirectoryGroupApplyService) Format(s fmt.State, _ rune) {
 	_, _ = fmt.Fprint(s, "reference.DirectoryGroupApplyService(redacted)")
 }

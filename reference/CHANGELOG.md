@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose bounded positive direct Group membership drift through the selected
+  worker without known Group IDs. Require separate inventory permission and
+  never infer a withdrawal from omitted or nested references.
+
 - Use the native subject-bound reset retention guard for email and phone
   completion and verified phone reset requests.
 
