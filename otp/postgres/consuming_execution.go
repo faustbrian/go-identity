@@ -50,8 +50,11 @@ func (p *Contributor) CheckOTP(ctx context.Context, w kernel.OTPApplyWork) error
 	if err != nil {
 		return err
 	}
-	c, flow, authority, err := p.checkConsumingAdmission(ctx, w, b, spec, cookie)
+	c, flow, authority, err := p.checkConsumingPrimaryAuthority(ctx, w, b, spec, cookie)
 	if err != nil {
+		return err
+	}
+	if err := p.checkOTPConsumingFlow(ctx, w, b, spec, c, flow); err != nil {
 		return err
 	}
 	if p.phoneRecovery != nil {
@@ -118,7 +121,14 @@ func (p *Contributor) FinalizeOTP(ctx context.Context, w kernel.OTPFinalizeWork)
 	if err != nil {
 		return err
 	}
-	row, flow, now, err := p.checkConsuming(ctx, w, b, spec, cookie)
+	c, flow, authority, err := p.checkConsumingPrimaryAuthority(ctx, w, b, spec, cookie)
+	if err != nil {
+		return err
+	}
+	if err := p.finalizeOTPConsumingFlow(ctx, w, b, spec, c, flow); err != nil {
+		return err
+	}
+	row, flow, now, err := p.checkConsumingExclusions(ctx, w, b, spec, c, flow, authority)
 	if err != nil {
 		return err
 	}
@@ -130,15 +140,7 @@ func (p *Contributor) FinalizeOTP(ctx context.Context, w kernel.OTPFinalizeWork)
 	return terminalReservation(ctx, w.Exec, row, b, reservationFinalized, now)
 }
 
-func (p *Contributor) checkConsuming(ctx context.Context, w consumingWork, b kernel.OTPReservationBinding, spec identity.FeatureCommandSpec, cookie auth.BearerCredential) (lockedReservation, nativeFlow, time.Time, error) {
-	c, flow, authority, err := p.checkConsumingAdmission(ctx, w, b, spec, cookie)
-	if err != nil {
-		return lockedReservation{}, nativeFlow{}, time.Time{}, err
-	}
-	return p.checkConsumingExclusions(ctx, w, b, spec, c, flow, authority)
-}
-
-func (p *Contributor) checkConsumingAdmission(ctx context.Context, w consumingWork, b kernel.OTPReservationBinding, spec identity.FeatureCommandSpec, cookie auth.BearerCredential) (nativeCustody, nativeFlow, AttemptAuthority, error) {
+func (p *Contributor) checkConsumingPrimaryAuthority(ctx context.Context, w consumingWork, b kernel.OTPReservationBinding, spec identity.FeatureCommandSpec, cookie auth.BearerCredential) (nativeCustody, nativeFlow, AttemptAuthority, error) {
 	bad := func(err error) (nativeCustody, nativeFlow, AttemptAuthority, error) {
 		return nativeCustody{}, nativeFlow{}, AttemptAuthority{}, err
 	}
@@ -154,9 +156,6 @@ func (p *Contributor) checkConsumingAdmission(ctx context.Context, w consumingWo
 		return bad(err)
 	}
 	if err = p.requireConsumingAuthority(ctx, w, b, authority); err != nil {
-		return bad(err)
-	}
-	if err = requireNativeFlow(ctx, w, p, flow, &sessionpg.PreAuthUse{Command: b.Command, Fingerprint: b.Fingerprint, Generation: b.Generation}); err != nil {
 		return bad(err)
 	}
 	return c, flow, authority, nil

@@ -314,6 +314,9 @@ func (s *MFAEnrollmentIssuer) original(ctx context.Context, root identity.Comman
 		return sendRequestRecord{}, envelope.Context{}, ErrInvalidCommand
 	}
 	profile := "identity-otp-mfa-enrollment-send-v1"
+	if s.store.session != nil && s.store.session.otpReplacement {
+		profile = "identity-otp-mfa-replacement-send-v1"
+	}
 	if s.active {
 		profile = "identity-otp-mfa-active-send-v1"
 		spec, ok := root.Feature()
@@ -511,6 +514,11 @@ func (p PreparedMFAEnrollmentSend) Persist(ctx context.Context, w kernel.Work, o
 	spec, ok := root.Feature()
 	if !ok || !reflect.DeepEqual(spec, p.root) {
 		return ErrInvalidCommand
+	}
+	if p.issuer != nil && p.issuer.store.session != nil && p.issuer.store.session.otpReplacement {
+		if err := mfapg.RequireOTPReplacementEnrollment(ctx, w, owner, root); err != nil {
+			return err
+		}
 	}
 	_, err := p.phase.applyIssuance(ctx, w, p.generated, owner)
 	return err

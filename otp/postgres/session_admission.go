@@ -19,8 +19,8 @@ import (
 // operation-policy cap, positive and at most24h; original remember freshness
 // and lifetime remain additional earlier caps. No retry can renew either.
 // Ordinary OTP selects the session owner's single-factor profile. The explicit
-// native MFA active-action owner may preserve password/MFA provenance, provided
-// that owner fences the actual original factor inside the same protected Work.
+// native MFA active-action and replacement owners may preserve password/MFA
+// provenance, provided each fences the actual factor in the same protected Work.
 // Organization/passkey variants remain unsupported.
 // Construction is bounded, performs no IO and proves no authentication/Allow.
 type SessionAdmissionConfig struct {
@@ -58,10 +58,11 @@ func (SessionAdmissionConfig) MarshalText() ([]byte, error) {
 }
 
 type sessionAdmissionProfile struct {
-	store     sessionpg.Config
-	profile   sessionpg.IdentifierAdmissionConfig
-	keys      map[uint32]session.DigestKey
-	freshness time.Duration
+	store          sessionpg.Config
+	profile        sessionpg.IdentifierAdmissionConfig
+	keys           map[uint32]session.DigestKey
+	freshness      time.Duration
+	otpReplacement bool
 }
 
 func newSessionAdmissionProfile(c *SessionAdmissionConfig, global, namespace string) (*sessionAdmissionProfile, error) {
@@ -94,7 +95,7 @@ func (p *Contributor) sessionAuthority(original session.Session, binding identit
 	return nil
 }
 
-// The explicit active-MFA profile may preserve a completed password/MFA
+// The explicit active-MFA and replacement profiles may preserve a password/MFA
 // session's original primary expectations. This does not omit its factor:
 // native MFA must fence the exact original method/enrollment/account epoch in
 // its own Work before OTP effect/consumption. Ordinary OTP/enrollment profiles
@@ -102,6 +103,15 @@ func (p *Contributor) sessionAuthority(original session.Session, binding identit
 func (p *Contributor) originalSessionAdmission(original session.Session, b identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 	if p == nil || p.session == nil {
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, ErrInvalidCommand
+	}
+	if p.session.otpReplacement {
+		if !otpReplacementEnrollmentBinding(b) {
+			return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, ErrInvalidCommand
+		}
+		if original.MFAAuthentication() != (session.MFAAuthentication{}) {
+			return sessionpg.OriginalMFAPasswordSessionAdmission(p.session.profile, original, b)
+		}
+		return sessionpg.OriginalSessionAdmission(p.session.profile, original, b)
 	}
 	active := b.SchemaVersion == 1 && (b.OperationID == "identity.mfa.otp-send" && b.SchemaID == "mfa-otp-step-up-send" || b.OperationID == "identity.mfa.otp-verify" && b.SchemaID == "mfa-otp-step-up")
 	if active && original.MFAAuthentication() != (session.MFAAuthentication{}) {
