@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of one original committed recovery-code regeneration's encrypted
+  output under its pending MFA admission. Preserve credential-free outcome
+  recovery, original effects and current legal holds.
+
 - Dispose of one original committed OTP enrollment's generated output under
   exact MFA anonymization admission. Preserve input, factor/recovery history
   and terminal replay; current legal holds and other methods remain untouched.

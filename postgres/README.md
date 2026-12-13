@@ -1,5 +1,27 @@
 # Identity PostgreSQL
 
+## Dispose of one committed recovery-code regeneration output
+
+Install `UserAnonymizeRecoveryRegenerationOutputMigrationSource` after counter
+preparation, native recovery sets, anonymization admission, and other selected
+preparation-trigger replacements. Apply the bounded transactional expansion and
+the separate validation before enabling cleanup. Keep the forward schema if
+cleanup is disabled. Neither migration erases existing data or backfills it.
+
+Call `StageUserAnonymizeRecoveryRegenerationOutputErasure` first in a bounded
+primary transaction. Supply the original committed regeneration command ID and
+the MFA contract and retention revision frozen by the pending admission.
+Current holds prevent inspection and mutation. The unique native set creation
+tuple and retained journal prove the original, even after its set retires.
+Treat `Staged` as provisional until commit; retry a commit error with the same
+scope and original command. The operation does not acknowledge the MFA consumer.
+
+Only the generated encrypted envelope and its provenance are removed. A
+credential-free `RecoverRecoveryRegenerate` call remains available under the
+original metadata and current result-access policy. The protected execution
+path cannot restore or regenerate the discarded codes. Separate request input,
+recovery-set and code-row history, proof use, receipt and session effects remain.
+
 ## Dispose of one committed OTP enrollment output
 
 Select `UserAnonymizeOTPEnrollmentOutputMigrationSource` after counter

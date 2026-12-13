@@ -97,6 +97,8 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 		case q.purpose == passwordResetRequestOutputPurpose && q.feature != nil && passwordResetRequestOperation(*q.feature) &&
 			(expectedProfile == 2 || expectedProfile == 4):
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedPasswordResetRequestOutputSQL, q.tenant, id)
+		case q.feature != nil && *q.feature == recoveryRegenerationOutputOperation() && expectedProfile == 4:
+			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedRecoveryRegenerationOutputSQL, q.tenant, id)
 		case q.feature != nil && *q.feature == totpEnrollmentOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPEnrollmentOutputSQL, q.tenant, id)
 			if err == nil && !erasedOutput {
