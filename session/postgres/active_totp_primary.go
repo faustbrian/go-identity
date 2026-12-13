@@ -460,7 +460,7 @@ func (p *passwordActiveTOTPPrimary) Snapshot() ([]byte, error) {
 	return wire, nil
 }
 func (p *passwordActiveTOTPPrimary) Command(b identity.CommandBinding, fields []identity.FeatureField) (identity.Command, error) {
-	if p == nil || p.source == nil || b.CommandID != p.request.CommandID || b.TenantID != p.request.TenantID || b.UserID != p.request.UserID || b.OperationID != p.request.OperationID || !nativeMFAActionBinding(b) || !p.source.permitsOriginal(p.original, p.request) {
+	if p == nil || p.source == nil || b.CommandID != p.request.CommandID || b.TenantID != p.request.TenantID || b.UserID != p.request.UserID || b.OperationID != p.request.OperationID || !p.permitsCommandBinding(b) || !p.source.permitsOriginal(p.original, p.request) {
 		return identity.Command{}, identity.ForbiddenError{}
 	}
 	spec, err := p.original.Bindings()

@@ -64,7 +64,11 @@ func nativeTrustedDeviceSelfRevokeBinding(b identity.CommandBinding) bool {
 }
 
 func (g *PasswordMFAActionSessionGuard) admission(original session.Session, b identity.CommandBinding) (revokeRecordAuthority, error) {
-	if g == nil || !nativeMFAActionBinding(b) {
+	return g.admissionWithObservation(original, b, nil)
+}
+
+func (g *PasswordMFAActionSessionGuard) admissionWithObservation(original session.Session, b identity.CommandBinding, observation *session.GetResult) (revokeRecordAuthority, error) {
+	if g == nil || !nativeMFAActionBindingWithObservation(b, observation) {
 		return revokeRecordAuthority{}, identity.ForbiddenError{}
 	}
 	s, err := original.Bindings()
@@ -129,10 +133,10 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 	}
 	b, feature, _, err := w.FeatureScope(owner)
 	p, ok := input.Command.Feature()
-	if err != nil || !ok || !nativeMFAActionBinding(b) || p.Binding != b || p.Operation != feature.Operation || feature.Operation.Owner != "identity/mfa" || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
+	if err != nil || !ok || !nativeMFAActionBindingWithObservation(b, observation) || p.Binding != b || p.Operation != feature.Operation || feature.Operation.Owner != "identity/mfa" || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
 		return identity.ForbiddenError{}
 	}
-	if observation != nil && !(b.OperationID == "identity.mfa.totp-uri" && b.SchemaID == "mfa-totp-uri" || b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-enrollment-confirm") {
+	if observation != nil && !(b.OperationID == "identity.mfa.totp-uri" && b.SchemaID == "mfa-totp-uri" || b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-enrollment-confirm" || nativeOTPReplacementBinding(b)) {
 		return identity.ForbiddenError{}
 	}
 	if apply {
@@ -140,10 +144,10 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 			return err
 		}
 	}
-	if err := g.originalInput(input); err != nil {
+	if err := g.originalInputWithObservation(input, observation); err != nil {
 		return err
 	}
-	a, err := g.admission(input.Original, b)
+	a, err := g.admissionWithObservation(input.Original, b, observation)
 	if err != nil || a.credential == nil || a.identifier != nil {
 		return identity.ForbiddenError{}
 	}
@@ -204,8 +208,12 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 }
 
 func (g *PasswordMFAActionSessionGuard) originalInput(input PasswordMFAActionSessionInput) error {
+	return g.originalInputWithObservation(input, nil)
+}
+
+func (g *PasswordMFAActionSessionGuard) originalInputWithObservation(input PasswordMFAActionSessionInput, observation *session.GetResult) error {
 	p, ok := input.Command.Feature()
-	if !ok || !nativeMFAActionBinding(p.Binding) || input.ValidUntil.IsZero() {
+	if !ok || !nativeMFAActionBindingWithObservation(p.Binding, observation) || input.ValidUntil.IsZero() {
 		return identity.ForbiddenError{}
 	}
 	fields := make([]identity.FeatureField, 0, len(p.Fields))

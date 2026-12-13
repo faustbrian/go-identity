@@ -31,6 +31,7 @@ type MFARecoverySessionEffect struct {
 	factorManagement bool
 	disable          bool
 	replacement      bool
+	otpReplacement   bool
 }
 
 // NewMFARecoverySessionEffect freezes native password/password-MFA ownership
@@ -86,6 +87,9 @@ func (e *MFARecoverySessionEffect) acceptsScope(b identity.CommandBinding, f ker
 	if e == nil {
 		return false
 	}
+	if e.otpReplacement {
+		return mfaOTPReplacementSessionScope(b, f, l)
+	}
 	if e.replacement {
 		_, err := identity.ParseCommandID(b.RecordID)
 		return err == nil && b.RecordID != string(b.UserID) && b.SchemaVersion == 1 && b.OperationID == "identity.mfa.totp-verify" && b.SchemaID == "mfa-totp-enrollment-confirm" && f.Operation == (identity.FeatureOperation{Owner: "identity/mfa", OperationID: b.OperationID, SchemaID: b.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}) && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) && l.EventType == "factor.enrolled.v1" && l.BeforeVersion > 0 && l.BeforeVersion < math.MaxUint64 && l.AfterVersion == l.BeforeVersion+1
@@ -109,15 +113,21 @@ func (e *MFARecoverySessionEffect) original(c identity.Command, b identity.Comma
 	if !ok || spec.Binding != b {
 		return session.Session{}, zero, session.ErrInvalidSessionCommand
 	}
-	fields := make([]identity.FeatureField, 0, len(spec.Fields))
-	for _, field := range spec.Fields {
-		if strings.HasPrefix(field.Name, originalSessionPrefix) {
-			fields = append(fields, field)
+	if e != nil && e.otpReplacement {
+		if err := requireOTPReplacementCommand(spec); err != nil {
+			return session.Session{}, zero, err
 		}
 	}
-	original, err := OriginalSessionFromFields(b.TenantID, b.UserID, fields)
+	original, err := mfaRecoveryEffectOriginal(spec)
 	if err != nil {
 		return session.Session{}, zero, err
+	}
+	if e != nil && e.otpReplacement {
+		source, err := MFAOTPReplacementSessionSource(original)
+		if err != nil {
+			return session.Session{}, zero, err
+		}
+		return original, source.RecordDigest, nil
 	}
 	wire, _, err := encodeRecord(original)
 	if err != nil {
@@ -125,11 +135,26 @@ func (e *MFARecoverySessionEffect) original(c identity.Command, b identity.Comma
 	}
 	return original, sha256.Sum256(wire), nil
 }
+
+func mfaRecoveryEffectOriginal(spec identity.FeatureCommandSpec) (session.Session, error) {
+	fields := make([]identity.FeatureField, 0, len(spec.Fields))
+	for _, field := range spec.Fields {
+		if strings.HasPrefix(field.Name, originalSessionPrefix) {
+			fields = append(fields, field)
+		}
+	}
+	return OriginalSessionFromFields(spec.Binding.TenantID, spec.Binding.UserID, fields)
+}
+
 func mfaRecoveryEffectBinding(c identity.Command, l kernel.LifecyclePlan) ([32]byte, error) {
 	spec, ok := c.Feature()
 	if !ok {
 		return [32]byte{}, session.ErrInvalidSessionCommand
 	}
+	return mfaRecoveryEffectSpecBinding(spec, l)
+}
+
+func mfaRecoveryEffectSpecBinding(spec identity.FeatureCommandSpec, l kernel.LifecyclePlan) ([32]byte, error) {
 	wire, err := json.Marshal(struct {
 		Profile string
 		Spec    identity.FeatureCommandSpec
@@ -157,8 +182,7 @@ func mfaRecoveryEffectResult(binding, source, chain [32]byte, count uint32, befo
 	return digest
 }
 func (e *MFARecoverySessionEffect) requirePrimary(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, original session.Session, b identity.CommandBinding) error {
-	guard := PasswordMFAActionSessionGuard{config: e.config, profile: e.profile}
-	a, err := guard.admission(original, b)
+	a, err := e.primaryAdmission(original, b)
 	if err != nil || a.credential == nil {
 		return identity.ForbiddenError{}
 	}
@@ -189,6 +213,11 @@ func (e *MFARecoverySessionEffect) Apply(ctx context.Context, w kernel.Work, own
 	}
 	bounded, stop := context.WithTimeout(ctx, e.config.MaximumDuration)
 	defer stop()
+	if e.otpReplacement {
+		if err := mfapg.RequireOTPReplacementSessionDisposition(bounded, w, owner, c); err != nil {
+			return err
+		}
+	}
 	original, source, err := e.original(c, b)
 	if err != nil {
 		return err
@@ -268,6 +297,42 @@ func (e *MFARecoverySessionEffect) Apply(ctx context.Context, w kernel.Work, own
 	}
 	result := mfaRecoveryEffectResult(binding, source, chain, count, l.BeforeVersion, l.AfterVersion)
 	id, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+	if e.otpReplacement {
+		rows, err := w.Query(bounded, `INSERT INTO `+e.schema+`.mfa_recovery_dispositions(tenant_id,command_id,purpose,user_id,source_session_id,source_session_version,source_digest,before_factor_version,after_factor_version,revoked_count,effects_digest,binding_digest,result_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8::numeric,$9::numeric,$10,$11,$12,$13) RETURNING result_digest`, string(b.TenantID), id, b.OperationID, string(b.UserID), s.SessionID, strconv.FormatUint(s.Version, 10), source[:], strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10), int64(count), chain[:], binding[:], result[:])
+		if err != nil {
+			return err
+		}
+		if nilSessionHandle(rows) {
+			return identity.UnavailableError{}
+		}
+		if !rows.Next() {
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return err
+			}
+			return identity.ConflictError{}
+		}
+		var persisted []byte
+		err = rows.Scan(&persisted)
+		extra := rows.Next()
+		rowErr := rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if rowErr != nil {
+			return rowErr
+		}
+		if extra {
+			return identity.ConflictError{}
+		}
+		if !bytes.Equal(persisted, result[:]) {
+			return identity.UnavailableError{}
+		}
+		saved := kernel.OTPReplacementSessionSource{SessionID: s.SessionID, SessionVersion: s.Version, RecordDigest: source}
+		return w.RecordOTPReplacementSessionDisposition(bounded, owner, c, saved, result)
+	}
 	n, err := w.Exec(bounded, `INSERT INTO `+e.schema+`.mfa_recovery_dispositions(tenant_id,command_id,purpose,user_id,source_session_id,source_session_version,source_digest,before_factor_version,after_factor_version,revoked_count,effects_digest,binding_digest,result_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8::numeric,$9::numeric,$10,$11,$12,$13)`, string(b.TenantID), id, b.OperationID, string(b.UserID), s.SessionID, strconv.FormatUint(s.Version, 10), source[:], strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10), int64(count), chain[:], binding[:], result[:])
 	if err != nil {
 		return err
@@ -292,6 +357,11 @@ func (e *MFARecoverySessionEffect) Check(ctx context.Context, w kernel.Work, own
 	}
 	bounded, stop := context.WithTimeout(ctx, e.config.MaximumDuration)
 	defer stop()
+	if e.otpReplacement {
+		if err := mfapg.RequireOTPReplacementSessionDisposition(bounded, w, owner, c); err != nil {
+			return err
+		}
+	}
 	original, source, err := e.original(c, b)
 	if err != nil {
 		return err
@@ -299,52 +369,21 @@ func (e *MFARecoverySessionEffect) Check(ctx context.Context, w kernel.Work, own
 	if err := e.requirePrimary(bounded, w, owner, original, b); err != nil {
 		return err
 	}
-	s, err := original.Bindings()
-	if err != nil {
-		return err
-	}
 	binding, err := mfaRecoveryEffectBinding(c, l)
 	if err != nil {
 		return err
 	}
-	id, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
-	rows, err := w.Query(bounded, `SELECT d.source_digest,d.revoked_count,d.effects_digest,d.binding_digest,d.result_digest,s.record::text,NOT EXISTS(SELECT 1 FROM `+e.schema+`.sessions a WHERE a.tenant_id=d.tenant_id AND a.user_id=d.user_id AND a.state='active') FROM `+e.schema+`.mfa_recovery_dispositions d JOIN `+e.schema+`.sessions s ON s.tenant_id=d.tenant_id AND s.user_id=d.user_id AND s.session_id=d.source_session_id AND s.version=d.source_session_version AND s.state='revoked' WHERE d.tenant_id=$1 AND d.user_id=$2 AND d.command_id=$3 AND d.purpose=$4 AND d.source_session_id=$5 AND d.source_session_version=$6::numeric AND d.before_factor_version=$7::numeric AND d.after_factor_version=$8::numeric`, string(b.TenantID), string(b.UserID), id, b.OperationID, s.SessionID, strconv.FormatUint(s.Version, 10), strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10))
+	spec, _ := c.Feature()
+	result, err := readMFARecoverySessionDisposition(bounded, w, e.schema, spec, l, original, source, binding)
 	if err != nil {
 		return err
 	}
-	var sourceRaw, chainRaw, bindingRaw, resultRaw, record []byte
-	var count int64
-	var noActive bool
-	if !rows.Next() {
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
+	if e.otpReplacement {
+		s, _ := original.Bindings()
+		saved := kernel.OTPReplacementSessionSource{SessionID: s.SessionID, SessionVersion: s.Version, RecordDigest: source}
+		if err := w.RequireOTPReplacementSessionDisposition(bounded, owner, c, saved, result); err != nil {
 			return err
 		}
-		return identity.ForbiddenError{}
-	}
-	err = rows.Scan(&sourceRaw, &count, &chainRaw, &bindingRaw, &resultRaw, &record, &noActive)
-	extra := rows.Next()
-	rowErr := rows.Err()
-	rows.Close()
-	defer clear(record)
-	want, _, encodeErr := encodeRecord(original)
-	if err != nil || extra || rowErr != nil || encodeErr != nil || count < 1 || count > 1024 || len(sourceRaw) != 32 || len(chainRaw) != 32 || len(bindingRaw) != 32 || len(resultRaw) != 32 {
-		return identity.UnavailableError{}
-	}
-	// JSONB text is not the original byte spelling; decode through this owner's
-	// canonical record codec before comparing the complete immutable projection.
-	decoded, decodeErr := decodeRecord(record)
-	if decodeErr != nil {
-		return identity.UnavailableError{}
-	}
-	actual, _, decodeErr := encodeRecord(decoded)
-	if decodeErr != nil || !bytes.Equal(actual, want) || !noActive || !bytes.Equal(sourceRaw, source[:]) || !bytes.Equal(bindingRaw, binding[:]) {
-		return identity.ForbiddenError{}
-	}
-	result := mfaRecoveryEffectResult(binding, source, [32]byte(chainRaw), uint32(count), l.BeforeVersion, l.AfterVersion)
-	if !bytes.Equal(resultRaw, result[:]) {
-		return identity.UnavailableError{}
 	}
 	return bounded.Err()
 }
