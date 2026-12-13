@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage disposal of one known, definitively denied native TOTP enrollment's
+  generated output without collecting the original session bearer. Use
+  the original sealed-input owner and retain terminal recovery.
+
 - Discover committed TOTP step-up preparation output in bounded admitted
   proof pages. Dispatch exact originals without reading signed material or
   acknowledging the MFA consumer.
