@@ -30,6 +30,7 @@ import (
 )
 
 type referenceUsernameSigninCaptchaJourney struct {
+	provider, deniedToken         string
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -70,23 +71,31 @@ func TestReferencePostgresUsernameSigninCaptchaHTTPS(t *testing.T) {
 	t.Run("plain", func(t *testing.T) {
 		proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true})
 	})
-	t.Run("selected", func(t *testing.T) {
-		journey := &referenceUsernameSigninCaptchaJourney{}
-		proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
-			postgresBaseline: true, username: true, usernameSigninCaptcha: journey,
+	for _, provider := range []string{"hcaptcha", "recaptcha", "turnstile", "captchafox"} {
+		t.Run(provider, func(t *testing.T) {
+			journey := &referenceUsernameSigninCaptchaJourney{provider: provider}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+				postgresBaseline: true, username: true, usernameSigninCaptcha: journey,
+			})
+			if !journey.proved.Load() {
+				t.Fatal("selected username CAPTCHA consumer was skipped")
+			}
 		})
-		if !journey.proved.Load() {
-			t.Fatal("selected username CAPTCHA consumer was skipped")
-		}
-	})
+	}
 }
 
 func (j *referenceUsernameSigninCaptchaJourney) configure(t *testing.T, c *reference.StoreConfiguration) reference.PasswordSigninCaptchaConfiguration {
 	t.Helper()
 	fixture := reference.StoreConfiguration{PasswordSignup: &reference.PasswordSignupConfiguration{}}
-	j.providerCalls = selectReferenceSignupCaptcha(t, &fixture, &j.verifies, "hcaptcha")
+	j.providerCalls = selectReferenceSignupCaptcha(t, &fixture, &j.verifies, j.provider)
 	profile := fixture.PasswordSignup.Captcha
 	issuer := profile.Issuer
+	// The shared pinned profiles expose action binding only for reCAPTCHA and
+	// Turnstile; hCaptcha and CaptchaFox instead prove hostname-bound denial.
+	j.deniedToken = referenceWrongHostnameToken
+	if issuer.ExpectedAction != "" {
+		j.deniedToken = referenceWrongActionToken
+	}
 	verify := issuer.Verify
 	issuer.Verify = func(ctx context.Context, request risk.CaptchaVerificationRequest) (risk.CaptchaObservation, error) {
 		binding, err := request.Flow.Bindings()
@@ -186,7 +195,7 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 		if readErr != nil || closeErr != nil || len(wire) > 16384 || response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Location") != "" {
 			t.Fatal("username CAPTCHA HTTPS response violated TLS, bounds, cleanup or redirect policy")
 		}
-		for _, secret := range []string{name, candidate, referenceSignupCaptchaToken, referenceWrongHostnameToken} {
+		for _, secret := range []string{name, candidate, referenceSignupCaptchaToken, referenceWrongHostnameToken, referenceWrongActionToken} {
 			if bytes.Contains(wire, []byte(secret)) {
 				t.Fatal("username CAPTCHA response disclosed submitted credentials")
 			}
@@ -282,7 +291,7 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 	if response.StatusCode != http.StatusBadRequest || json.Unmarshal(wire, &missing) != nil || missing.SignedIn || missing.SessionID != "" || missing.ChallengeRequired || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || readEffects() != before || j.providerCalls() != 0 || j.verifies.Load() != 0 || j.checks.Load() != 0 || j.comparisons.Load() != 0 {
 		t.Fatal("missing username CAPTCHA reached provider, password or credential delivery", response.StatusCode)
 	}
-	body["captchaToken"] = referenceWrongHostnameToken
+	body["captchaToken"] = j.deniedToken
 	response, wire = invoke(http.MethodPost, "/v1/username/signin", body, cookies, "")
 	var rejected passwordhttp.SigninResponse
 	if response.StatusCode != http.StatusServiceUnavailable || json.Unmarshal(wire, &rejected) != nil || rejected.SignedIn || rejected.SessionID != "" || rejected.ChallengeRequired || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || readEffects() != before || j.providerCalls() != 1 || j.verifies.Load() != 1 || j.comparisons.Load() != 0 {
