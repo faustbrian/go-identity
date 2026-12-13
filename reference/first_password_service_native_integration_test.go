@@ -90,7 +90,18 @@ func firstPasswordNativeEvaluation(t *testing.T, f liveStores) risk.Evaluator {
 	return evaluation
 }
 
-func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, source referenceFirstPasswordSource, mode string) {
+type referenceNativeFirstPasswordFixture struct {
+	config        passwordpg.FirstPasswordConfig
+	requestKeys   kernel.RequestKeyConfig
+	keys          *keyring.Provider
+	evaluation    risk.Evaluator
+	sendCommandID identity.CommandID
+	code          authcode.OneTimeCode
+	wrongCode     authcode.OneTimeCode
+	providerCalls interface{ Load() int32 }
+}
+
+func prepareReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, source referenceFirstPasswordSource) referenceNativeFirstPasswordFixture {
 	t.Helper()
 	c := f.config
 	o := c.OTP
@@ -172,6 +183,22 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 		t.Fatal(err)
 	}
 	config := passwordpg.FirstPasswordConfig{Repository: c.PasswordSignin.Native.Repository, Coordinator: coordinator, Issuer: issuer, Counters: counters, Screening: screening, CredentialID: "password", PolicyID: send.PolicyID, AttemptKeyVersion: o.Signin.CurrentAttemptKeyVersion}
+	wrong := "000000"
+	if wrong == delivered {
+		wrong = "111111"
+	}
+	wrongCode, err := authcode.NewOneTimeCode(wrong)
+	if err != nil {
+		t.Fatal("wrong-code fixture is invalid")
+	}
+	return referenceNativeFirstPasswordFixture{config: config, requestKeys: requestKeys, keys: keys, evaluation: evaluation, sendCommandID: issued.CommandID, code: code, wrongCode: wrongCode, providerCalls: providerCalls}
+}
+
+func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, source referenceFirstPasswordSource, mode string) {
+	t.Helper()
+	fixture := prepareReferenceNativeFirstPassword(t, ctx, f, workers, messages, source)
+	config, evaluation := fixture.config, fixture.evaluation
+	providerCalls := fixture.providerCalls
 	pool := f.pool
 	var fault *completionCommitFault
 	if mode == "lost-ack" {
@@ -189,13 +216,9 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 		t.Fatal(err)
 	}
 	defer secret.Destroy()
-	r := passwordpg.FirstPasswordRequest{TenantID: otpTenant, UserID: source.user, CommandID: command, SendCommandID: issued.CommandID, Flow: source.flow, Code: code, Password: secret, Caller: source.caller, Network: "127.0.0.1"}
+	r := passwordpg.FirstPasswordRequest{TenantID: otpTenant, UserID: source.user, CommandID: command, SendCommandID: fixture.sendCommandID, Flow: source.flow, Code: fixture.code, Password: secret, Caller: source.caller, Network: "127.0.0.1"}
 	if mode == "wrong-code" {
-		wrong := "000000"
-		if wrong == delivered {
-			wrong = "111111"
-		}
-		r.Code, _ = authcode.NewOneTimeCode(wrong)
+		r.Code = fixture.wrongCode
 	}
 	if mode == "stale-source" {
 		s, _ := source.session.Bindings()
@@ -221,7 +244,7 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 		firstPasswordAssertMaterial(t, ctx, f, source.user, false)
 		if mode == "wrong-code" {
 			var used, failed int
-			if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(issued.CommandID)).Scan(&used, &failed); err != nil || used != 1 || failed != 1 {
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(fixture.sendCommandID)).Scan(&used, &failed); err != nil || used != 1 || failed != 1 {
 				t.Fatal("native wrong-code charge was not exact", err, used, failed)
 			}
 		}
@@ -244,7 +267,7 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 			attempts := func() [2]int {
 				t.Helper()
 				var state [2]int
-				if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(issued.CommandID)).Scan(&state[0], &state[1]); err != nil {
+				if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(fixture.sendCommandID)).Scan(&state[0], &state[1]); err != nil {
 					t.Fatal("original aborted-attempt accounting unavailable", err)
 				}
 				return state
@@ -296,7 +319,7 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 		t.Fatal("existing command re-entered password screening or code comparison")
 	}
 	var finalized, attempts int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,(state='finalized')::int FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(issued.CommandID)).Scan(&attempts, &finalized); err != nil || attempts != 1 || finalized != 1 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,(state='finalized')::int FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(fixture.sendCommandID)).Scan(&attempts, &finalized); err != nil || attempts != 1 || finalized != 1 {
 		t.Fatal("OTP was not consumed once with password material", err, attempts, finalized)
 	}
 	firstPasswordProvePasswordSignin(t, ctx, f, features, evaluation, source.user, secret)
