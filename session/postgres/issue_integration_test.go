@@ -792,6 +792,10 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 				t.Run("public bounded session listing", func(t *testing.T) { testPublicSessionList(t, ctx, pool, input, get.Session, config) })
 				testPublicSignOut(t, ctx, pool, input, get.Session, ownedConfig, config.Validation, cookie)
 				testPublicSetRevocation(t, ctx, pool, ownedConfig, config.Validation, reader, makeIssuedCookie)
+				t.Run("strict cookie set revocation", func(t *testing.T) {
+					csrfKey, makeStrict := newStrictBrowser(t)
+					testOwnedCookieRevokeSet(t, ctx, pool, reader, ownedConfig, csrfKey, makeStrict)
+				})
 				testNativeSessionRotation(t, ctx, pool, ownedConfig, config.Validation, reader, makeIssuedCookie, issuedTokens)
 				t.Run("native session metadata updates", func(t *testing.T) { testNativeSessionUpdate(t, ctx, pool, ownedConfig, reader, makeIssuedCookie) })
 				testNativeExpiryCleanup(t, ctx, pool, ownedConfig, reader, makeIssuedCookie)

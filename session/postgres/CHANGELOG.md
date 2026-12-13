@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add strict native cookie revoke-other and revoke-all with stored CSRF
+  checked in the original bounded revocation Work. Preserve the surviving
+  session's original synchronizer through its required version advance.
+
 - Expose explicit original single-factor OTP session admission expectations for
   protected native operations, retaining the exact verified email/phone
   identifier and security epochs without inventing a password credential or

@@ -57,6 +57,11 @@ func NewRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig) (*Revo
 // such calls return an error and no count/disposition, never fabricated success.
 // Detached terminal cleanup has the coordinator's separate bounded budget.
 func (e *RevokeSetExecutor) ExecuteRevokeSet(ctx context.Context, request session.RevokeSetRequest) (out session.RevokeSetExecutionResult, err error) {
+	return e.executeRevokeSet(ctx, request, nil)
+}
+
+// Only the strict factory supplies keys on an invocation-private repository.
+func (e *RevokeSetExecutor) executeRevokeSet(ctx context.Context, request session.RevokeSetRequest, keys []session.CSRFKey) (out session.RevokeSetExecutionResult, err error) {
 	entered := false
 	var b identity.CommandBinding
 	var op identity.FeatureOperation
@@ -77,9 +82,20 @@ func (e *RevokeSetExecutor) ExecuteRevokeSet(ctx context.Context, request sessio
 	if ctx == nil || e == nil || e.owned == nil || e.sessions == nil {
 		return out, session.ErrInvalidInput
 	}
+	token, strict := request.CSRFToken()
+	if strict != (len(keys) > 0) {
+		return out, session.ErrCSRFDenied
+	}
 	now := e.owned.clock.Now()
 	if err = request.Validate(e.sessions, now); err != nil {
 		return out, err
+	}
+	if strict {
+		key, err := selectRevokeCSRFKey(request.Caller(), token, keys)
+		if err != nil {
+			return out, err
+		}
+		e.owned.native.cookieRevokeSet = &revokeCSRFInput{token: token, key: key}
 	}
 	budget := e.owned.maximumDuration
 	if remaining := request.ValidUntil().Sub(now); remaining < budget {

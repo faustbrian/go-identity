@@ -144,7 +144,13 @@ func (r *Repository) applyRevokeSet(ctx context.Context, w kernel.Work, set sess
 	if !foundSource {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
-	if err = RequireSession(bounded, w, Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}, set.Caller); err != nil {
+	config := Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}
+	if r.cookieRevokeSet != nil {
+		err = RequireCSRF(bounded, w, config, set.Caller, r.cookieRevokeSet.token, r.cookieRevokeSet.key)
+	} else {
+		err = RequireSession(bounded, w, config, set.Caller)
+	}
+	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err = checkSetDeadline(bounded, w, set.Caller, until); err != nil {
@@ -161,7 +167,12 @@ func (r *Repository) applyRevokeSet(ctx context.Context, w kernel.Work, set sess
 		}
 	}
 	if !set.IncludeCurrent {
-		record, err := revokeSetSuccessor(set.Caller)
+		var record session.Session
+		if r.cookieRevokeSet != nil {
+			record, err = cookieRevokeSetSuccessor(set.Caller, r.cookieRevokeSet)
+		} else {
+			record, err = revokeSetSuccessor(set.Caller)
+		}
 		if err != nil {
 			return identity.FeatureReceipt{}, err
 		}

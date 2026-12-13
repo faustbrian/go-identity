@@ -32,6 +32,9 @@ func MapRevokeSetRequest(request session.RevokeSetRequest) (identity.Command, er
 		identity.FeatureField{Name: "set.include-current", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: set.IncludeCurrent}},
 		identity.FeatureField{Name: "caller.valid-until", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: request.ValidUntil().UTC().Format(storedTimeLayout)}},
 	)
+	if _, strict := request.CSRFToken(); strict {
+		projection.Fields = append(projection.Fields, identity.FeatureField{Name: "caller.csrf-required", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: true}})
+	}
 	return identity.NewFeatureCommand(projection)
 }
 
@@ -48,9 +51,15 @@ func nativeRevokeSet(command identity.Command) (session.SessionCommand, time.Tim
 	var maximum uint64
 	var include bool
 	var until time.Time
+	strict := false
 	count := 0
 	for _, f := range p.Fields {
 		switch f.Name {
+		case "caller.csrf-required":
+			if f.Value.Kind != identity.FeatureBool || !f.Value.Bool {
+				return fail()
+			}
+			strict = true
 		case "set.maximum":
 			if f.Value.Kind != identity.FeatureUint64 {
 				return fail()
@@ -89,6 +98,11 @@ func nativeRevokeSet(command identity.Command) (session.SessionCommand, time.Tim
 		return fail()
 	}
 	spec, _ := record.Bindings()
+	if strict {
+		if _, err := record.CSRFState().Bindings(); err != nil {
+			return fail()
+		}
+	}
 	life, err := record.Lifetime(spec.LastActivityAt)
 	remember, _ := spec.Remember.Bindings()
 	freshUntil := spec.Authentication.Proof.IssuedAt.Add(remember.FreshFor)
@@ -105,4 +119,14 @@ func nativeRevokeSet(command identity.Command) (session.SessionCommand, time.Tim
 		return fail()
 	}
 	return native, until, nil
+}
+
+func revokeSetCSRFRequired(command identity.Command) bool {
+	projection, _ := command.Feature()
+	for _, field := range projection.Fields {
+		if field.Name == "caller.csrf-required" {
+			return field.Value.Kind == identity.FeatureBool && field.Value.Bool
+		}
+	}
+	return false
 }

@@ -159,6 +159,9 @@ func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, 
 			return identity.FeatureReceipt{}, err
 		}
 		set, _ := native.RevokeSet()
+		if revokeSetCSRFRequired(c) != (r.cookieRevokeSet != nil) {
+			return identity.FeatureReceipt{}, identity.ForbiddenError{}
+		}
 		return r.applyRevokeSet(ctx, w, set, until)
 	}
 	if s, ok := c.Feature(); ok && s.Operation == session.RevokeOneOperation() {
