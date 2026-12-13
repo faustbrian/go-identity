@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let the exact first-password feature owner check original command custody
+  during OTP input admission without allowing protected Apply or renewal.
+
 - Admit the closed typed first-password command only through the existing
   protected OTP execution. Keep ordinary OTP shapes unchanged and require
   its native input-admission owner before binding the one-time reservation.
