@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose the retained encrypted factor copy from a committed authenticated
+  TOTP step-up under admitted MFA anonymization. Preserve the signed
+  verification, terminal receipt and credential-free recovery.
+
 - Dispose the retained encrypted input of one exact committed native OTP
   completion under admitted MFA anonymization. Preserve the final plan,
   terminal replay, output, receipt and pending preparations.

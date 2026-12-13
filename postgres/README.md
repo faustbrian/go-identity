@@ -1,5 +1,22 @@
 # Identity PostgreSQL
 
+## Dispose of one committed TOTP step-up preparation
+
+Install `UserAnonymizeTOTPStepUpOutputMigrationSource` after counter
+preparation, native factor verification, anonymization admission, and earlier
+selected preparation-trigger replacements. Apply both migration phases and
+upgrade terminal replay readers before disposal. Keep the forward history
+installed if disabling cleanup.
+
+Call `StageUserAnonymizeTOTPStepUpOutputErasure` in a bounded primary
+transaction with the committed authenticated step-up command ID and the
+original admitted MFA scope, frozen contract and retention revision. A legal
+hold prevents inspection. Roll back on error, and retry uncertainty with
+the same scope and original command. The stage removes only the retained
+copy of the factor envelope and its preparation generation. The original
+signed verification, command receipt, and credential-free recovery remain.
+This does not enumerate proofs, erase their signed records, or acknowledge MFA.
+
 ## Dispose of one committed OTP completion input
 
 Install `UserAnonymizeMFAOTPInputMigrationSource` after counter preparation,
