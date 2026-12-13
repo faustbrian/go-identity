@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `SignupConfig.RequireCaptcha` for bounded write-only CAPTCHA input on
+  the existing username signup route through the same native owner. Preserve
+  original browser/action/key/rate binding and neutral verification metadata,
+  without session issuance or changes to ordinary username and email signup.
+
 - Select `NewUsernameFeatureWithSigninCaptcha` for bounded write-only CAPTCHA
   admission on the existing username signin route through the same native
   owner. Preserve original browser/rate admission and fresh-only cookie

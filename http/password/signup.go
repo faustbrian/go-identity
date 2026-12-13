@@ -55,9 +55,9 @@ type SignupConfig struct {
 	// DeliveryLocales independently opts the email-only signup profile into
 	// request-selected verification email. Nil leaves the native input unchanged.
 	DeliveryLocales *SignupDeliveryLocaleConfig
-	// RequireCaptcha requires a write-only captchaToken on email signup. Select
-	// it only with a native signup owner configured for CAPTCHA; the HTTP layer
-	// never contacts the provider or grants CAPTCHA admission.
+	// RequireCaptcha requires a write-only captchaToken on the selected email
+	// or username signup. Select it only with that native signup owner configured
+	// for CAPTCHA; the HTTP layer never contacts the provider or grants admission.
 	RequireCaptcha bool
 }
 
@@ -126,9 +126,6 @@ func newSignupHandler(c SignupConfig, m []identityhttp.MiddlewareDescriptor, use
 func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescriptor, usernameProfile bool, localization *signupLocalization) (http.Handler, error) {
 	action, route := "identity.password.signup", "/v1/password/signup"
 	if usernameProfile {
-		if c.RequireCaptcha {
-			return nil, identityhttp.ErrInvalidInput
-		}
 		action, route = "identity.username.signup", "/v1/username/signup"
 	}
 	if nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.FieldSchema.Validate() != nil || len(c.CallbackURL) > 2048 {

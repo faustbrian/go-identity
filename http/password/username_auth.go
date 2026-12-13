@@ -10,6 +10,8 @@ import (
 // email, username, password and the original username-signup browser flow.
 // The native username-enabled signup owner validates the name once and owns
 // neutral collisions, verification delivery and original keyed recovery.
+// RequireCaptcha additionally requires the exact bounded write-only token for
+// that same CAPTCHA-enabled native owner; no provider call occurs in HTTP.
 // Construction enables no password route and performs no native IO.
 func NewUsernameSignupHandler(c SignupConfig) (http.Handler, error) {
 	return NewUsernameSignupHandlerWithMiddleware(c, nil)

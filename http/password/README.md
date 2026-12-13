@@ -465,6 +465,18 @@ Existing `NewFeature` password routes may coexist and are never relabeled.
 Signup/signin use the corresponding username-enabled native password owner,
 original username-specific pre-auth flow and signed browser device. Signup
 requires email plus username and returns neutral verification acknowledgement.
+Set its `SignupConfig.RequireCaptcha` only with the same native username-signup
+owner configured for CAPTCHA. The existing `POST /v1/username/signup` then
+requires write-only `captchaToken`: exactly 1 through 8192 UTF-8 bytes, passed
+without trimming or normalization and cleared after the native call. Missing,
+invalid, duplicate or unselected input is rejected before rate or native work.
+Provider verification, expiry, one-use admission and original keyed replay
+remain native-owned. The original action, key, flow/cookie, signed device,
+mapped HTTPS tenant/Origin and ordered rate admission are unchanged. Responses
+remain enumeration-neutral and never issue a session or return the token.
+Ordinary username and email signup are unchanged; selecting this input adds no
+route or provider adapter and does not enable username delivery locales.
+
 Signin accepts `username` instead of `identifier`; the selected profile requires
 authoritative known-empty MFA. `MFAContinuation` is rejected, not downgraded.
 

@@ -115,7 +115,7 @@ func signupWireProfileLocalized(c SignupConfig, usernameProfile, localized bool)
 		definition["description"] = "Explicit required-email plus username registration. The original username-signup flow, exact HTTPS tenant/Origin, signed browser device, remember choice and byte-exact Idempotency-Key remain bound. Native enrollment validates the raw name once and atomically reserves normalized username/email with the password and verification delivery; collisions return neutral verification acknowledgement without a partial account. Replay preserves original metadata, never account identity, session credentials or renewed proof. No username-only or enrolled-MFA signup fallback."
 		definition["security"] = []any{map[string]any{"UsernameSignupOriginalFlow": []string{}, "UsernameSignupBrowserDevice": []string{}}}
 	}
-	if c.RequireCaptcha && !usernameProfile {
+	if c.RequireCaptcha {
 		request["required"] = append(request["required"].([]string), "captchaToken")
 		request["properties"].(map[string]any)["captchaToken"] = map[string]any{
 			"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(signupCaptchaMaxTokenBytes)), "writeOnly": true,
