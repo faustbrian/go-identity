@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Discover retained native TOTP/OTP enrollment and recovery-regeneration output
+  origins in bounded, admitted subject pages without caller-supplied original
+  command IDs. Dispatch only through the exact kernel custody owner in the
+  caller's transaction; preserve hold, rollback and original recovery. Enrollment
+  discovery does not require optional replacement columns. Install the selected
+  kernel disposal history and upgrade replay readers before activation; no MFA
+  acknowledgement or account completion is granted.
+
 - Discover retained native TOTP and OTP replacement output origins in bounded,
   admitted subject/factor pages and stage exact method-owned kernel disposal in
   the caller's transaction. Holds disclose no progress; counts and cursors do
