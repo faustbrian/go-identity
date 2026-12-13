@@ -404,6 +404,9 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 		f.organizationMFARead(t, ctx, f, credential, binding.UserID)
 	}
 	if witness := f.organizationMFAReadHTTP; witness != nil {
+		if observer, ok := witness.(interface{ observeOriginalOTPSignin(*http.Response) }); ok {
+			observer.observeOriginalOTPSignin(response)
+		}
 		witness.prove(t, ctx, f, client, base, credential, binding.UserID, issued[0])
 	}
 	response, _ = invoke("/v1/mfa/otp-verify", completion, "", cookies)

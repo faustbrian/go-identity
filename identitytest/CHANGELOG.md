@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a separate native completed-MFA organization self-list consumer using
+  only the original adopted ordinary cookie, explicit limit and unchanged
+  opaque cursor. Preserve the unread server response and current server policy
+  without bearer fallback, retries, redirects or automatic pagination.
+
 - Drive the native target pre-auth, source transfer-generation and target
   consumption dialog with explicit verified local TLS endpoints. Keep source
   and target cookie custody separate, transfer the original proof transiently

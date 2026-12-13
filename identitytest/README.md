@@ -26,6 +26,36 @@ Use `IdentitytestOrganizationMyTeams` for the caller's own native teams in
 one organization. Set the required limit explicitly and never substitute a
 different user's authority for a continuation.
 
+Use `IdentitytestOrganizationMFASelfList` for the separately configured native
+completed-MFA cookie self-list at `/v1/organization/list`. Supply an
+`OrganizationMFASelfListRequest` with the verified loopback TLS `Client`, exact
+`Origin`, original adopted ordinary `Session`, explicit `Limit` from 1 to 200,
+and the unchanged opaque `Cursor` when continuing. A nil `Session` selects an
+anonymous negative exercise. Only the server determines completed MFA, current
+session evidence, membership and operation policy; adopting a cookie does not
+establish any of them. Each page is a live read, not a held snapshot.
+
+This cookie-only helper adds no bearer, Origin header, CSRF, subject selector
+or other authority metadata, and does not consult the caller's jar. It sends
+one request without retries, redirects, automatic pagination, session refresh
+or response-cookie adoption. The original response is returned unread,
+including denials and redirects; a nil error means HTTP completion, not an
+authorized page. Inspect and promptly close its body, and never log or serialize
+it because its Request retains the cookie and cursor. Earlier caller/client
+deadlines win over the shared eight-second bound, including response reads.
+Test cleanup closes the body, purges helper-owned cookie copies, cancels IO and
+closes cloned idle connections without changing the caller's client or session.
+The existing `IdentitytestOrganizationList` bearer profile remains separate.
+
+For the optional native consumer proof, build this module's test binary with
+`go test -race -c -o /absolute/path/identitytest.test .` and set
+`IDENTITYTEST_REFERENCE_ORGANIZATION_MFA_SELF_LIST_BINARY` to that path. From
+the Reference module, run
+`go test -race -tags=integration -run '^TestReferencePostgresOrganizationCompletedMFASelfListToolkit$' .`
+with its existing disposable local PostgreSQL integration setup. The real OTP
+witness invokes `TestReferenceOrganizationMFASelfListLoopback` in the external
+binary; a synthetic transport fixture is not proof of completed MFA.
+
 Use `IdentitytestUsernameRename` with the original session, CSRF value,
 request key, reauthentication proof and both native identifier versions.
 Use `IdentitytestSCIMUserGet` with the existing managed bearer, exact User ID

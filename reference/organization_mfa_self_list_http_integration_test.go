@@ -49,6 +49,13 @@ type organizationMFASelfListHTTPProof struct {
 	denied           map[organization.ID]bool
 	seen             map[organization.ID]int
 	called, degraded bool
+	toolkit          *referenceOrganizationMFASelfListToolkit
+}
+
+func (w *organizationMFASelfListHTTPProof) observeOriginalOTPSignin(response *http.Response) {
+	if w.toolkit != nil {
+		w.toolkit.signin = response
+	}
 }
 
 func (w *organizationMFASelfListHTTPProof) authorize(base authorization.Service) authorization.Service {
@@ -255,6 +262,9 @@ func (w *organizationMFASelfListHTTPProof) prove(t *testing.T, ctx context.Conte
 	first := assertPage(listPath, []int{0}, nativeFirst.NextCursor)
 	continuedPath := listPath + "&cursor=" + url.QueryEscape(string(first.NextCursor))
 	assertPage(continuedPath, []int{2}, "")
+	if w.toolkit != nil {
+		w.toolkit.prove(t, ctx, base, wantCookie, cookie, ids[0], ids[2], first.NextCursor)
+	}
 	call(http.MethodGet, listPath, "none", http.StatusForbidden)
 	call(http.MethodGet, listPath, "wrong cookie", http.StatusForbidden)
 	call(http.MethodGet, listPath, "bearer", http.StatusBadRequest)
