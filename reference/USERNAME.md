@@ -64,6 +64,14 @@ Use original recovery after uncertainty; it does not reissue credentials.
 This option does not change signup, availability or rename, and cannot be
 combined with username TOTP continuation.
 
+Use `ComposeStoresWithUsernameSignupCaptcha` to protect verification-only
+username registration. Enable `HTTPUsername.Signup` separately to require
+the write-only `captchaToken` on `POST /v1/username/signup`. Keep the original
+pre-auth cookies and retry key: the native service checks CAPTCHA before HIBP
+and hashing, then consumes the evidence with registration. Neither signup nor
+verification issues a session. This graph uses one CAPTCHA custody history;
+email signup stays ordinary.
+
 When username signup and HTTP registration confirmation are selected, the
 existing canonical email confirmation route authenticates signed issuance
 provenance and chooses the persisted original email or username registration

@@ -53,6 +53,7 @@ type UsernameRenameConfiguration struct {
 
 type usernameState struct {
 	signup                       *passwordpg.SignupService
+	signupCaptcha                bool
 	signin                       *passwordpg.SigninService
 	signinCaptcha                bool
 	totp                         *magicLinkTOTPService
@@ -62,7 +63,7 @@ type usernameState struct {
 	availabilitySchema           string
 }
 
-func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, captcha *passwordpg.SigninCaptchaConfig) (*usernameState, error) {
+func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, captcha *passwordpg.SigninCaptchaConfig, signupCaptcha *PasswordSignupCaptchaConfiguration) (*usernameState, error) {
 	if c.Username == nil {
 		return nil, nil
 	}
@@ -78,6 +79,7 @@ func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, eval
 		}
 		selected, profile := c, *c.PasswordSignup
 		profile.Native.Username = u.Policy
+		profile.Captcha = signupCaptcha
 		// Username-only confirmation-signin is not selected by this profile.
 		// Existing email verification/TOTP composition remains independently owned.
 		profile.VerificationSignin, profile.VerificationTOTP = nil, nil
@@ -87,6 +89,7 @@ func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, eval
 		if err != nil {
 			return nil, err
 		}
+		state.signupCaptcha = signupCaptcha != nil
 		state.signupPreauth, err = composeSignupPreAuth(d.PostgreSQL, &profile)
 		if err != nil {
 			return nil, err

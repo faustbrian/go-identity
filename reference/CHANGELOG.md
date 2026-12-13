@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to one-use CAPTCHA on the existing username signup route. Keep
+  verification-only registration and the original pre-auth and retry inputs;
+  ordinary email signup remains unchanged.
+
 - Opt in to username/password CAPTCHA on the existing username sign-in route.
   Keep the original username pre-authentication, cookie and durable session
   owner. Ordinary username, email and phone selections remain separate.

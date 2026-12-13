@@ -341,6 +341,12 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 	proveReferenceSignupGraphExtensions(t, competing, signupGraphExtensions{}, protected...)
 }
 
+type usernameSignupCaptchaWitness interface {
+	authorizer() authorization.Service
+	configure(*testing.T, *reference.StoreConfiguration) reference.PasswordSignupCaptchaConfiguration
+	prove(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, *http.Client, string, string, <-chan string, *reference.Server)
+}
+
 type signupGraphExtensions struct {
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthMembershipSessionAccess            bool
@@ -650,6 +656,7 @@ type signupGraphExtensions struct {
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
+	usernameSignupCaptcha       usernameSignupCaptchaWitness
 	usernameSigninCaptcha       *referenceUsernameSigninCaptchaJourney
 	phoneTOTP                   bool
 	phoneTOTPOnly               bool
@@ -1051,6 +1058,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.username {
 		selectedAuthorization = referenceUsernamePolicy{}
+	}
+	if captcha := extensions.usernameSignupCaptcha; captcha != nil {
+		selectedAuthorization = captcha.authorizer()
 	}
 	if captcha := extensions.usernameSigninCaptcha; captcha != nil {
 		selectedAuthorization = referenceUsernameSigninCaptchaPolicy{checks: &captcha.checks}
@@ -2671,6 +2681,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.phoneSigninCaptcha != nil {
 		captcha := extensions.phoneSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPhoneSigninCaptcha(c, deps, captcha)
+	} else if extensions.usernameSignupCaptcha != nil {
+		captcha := extensions.usernameSignupCaptcha.configure(t, &c)
+		stores, err = reference.ComposeStoresWithUsernameSignupCaptcha(c, deps, captcha)
 	} else if extensions.usernameSigninCaptcha != nil {
 		captcha := extensions.usernameSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
@@ -5133,6 +5146,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.username {
+		if captcha := extensions.usernameSignupCaptcha; captcha != nil {
+			captcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages, server)
+			return
+		}
 		if extensions.usernameSigninCaptcha != nil {
 			assertReferenceUsernameSigninCaptchaWire(t, server)
 		}

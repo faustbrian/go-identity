@@ -67,6 +67,7 @@ func composeUsernameHTTP(c StoreConfiguration, native *usernameState, original *
 		if err != nil {
 			return nil, err
 		}
+		state.signup.requireCaptcha = native.signupCaptcha
 	}
 	if h.Signin {
 		if native.signin == nil || native.signinPreauth == nil || c.PasswordSignin == nil {
@@ -117,7 +118,7 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		if err != nil {
 			return nil, err
 		}
-		config.Signup = &passwordhttp.SignupConfig{Network: network, Service: owner.(composedUsernameSignup), Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, Device: *p.device, FieldSchema: selected.fields, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout}
+		config.Signup = &passwordhttp.SignupConfig{Network: network, Service: owner.(composedUsernameSignup), Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, Device: *p.device, FieldSchema: selected.fields, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, RequireCaptcha: selected.requireCaptcha}
 	}
 	if selected := h.signin; selected != nil {
 		owner, err := f.UsernameSignin()

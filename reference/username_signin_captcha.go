@@ -56,19 +56,23 @@ func selectUsernameSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 	} else {
 		c.Velocity.Native.Policy = policy
 	}
+	return carryUsernameRenamePolicy(c, original, policy), nil
+}
+
+func carryUsernameRenamePolicy(c StoreConfiguration, original, selected risk.Policy) StoreConfiguration {
 	// Rename keeps the exact graph policy. Carry only the already-shared
 	// policy through this immutable selection; a foreign policy still fails
 	// the ordinary rename guard.
 	if rename := c.Username.Rename; rename != nil {
-		if counters := rename.Native.Counters.CommandCounters; counters != nil && counters.Policy == original && policy != original {
+		if counters := rename.Native.Counters.CommandCounters; counters != nil && counters.Policy == original && selected != original {
 			usernameCopy, renameCopy, countersCopy := *c.Username, *rename, *counters
-			countersCopy.Policy = policy
+			countersCopy.Policy = selected
 			renameCopy.Native.Counters.CommandCounters = &countersCopy
 			usernameCopy.Rename = &renameCopy
 			c.Username = &usernameCopy
 		}
 	}
-	return c, nil
+	return c
 }
 
 func (c PasswordSigninCaptchaConfiguration) composeUsername(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (passwordpg.SigninCaptchaConfig, error) {

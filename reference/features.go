@@ -244,6 +244,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	signinCaptcha := profiles.signinCaptcha
 	phoneSigninCaptcha := profiles.phoneSigninCaptcha
 	usernameSigninCaptcha := profiles.usernameSigninCaptcha
+	usernameSignupCaptcha := profiles.usernameSignupCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -530,6 +531,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	migrationConfig := featureMigrationConfig{otpSchema: o.Store.Schema, sessionSchema: o.Store.PreAuth.Schema, global: o.Store.GlobalAuthorityID, tenants: slices.Clone(o.BootstrapTenantIDs)}
 	if c.PasswordSignup != nil && c.PasswordSignup.Captcha != nil {
 		migrationConfig.captchaSchema = c.PasswordSignup.Captcha.Schema
+	}
+	if usernameSignupCaptcha != nil {
+		migrationConfig.captchaSchema = usernameSignupCaptcha.Schema
 	}
 	if resetCaptcha != nil {
 		migrationConfig.captchaSchema = resetCaptcha.Schema
@@ -1227,7 +1231,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if anonymousOwner != nil {
 		migrationConfig.preauthIssue = true
 	}
-	usernameOwner, err := composeUsernameSelected(c, d, evaluator, passwordVerificationOwner, usernameSigninCaptchaNative)
+	usernameOwner, err := composeUsernameSelected(c, d, evaluator, passwordVerificationOwner, usernameSigninCaptchaNative, usernameSignupCaptcha)
 	if err != nil {
 		return err
 	}

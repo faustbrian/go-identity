@@ -612,6 +612,7 @@ type referenceWorkflowProfiles struct {
 	signinCaptcha                *PasswordSigninCaptchaConfiguration
 	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
 	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
+	usernameSignupCaptcha        *PasswordSignupCaptchaConfiguration
 	oidcLogout                   *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise                 *oidc.SubjectPolicyConfig
 	oidcEmail                    bool
@@ -694,6 +695,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	c, err = selectPasswordSignupCaptchaRisk(c)
 	if err != nil {
 		return StoreSet{}, err
+	}
+	if profiles.usernameSignupCaptcha != nil {
+		c, err = selectUsernameSignupCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
 	}
 	if profiles.resetCaptcha != nil {
 		c, err = selectPasswordResetCaptchaRisk(c)

@@ -68,16 +68,25 @@ func selectPasswordSignupCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 
 func composePasswordSignupCaptcha(c PasswordSignupCaptchaConfiguration, n *passwordpg.SignupConfig, selected risk.Policy) error {
 	invalid := identity.InvalidInputError{Field: "reference_password_signup_captcha"}
-	if n == nil || n.Captcha != nil || n.Username != nil || c.Issuer.Executor != nil ||
+	if n == nil || n.Captcha != nil || c.Issuer.Executor != nil ||
 		c.Issuer.Replay != (risk.CaptchaReplayPolicy{}) || c.Replay.Policy != (risk.Policy{}) {
 		return invalid
 	}
-	policy, err := n.Screening.Policy.WithPasswordSignupCaptcha()
+	action := risk.Action("identity.password.signup")
+	withCaptcha := risk.Policy.WithPasswordSignupCaptcha
+	if n.Username != nil {
+		action = usernameSignupCaptchaAction
+		withCaptcha = risk.Policy.WithUsernameSignupCaptcha
+	}
+	if configured, err := withCaptcha(selected); err != nil || configured != selected {
+		return invalid
+	}
+	policy, err := withCaptcha(n.Screening.Policy)
 	if err != nil {
 		return invalid
 	}
-	screening, err := policy.Admit("identity.password.signup")
-	admission, selectedErr := selected.Admit("identity.password.signup")
+	screening, err := policy.Admit(action)
+	admission, selectedErr := selected.Admit(action)
 	if err != nil || selectedErr != nil || screening.PolicyVersion != admission.PolicyVersion {
 		return invalid
 	}
