@@ -179,6 +179,10 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','mfa-user',2,1,dec
 	crypto, factorID := testTOTPStorage(t, ctx, pool)
 	for _, mode := range []string{"wrong-origin", "wrong-parent", "wrong-remember", "empty-factor", "stale-factor", "commit", "late-denial", "recovery-absent", "recovery-identity", "recovery-replay", "recovery-origin", "native-completion-denied", "native-completion", "native-trusted-device-denied", "native-trusted-device"} {
 		t.Run(mode, func(t *testing.T) {
+			caseFactorID := factorID
+			if strings.HasPrefix(mode, "native-trusted-device") {
+				caseFactorID = newTrustedDeviceFixtureFactor(t, ctx, pool, crypto)
+			}
 			id, err := identity.NewCommandID()
 			if err != nil {
 				t.Fatal(err)
@@ -492,7 +496,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','mfa-user',2,1,dec
 				}
 				defer childProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 				if strings.HasPrefix(mode, "native-trusted-device") {
-					testNativeTrustedDeviceIssue(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, factorID, crypto, id, mode == "native-trusted-device-denied")
+					testNativeTrustedDeviceIssue(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, caseFactorID, crypto, id, mode == "native-trusted-device-denied")
 				} else if strings.HasPrefix(mode, "native-completion") {
 					testNativeTOTPCompletion(t, ctx, pool, repo, auditing, lifecycle, childProof, issuer, parent.Issuer, factorID, crypto, id, mode == "native-completion-denied")
 				} else {

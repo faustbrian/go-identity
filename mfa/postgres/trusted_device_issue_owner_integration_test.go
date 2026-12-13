@@ -257,6 +257,45 @@ func installTrustedDeviceIssueFixture(t *testing.T, ctx context.Context, pool *d
 	}
 }
 
+// Each outcome needs its own enrolled factor: a successful native completion
+// consumes the current TOTP step, even when the next primary flow is distinct.
+func newTrustedDeviceFixtureFactor(t *testing.T, ctx context.Context, pool *database.Pool, crypto *envelope.Service) string {
+	t.Helper()
+	id, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := mustContinuationCommandBytes(string(id))
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,'tenant-a','identity.mfa.enable',$2,1,decode('01','hex'))`, command, make([]byte, 32)); err != nil {
+		t.Fatal("fixture enrollment command", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,'tenant-a','identity.mfa.enable')`, command); err != nil {
+		t.Fatal("fixture enrollment journal", err)
+	}
+	profile := mfa.TOTPProfile{Algorithm: "SHA1", Digits: 8, Period: 30 * time.Second, Issuer: "Example"}
+	binding, err := totpEncryptionContext("tenant-a", "mfa-user", string(id), 1, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: []byte("12345678901234567890"), KeyReference: "totp-test-v1", Context: binding})
+	if err != nil {
+		t.Fatal("factor encryption unavailable")
+	}
+	wire, err := sealed.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(wire)
+	now := time.Now().UTC()
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at) VALUES('tenant-a','mfa-user',$1,2,1,1,'SHA1',8,30,0,'Example',$2,$3,'identity.mfa.enable',$4,$5,$4)`, string(id), wire, command, now, now.Add(5*time.Minute)); err != nil {
+		t.Fatal("confirmed encrypted factor rejected", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=active_factors+1 WHERE tenant_id='tenant-a' AND user_id='mfa-user'`); err != nil {
+		t.Fatal("fixture factor count", err)
+	}
+	return string(id)
+}
+
 func testNativeTrustedDeviceIssue(t *testing.T, ctx context.Context, pool *database.Pool, repo *kernel.Repository, auditing *auditpg.IdentityContributor, lifecycle *outbox.Contributor, proof capability.Proof, issuer *capabilitypg.Issuer, issuerURL, factorID string, crypto *envelope.Service, primary identity.CommandID, denyCommit bool) {
 	t.Helper()
 	installTrustedDeviceIssueFixture(t, ctx, pool)
@@ -369,11 +408,17 @@ func testNativeTrustedDeviceIssue(t *testing.T, ctx context.Context, pool *datab
 			if err != nil {
 				t.Fatal("prepare native completion", err)
 			}
+			var beforeLast *string
+			var beforeRowVersion string
+			if err := pool.Raw().QueryRow(ctx, `SELECT last_step::text,row_version::text FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, string(s.TenantID), factorID).Scan(&beforeLast, &beforeRowVersion); err != nil {
+				t.Fatal(err)
+			}
 			result, runErr := coordinator.ExecutePreparedFeature(ctx, command, phase.plan)
 			var state int16
 			var remaining, uses int32
 			var last *string
-			if err := pool.Raw().QueryRow(ctx, `SELECT c.state,c.attempts_remaining,t.last_step::text,k.uses FROM identity_mfa.continuations c JOIN identity_mfa.totp_factors t ON t.tenant_id=c.tenant_id AND t.user_id=c.user_id JOIN public.capability_identity_one_use k ON k.tenant_id=c.tenant_id AND k.capability_id=c.continuation_id WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND t.factor_id=$3`, string(s.TenantID), string(s.ID), factorID).Scan(&state, &remaining, &last, &uses); err != nil {
+			var rowVersion string
+			if err := pool.Raw().QueryRow(ctx, `SELECT c.state,c.attempts_remaining,t.last_step::text,k.uses,t.row_version::text FROM identity_mfa.continuations c JOIN identity_mfa.totp_factors t ON t.tenant_id=c.tenant_id AND t.user_id=c.user_id JOIN public.capability_identity_one_use k ON k.tenant_id=c.tenant_id AND k.capability_id=c.continuation_id WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND t.factor_id=$3`, string(s.TenantID), string(s.ID), factorID).Scan(&state, &remaining, &last, &uses, &rowVersion); err != nil {
 				t.Fatal(err)
 			}
 			var devices int
@@ -387,7 +432,7 @@ func testNativeTrustedDeviceIssue(t *testing.T, ctx context.Context, pool *datab
 				if _, _, err := phase.issued.Release(result); err == nil {
 					t.Fatal("rollback released bearer")
 				}
-				if runErr == nil || phase.calls != 1 || state != int16(mfa.Pending) || remaining != int32(s.AttemptsRemaining) || last != nil || uses != 0 {
+				if runErr == nil || phase.calls != 1 || phase.issued.state == nil || state != int16(mfa.Pending) || remaining != int32(s.AttemptsRemaining) || last != nil || !reflect.DeepEqual(last, beforeLast) || rowVersion != beforeRowVersion || uses != 0 {
 					t.Fatal("late denial retained child or factor completion", runErr, phase.calls, phase.checkpoint)
 				}
 			} else {
