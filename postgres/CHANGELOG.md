@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of one original committed TOTP enrollment's generated output under
+  exact MFA anonymization admission. Preserve input, factor/recovery history
+  and terminal replay; current legal holds and other methods remain untouched.
+
 - Let the exact first-password feature owner check original command custody
   during OTP input admission without allowing protected Apply or renewal.
 

@@ -1,5 +1,30 @@
 # Identity PostgreSQL
 
+## Dispose of one committed TOTP enrollment output
+
+Select `UserAnonymizeTOTPEnrollmentOutputMigrationSource` after counter
+preparation, native TOTP factor and anonymization cascade histories. Apply its
+bounded metadata expansion and separately committed validation before enabling
+the caller. Install earlier optional preparation-trigger replacements first;
+this source preserves their predicates. Upgrade every live replay reader before
+disposal and retain this irreversible schema if disabling the caller. Neither
+migration erases existing data or backfills authority.
+
+Call `StageUserAnonymizeTOTPEnrollmentOutputErasure` first in an existing bounded
+primary transaction, with the exact pending MFA consumer scope, configured frozen
+contract/retention revision and one known original command ID. `Held` inspects no
+protected output. `Absent` means no native TOTP creation origin for that subject,
+not MFA clearance. OTP shares the operation name but is not TOTP custody.
+
+`Staged` is provisional until the caller commits; roll back on error and retry
+an uncertain commit with the same scope and original command. Only generated
+output and its ciphertext generation are cleared. Original request input,
+preparation start/declaration, plan, claim, receipt, factor and recovery history
+remain. Original terminal replay returns its receipt without regeneration or
+credential redelivery; protected output reads fail closed. This operation does
+not enumerate enrollments, advance progress, revoke factors, acknowledge MFA
+cleanup or finalize the account.
+
 ## Retire one unclaimed password-change input
 
 Select `UserAnonymizePasswordChangeUnclaimedInputRetirementMigrationSource`
