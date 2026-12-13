@@ -2348,6 +2348,13 @@ reuse primary kernel and authorization-owner checks in the original transaction,
 with unchanged frozen expectations, locks and bounded deadlines. A live failure
 poisons Work even if ignored; a returned handle cannot affect a later phase.
 
+For an original verified identifier, the exact Attempt, Reservation and
+Apply owners may also call `RequireVerifiedIdentifier` with the original
+identifier and verification versions. Protected Apply retains the successful
+admission only in that original Work. Its terminal check still requires the
+same owner, command and exact identifier verification. It does not interpret
+a credential epoch advanced by the protected feature as new admission authority.
+
 Expected epochs and scope must be authenticated parts of the original native
 command, not values adopted from a current read. Success checks only the named
 dimension: it does not authenticate a code, establish current session/pre-auth

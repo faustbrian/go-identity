@@ -37,25 +37,48 @@ func (w Work) RequireVerifiedIdentifier(ctx context.Context, p FeatureExecutionC
 	if err != nil {
 		return w.fail(ctx, invalidWork())
 	}
+	return w.requireVerifiedIdentifier(ctx, b, expected)
+}
+
+// The caller must establish its exact live invocation and admitted binding.
+// Both feature and OTP owners keep the same user-before-identifier lock order.
+func (w Work) requireVerifiedIdentifier(ctx context.Context, b identity.CommandBinding, expected VerifiedIdentifierAdmission) error {
 	if !queryScopeText(string(expected.IdentifierID)) || expected.Kind != identity.IdentifierEmail && expected.Kind != identity.IdentifierPhone || expected.IdentifierVersion == 0 || expected.VerificationVersion == 0 {
 		return w.fail(ctx, invalidRecipient())
 	}
-	if err := w.RequireActiveUserAuthority(ctx, p, expected.User); err != nil {
+	if err := ctx.Err(); err != nil {
+		return w.fail(ctx, err)
+	}
+	if err := w.requireActiveUserAuthority(ctx, b, expected.User); err != nil {
+		return w.fail(ctx, err)
+	}
+	record, err := w.requireVerifiedIdentifierRow(ctx, b, expected)
+	if err != nil {
 		return err
 	}
+	if record.CredentialAuthorityVersion != expected.User.CredentialAuthorityVersion {
+		return w.fail(ctx, identity.ForbiddenError{})
+	}
+	return nil
+}
+
+// The original primary user lock must already be held. The terminal OTP check
+// reuses that lock, but still reads the identifier: this Work's own mutation
+// must not silently change the original identifier or its verification.
+func (w Work) requireVerifiedIdentifierRow(ctx context.Context, b identity.CommandBinding, expected VerifiedIdentifierAdmission) (RecipientRecord, error) {
 	rows, err := w.Query(ctx, recipientColumns+` WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.identifier_id=$3 AND i.kind=$4 LIMIT 2 FOR SHARE OF i`, string(b.TenantID), string(b.UserID), string(expected.IdentifierID), string(expected.Kind))
 	if err != nil {
-		return w.fail(ctx, err)
+		return RecipientRecord{}, w.fail(ctx, err)
 	}
 	record, err := readRecipientSelection(RecipientQuery{TenantID: b.TenantID, UserID: b.UserID, Kind: expected.Kind, Eligibility: RecipientVerified}, rows, true)
 	rows.Close()
 	if err != nil {
-		return w.fail(ctx, readFailure(ctx, err))
+		return RecipientRecord{}, w.fail(ctx, readFailure(ctx, err))
 	}
-	if record.Suppressed || record.Identifier.ID != expected.IdentifierID || record.Identifier.Version != expected.IdentifierVersion || record.Verification.Version != expected.VerificationVersion || record.UserAuthorityVersion != expected.User.UserAuthorityVersion || record.IdentifierAuthorityVersion != expected.User.IdentifierAuthorityVersion || record.CredentialAuthorityVersion != expected.User.CredentialAuthorityVersion {
-		return w.fail(ctx, identity.ForbiddenError{})
+	if record.Suppressed || record.Identifier.ID != expected.IdentifierID || record.Identifier.Version != expected.IdentifierVersion || record.Verification.Version != expected.VerificationVersion || record.UserAuthorityVersion != expected.User.UserAuthorityVersion || record.IdentifierAuthorityVersion != expected.User.IdentifierAuthorityVersion {
+		return RecipientRecord{}, w.fail(ctx, identity.ForbiddenError{})
 	}
-	return nil
+	return record, nil
 }
 
 // Format redacts correlated identifier and security versions.

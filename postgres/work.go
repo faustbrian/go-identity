@@ -119,6 +119,7 @@ type workState struct {
 	riskCommand               *identity.Command
 	captchaCommand            *identity.Command
 	otpCommand                *identity.Command
+	otpVerifiedIdentifier     *otpVerifiedIdentifierAdmission
 	privacyAllocation         *privacyAllocation
 	privacyReceipt            *identity.PrivacyExportRequestReceipt
 	privacyAdmission          *privacyAdmissionProgress
@@ -360,6 +361,7 @@ func invalidateWork(w Work) {
 	w.state.riskCommand = nil
 	w.state.captchaCommand = nil
 	w.state.otpCommand = nil
+	w.state.otpVerifiedIdentifier = nil
 	w.state.cancel()
 	if w.state.rows != nil {
 		w.state.rows.Close()

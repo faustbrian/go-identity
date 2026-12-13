@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the original verified identifier during native OTP attempt,
+  reservation, and protected apply. Terminal checks retain the same Work's
+  original admission without treating a new credential epoch as authority.
+
 - Recheck and lock the exact user before retaining generated email or phone
   reset completion output or subject-bound phone reset request output.
 
