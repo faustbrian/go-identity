@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"testing"
 	"time"
@@ -13,8 +14,9 @@ import (
 )
 
 // The real coordinator and kernel own the transaction here. This fixture owns
-// only synthetic native material, not password hashing, OTP/authentication or
-// a session. The concrete password consumer must prove those separately.
+// only synthetic native material and scoped OTP SQL phases, not password
+// hashing, native OTP/authentication or a session. The concrete password
+// consumer must prove those separately.
 type firstPasswordNativePhase struct {
 	firstPasswordMappingPhase
 	command identity.Command
@@ -29,8 +31,20 @@ func (p *firstPasswordNativePhase) ValidateFeatureCommand(c identity.Command, _ 
 	return nil
 }
 
+func (p *firstPasswordNativePhase) AdmitFeaturePreparation(_ context.Context, w Work, command identity.Command) error {
+	if _, _, _, err := w.FeatureScope(p); err != nil {
+		return err
+	}
+	return p.ValidateFeatureCommand(command, CommandPlan{})
+}
+
 func (p *firstPasswordNativePhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	receipt := identity.FeatureReceipt{Operation: p.FeatureOperations()[0], AfterVersion: 1}
+	spec, _ := command.PasswordFirstSetFeature()
+	consumption, err := w.OTPConsumption(p)
+	if err != nil || consumption.Command != spec.Binding || consumption.Plan.Mode != OTPConsume {
+		return identity.FeatureReceipt{}, invalidWork()
+	}
 	if p.mode == "missing-effect" {
 		return receipt, nil
 	}
@@ -96,6 +110,9 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_first_password(tenant_id text,user_id text,credential_id text,command_id text UNIQUE,PRIMARY KEY(tenant_id,user_id))`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_first_password_otp(tenant_id text NOT NULL,challenge_id text PRIMARY KEY,command_id text UNIQUE NOT NULL,state text NOT NULL,fingerprint bytea,attempt_id text,generation numeric,version numeric NOT NULL,expiry timestamptz NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []string{"commit", "missing-user", "banned", "stale-user-authority", "stale-identifier-authority", "stale-credential-authority", "existing-enabled", "existing-disabled", "existing-expired", "existing-other-password", "existing-nonpassword-target", "existing-material", "missing-effect", "reconstructed-command", "foreign-owner", "changed-intent", "duplicate", "native-failure", "audit-failure", "outbox-failure", "final-check-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			intent := firstPasswordIntentFixture()
@@ -111,6 +128,7 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.command = firstPasswordKernelCommand(t, s)
+			otp := &firstPasswordKernelOTPPhase{command: p.command}
 			b := s.Binding
 			status, userEpoch, identifierEpoch, credentialEpoch := "active", "7", "11", "13"
 			switch mode {
@@ -153,7 +171,7 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 			}
 			auditing := &anonymousCreationAuditPhase{recoveryAuditPhase: recoveryAuditPhase{domainAuditPhase: domainAuditPhase{fail: mode == "audit-failure"}}}
 			outbox := &recoveryLifecyclePhase{domainLifecyclePhase: domainLifecyclePhase{fail: mode == "outbox-failure"}}
-			registry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, p})
+			registry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, p, otp})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,6 +183,10 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 			r := FirstPasswordRegistration()
 			plan.Contributors, plan.Feature, plan.SubjectType = registry.Descriptors(), &r, "credential"
 			plan.Lifecycle = &LifecyclePlan{EventType: "password.set.v1", AfterVersion: 1}
+			_, otpPlan := otpPlanFixture(t)
+			plan.OTP = otpPlan.OTP
+			plan.OTP.AttemptID, plan.OTP.ChallengeID = string(b.CommandID), string(b.CommandID)
+			otp.plan = *plan.OTP
 			plan.Audits[0].EventType, plan.Audits[0].RetentionClass = "identity.password.set", "protected"
 			seed, err := securityMutationAudit(ctx, b, 0, 1, time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, plan.SubjectType, b.RecordID, "protected", true)
 			if err != nil {
@@ -174,11 +196,14 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err = coordinator.PrepareCommandPlan(b, p.command, plan)
+			plan, err = coordinator.PrepareOTPReservationPlan(b, p.command, plan)
 			if err != nil {
 				t.Fatal("first-password preparation", err)
 			}
-			reservation, _, err := coordinator.ReserveCommand(ctx, b, p.command, plan)
+			if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_first_password_otp(tenant_id,challenge_id,command_id,state,version,expiry) VALUES($1,$2,$3,'issued',1,clock_timestamp()+interval '1 minute')`, string(b.TenantID), plan.OTP.ChallengeID, string(b.CommandID)); err != nil {
+				t.Fatal(err)
+			}
+			reservation, _, err := coordinator.ReserveOTPCommand(ctx, b, p.command, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -225,6 +250,30 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 			if refs != wantRefs || material != wantMaterial || success && (audits != 1 || lifecycle != 1) || !success && (audits != 0 || lifecycle != 0) {
 				t.Fatal("initial reference/material/audit/outbox lost atomicity", refs, material, audits, lifecycle)
 			}
+			var otpState string
+			wantOTPState := "released"
+			if success {
+				wantOTPState = "finalized"
+			} else if mode == "audit-failure" {
+				// The same persistent writer failure also prevents Abort from
+				// committing its terminal audit. Rollback removes the protected
+				// effects, but cannot manufacture release or a terminal receipt.
+				wantOTPState = "reserved"
+				if err == nil || result.Outcome != identity.CommitOutcomeUnknown {
+					t.Fatal("persistent audit failure fabricated a known terminal result", result.Outcome, err)
+				}
+				raw, decodeErr := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+				if decodeErr != nil {
+					t.Fatal(decodeErr)
+				}
+				var pending bool
+				if err := pool.Raw().QueryRow(ctx, `SELECT state='pending' AND result IS NULL FROM identity.commands WHERE command_id=$1`, raw).Scan(&pending); err != nil || !pending {
+					t.Fatal("audit failure lost original pending command", err)
+				}
+			}
+			if err := pool.Raw().QueryRow(ctx, `SELECT state FROM public.identity_test_first_password_otp WHERE command_id=$1`, string(b.CommandID)).Scan(&otpState); err != nil || otpState != wantOTPState {
+				t.Fatal("OTP consumption escaped the original first-password transaction", otpState, err)
+			}
 			if mode == "duplicate" || mode == "native-failure" || mode == "existing-material" || mode == "audit-failure" || mode == "outbox-failure" || mode == "final-check-failure" {
 				if !p.created {
 					t.Fatal("rollback control never reached real reference creation", applyErr)
@@ -235,7 +284,7 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 				if err != nil || current.Credential != intent.Credential || !current.Enabled || !current.ExpiresAt.IsZero() || current.User.Version != 101 || current.AuthorityVersion != intent.Authority.CredentialAuthorityVersion {
 					t.Fatal("initial creation changed existing authority", err)
 				}
-				replayReservation, replay, replayErr := coordinator.ReserveCommand(ctx, b, p.command, plan)
+				replayReservation, replay, replayErr := coordinator.ReserveOTPCommand(ctx, b, p.command, plan)
 				if replayErr != nil || replayReservation.state != nil || replay.Outcome != identity.CommitOutcomeCommitted {
 					t.Fatal("same-command retry lost original journal result", replayErr)
 				}
@@ -253,7 +302,11 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 					t.Fatal(err)
 				}
 				p.command = firstPasswordKernelCommand(t, loserSpec)
+				otp.command = p.command
 				loserPlan := plan
+				loserPlan.OTP = cloneOTPPlan(plan.OTP)
+				loserPlan.OTP.AttemptID, loserPlan.OTP.ChallengeID = string(loserSpec.Binding.CommandID), string(loserSpec.Binding.CommandID)
+				otp.plan = *loserPlan.OTP
 				seed, err = securityMutationAudit(ctx, loserSpec.Binding, 0, 1, time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, plan.SubjectType, loserSpec.Binding.RecordID, "protected", true)
 				if err != nil {
 					t.Fatal(err)
@@ -263,11 +316,14 @@ func TestFirstPasswordCreationPostgres(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				loserPlan, err = coordinator.PrepareCommandPlan(loserSpec.Binding, p.command, loserPlan)
+				loserPlan, err = coordinator.PrepareOTPReservationPlan(loserSpec.Binding, p.command, loserPlan)
 				if err != nil {
 					t.Fatal(err)
 				}
-				loserReservation, _, err := coordinator.ReserveCommand(ctx, loserSpec.Binding, p.command, loserPlan)
+				if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_first_password_otp(tenant_id,challenge_id,command_id,state,version,expiry) VALUES($1,$2,$3,'issued',1,clock_timestamp()+interval '1 minute')`, string(loserSpec.Binding.TenantID), loserPlan.OTP.ChallengeID, string(loserSpec.Binding.CommandID)); err != nil {
+					t.Fatal(err)
+				}
+				loserReservation, _, err := coordinator.ReserveOTPCommand(ctx, loserSpec.Binding, p.command, loserPlan)
 				if err != nil {
 					t.Fatal(err)
 				}

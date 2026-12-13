@@ -209,17 +209,9 @@ func (c *Coordinator) prepareOTPAttempt(b identity.CommandBinding, command ident
 	if c == nil || c.registry == nil || c.registry.state == nil || c.keys.current == 0 || p.OTP == nil || p.CapabilityIssuance != nil {
 		return fail()
 	}
-	s, ok := command.Feature()
-	_, custody := command.OneTimeCode()
-	if !ok || !custody {
-		// Compound recovery keeps both codes and the capability sealed. Borrow
-		// only its exact root-owned metadata; never convert it to one-code or
-		// generic Feature custody to satisfy the legacy selector.
-		s, ok = command.PhonePasswordResetFeature()
-		_, _, _, _, custody = command.PhonePasswordResetCustody()
-		if !ok || !custody || !phoneResetConsumptionPlan(p) {
-			return fail()
-		}
+	s, ok := otpCommandSpec(command, p)
+	if !ok {
+		return fail()
 	}
 	// Only exact email/phone replacement carries its required old-destination
 	// notice. Full prepareFeature validation still requires the registered
@@ -233,7 +225,43 @@ func (c *Coordinator) prepareOTPAttempt(b identity.CommandBinding, command ident
 	if err != nil || admitted == nil || validateOTPAttempt(otpAttemptOwner(admitted), command, *admitted.otp) != nil || admitted.mfaCompletion != nil && mfaAttemptOwner(admitted) == nil {
 		return fail()
 	}
+	if firstPasswordConsumptionPlan(snapshot) && otpExecutionOwner(admitted) == nil {
+		return fail()
+	}
 	return q, snapshot, admitted, nil
+}
+
+// First-password creation borrows its complete joint custody only for this
+// closed consuming profile. Generic scalar/code-only variants must not let
+// preparation or execution omit the original verifier and source session.
+func firstPasswordConsumptionPlan(p CommandPlan) bool {
+	return p.Feature != nil && *p.Feature == FirstPasswordRegistration() &&
+		p.SubjectType == "credential" && p.OTP != nil && p.OTP.Mode == OTPConsume
+}
+
+func otpCommandSpec(command identity.Command, p CommandPlan) (identity.FeatureCommandSpec, bool) {
+	if s, ok := command.PasswordFirstSetFeature(); ok {
+		_, _, _, custody := command.PasswordFirstSetCustody()
+		if custody && firstPasswordConsumptionPlan(p) {
+			return s, true
+		}
+		return identity.FeatureCommandSpec{}, false
+	}
+	if s, ok := command.Feature(); ok {
+		_, custody := command.OneTimeCode()
+		if custody && s.Operation != FirstPasswordRegistration().Operation {
+			return s, true
+		}
+		return identity.FeatureCommandSpec{}, false
+	}
+	// Compound recovery retains its separate closed conjunction and never
+	// becomes generic one-code custody when the legacy accessor is unavailable.
+	s, ok := command.PhonePasswordResetFeature()
+	_, _, _, _, custody := command.PhonePasswordResetCustody()
+	if ok && custody && phoneResetConsumptionPlan(p) {
+		return s, true
+	}
+	return identity.FeatureCommandSpec{}, false
 }
 
 // RecordOTPAttemptDenial runs the narrow pre-reservation denial transaction.

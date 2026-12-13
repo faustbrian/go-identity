@@ -222,6 +222,11 @@ func (c *Coordinator) prepare(binding identity.CommandBinding, command identity.
 	if _, ok := command.PhonePasswordResetFeature(); ok {
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}
+	// Initial-password custody must enlist the consuming OTP owner; generic
+	// preparation cannot omit its code, source session or finalization.
+	if _, ok := command.PasswordFirstSetFeature(); ok {
+		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
+	}
 	if plan.OTP != nil {
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}

@@ -25,10 +25,7 @@ func (w Work) OTPConsumption(owner FeatureExecutionContributor) (OTPReservationB
 	if p.otp == nil || p.otp.Mode != OTPConsume || p.binding != s.binding || p.fingerprint == ([32]byte{}) {
 		return OTPReservationBinding{}, invalidWork()
 	}
-	spec, ok := s.otpCommand.Feature()
-	if !ok && phoneResetConsumptionPlan(p.snapshot()) {
-		spec, ok = s.otpCommand.PhonePasswordResetFeature()
-	}
+	spec, ok := otpCommandSpec(*s.otpCommand, p.snapshot())
 	if !ok || spec.Binding != p.binding || spec.Operation != p.feature.Operation {
 		return OTPReservationBinding{}, invalidWork()
 	}

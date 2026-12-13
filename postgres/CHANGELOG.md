@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the closed typed first-password command only through the existing
+  protected OTP execution. Keep ordinary OTP shapes unchanged and require
+  its native input-admission owner before binding the one-time reservation.
+
 - Add the native existing-user first-password initial reference effect and
   keyed typed-command custody. Require an absent password and fence the
   original authority in the same Work. This does not select a Password

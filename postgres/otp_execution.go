@@ -88,10 +88,7 @@ func (s *otpExecutionState) commandSpec(owner OTPReservationContributor, phase o
 	if _, err := s.binding(owner, phase); err != nil {
 		return identity.FeatureCommandSpec{}, err
 	}
-	spec, ok := s.reservation.command.Feature()
-	if !ok && phoneResetConsumptionPlan(s.reservation.plan.snapshot()) {
-		spec, ok = s.reservation.command.PhonePasswordResetFeature()
-	}
+	spec, ok := otpCommandSpec(s.reservation.command, s.reservation.plan.snapshot())
 	if !ok || spec.Binding != s.reservation.plan.binding || spec.Operation != s.reservation.plan.feature.Operation {
 		return identity.FeatureCommandSpec{}, invalidWork()
 	}
@@ -117,6 +114,9 @@ func (s *otpExecutionState) sessionToken(owner OTPReservationContributor, phase 
 		return authentication.BearerCredential{}, err
 	}
 	token, ok := s.reservation.command.SessionToken()
+	if !ok && firstPasswordConsumptionPlan(s.reservation.plan.snapshot()) {
+		_, _, token, ok = s.reservation.command.PasswordFirstSetCustody()
+	}
 	if !ok {
 		return authentication.BearerCredential{}, invalidWork()
 	}
