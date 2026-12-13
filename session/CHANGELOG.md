@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit cookie and stored-synchronizer custody for revoke-other
+  and revoke-all while retaining the existing set receipt and legacy paths.
+
 - Offer an explicit versioned view of the current user's own sessions for
   version-checked revocation. Keep the existing display projection and access
   checks unchanged, with no second source read.

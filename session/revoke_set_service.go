@@ -122,17 +122,17 @@ type RevokeSetResult struct {
 // to the owned executor. No partial count or apparent success is returned for
 // denial, outage, malformed receipts, cancellation or an ambiguous outcome.
 func (s *SetRevocationService) RevokeOther(ctx context.Context, r RevokeOtherInput) (RevokeSetResult, error) {
-	return s.revoke(ctx, r, false, false, 0)
+	return s.revoke(ctx, r, false, false, 0, CSRFToken{}, nil)
 }
 
 // RevokeAll freshly authenticates the source and explicitly preserves or revokes
 // it while targeting all user-owned sessions in the tenant, across audiences.
 // ExpectedSubjectVersion is positive and exact; mismatch denies before execution.
 func (s *SetRevocationService) RevokeAll(ctx context.Context, r RevokeAllInput) (RevokeSetResult, error) {
-	return s.revoke(ctx, RevokeOtherInput{r.TenantID, r.Credential, r.CommandID, r.CorrelationID}, true, r.IncludeCurrent, r.ExpectedSubjectVersion)
+	return s.revoke(ctx, RevokeOtherInput{r.TenantID, r.Credential, r.CommandID, r.CorrelationID}, true, r.IncludeCurrent, r.ExpectedSubjectVersion, CSRFToken{}, nil)
 }
 
-func (s *SetRevocationService) revoke(ctx context.Context, r RevokeOtherInput, all, include bool, expected uint64) (out RevokeSetResult, err error) {
+func (s *SetRevocationService) revoke(ctx context.Context, r RevokeOtherInput, all, include bool, expected uint64, csrf CSRFToken, keys []CSRFKey) (out RevokeSetResult, err error) {
 	entered := false
 	defer func() {
 		if recover() != nil {
@@ -146,6 +146,10 @@ func (s *SetRevocationService) revoke(ctx context.Context, r RevokeOtherInput, a
 		}
 	}()
 	if s == nil || ctx == nil || s.sessions == nil || issuerNil(s.executor) || r.Credential.token.state == nil || (r.Credential.kind != CredentialCookie && r.Credential.kind != CredentialBearer) || all && expected == 0 {
+		return out, ErrInvalidInput
+	}
+	strict, strictProfile := s.executor.(CSRFRevokeSetExecutor)
+	if len(keys) > 0 && (!strictProfile || issuerNil(strict)) {
 		return out, ErrInvalidInput
 	}
 	op := RevokeOtherOperation()
@@ -191,7 +195,23 @@ func (s *SetRevocationService) revoke(ctx context.Context, r RevokeOtherInput, a
 	if e != nil {
 		return out, e
 	}
-	request, e := s.sessions.PrepareRevokeSet(caller, command)
+	var request RevokeSetRequest
+	if len(keys) == 0 {
+		request, e = s.sessions.PrepareRevokeSet(caller, command)
+	} else {
+		state, stateErr := caller.Session.CSRFState().Bindings()
+		if stateErr != nil {
+			return out, ErrCSRFDenied
+		}
+		var selected CSRFKey
+		for _, key := range keys {
+			if key.Version() == state.KeyVersion {
+				selected = key
+				break
+			}
+		}
+		request, e = s.sessions.PrepareRevokeSetWithCSRF(caller, command, csrf, selected)
+	}
 	if e != nil {
 		return out, e
 	}
@@ -207,9 +227,15 @@ func (s *SetRevocationService) revoke(ctx context.Context, r RevokeOtherInput, a
 	out.Recovery = identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID}
 	entered = true
 	out.CommitOutcome = identity.CommitOutcomeUnknown
-	result, dependencyErr := s.executor.ExecuteRevokeSet(valid, request)
+	var result RevokeSetExecutionResult
+	var dependencyErr error
+	if len(keys) > 0 {
+		result, dependencyErr = strict.ExecuteRevokeSetWithCSRF(valid, request)
+	} else {
+		result, dependencyErr = s.executor.ExecuteRevokeSet(valid, request)
+	}
 	var forbidden identity.ForbiddenError
-	if result.Receipt == (identity.CommandResult{}) && dependencyErr != nil && (errors.As(dependencyErr, &forbidden) || errors.Is(dependencyErr, ErrUnauthenticated) || errors.Is(dependencyErr, ErrFreshnessRequired) || errors.Is(dependencyErr, ErrInvalidInput)) {
+	if result.Receipt == (identity.CommandResult{}) && dependencyErr != nil && (errors.As(dependencyErr, &forbidden) || errors.Is(dependencyErr, ErrUnauthenticated) || errors.Is(dependencyErr, ErrFreshnessRequired) || errors.Is(dependencyErr, ErrInvalidInput) || len(keys) > 0 && errors.Is(dependencyErr, ErrCSRFDenied)) {
 		out.CommitOutcome = identity.CommitOutcomeInvalid
 		return out, setRevocationError(dependencyErr)
 	}

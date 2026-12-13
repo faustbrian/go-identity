@@ -90,6 +90,7 @@ type revokeSetRequestState struct {
 	command SessionCommand
 	caller  GetResult
 	until   time.Time
+	csrf    CSRFToken
 }
 
 // PrepareRevokeSet requires positive, currently fresh caller admission from this
