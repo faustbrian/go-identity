@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dispose native TOTP signed-verification material in bounded admitted
+  anonymization pages, preserving original issuance/use history and
+  credential-free outcome recovery. Install the optional irreversible schema
+  and upgrade all recovery readers before activating disposal.
+
 - Fence the exact original administrator TOTP factor in API-key expiry Work.
 
 - Erase native OTP-factor recipient references and labels in bounded pages

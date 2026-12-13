@@ -594,6 +594,12 @@ replay advancement, original signed evidence and audit/lifecycle together.
 Original prepared ciphertext is reused on retry; terminal replay/recovery
 cannot disclose proof again. Retain verification keys for historical evidence.
 
+For admitted account anonymization, the step-up service exposes bounded signed
+TOTP verification disposal while retaining original issuance/use history and
+credential-free recovery. Its optional schema and reader-upgrade activation
+order are described in [native TOTP proof disposal](USER_ANONYMIZE_TOTP_VERIFICATION.md).
+It does not erase OTP proofs or acknowledge the full MFA consumer.
+
 Compose `NewRecoveryRegenerationService` with that same step-up/enrollment
 graph, the native current-session primary and the session-owned replacement
 effects. Count is 1..64 and maximum proof age is positive, at most five minutes.

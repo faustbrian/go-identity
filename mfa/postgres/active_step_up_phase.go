@@ -2,7 +2,6 @@ package mfapostgres
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -480,7 +479,8 @@ func (p *activeStepUpPhase) RecoverParticipant(ctx context.Context, w kernel.Rec
 	if err != nil || f.Operation != activeStepUpOperation() || l.EventType != "factor.verified.v1" || l.BeforeVersion == 0 || l.AfterVersion != l.BeforeVersion+1 {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	rows, err := w.Query(ctx, `SELECT record FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND factor_id=$4 AND octet_length(record) BETWEEN 1 AND 32768`, string(b.TenantID), string(b.UserID), string(b.CommandID), b.RecordID)
+	id, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+	rows, err := w.Query(ctx, activeStepUpRecoverySQL, string(b.TenantID), string(b.UserID), string(b.CommandID), b.RecordID, id)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
@@ -492,25 +492,23 @@ func (p *activeStepUpPhase) RecoverParticipant(ctx context.Context, w kernel.Rec
 		return kernel.RecoveryNotCommitted, nil
 	}
 	var wire []byte
-	if rows.Scan(&wire) != nil || rows.Next() || rows.Err() != nil {
+	var enrollment, authority string
+	var disposed bool
+	if rows.Scan(&enrollment, &authority, &disposed, &wire) != nil || rows.Next() || rows.Err() != nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	defer clear(wire)
-	r, err := decodeFactorVerificationRecord(auth.ProofID(b.CommandID), string(b.TenantID), string(b.UserID), wire)
-	if err != nil || r.Original.CredentialID != b.RecordID {
-		return kernel.RecoveryUnknown, identity.UnavailableError{}
-	}
-	frame, err := r.Original.SigningBytes()
-	if err != nil {
-		return kernel.RecoveryUnknown, err
-	}
-	defer clear(frame)
-	key := p.state.config.VerificationKeys[r.Original.KeyID]
-	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, frame, r.Original.Signature) {
+	if err := validateRetainedTOTPVerification(string(b.CommandID), string(b.TenantID), string(b.UserID), b.RecordID, enrollment, authority, disposed, wire, p.state.config.VerificationKeys); err != nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	return kernel.RecoveryCommitted, nil
 }
+
+const activeStepUpRecoverySQL = `SELECT enrollment_version::text,factor_authority_version::text,record IS NULL,
+ CASE WHEN octet_length(record) BETWEEN 1 AND 32768 THEN record END
+ FROM identity_mfa.factor_verifications
+ WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND factor_id=$4 AND command_id=$5 AND purpose='identity.mfa.totp-verify'`
+
 func (p *activeStepUpPhase) destroy() {
 	p.secret.Destroy()
 	if p.input != nil {

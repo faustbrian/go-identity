@@ -57,7 +57,7 @@ func NewOTPFactorVerificationSource(pool *database.Pool, maximumDuration time.Du
 
 // Reauthentication selects the immutable original proof by its globally unique
 // random128 ID, which is also the native issuance command ID. Pending, aborted,
-// absent and retired commands all return ErrInvalidProof without partial data.
+// absent, disposed and retired commands return ErrInvalidProof without data.
 // Corrupt or oversized evidence, missing schema and unavailable primary return
 // redacted Unavailable; cancellation retains the original context error.
 // Consumed evidence may still be read as history, but this never permits its
@@ -88,13 +88,7 @@ func (s *FactorVerificationSource) readRecord(ctx context.Context, id auth.Proof
 	if s.otp {
 		table, purpose = "identity_mfa.otp_factor_verifications", "identity.mfa.otp-verify"
 	}
-	err := s.pool.Raw().QueryRow(bounded, `SELECT v.tenant_id,v.user_id,v.factor_id,v.enrollment_version::text,v.factor_authority_version::text,
-CASE WHEN octet_length(v.record) BETWEEN 1 AND 32768 THEN v.record END
-FROM `+table+` v
-JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.command_id=v.command_id AND j.purpose=v.purpose
-JOIN identity.identity_command_id_claims c ON c.tenant_id=j.tenant_id AND c.command_id=j.command_id AND c.purpose=j.purpose
-WHERE v.proof_id=$1 AND v.command_id=$2 AND v.purpose=$3
-AND j.state='committed' AND NOT c.retired`, string(id), raw, purpose).Scan(&tenant, &user, &factor, &enrollment, &authority, &payload)
+	err := s.pool.Raw().QueryRow(bounded, factorVerificationSourceProjectionSQL+table+factorVerificationSourcePredicateSQL, string(id), raw, purpose).Scan(&tenant, &user, &factor, &enrollment, &authority, &payload)
 	if bounded.Err() != nil {
 		return zero, bounded.Err()
 	}
@@ -114,6 +108,16 @@ AND j.state='committed' AND NOT c.retired`, string(id), raw, purpose).Scan(&tena
 	}
 	return r, nil
 }
+
+const factorVerificationSourceProjectionSQL = `SELECT v.tenant_id,v.user_id,v.factor_id,v.enrollment_version::text,v.factor_authority_version::text,
+CASE WHEN octet_length(v.record) BETWEEN 1 AND 32768 THEN v.record END
+FROM `
+
+const factorVerificationSourcePredicateSQL = ` v
+JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.command_id=v.command_id AND j.purpose=v.purpose
+JOIN identity.identity_command_id_claims c ON c.tenant_id=j.tenant_id AND c.command_id=j.command_id AND c.purpose=j.purpose
+WHERE v.proof_id=$1 AND v.command_id=$2 AND v.purpose=$3
+AND j.state='committed' AND NOT c.retired AND v.record IS NOT NULL`
 
 // Format hides borrowed pool and deployment state.
 func (*FactorVerificationSource) Format(s fmt.State, _ rune) {
