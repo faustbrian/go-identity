@@ -132,7 +132,7 @@ type sessionState struct {
 	lastLogin                   *sessionLastLoginMethodsState
 }
 
-func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority, phoneOTPSessionRefresh bool) (*sessionState, error) {
+func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority, refresh sessionRefreshProfile) (*sessionState, error) {
 	if c.Session == nil {
 		return nil, nil
 	}
@@ -420,7 +420,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 			state.auditExportSession = executor
 		}
 	}
-	state.refresh, err = composeSessionRefresh(c, d, reader, selection, passkey, phoneOTPSessionRefresh)
+	state.refresh, err = composeSessionRefresh(c, d, reader, selection, passkey, refresh)
 	if err != nil {
 		return nil, err
 	}

@@ -158,6 +158,8 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	flowInput := map[string]any{"method": method}
 	if method == "username" {
 		flowInput["remember"] = f.usernameTOTPPersistent
+	} else if f.passwordTOTPRefreshCheck {
+		flowInput["remember"] = f.passwordTOTPPersistent
 	}
 	response, data := invoke("/v1/session/preauth-issue", flowInput, nil, "")
 	var flow sessionhttp.PreAuthResponse
@@ -168,6 +170,8 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	signinInput := map[string]any{"flowID": flow.FlowID, identifierKey: identifierValue, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}
 	if method == "username" {
 		signinInput["remember"] = f.usernameTOTPPersistent
+	} else if f.passwordTOTPRefreshCheck {
+		signinInput["remember"] = f.passwordTOTPPersistent
 	}
 	response, data = invoke(path, signinInput, cookies, "")
 	var challenge passwordhttp.SigninResponse
@@ -401,6 +405,10 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	}
 	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok {
 		fixture.proveAdmission(t, ctx, f, observed.Session, token, csrf)
+	}
+	if f.passwordTOTPRefreshCheck {
+		proveReferencePasswordTOTPSessionRefresh(t, ctx, f, features, client, base, origin, factor, completedCookies, csrf, result.SessionID)
+		return
 	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, completedCookies, csrf, result.SessionID, f, features)
 }

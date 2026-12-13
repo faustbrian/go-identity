@@ -43,6 +43,9 @@ type liveStores struct {
 	passwordSigninLocalization         bool
 	passwordSignupLocalization         bool
 	passwordSigninPersistent           bool
+	passwordTOTPRefreshCheck           bool
+	passwordTOTPSessionRefresh         bool
+	passwordTOTPPersistent             bool
 	mfaOTPDisable                      bool
 	mfaOTPDisableAll                   bool
 	mfaOTPRemoval                      bool

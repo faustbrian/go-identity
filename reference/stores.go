@@ -552,7 +552,20 @@ func ComposeStoresWithPhoneOTPSessionRefresh(c StoreConfiguration, d ReferenceDe
 	if c.PhoneOTPSignin == nil || c.Session == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.OTP == nil || c.OTP.Signin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
-	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{phoneOTPSessionRefresh: true})
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{sessionRefresh: phoneOTPSessionRefreshProfile})
+}
+
+// ComposeStoresWithPasswordTOTPSessionRefresh admits original password/TOTP
+// sessions on the existing cookie refresh route. It needs PasswordSignin's
+// native TOTP owner and HTTPSession.Refresh. Other additional refresh profiles
+// cannot be selected with this constructor. It performs no migrations or I/O.
+func ComposeStoresWithPasswordTOTPSessionRefresh(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.Session == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil ||
+		c.PasswordSignin == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.TOTP == nil ||
+		c.HTTPMagicLinkSessionRefresh || c.HTTPEmailOTPSessionRefresh || c.HTTPPasskeySessionRefresh {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_session_refresh"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{sessionRefresh: passwordTOTPSessionRefreshProfile})
 }
 
 // ComposeStoresWithOAuthProxyPreviewProviderAuthority selects live provider
@@ -589,19 +602,19 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
-	resetCaptcha           *PasswordResetCaptchaConfiguration
-	signinCaptcha          *PasswordSigninCaptchaConfiguration
-	oidcLogout             *OAuthConfidentialOIDCLogoutConfiguration
-	oidcPairwise           *oidc.SubjectPolicyConfig
-	oidcEmail              bool
-	oidcProfile            *oauthserverpg.ProfileUserInfoConfig
-	oidcConsentReads       bool
-	oidcConsentDelete      bool
-	oidcConsentUpdate      bool
-	oidcPublicSilent       time.Duration
-	oidcPublicFresh        bool
-	oauthSessionAccess     *OAuthSessionAccessConfiguration
-	phoneOTPSessionRefresh bool
+	resetCaptcha       *PasswordResetCaptchaConfiguration
+	signinCaptcha      *PasswordSigninCaptchaConfiguration
+	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
+	oidcPairwise       *oidc.SubjectPolicyConfig
+	oidcEmail          bool
+	oidcProfile        *oauthserverpg.ProfileUserInfoConfig
+	oidcConsentReads   bool
+	oidcConsentDelete  bool
+	oidcConsentUpdate  bool
+	oidcPublicSilent   time.Duration
+	oidcPublicFresh    bool
+	oauthSessionAccess *OAuthSessionAccessConfiguration
+	sessionRefresh     sessionRefreshProfile
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt original password/TOTP sessions into cookie refresh without renewing
+  their authentication or changing original factor, remember choice or expiry.
+
 - Resume an opted-in mixed directory batch by known provider and configured
   connection when a freshly composed worker lacks the original generation ID.
 

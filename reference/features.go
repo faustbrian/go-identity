@@ -758,7 +758,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if enterpriseSAMLOwner != nil && enterpriseSAMLOwner.preauth != nil {
 		migrationConfig.preauthIssue = true
 	}
-	sessionOwner, err := composeSession(c, d, passkeyAuthority, profiles.phoneOTPSessionRefresh)
+	sessionOwner, err := composeSession(c, d, passkeyAuthority, profiles.sessionRefresh)
 	if err != nil {
 		return err
 	}

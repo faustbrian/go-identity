@@ -10,6 +10,14 @@ import (
 
 const sessionRefreshMigrationVersion = 1418
 
+type sessionRefreshProfile uint8
+
+const (
+	defaultSessionRefreshProfile sessionRefreshProfile = iota
+	phoneOTPSessionRefreshProfile
+	passwordTOTPSessionRefreshProfile
+)
+
 type sessionRefreshState struct {
 	executor   *sessionpg.RotationExecutor
 	rotation   session.RotationConfig
@@ -18,7 +26,7 @@ type sessionRefreshState struct {
 	csrfCookie session.CSRFCookiePolicy
 }
 
-func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig, passkey *sessionpg.PasskeySessionAdmission, phoneOTP bool) (*sessionRefreshState, error) {
+func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, admission sessionpg.SingleFactorSessionAdmissionConfig, passkey *sessionpg.PasskeySessionAdmission, profile sessionRefreshProfile) (*sessionRefreshState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.Refresh == nil {
 		return nil, nil
 	}
@@ -48,7 +56,7 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 			return nil, invalid
 		}
 	}
-	if c.HTTPEmailOTPSessionRefresh || phoneOTP {
+	if c.HTTPEmailOTPSessionRefresh || profile == phoneOTPSessionRefreshProfile {
 		if admission.OTP == nil || c.OTP == nil || c.OTP.Signin == nil {
 			return nil, invalid
 		}
@@ -78,7 +86,9 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 	var executor *sessionpg.RotationExecutor
 	var err error
 	switch {
-	case phoneOTP:
+	case profile == passwordTOTPSessionRefreshProfile:
+		executor, err = sessionpg.NewPasswordTOTPRotationExecutor(d.PostgreSQL, config)
+	case profile == phoneOTPSessionRefreshProfile:
 		profiles := sessionpg.SelectedSingleFactorRotationProfiles{}
 		if c.HTTPMagicLinkSessionRefresh {
 			profiles.MagicLink = admission.MagicLink

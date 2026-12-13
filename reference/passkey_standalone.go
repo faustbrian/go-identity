@@ -101,7 +101,7 @@ func (s *storeState) composeStandalonePasskeys(c StoreConfiguration, d Reference
 	if err != nil {
 		return err
 	}
-	sessions, err := composeSession(c, d, authority, false)
+	sessions, err := composeSession(c, d, authority, defaultSessionRefreshProfile)
 	if err != nil {
 		return err
 	}

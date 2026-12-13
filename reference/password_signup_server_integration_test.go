@@ -457,6 +457,9 @@ type signupGraphExtensions struct {
 	emailOTPSessionRefresh      bool
 	phoneOTPRefreshCheck        bool
 	phoneOTPSessionRefresh      bool
+	passwordTOTPRefreshCheck    bool
+	passwordTOTPSessionRefresh  bool
+	passwordTOTPPersistent      bool
 	sessionSelfDeviceList       bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
@@ -632,7 +635,8 @@ type signupGraphExtensions struct {
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
-	refreshConfigured := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh || extensions.phoneOTPRefreshCheck
+	refreshConfigured := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
+		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck
 	budget := 60 * time.Second
 	if refreshConfigured {
 		budget = 120 * time.Second
@@ -687,6 +691,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
 	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
+	f.passwordTOTPRefreshCheck = extensions.passwordTOTPRefreshCheck
+	f.passwordTOTPSessionRefresh = extensions.passwordTOTPSessionRefresh
+	f.passwordTOTPPersistent = extensions.passwordTOTPPersistent
 	f.disable, f.disableAll = extensions.disable, extensions.disableAll
 	f.disablePending = extensions.disablePending
 	f.disableHTTP = extensions.disableHTTP
@@ -1047,9 +1054,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
-	if extensions.phoneOTPRefreshCheck {
-		// Phone signin and cookie refresh are separately authorized actions in
-		// this graph. Keep the genuine phone policy when adding refresh.
+	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck {
+		// Signin and cookie refresh require independent authorization.
+		// Preserve the genuine signin policy when adding refresh.
 		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
@@ -2454,6 +2461,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
 	} else if extensions.phoneOTPSessionRefresh {
 		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
+	} else if extensions.passwordTOTPSessionRefresh {
+		stores, err = reference.ComposeStoresWithPasswordTOTPSessionRefresh(c, deps)
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -4883,7 +4892,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSessionRefresh(t, ctx, c, features, client, network.URL, origin, network.Certificate(), cookies, csrf)
 		}
 	}
-	if extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.phoneOTPRefreshCheck {
+	if extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck {
 		f.config = c
 	}
 	if extensions.sessionSelfDeviceList {

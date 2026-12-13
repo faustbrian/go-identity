@@ -578,6 +578,13 @@ sessions. The successor preserves the exact phone verification, original
 absolute expiry and remember choice. Plain `ComposeStores` does not enable
 phone rotation, even when email OTP refresh is selected.
 
+Use `ComposeStoresWithPasswordTOTPSessionRefresh` with that route and the
+native Password + TOTP owner to rotate its sessions. Rotation rechecks the
+original confirmed factor without using another TOTP code or renewing the
+historical proof, assurance, or absolute expiry. Ordinary password rotation
+remains available. This selection cannot be combined with the other optional
+refresh profiles above.
+
 Set `StoreConfiguration.HTTPPasskeySessionRefresh` to refresh sessions from
 identified, single-factor, user-verified passkey sign-in in the retained
 password/browser graph. Select the matching native passkey issuer and common
