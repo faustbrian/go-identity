@@ -64,6 +64,18 @@ func NewPhoneSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captc
 	return newSigninServiceWithCaptcha(pool, c, captcha)
 }
 
+// NewUsernameSigninServiceWithCaptcha selects native one-use CAPTCHA for
+// username/password cookie signin. Supply the username policy, select username
+// CAPTCHA in Risk, and install the existing username signin and evidence
+// histories. Ordinary Signin fails closed; RecoverSignin needs no password or
+// provider response. This selects no phone, bearer, MFA continuation or HTTP.
+func NewUsernameSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin || c.Username == nil || c.Phone != nil {
+		return nil, password.ErrPasswordWork
+	}
+	return newSigninServiceWithCaptcha(pool, c, captcha)
+}
+
 func newSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
 	frozen, err := freezeSignupCaptcha((*SignupCaptchaConfig)(&captcha))
 	if err != nil {
@@ -109,8 +121,11 @@ func (s *SigninService) evaluateSigninRisk(ctx context.Context, r password.Signi
 	}
 	var used risk.CaptchaEvidenceUse
 	evaluate := s.c.Risk.Evaluation.EvaluateSigninWithCaptcha
-	if s.c.Phone != nil {
+	switch {
+	case s.c.Phone != nil:
 		evaluate = s.c.Risk.Evaluation.EvaluatePhoneSigninWithCaptcha
+	case s.c.Username != nil:
+		evaluate = s.c.Risk.Evaluation.EvaluateUsernameSigninWithCaptcha
 	}
 	result, err := evaluate(ctx, request, expected, func(call context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if scope.Tenant != string(b.TenantID) || scope.Operation != risk.Action(b.OperationID) || scope.Attempt != string(b.CommandID) {
@@ -194,8 +209,11 @@ func (s *SigninService) bindSigninCaptcha(command identity.Command, use risk.Cap
 		return command, nil, nil
 	}
 	mapUse := riskpg.MapCaptchaUsePasswordSignin
-	if s.c.Phone != nil {
+	switch {
+	case s.c.Phone != nil:
 		mapUse = riskpg.MapCaptchaUsePhonePasswordSignin
+	case s.c.Username != nil:
+		mapUse = riskpg.MapCaptchaUseUsernamePasswordSignin
 	}
 	mapped, plan, err := mapUse(use, command)
 	if err != nil {

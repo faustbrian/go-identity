@@ -215,6 +215,14 @@ phone-number-bound pre-auth cookie and the same `SigninWithCaptcha` and
 normal session behavior. This is separate from the email selection and does
 not enable phone OTP, MFA, bearer or HTTP.
 
+For the username/password cookie flow, configure the native username policy,
+select `WithUsernamePasswordSigninCaptcha` on the risk policy, and compose
+`NewUsernameSigninServiceWithCaptcha`. Use the original username signin
+pre-auth cookie. Username normalization and verified-mailbox authority remain
+the responsibility of the existing username sign-in path. The native session
+and evidence commit together; recovery returns history without sending
+credentials again. This does not select phone, MFA, bearer or HTTP.
+
 ## Explicit bearer password signin
 
 `NewSigninService` retains cookie/synchronizer signin by default. To select the

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to native CAPTCHA for username/password cookie signin. Use the existing
+  username and verified-mailbox authority, and consume CAPTCHA with the original
+  flow and committed session. Recovery does not compare the password or repeat
+  the provider call.
+
 - Opt in to native CAPTCHA for verified phone/password cookie signin. Enforce
   the original phone pre-auth binding and consume CAPTCHA with the committed
   session; recovery returns history without another provider call.

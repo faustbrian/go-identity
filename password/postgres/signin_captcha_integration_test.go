@@ -337,11 +337,16 @@ func TestNativeSigninCaptchaRiskPrerequisiteIntegration(t *testing.T) {
 func signinCaptchaRiskOwnerFixture(t *testing.T, ctx context.Context, pool *database.Pool, request password.SigninRequest) (SigninCaptchaConfig, risk.AuthenticationAdmissionCustodyConfig, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	base := signupCaptchaRuntimePolicy(t, false)
-	action := risk.Action("identity.password.signin")
+	action := risk.Action(request.Caller.Request.Action)
 	selectCaptcha := base.WithPasswordSigninCaptcha
-	if request.Caller.Request.Action == "identity.phone.password-signin" {
-		action = "identity.phone.password-signin"
+	switch action {
+	case "identity.password.signin":
+	case "identity.phone.password-signin":
 		selectCaptcha = base.WithPhonePasswordSigninCaptcha
+	case "identity.username.signin":
+		selectCaptcha = base.WithUsernamePasswordSigninCaptcha
+	default:
+		t.Fatal("unsupported signin CAPTCHA fixture action")
 	}
 	policy, err := selectCaptcha()
 	if err != nil {
