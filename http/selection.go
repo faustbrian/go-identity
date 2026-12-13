@@ -462,6 +462,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
+		// Administrative expiry uses the original session synchronizer in
+		// native Work, not the management bearer or generic aged-token profile.
+		if r.OperationID == "identity.apikey.delete-expired" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Managed SCIM Create and exact bearer revocation may select explicit
 		// administrator session bearers. Their handlers reject ambient cookie
 		// authority; neither operation changes canonical custody or rate policy.
