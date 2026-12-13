@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dispose the generated output of one known native TOTP enrollment with
+  an attached, audited denial under its exact MFA anonymization admission.
+  Authenticate the sealed original input without requiring the session
+  bearer. Keep legal holds, the original input and terminal replay intact.
+
 - Dispose the retained encrypted factor copy from a committed authenticated
   TOTP step-up under admitted MFA anonymization. Preserve the signed
   verification, terminal receipt and credential-free recovery.

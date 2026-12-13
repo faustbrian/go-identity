@@ -118,6 +118,15 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 			return preparationReservation{}, err
 		}
 	}
+	if state == "aborted" && expectedProfile == 4 && profile != nil && *profile == expectedProfile &&
+		q.feature != nil && *q.feature == totpEnrollmentOutputOperation() && plan != nil && started != nil && output == nil && provenance == nil {
+		// A native disposal marker allows only terminal recovery. The journal
+		// still validates the original denied receipt and never generates output.
+		erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPAbortedEnrollmentOutputSQL, q.tenant, id)
+		if err != nil {
+			return preparationReservation{}, err
+		}
+	}
 	if profile == nil || *profile != expectedProfile || plan != nil && output == nil && !deniedBeforeGeneration && !erasedOutput || !postgresExactTime(until) {
 		return preparationReservation{}, identity.ConflictError{}
 	}
