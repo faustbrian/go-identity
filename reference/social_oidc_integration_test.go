@@ -60,11 +60,11 @@ func TestReferencePostgresConfiguredOIDCLinkPersistentSession(t *testing.T) {
 }
 
 func TestReferencePostgresConfiguredOIDCLinkedAccountSignin(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true}, true)
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCHTTPSignin: true}, true)
 }
 
 func TestReferencePostgresConfiguredOIDCLinkedAccountPersistentSignin(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCPersistent: true}, true)
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCPersistent: true, socialOIDCHTTPSignin: true, socialOIDCHTTPRemember: true}, true)
 }
 
 func TestReferencePostgresConfiguredOIDCLinkCounterRotation(t *testing.T) {
@@ -761,7 +761,7 @@ func proveReferenceSocialOIDC(t *testing.T, ctx context.Context, client *http.Cl
 	start := func(link bool, key string) string {
 		t.Helper()
 		path := "/v1/oauth/signin-start"
-		body := map[string]any{"provider": "reference-oidc", "intent": "signin", "scopes": []string{"openid", "profile"}, "successCallback": origin + "/social/complete", "newUserCallback": origin + "/social/complete", "errorCallback": origin + "/social/error", "delivery": "url", "remember": persistent}
+		body := map[string]any{"provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": persistent}
 		token := csrf
 		if link {
 			path = "/v1/account/link-start"
@@ -1011,7 +1011,11 @@ func proveReferenceSocialOIDC(t *testing.T, ctx context.Context, client *http.Cl
 		t.Fatal("linked provider signin did not issue a real readable session", signedIn.StatusCode)
 	}
 	matchedCookie := false
+	signinCSRF := ""
 	for _, cookie := range signedIn.Cookies() {
+		if cookie.Name == "__Host-identity_csrf" {
+			signinCSRF = cookie.Value
+		}
 		lifetime := cookie.MaxAge == 0 && cookie.Expires.IsZero()
 		if persistent {
 			lifetime = cookie.MaxAge > 0 && cookie.Expires.After(time.Now())
@@ -1020,7 +1024,7 @@ func proveReferenceSocialOIDC(t *testing.T, ctx context.Context, client *http.Cl
 			matchedCookie = true
 		}
 	}
-	if !matchedCookie {
+	if !matchedCookie || signinCSRF == "" {
 		t.Fatal("provider callback changed explicit remember/cookie policy")
 	}
 	current, wire := call(http.MethodGet, base+"/v1/session/get", nil, "", "")
@@ -1034,7 +1038,7 @@ func proveReferenceSocialOIDC(t *testing.T, ctx context.Context, client *http.Cl
 		t.Fatal("provider signin did not resolve the existing local user")
 	}
 	issuedCookies := jar.Cookies(appURL)
-	loggedOut, logoutBody := call(http.MethodPost, base+"/v1/session/signout", map[string]any{}, signedIn.Header.Get("X-CSRF-Token"), "")
+	loggedOut, logoutBody := call(http.MethodPost, base+"/v1/session/signout", map[string]any{}, signinCSRF, "")
 	var logout struct {
 		SignedOut bool   `json:"signedOut"`
 		Outcome   string `json:"commitOutcome"`
