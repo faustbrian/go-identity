@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use stored session CSRF and the existing shared secret-rate budgets on
+  explicitly selected revoke-other and revoke-all operations.
+
 - Let the selected session revoke-one route use the stored synchronizer
   and existing secret-rate IP and authenticated-subject admission.
 

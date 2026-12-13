@@ -505,7 +505,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		}
 		// Owned-session revocation uses the current session's original stored
 		// synchronizer, not an independently aged token or bearer authority.
-		if r.OperationID == "identity.session.revoke-one" {
+		if r.OperationID == "identity.session.revoke-one" || r.OperationID == "identity.session.revoke-other" || r.OperationID == "identity.session.revoke-all" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Account switching, enrollment and slot rebind validate original

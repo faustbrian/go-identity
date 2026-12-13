@@ -271,6 +271,23 @@ func (l *KeyedSecretRateLimiter) AdmitSessionRevokeOneSubject(ctx context.Contex
 	return l.admitSecretBuckets(ctx, facts, user, "", 0, correlation, false, true)
 }
 
+// AdmitSessionRevokeSetSubject charges the shared subject budget after the same
+// attempt's inspection IP debit and original primary cookie/CSRF/freshness
+// check. Only self-service revoke-other/all are supported, not admin or target
+// subjects. Every attempt gets a fresh debit, without recounting IP or creating
+// a new per-route budget. An ambiguous native mutation is never retried here.
+func (l *KeyedSecretRateLimiter) AdmitSessionRevokeSetSubject(ctx context.Context, facts NetworkFacts, user identity.UserID, operation string) (AuthRateResult, error) {
+	if (operation != "identity.session.revoke-other" && operation != "identity.session.revoke-all") || !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.inspectionOperations[operation] || !ascii(string(user), 128, false) {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return AuthRateResult{}, ErrRateUnavailable
+	}
+	correlation := l.digest("inspection-subject", l.config.Namespace, string(facts.TenantID()), operation, string(command))
+	return l.admitSecretBuckets(ctx, facts, user, "", 0, correlation, false, true)
+}
+
 func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] {
 		return AuthRateResult{}, ErrInvalidInput
