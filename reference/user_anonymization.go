@@ -264,6 +264,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordMFAPrimarySweepHistory keeps the cutover and native index
 	// selected after dispatch is disabled. It exposes no worker.
 	RetainPasswordMFAPrimarySweepHistory bool
+	// EnableMFAContinuationScopeSweep selects trusted Go disposal of retained
+	// MFA continuation scopes. It adds no routes or background dispatch.
+	EnableMFAContinuationScopeSweep bool
+	// RetainMFAContinuationScopeSweepHistory keeps the expansion and native
+	// index selected even when the scope worker is disabled.
+	RetainMFAContinuationScopeSweepHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -386,6 +392,8 @@ type userAnonymizationState struct {
 	passwordReauthenticationRecords       *passwordpg.Repository
 	passwordMFAPrimaryHistory             passwordMFAPrimaryHistoryMode
 	passwordMFAPrimaries                  *passwordMFAPrimarySweepState
+	mfaContinuationScopeHistory           bool
+	mfaContinuationScopeSelection         *kernel.UserAnonymizeConsumerSelection
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
@@ -780,6 +788,12 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		}
 		mfaPrimaries = &passwordMFAPrimarySweepState{origins: verification.proofs}
 	}
+	var continuationScopes *kernel.UserAnonymizeConsumerSelection
+	if n.EnableMFAContinuationScopeSweep {
+		continuationScopes = &kernel.UserAnonymizeConsumerSelection{
+			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -825,7 +839,9 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordSigninRecordHistory: n.passwordSigninRecordHistoryMode(), passwordSigninRecords: signinRecords,
 		passwordReauthenticationRecordHistory: n.passwordReauthenticationRecordHistoryMode(), passwordReauthenticationRecords: reauthenticationRecords,
 		passwordMFAPrimaryHistory: n.passwordMFAPrimaryHistoryMode(), passwordMFAPrimaries: mfaPrimaries,
-		passwordChangeOutputs: passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
+		mfaContinuationScopeHistory:   n.EnableMFAContinuationScopeSweep || n.RetainMFAContinuationScopeSweepHistory,
+		mfaContinuationScopeSelection: continuationScopes,
+		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil
 }

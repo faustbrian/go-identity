@@ -1288,6 +1288,25 @@ proof or session. Keep `RetainPasswordMFAPrimarySweepHistory` when turning
 the worker off. This worker does not acknowledge the password consumer or
 finalize the account.
 
+For MFA continuation scope cleanup, select
+`UserAnonymization.EnableMFAContinuationScopeSweep`. On the compatible
+Reference build, apply the transactional `identity/mfa/postgres` plan and
+then install `StoreSet.UserAnonymizationMFAContinuationScopeIndexMigrationSource()`
+with the native runner in `UserAnonymizationMFAContinuationScopeIndexNamespace`.
+Both phases must be installed before initializing the selected graph. The
+rollout does not erase existing data and is independent of the password
+primary worker. If the concurrent index build is interrupted, resolve any
+invalid index before retrying the native migration.
+
+Trusted dispatch calls `FeatureSet.UserAnonymizationMFAContinuationScopes()`
+and passes the original admitted scope to `Sweep` in pages of 1–64. Use an
+empty cursor initially and advance only on a committed result. On a commit
+error, retry from the last confirmed cursor. The worker respects the current
+legal hold and preserves the original challenge history. It neither
+acknowledges the MFA consumer nor adds an HTTP route or scheduled job. To
+turn the worker off, clear enable and set
+`RetainMFAContinuationScopeSweepHistory`; disposed scope is not recoverable.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

@@ -53,6 +53,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.resetOriginHistorySelected() || n.magicLinkDeliveryEnabled {
 		modules = append(modules, "capability/postgres/identity")
 	}
+	if n.mfaContinuationScopeHistory {
+		modules = append(modules, "identity/mfa/postgres")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -252,7 +255,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.passwordMFAPrimaryHistory != 0 {
-		return s.requireUserAnonymizationPasswordMFAPrimaryStorage(ctx, n.passwordMFAPrimaryHistory)
+		if err := s.requireUserAnonymizationPasswordMFAPrimaryStorage(ctx, n.passwordMFAPrimaryHistory); err != nil {
+			return err
+		}
+	}
+	if n.mfaContinuationScopeHistory {
+		return s.requireUserAnonymizationMFAContinuationScopeStorage(ctx)
 	}
 	return nil
 }
@@ -474,5 +482,9 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	return s.userAnonymizationPasswordReauthenticationRecordMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationPasswordReauthenticationRecordMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationMFAContinuationScopeMigrationCatalog(ctx, catalog)
 }

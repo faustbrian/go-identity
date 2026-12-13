@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into trusted, bounded MFA continuation scope cleanup on Reference.
+  Keep the native rollout selected when disabling dispatch. Only committed
+  progress is returned, and cleanup does not acknowledge the MFA consumer.
+
 - Prove native OTP factor erasure from genuine Reference enrollment and
   anonymization admission. A bounded page clears the target's factor
   material without changing the administrator or acknowledging all MFA data.

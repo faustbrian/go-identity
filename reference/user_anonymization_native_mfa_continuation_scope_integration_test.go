@@ -4,10 +4,10 @@ package reference_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -26,7 +26,7 @@ func TestReferencePostgresUserAnonymizationNativeMFAContinuationScopes(t *testin
 	}, true)
 }
 
-func proveReferenceMFAContinuationScopeSweep(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, config reference.StoreConfiguration, admitted identity.CommandResult, original referencePasswordMFAAnonymizationOrigin) {
+func proveReferenceMFAContinuationScopeSweep(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, original referencePasswordMFAAnonymizationOrigin) {
 	t.Helper()
 	receipt := admitted.UserAnonymize
 	if admitted.Outcome != identity.CommitOutcomeCommitted || receipt == nil || !receipt.LegalHold || receipt.Status != identity.RevocationPending {
@@ -34,9 +34,14 @@ func proveReferenceMFAContinuationScopeSweep(t *testing.T, ctx context.Context, 
 	}
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID,
 		CascadeID: receipt.CascadeID, Generation: receipt.Generation}
-	selection := kernel.UserAnonymizeConsumerSelection{ID: "identity/mfa", Contract: config.UserAnonymization.ConsumerContracts["identity/mfa"],
-		RetentionPolicyVersion: config.UserAnonymization.RetentionPolicyVersion}
-	applyReferenceContinuationScopeHistory(t, ctx, f, features)
+	if worker, err := features.UserAnonymizationMFAContinuationScopes(); err == nil || worker != nil {
+		t.Fatal("anonymization admission alone enabled MFA continuation cleanup")
+	}
+	if source, err := f.stores.UserAnonymizationMFAContinuationScopeIndexMigrationSource(); err == nil || source != nil {
+		t.Fatal("unselected Reference exposed the continuation scope index source")
+	}
+	stores, selected := f.recomposeMFAContinuationScopes(false)
+	worker := applyReferenceContinuationScopeHistory(t, ctx, f, stores, selected)
 	passwordWorker, err := features.UserAnonymizationPasswordMFAPrimaries()
 	if err != nil {
 		t.Fatal(err)
@@ -59,21 +64,22 @@ func proveReferenceMFAContinuationScopeSweep(t *testing.T, ctx context.Context, 
 	}
 	erase := func(after mfa.ContinuationID, want mfapg.UserAnonymizeContinuationScopePageResult) {
 		t.Helper()
-		bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		tx, err := f.pool.Raw().Begin(bounded)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback(context.Background())
-		page, err := mfapg.EraseUserAnonymizeContinuationScopePage(bounded, tx, scope, selection,
-			mfapg.UserAnonymizeContinuationScopePage{After: after, Limit: 1})
+		page, err := worker.Sweep(ctx, scope, after, 1)
 		if err != nil || page != want {
-			t.Fatal("unexpected native continuation scope disposition", err)
+			t.Fatal("unexpected committed Reference continuation scope disposition", err)
 		}
-		if err := tx.Commit(bounded); err != nil {
-			t.Fatal(err)
-		}
+	}
+	var invalid identity.InvalidInputError
+	if page, err := worker.Sweep(ctx, scope, "", 65); !errors.As(err, &invalid) || page != (mfapg.UserAnonymizeContinuationScopePageResult{}) {
+		t.Fatal("out-of-range page returned progress or an unexpected error", err)
+	}
+	if page, err := worker.Sweep(ctx, scope, "invalid", 1); !errors.As(err, &invalid) || page != (mfapg.UserAnonymizeContinuationScopePageResult{}) {
+		t.Fatal("malformed cursor returned progress or an unexpected error", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if page, err := worker.Sweep(cancelled, scope, "", 1); !errors.Is(err, context.Canceled) || page != (mfapg.UserAnonymizeContinuationScopePageResult{}) {
+		t.Fatal("cancelled page returned progress or an unexpected error", err)
 	}
 	erase("", mfapg.UserAnonymizeContinuationScopePageResult{Held: true})
 	assertCustody(before)
@@ -108,39 +114,78 @@ func proveReferenceMFAContinuationScopeSweep(t *testing.T, ctx context.Context, 
 		assertCustody(want)
 	}
 	assertReferenceAnonymizedMFAOriginRecovery(t, ctx, features, original)
+	beforeCommit := slices.Clone(want)
 	want[1].scope, want[1].scopeMarker = false, true
-	erase(before[0].continuation, mfapg.UserAnonymizeContinuationScopePageResult{NextAfter: before[1].continuation, Erased: 1})
+	f.mfaContinuationScopeCommit.prove(t, ctx, f, worker, scope, before[0].continuation, beforeCommit, want)
 	erase("", mfapg.UserAnonymizeContinuationScopePageResult{})
 	assertCustody(want)
 	assertReferenceAnonymizedMFAOriginRecovery(t, ctx, features, original)
 	if observeReferencePasswordMaterialAdmission(t, ctx, f, scope, false) != pending {
 		t.Fatal("scope or primary cleanup acknowledged the pending account")
 	}
+	if err := stores.Close(ctx); err != nil {
+		t.Fatal("stop selected continuation worker before retained restart", err)
+	}
+	_, retained := f.recomposeMFAContinuationScopes(true)
+	if err := retained.Initialize(ctx); err != nil {
+		t.Fatal("start the same populated database with history retained", err)
+	}
+	if got, err := retained.UserAnonymizationMFAContinuationScopes(); err == nil || got != nil {
+		t.Fatal("retained history exposes a continuation worker")
+	}
+	assertCustody(want)
+	assertReferenceAnonymizedMFAOriginRecovery(t, ctx, retained, original)
 }
 
-func applyReferenceContinuationScopeHistory(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet) {
+func applyReferenceContinuationScopeHistory(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) *reference.UserAnonymizationMFAContinuationScopeWorker {
 	t.Helper()
-	source, err := reference.NativeMFAContinuationScopeHistoryForIntegration(ctx, features)
-	if err != nil {
-		t.Fatal(err)
-	}
 	db := stdlib.OpenDBFromPool(f.pool.Raw())
 	defer db.Close()
 	backend, err := migrationdb.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ledger, err := backend.ForNamespace("identity_mfa")
+	predecessor, err := backend.ForNamespace("identity_mfa")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err := migrations.NewRunner(source, ledger)
+	readInstalled := func() []migrations.Record {
+		t.Helper()
+		records, err := predecessor.ReadLedger(ctx)
+		if err != nil || len(records) == 0 {
+			t.Fatal("read original MFA ledger", err)
+		}
+		return records
+	}
+	installed := readInstalled()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("selected worker initialized before native continuation rollout")
+	}
+	request := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/mfa/postgres"})
+	if len(request.Plan.Steps) != 1 || request.Plan.Steps[0].ID != "1600_identity_mfa_continuation_scope_erasure" {
+		t.Fatal("continuation scope expansion did not isolate the new transactional step")
+	}
+	request.CommandID = "migration_mfa_continuation_scope_01"
+	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("mfa-continuation-scope-expansion-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("apply native continuation scope history to populated MFA storage", err)
+	if got, err := stores.ReferenceMigrationApply(ctx, request); err != nil || got.Result.State() != reference.MigrationApplied {
+		t.Fatal("apply native continuation scope expansion on populated storage", err)
 	}
+	installReferencePasswordAnonymizationOriginIndex(t, ctx, features, f.pool, stores.UserAnonymizationMFAContinuationScopeIndexMigrationSource,
+		reference.UserAnonymizationMFAContinuationScopeIndexNamespace)
+	if !slices.Equal(readInstalled(), installed) {
+		t.Fatal("continuation scope rollout changed the installed MFA history")
+	}
+	if err := features.Initialize(ctx); err != nil {
+		t.Fatal("selected Reference continuation worker did not initialize after the rollout", err)
+	}
+	worker, err := features.UserAnonymizationMFAContinuationScopes()
+	if err != nil {
+		t.Fatal("selected Reference continuation worker unavailable", err)
+	}
+	return worker
 }
 
 type referenceMFAScopeCustody struct {

@@ -517,7 +517,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if targetMFAOrigin != nil {
 		if f.anonymizeMFAContinuationScopes {
-			proveReferenceMFAContinuationScopeSweep(t, ctx, f, features, c, result, *targetMFAOrigin)
+			proveReferenceMFAContinuationScopeSweep(t, ctx, f, features, result, *targetMFAOrigin)
 		} else {
 			proveReferencePasswordMFAPrimarySweep(t, ctx, f, features, result, *targetMFAOrigin)
 		}

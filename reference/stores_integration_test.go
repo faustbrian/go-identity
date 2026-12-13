@@ -40,6 +40,8 @@ import (
 
 type liveStores struct {
 	anonymizeMFAContinuationScopes     bool
+	recomposeMFAContinuationScopes     func(retain bool) (reference.StoreSet, reference.FeatureSet)
+	mfaContinuationScopeCommit         *referenceMFAContinuationScopeCommitFixture
 	passwordMFALatePolicy              *referencePasswordMFALatePolicy
 	passwordSigninLocalization         bool
 	passwordSignupLocalization         bool

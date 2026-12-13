@@ -5347,6 +5347,21 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.userAnonymizationHTTP {
 			anonymizationToolkit = selectReferenceUserAnonymizationToolkit(t, network.Certificate())
 		}
+		if extensions.anonymizeMFAContinuationScopes {
+			f.mfaContinuationScopeCommit = &referenceMFAContinuationScopeCommitFixture{}
+			tracePool := f.mfaContinuationScopeCommit.tracePrimary(t, ctx, f.pool)
+			f.recomposeMFAContinuationScopes = func(retain bool) (reference.StoreSet, reference.FeatureSet) {
+				selectedDeps := deps
+				if !retain {
+					selectedDeps.PostgreSQL = tracePool
+				}
+				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, selectedDeps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+					selected.EnableMFAContinuationScopeSweep = !retain
+					selected.RetainMFAContinuationScopeSweepHistory = retain
+				})
+				return selectedStores, selectedFeatures
+			}
+		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)
 		return
 	}
