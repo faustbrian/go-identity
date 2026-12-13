@@ -45,14 +45,14 @@ func (UserAnonymizeOTPFactorPageResult) Format(s fmt.State, _ rune) {
 // admits the exact committed anonymization generation, frozen identity/mfa
 // contract and current legal hold. Held subjects are untouched. Released pages
 // revoke native OTP factors and clear identifier_id, identifier_version,
-// verification_version and label, preserving original creation, send and
-// activation evidence, immutable factor references and other methods/subjects.
+// verification_version and any installed label, preserving original creation,
+// send and activation evidence, immutable factor references and other methods/subjects.
 // Each changed row advances row_version; a changed page advances the shared
 // factor generation once and subtracts only its revoked confirmed-factor count.
 // Exhausted versions deny before erasure; safe historical rows are unchanged.
 //
-// Install native OTP-factor and OTP management histories. Their existing
-// (tenant_id,user_id,factor_id) unique index owns ordered keyset traversal;
+// Install native OTP-factor history; OTP management metadata is optional. The
+// existing (tenant_id,user_id,factor_id) unique index owns ordered keyset traversal;
 // historical rows are visited rather than filtered by unindexed material.
 // The caller supplies a finite context, returns every error through rollback,
 // and owns dispatch, transactions and retention policy. No acknowledgement,
@@ -94,7 +94,15 @@ func eraseUserAnonymizeOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kerne
 	if err := validatePrivacyTOTPExportAuthority(version, active); err != nil {
 		return zero, err
 	}
-	rows, err := tx.Query(ctx, userAnonymizeOTPFactorPageSQL, tenant, user, page.AfterFactorID, int32(page.Limit)+1)
+	hasLabel, err := userAnonymizeFactorHasLabel(ctx, tx, userAnonymizeOTPFactorTable)
+	if err != nil {
+		return zero, err
+	}
+	pageSQL, eraseSQL := userAnonymizeOTPFactorPageWithoutLabelSQL, userAnonymizeOTPFactorEraseWithoutLabelSQL
+	if hasLabel {
+		pageSQL, eraseSQL = userAnonymizeOTPFactorPageSQL, userAnonymizeOTPFactorEraseSQL
+	}
+	rows, err := tx.Query(ctx, pageSQL, tenant, user, page.AfterFactorID, int32(page.Limit)+1)
 	if err != nil {
 		return zero, err
 	}
@@ -126,7 +134,7 @@ func eraseUserAnonymizeOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kerne
 		if !factor.material {
 			continue
 		}
-		tag, err := tx.Exec(ctx, userAnonymizeOTPFactorEraseSQL, tenant, user, factor.id,
+		tag, err := tx.Exec(ctx, eraseSQL, tenant, user, factor.id,
 			strconv.FormatUint(factor.version, 10), factor.state)
 		if err != nil {
 			return zero, err
@@ -189,8 +197,15 @@ func readUserAnonymizeOTPFactorPage(rows pgx.Rows, page UserAnonymizeOTPFactorPa
 
 // Retained history is not excluded by a material predicate: otpFactorSQL's
 // native subject/factor unique index bounds ordered work after erasure too.
+const userAnonymizeOTPFactorMaterialSQL = `state<>3 OR identifier_id IS NOT NULL OR identifier_version IS NOT NULL OR verification_version IS NOT NULL`
+
 const userAnonymizeOTPFactorPageSQL = `SELECT factor_id,row_version::text,state,
- (state<>3 OR identifier_id IS NOT NULL OR identifier_version IS NOT NULL OR verification_version IS NOT NULL OR label<>'')
+ (` + userAnonymizeOTPFactorMaterialSQL + ` OR label<>'')` + userAnonymizeOTPFactorPageFromSQL
+
+const userAnonymizeOTPFactorPageWithoutLabelSQL = `SELECT factor_id,row_version::text,state,
+ (` + userAnonymizeOTPFactorMaterialSQL + `)` + userAnonymizeOTPFactorPageFromSQL
+
+const userAnonymizeOTPFactorPageFromSQL = `
  FROM identity_mfa.otp_factors
  WHERE tenant_id=$1 AND user_id=$2 AND factor_id>$3
  ORDER BY factor_id LIMIT $4::integer FOR UPDATE`
@@ -198,7 +213,12 @@ const userAnonymizeOTPFactorPageSQL = `SELECT factor_id,row_version::text,state,
 // Match native OTP revocation's recipient grammar without changing original
 // command/send/activation attribution or the separate challenge/proof owners.
 const userAnonymizeOTPFactorEraseSQL = `UPDATE identity_mfa.otp_factors
- SET state=3,identifier_id=NULL,identifier_version=NULL,verification_version=NULL,label='',row_version=row_version+1
+ SET state=3,identifier_id=NULL,identifier_version=NULL,verification_version=NULL,label='',row_version=row_version+1` + userAnonymizeOTPFactorEraseWhereSQL
+
+const userAnonymizeOTPFactorEraseWithoutLabelSQL = `UPDATE identity_mfa.otp_factors
+ SET state=3,identifier_id=NULL,identifier_version=NULL,verification_version=NULL,row_version=row_version+1` + userAnonymizeOTPFactorEraseWhereSQL
+
+const userAnonymizeOTPFactorEraseWhereSQL = `
  WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND row_version=$4::text::numeric
  AND state=$5 AND row_version<18446744073709551615`
 

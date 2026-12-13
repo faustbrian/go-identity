@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dispose native TOTP and OTP factors with or without optional management
+  history, clearing labels when present without changing existing migrations.
+
 - Dispose native MFA continuation scope in bounded admitted anonymization
   pages. Preserve the committed original, attempts and completion history;
   retain a binding digest only for historical password association.

@@ -15,7 +15,22 @@ import (
 // Representative native storage/query evidence is separate from original
 // kernel admission and public enrollment, which Reference composition proves.
 func TestUserAnonymizeOTPFactorPageQueriesAtScale(t *testing.T) {
-	f := newSSOOIDCJITFactorMigrationFixture(t, userAnonymizeOTPFactorHistory())
+	testUserAnonymizeOTPFactorPageQueriesAtScale(t, true)
+}
+
+func TestUserAnonymizeOTPFactorPageWithoutManagementQueriesAtScale(t *testing.T) {
+	testUserAnonymizeOTPFactorPageQueriesAtScale(t, false)
+}
+
+func testUserAnonymizeOTPFactorPageQueriesAtScale(t *testing.T, hasLabel bool) {
+	t.Helper()
+	history := userAnonymizeOTPFactorUnmanagedHistory()
+	pageSQL, eraseSQL := userAnonymizeOTPFactorPageWithoutLabelSQL, userAnonymizeOTPFactorEraseWithoutLabelSQL
+	if hasLabel {
+		history = userAnonymizeOTPFactorHistory()
+		pageSQL, eraseSQL = userAnonymizeOTPFactorPageSQL, userAnonymizeOTPFactorEraseSQL
+	}
+	f := newSSOOIDCJITFactorMigrationFixture(t, history)
 	const cohort = `INSERT INTO identity.users(tenant_id,user_id,status,version)
  SELECT CASE WHEN n<=4800 THEN 'tenant-hot' ELSE 'tenant-'||(n%8)::text END,
  'otp-plan-user-'||n::text,'active',1 FROM generate_series(1,6000) n;
@@ -34,16 +49,29 @@ CREATE TEMP TABLE anonymize_otp_plan_seed AS
 INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  SELECT decode(md5(seed),'hex'),tenant_id,'identity.mfa.enable',decode(repeat('01',32),'hex'),1,decode('01','hex') FROM anonymize_otp_plan_seed;
 INSERT INTO identity.commands(command_id,tenant_id,purpose)
- SELECT decode(md5(seed),'hex'),tenant_id,'identity.mfa.enable' FROM anonymize_otp_plan_seed;
-INSERT INTO identity_mfa.otp_factors
+ SELECT decode(md5(seed),'hex'),tenant_id,'identity.mfa.enable' FROM anonymize_otp_plan_seed;`
+	factorSeed := `INSERT INTO identity_mfa.otp_factors
  (tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,label,
  created_command_id,created_purpose,created_at,enrollment_expires_at)
  SELECT tenant_id,user_id,translate(rtrim(encode(decode(md5(seed),'hex'),'base64'),'='),'+/','-_'),
  3,1,1,'email',CASE WHEN user_id='otp-plan-user-1' THEN 'synthetic label' ELSE '' END,
  decode(md5(seed),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:05:00Z'::timestamptz
- FROM anonymize_otp_plan_seed;
-ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.otp_factors;`
-	if _, err := f.pool.Raw().Exec(f.ctx, cohort); err != nil {
+ FROM anonymize_otp_plan_seed;`
+	if !hasLabel {
+		factorSeed = `INSERT INTO identity.identifiers
+ (tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at)
+ VALUES('tenant-hot','otp-plan-user-1','otp-plan-recipient','email','otp-plan@example.invalid',true,true,3,2,5,'2026-01-01T00:00:00Z');
+INSERT INTO identity_mfa.otp_factors
+ (tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,identifier_id,identifier_version,verification_version,
+ created_command_id,created_purpose,created_at,enrollment_expires_at)
+ SELECT tenant_id,user_id,translate(rtrim(encode(decode(md5(seed),'hex'),'base64'),'='),'+/','-_'),
+ CASE WHEN user_id='otp-plan-user-1' THEN 1 ELSE 3 END,1,1,'email',
+ CASE WHEN user_id='otp-plan-user-1' THEN 'otp-plan-recipient' END,
+ CASE WHEN user_id='otp-plan-user-1' THEN 3 END,CASE WHEN user_id='otp-plan-user-1' THEN 5 END,
+ decode(md5(seed),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:05:00Z'::timestamptz
+ FROM anonymize_otp_plan_seed;`
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, cohort+factorSeed+`ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.otp_factors;`); err != nil {
 		t.Fatal("seed actual native OTP subject index distribution", err)
 	}
 	var engine, columns, indexes string
@@ -56,8 +84,8 @@ ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.otp_factors;`
  (SELECT count(*) FROM identity_mfa.factor_authorities WHERE tenant_id='tenant-hot')`).Scan(&engine, &columns, &indexes, &roots, &factors, &hot); err != nil || roots != 6000 || factors != 12000 || hot != 4800 {
 		t.Fatal("native OTP query distribution differs from declared scale", roots, factors, hot, err)
 	}
-	t.Logf("engine=%s columns=%s indexes=%s roots=%d factors=%d hot-tenant-subjects=%d; dense subject has 6001 retained rows", engine, columns, indexes, roots, factors, hot)
-	t.Log("Insert-only isolated baseline, normal planner, no concurrent load/cold-cache/production latency claim. One discarded warmup and three warm client samples include native root/page reads, validations, up to 64 CAS erasures and one root CAS; exclude begin/rollback and diagnostic statements. Exact admission/commit is separate Reference proof.")
+	t.Logf("label-installed=%t engine=%s columns=%s indexes=%s roots=%d factors=%d hot-tenant-subjects=%d; dense subject has 6001 rows", hasLabel, engine, columns, indexes, roots, factors, hot)
+	t.Log("Insert-only isolated baseline, normal planner, no concurrent load/cold-cache/production latency claim. One discarded warmup and three warm client samples include native root/page reads, table shape lock/discovery, validations, up to 64 CAS erasures and one root CAS; exclude begin/rollback and diagnostic statements. Dense managed rows retain labels; dense unmanaged rows retain pending recipient references, so both variants erase the same bounded count without decrementing active factors. Exact admission/commit is separate Reference proof.")
 	for _, target := range []struct {
 		name, tenant, user string
 		offset             int
@@ -110,7 +138,7 @@ ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.otp_factors;`
 					}
 					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeFactorRootSQL, values, oids, formats, rootRows, 1, 1)
 					values, oids, formats = privacyTOTPPlanBindings(t, target.tenant, target.user, cursor, int32(65))
-					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeOTPFactorPageSQL, values, oids, formats, target.rows, 65, 65)
+					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), pageSQL, values, oids, formats, target.rows, 65, 65)
 					if target.examined == 0 {
 						return
 					}
@@ -124,7 +152,7 @@ ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.otp_factors;`
 						t.Fatal(err)
 					}
 					values, oids, formats = append(values, stateValue), append(oids, pgtype.Int2OID), append(formats, pgtype.BinaryFormatCode)
-					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeOTPFactorEraseSQL, values, oids, formats, 0, 2, 2)
+					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), eraseSQL, values, oids, formats, 0, 2, 2)
 					values, oids, formats = privacyTOTPPlanBindings(t, target.tenant, target.user, rootVersion, int32(0), int32(0))
 					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeOTPFactorAuthoritySQL, values, oids, formats, 0, 2, 2)
 				}()

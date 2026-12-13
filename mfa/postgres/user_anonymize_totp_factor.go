@@ -45,13 +45,14 @@ func (UserAnonymizeTOTPFactorPageResult) Format(s fmt.State, _ rune) {
 // admits the exact committed anonymization generation, frozen identity/mfa
 // contract and current legal hold. A held subject is untouched. Released pages
 // revoke native TOTP factors and erase only encrypted_secret, last_step and
-// label, preserving retained identity/history and other methods/subjects.
+// the management label when installed, preserving retained identity/history and
+// other methods/subjects.
 // Each changed row advances row_version; a changed page advances the factor
 // generation once and subtracts only its revoked active TOTP count. Exhausted
 // versions deny before erasure. Already-safe rows and empty pages are unchanged.
 //
-// Install native TOTP, recovery and management migrations. Their existing
-// (tenant_id,user_id,factor_id) unique index owns ordered keyset traversal;
+// Install native TOTP and recovery migrations; management metadata is optional.
+// The existing (tenant_id,user_id,factor_id) unique index owns ordered traversal;
 // historical rows are visited rather than filtered by unindexed material.
 // The caller supplies a finite context, returns every error through rollback,
 // and owns dispatch, transactions and retention policy. No acknowledgement,
@@ -93,7 +94,15 @@ func eraseUserAnonymizeTOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kern
 	if err := validatePrivacyTOTPExportAuthority(version, active); err != nil {
 		return zero, err
 	}
-	rows, err := tx.Query(ctx, userAnonymizeTOTPFactorPageSQL, tenant, user, page.AfterFactorID, int32(page.Limit)+1)
+	hasLabel, err := userAnonymizeFactorHasLabel(ctx, tx, userAnonymizeTOTPFactorTable)
+	if err != nil {
+		return zero, err
+	}
+	pageSQL, eraseSQL := userAnonymizeTOTPFactorPageWithoutLabelSQL, userAnonymizeTOTPFactorEraseWithoutLabelSQL
+	if hasLabel {
+		pageSQL, eraseSQL = userAnonymizeTOTPFactorPageSQL, userAnonymizeTOTPFactorEraseSQL
+	}
+	rows, err := tx.Query(ctx, pageSQL, tenant, user, page.AfterFactorID, int32(page.Limit)+1)
 	if err != nil {
 		return zero, err
 	}
@@ -125,7 +134,7 @@ func eraseUserAnonymizeTOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kern
 		if !factor.material {
 			continue
 		}
-		tag, err := tx.Exec(ctx, userAnonymizeTOTPFactorEraseSQL, tenant, user, factor.id,
+		tag, err := tx.Exec(ctx, eraseSQL, tenant, user, factor.id,
 			strconv.FormatUint(factor.version, 10), factor.state)
 		if err != nil {
 			return zero, err
@@ -188,17 +197,27 @@ func readUserAnonymizeTOTPFactorPage(rows pgx.Rows, page UserAnonymizeTOTPFactor
 
 // Retained history is intentionally not excluded by a material predicate: the
 // native subject/factor unique index bounds ordered work even after erasure.
+const userAnonymizeTOTPFactorMaterialSQL = `state<>3 OR encrypted_secret IS NOT NULL OR last_step IS NOT NULL`
+
 const userAnonymizeTOTPFactorPageSQL = `SELECT factor_id,row_version::text,state,
- (state<>3 OR encrypted_secret IS NOT NULL OR last_step IS NOT NULL OR label<>'')
- FROM identity_mfa.totp_factors
+ (` + userAnonymizeTOTPFactorMaterialSQL + ` OR label<>'')` + userAnonymizeTOTPFactorPageBoundsSQL
+
+const userAnonymizeTOTPFactorPageWithoutLabelSQL = `SELECT factor_id,row_version::text,state,
+ (` + userAnonymizeTOTPFactorMaterialSQL + `)` + userAnonymizeTOTPFactorPageBoundsSQL
+
+const userAnonymizeTOTPFactorPageBoundsSQL = ` FROM identity_mfa.totp_factors
  WHERE tenant_id=$1 AND user_id=$2 AND factor_id>$3
  ORDER BY factor_id LIMIT $4::integer FOR UPDATE`
 
 // Match factor_management_phase's native revocation grammar without touching
 // its proof/session/recovery owners; anonymization already fences the account.
 const userAnonymizeTOTPFactorEraseSQL = `UPDATE identity_mfa.totp_factors
- SET state=3,encrypted_secret=NULL,last_step=NULL,label='',row_version=row_version+1
- WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND row_version=$4::text::numeric
+ SET state=3,encrypted_secret=NULL,last_step=NULL,label='',row_version=row_version+1` + userAnonymizeTOTPFactorErasePredicateSQL
+
+const userAnonymizeTOTPFactorEraseWithoutLabelSQL = `UPDATE identity_mfa.totp_factors
+ SET state=3,encrypted_secret=NULL,last_step=NULL,row_version=row_version+1` + userAnonymizeTOTPFactorErasePredicateSQL
+
+const userAnonymizeTOTPFactorErasePredicateSQL = ` WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND row_version=$4::text::numeric
  AND state=$5 AND row_version<18446744073709551615`
 
 const userAnonymizeTOTPFactorAuthoritySQL = `UPDATE identity_mfa.factor_authorities

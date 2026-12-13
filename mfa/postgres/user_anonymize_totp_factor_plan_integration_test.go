@@ -9,14 +9,31 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Storage/query measurements do not prove original consumer admission. The
 // real Reference witness separately supplies committed account admission.
 func TestUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T) {
+	proveUserAnonymizeTOTPFactorPageQueriesAtScale(t, true)
+}
+
+func TestUserAnonymizeTOTPFactorPageWithoutManagementQueriesAtScale(t *testing.T) {
+	proveUserAnonymizeTOTPFactorPageQueriesAtScale(t, false)
+}
+
+func proveUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T, withManagement bool) {
+	t.Helper()
 	base := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
-	source := FactorManagementMigrationSource{Base: FactorVerificationMigrationSource{Base: base, Version: 5}, Version: 6}
+	var source migrations.Source = FactorVerificationMigrationSource{Base: base, Version: 5}
+	if withManagement {
+		source = FactorManagementMigrationSource{Base: source, Version: 6}
+	}
+	pageSQL, eraseSQL := userAnonymizeTOTPFactorPageWithoutLabelSQL, userAnonymizeTOTPFactorEraseWithoutLabelSQL
+	if withManagement {
+		pageSQL, eraseSQL = userAnonymizeTOTPFactorPageSQL, userAnonymizeTOTPFactorEraseSQL
+	}
 	f := newSSOOIDCJITFactorMigrationFixture(t, source)
 	const cohort = `INSERT INTO identity.users(tenant_id,user_id,status,version)
  SELECT CASE WHEN n<=4800 THEN 'tenant-hot' ELSE 'tenant-'||(n%8)::text END,
@@ -38,15 +55,24 @@ func TestUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T) {
  INSERT INTO identity.commands(command_id,tenant_id,purpose)
  SELECT decode(md5(seed),'hex'),tenant_id,'identity.mfa.enable' FROM anonymize_totp_seed;
  INSERT INTO identity_mfa.totp_factors
- (tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,label,
+ (tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,
  created_command_id,created_purpose,created_at,enrollment_expires_at)
  SELECT tenant_id,user_id,translate(rtrim(encode(decode(md5(seed),'hex'),'base64'),'='),'+/','-_'),
- 3,1,1,'SHA1',6,30,1,'synthetic issuer',CASE WHEN user_id='plan-user-1' THEN 'synthetic label' ELSE '' END,
+ 3,1,1,'SHA1',6,30,1,'synthetic issuer',
  decode(md5(seed),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:05:00Z'::timestamptz
- FROM anonymize_totp_seed;
- ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.totp_factors;`
+ FROM anonymize_totp_seed;`
 	if _, err := f.pool.Raw().Exec(f.ctx, cohort); err != nil {
 		t.Fatal("seed actual native subject index distribution", err)
+	}
+	materialSQL := `UPDATE identity_mfa.totp_factors SET state=1,encrypted_secret=decode('01','hex') WHERE user_id='plan-user-1'`
+	if withManagement {
+		materialSQL = `UPDATE identity_mfa.totp_factors SET label='synthetic label' WHERE user_id='plan-user-1'`
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, materialSQL); err != nil {
+		t.Fatal("seed native material for selected physical schema", err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `ANALYZE identity_mfa.factor_authorities; ANALYZE identity_mfa.totp_factors`); err != nil {
+		t.Fatal(err)
 	}
 	var engine, columns, indexes string
 	var roots, factors, hot int
@@ -59,7 +85,7 @@ func TestUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T) {
 		t.Fatal("native query distribution differs from declared scale", roots, factors, hot, err)
 	}
 	t.Logf("engine=%s columns=%s indexes=%s roots=%d factors=%d hot-tenant-subjects=%d; dense subject has6001 retained rows", engine, columns, indexes, roots, factors, hot)
-	t.Log("Insert-only isolated baseline, normal planner, no concurrent load/cold-cache/production latency claim. One discarded warmup and three warm client samples include native root/page reads, validations, up to64 CAS erasures and one root CAS; exclude begin/rollback and diagnostic statements. Exact admission/commit is separate Reference proof.")
+	t.Log("Seeded isolated native baseline, normal planner, no concurrent load/cold-cache/production latency claim. One discarded warmup and three warm client samples include native root/page reads, physical-schema selection, validations, up to64 CAS erasures and one root CAS; exclude begin/rollback and diagnostic statements. Exact admission/commit is separate Reference proof.")
 	for _, target := range []struct {
 		name, tenant, user string
 		offset             int
@@ -112,7 +138,7 @@ func TestUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T) {
 					}
 					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeFactorRootSQL, values, oids, formats, rootRows, 1, 1)
 					values, oids, formats = privacyTOTPPlanBindings(t, target.tenant, target.user, cursor, int32(65))
-					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeTOTPFactorPageSQL, values, oids, formats, target.rows, 65, 65)
+					privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), pageSQL, values, oids, formats, target.rows, 65, 65)
 					if target.examined != 0 {
 						values, oids, formats = privacyTOTPPlanBindings(t, target.tenant, target.user, page.NextFactorID, "1")
 						encoded, err := pgtype.NewMap().Encode(pgtype.Int2OID, pgtype.BinaryFormatCode, int16(3), nil)
@@ -126,7 +152,7 @@ func TestUserAnonymizeTOTPFactorPageQueriesAtScale(t *testing.T) {
 							versionValues, _, _ := privacyTOTPPlanBindings(t, "2")
 							values[3] = versionValues[0]
 						}
-						privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), userAnonymizeTOTPFactorEraseSQL, values, oids, formats, 0, 2, 2)
+						privacyTOTPPlanEvidence(t, f.ctx, tx.Conn().PgConn(), eraseSQL, values, oids, formats, 0, 2, 2)
 						rootVersion := "7"
 						if wantErased != 0 {
 							rootVersion = "8"

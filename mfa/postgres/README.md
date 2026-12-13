@@ -52,15 +52,21 @@ outcome, never reconstructed credentials. Already-disposed rows are unchanged.
 `More=false` ends only this traversal, not MFA cleanup or acknowledgement.
 TOTP proofs, OTP sends, enrollment and login remain separate.
 
-## Erase native TOTP material after account anonymization admission
+## Erase native factor material after account anonymization admission
 
-Install the native TOTP, recovery and factor-management histories. A trusted
+Install the native TOTP and recovery histories. A trusted
 cleanup caller can then invoke `EraseUserAnonymizeTOTPFactorPage` in its bounded
 primary transaction using the original account cascade scope and the frozen
 `identity/mfa` consumer selection. A current hold leaves the factor untouched.
-Released pages revoke TOTP factors and erase the encrypted secret, replay step
-and label without deleting the original factor record. Other factor methods
-and other accounts remain unchanged.
+Released pages revoke TOTP factors and erase the encrypted secret and replay
+step without deleting the original factor record. When the optional management
+history is installed, cleanup also erases the factor label. Other factor
+methods and other accounts remain unchanged.
+
+On the native OTP factor history, `EraseUserAnonymizeOTPFactorPage` revokes OTP
+factors and clears their recipient references. It preserves original creation,
+send and activation history. The optional OTP management label is cleared if
+installed. Neither factor eraser enrolls or enables management.
 
 Start with an empty `AfterFactorID` and a limit of 1–64. Roll back on any
 error. After a successful commit, retain `NextFactorID` only as a traversal

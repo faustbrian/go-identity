@@ -12,6 +12,100 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func TestUserAnonymizeTOTPFactorPageWithoutManagement(t *testing.T) {
+	base := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	source := FactorVerificationMigrationSource{Base: base, Version: 5}
+	f := newSSOOIDCJITFactorMigrationFixture(t, source)
+	user, command := f.prepare(t, "identity.password.signup")
+	other, otherCommand := f.prepare(t, "identity.password.signup")
+	for _, subject := range []struct {
+		user    string
+		command []byte
+	}{{user, command}, {other, otherCommand}} {
+		if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.factor_authorities
+ (tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose)
+ VALUES('tenant-a',$1,7,1,$2,'identity.password.signup')`, subject.user, subject.command); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.identity_command_id_claims
+ (command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT decode(md5($1::text||':unmanaged-totp:'||n::text),'hex'),'tenant-a','identity.mfa.enable',
+ decode(repeat('01',32),'hex'),1,decode('01','hex') FROM generate_series(1,3) n`, subject.user); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT decode(md5($1::text||':unmanaged-totp:'||n::text),'hex'),'tenant-a','identity.mfa.enable'
+ FROM generate_series(1,3) n`, subject.user); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.totp_factors
+ (tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,
+ encrypted_secret,last_step,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ SELECT 'tenant-a',$1::text,translate(rtrim(encode(decode(md5($1::text||':unmanaged-totp:'||n::text),'hex'),'base64'),'='),'+/','-_'),
+ n,1,1,'SHA1',6,30,1,'synthetic issuer',CASE WHEN n<3 THEN decode('01','hex') END,
+ CASE WHEN n=2 THEN 1 END,decode(md5($1::text||':unmanaged-totp:'||n::text),'hex'),'identity.mfa.enable',
+ '2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:05:00Z'::timestamptz,
+ CASE WHEN n=2 THEN '2026-01-01T00:01:00Z'::timestamptz END FROM generate_series(1,3) n`, subject.user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	var before string
+	const retained = `SELECT jsonb_agg(CASE WHEN user_id=$1 THEN to_jsonb(t)-'state'-'row_version'-'encrypted_secret'-'last_step' ELSE to_jsonb(t) END
+ ORDER BY tenant_id,user_id,factor_id)::text FROM identity_mfa.totp_factors t`
+	if err := tx.QueryRow(f.ctx, retained, user).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: "tenant-a", UserID: identity.UserID(user)}
+	first, err := eraseUserAnonymizeTOTPFactorPage(f.ctx, tx, scope, UserAnonymizeTOTPFactorPage{Limit: 2})
+	if err != nil || first.Held || first.Examined != 2 || !first.More || first.NextFactorID == "" {
+		t.Fatal("native TOTP history without management did not support a bounded page", first, err)
+	}
+	last, err := eraseUserAnonymizeTOTPFactorPage(f.ctx, tx, scope, UserAnonymizeTOTPFactorPage{Limit: 2, AfterFactorID: first.NextFactorID})
+	if err != nil || last.Held || last.Examined != 1 || last.More || last.NextFactorID <= first.NextFactorID || first.Erased+last.Erased != 2 {
+		t.Fatal("unmanaged traversal lost native pending, active or safe historical factors", last, err)
+	}
+	var after string
+	if err := tx.QueryRow(f.ctx, retained, user).Scan(&after); err != nil || before != after {
+		t.Fatal("unmanaged cleanup changed retained native factor history", err)
+	}
+	var safe, changed, version, active, untouched int
+	if err := tx.QueryRow(f.ctx, `SELECT count(*) FILTER(WHERE state=3 AND encrypted_secret IS NULL AND last_step IS NULL),
+ count(*) FILTER(WHERE row_version=2) FROM identity_mfa.totp_factors WHERE tenant_id='tenant-a' AND user_id=$1`, user).Scan(&safe, &changed); err != nil || safe != 3 || changed != 2 {
+		t.Fatal("unmanaged cleanup failed to revoke only native material rows", safe, changed, err)
+	}
+	wantVersion := 7
+	if first.Erased != 0 {
+		wantVersion++
+	}
+	if last.Erased != 0 {
+		wantVersion++
+	}
+	if err := tx.QueryRow(f.ctx, `SELECT version,active_factors FROM identity_mfa.factor_authorities
+ WHERE tenant_id='tenant-a' AND user_id=$1`, user).Scan(&version, &active); err != nil || version != wantVersion || active != 0 {
+		t.Fatal("unmanaged cleanup did not preserve native factor authority accounting", version, active, err)
+	}
+	if err := tx.QueryRow(f.ctx, `SELECT count(*) FROM identity_mfa.totp_factors
+ WHERE tenant_id='tenant-a' AND user_id=$1 AND row_version=1`, other).Scan(&untouched); err != nil || untouched != 3 {
+		t.Fatal("unmanaged cleanup changed another subject's native factors", untouched, err)
+	}
+	replay, err := eraseUserAnonymizeTOTPFactorPage(f.ctx, tx, scope, UserAnonymizeTOTPFactorPage{Limit: 3})
+	if err != nil || replay.Examined != 3 || replay.Erased != 0 || replay.More {
+		t.Fatal("unmanaged replay changed already-safe native history", replay, err)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_mfa.totp_factors
+ WHERE tenant_id='tenant-a' AND user_id=$1 AND row_version=1 AND state<>3`, user).Scan(&untouched); err != nil || untouched != 2 {
+		t.Fatal("unmanaged cleanup escaped its borrowed transaction", untouched, err)
+	}
+}
+
 // This storage seam borrows a real transaction over native migrations. It does
 // not fabricate or prove kernel consumer admission; the Reference witness must
 // invoke the public page owner after genuine committed anonymization admission.

@@ -22,6 +22,124 @@ func userAnonymizeOTPFactorHistory() migrations.Source {
 	return OTPFactorManagementMigrationSource{Base: OTPFactorVerificationMigrationSource{Base: otp, Version: 16}, Version: 17}
 }
 
+func userAnonymizeOTPFactorUnmanagedHistory() migrations.Source {
+	base := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	return OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: base, Version: 13}, Version: 14}
+}
+
+func TestUserAnonymizeOTPFactorPageWithoutManagement(t *testing.T) {
+	f := newSSOOIDCJITFactorMigrationFixture(t, userAnonymizeOTPFactorUnmanagedHistory())
+	const cohort = `INSERT INTO identity.users(tenant_id,user_id,status,version)
+ VALUES('tenant-a','otp-unmanaged-target','active',1),('tenant-a','otp-unmanaged-other','active',1);
+INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT decode(md5(user_id||':signup'),'hex'),tenant_id,'identity.password.signup',
+ decode(repeat('01',32),'hex'),1,decode('01','hex') FROM identity.users;
+INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT decode(md5(user_id||':signup'),'hex'),tenant_id,'identity.password.signup' FROM identity.users;
+INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose)
+ SELECT tenant_id,user_id,7,CASE WHEN user_id='otp-unmanaged-target' THEN 1 ELSE 0 END,
+ decode(md5(user_id||':signup'),'hex'),'identity.password.signup' FROM identity.users;
+INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at)
+ SELECT tenant_id,user_id,user_id||'-recipient','email',user_id||'@example.invalid',true,true,3,2,5,'2026-01-01T00:00:00Z'::timestamptz
+ FROM identity.users;
+CREATE TEMP TABLE otp_unmanaged_seed AS
+ SELECT 'otp-unmanaged-target'::text user_id,n,n::smallint state FROM generate_series(1,3) n
+ UNION ALL SELECT 'otp-unmanaged-other',4,1;
+INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT decode(md5(n::text||':'||kind),'hex'),'tenant-a',purpose,decode(repeat('01',32),'hex'),1,decode('01','hex')
+ FROM otp_unmanaged_seed CROSS JOIN (VALUES('create','identity.mfa.enable'),('activate','identity.mfa.otp-verify')) p(kind,purpose);
+INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT decode(md5(n::text||':'||kind),'hex'),'tenant-a',purpose
+ FROM otp_unmanaged_seed CROSS JOIN (VALUES('create','identity.mfa.enable'),('activate','identity.mfa.otp-verify')) p(kind,purpose);
+INSERT INTO identity_mfa.otp_factors
+ (tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,identifier_id,identifier_version,verification_version,
+ created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at,
+ activation_command_id,activation_before_version,activation_authority_before)
+ SELECT 'tenant-a',user_id,translate(rtrim(encode(decode(lpad(to_hex(n),32,'0'),'hex'),'base64'),'='),'+/','-_'),
+ state,1,7,'email',CASE WHEN state<>3 THEN user_id||'-recipient' END,CASE WHEN state<>3 THEN 3 END,CASE WHEN state<>3 THEN 5 END,
+ decode(md5(n::text||':create'),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:05:00Z'::timestamptz,
+ CASE WHEN state=2 THEN '2026-01-01T00:01:00Z'::timestamptz END,
+ CASE WHEN state=2 THEN decode(md5(n::text||':activate'),'hex') END,CASE WHEN state=2 THEN 6 END,CASE WHEN state=2 THEN 6 END
+ FROM otp_unmanaged_seed;`
+	if _, err := f.pool.Raw().Exec(f.ctx, cohort); err != nil {
+		t.Fatal("seed authentic native OTP schema without management metadata", err)
+	}
+	snapshot := func() string {
+		t.Helper()
+		var retained string
+		err := f.pool.Raw().QueryRow(f.ctx, `SELECT jsonb_agg(retained ORDER BY factor_id)::text FROM (
+ SELECT factor_id,CASE WHEN user_id='otp-unmanaged-target'
+ THEN to_jsonb(f)-'state'-'row_version'-'identifier_id'-'identifier_version'-'verification_version'
+ ELSE to_jsonb(f) END retained FROM identity_mfa.otp_factors f) factors`).Scan(&retained)
+		if err != nil {
+			t.Fatal("snapshot retained native OTP evidence", err)
+		}
+		return retained
+	}
+	before := snapshot()
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: "tenant-a", UserID: "otp-unmanaged-target"}
+	tx, err := f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := eraseUserAnonymizeOTPFactorPage(f.ctx, tx, scope, UserAnonymizeOTPFactorPage{Limit: 1})
+	if err != nil || page.Examined != 1 || page.Erased != 1 || !page.More {
+		_ = tx.Rollback(context.Background())
+		t.Fatal("native OTP erasure required optional management metadata", page, err)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var untouched int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_mfa.otp_factors
+ WHERE user_id='otp-unmanaged-target' AND row_version=7 AND state<>3`).Scan(&untouched); err != nil || untouched != 2 {
+		t.Fatal("borrowed unmanaged OTP page escaped caller rollback", untouched, err)
+	}
+	var cursor string
+	for i := 0; i < 3; i++ {
+		tx, err := f.pool.Raw().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := eraseUserAnonymizeOTPFactorPage(f.ctx, tx, scope, UserAnonymizeOTPFactorPage{Limit: 1, AfterFactorID: cursor})
+		wantErased := uint16(1)
+		if i == 2 {
+			wantErased = 0
+		}
+		if err != nil || page.Held || page.Examined != 1 || page.Erased != wantErased || page.More != (i < 2) || page.NextFactorID <= cursor {
+			_ = tx.Rollback(context.Background())
+			t.Fatal("unmanaged OTP page lost bounded traversal or retained-row semantics", i, page, err)
+		}
+		if err := tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		cursor = page.NextFactorID
+	}
+	if after := snapshot(); after != before {
+		t.Fatal("unmanaged OTP erasure changed original attribution or another subject")
+	}
+	var revoked, advanced int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*),count(*) FILTER(WHERE row_version=8)
+ FROM identity_mfa.otp_factors WHERE user_id='otp-unmanaged-target' AND state=3
+ AND identifier_id IS NULL AND identifier_version IS NULL AND verification_version IS NULL`).Scan(&revoked, &advanced); err != nil || revoked != 3 || advanced != 2 {
+		t.Fatal("unmanaged OTP erasure left recipient material or rewrote safe history", revoked, advanced, err)
+	}
+	tx, err = f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	page, err = eraseUserAnonymizeOTPFactorPage(f.ctx, tx, scope, UserAnonymizeOTPFactorPage{Limit: 64})
+	if err != nil || page.Examined != 3 || page.Erased != 0 || page.More {
+		t.Fatal("unmanaged OTP replay rewrote already safe factors", page, err)
+	}
+	var version string
+	var active int32
+	if err := tx.QueryRow(f.ctx, userAnonymizeFactorRootSQL, "tenant-a", "otp-unmanaged-target").Scan(&version, &active); err != nil || version != "9" || active != 0 {
+		t.Fatal("unmanaged OTP erasure lost confirmed-factor authority accounting", version, active, err)
+	}
+}
+
 // Storage evidence deliberately borrows a real transaction over native
 // migrations without fabricating kernel admission or claiming public enrollment.
 // Reference composition must supply genuine enrollment and committed admission.
