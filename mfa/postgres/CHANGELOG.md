@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dispose retained native trusted-device credentials in bounded pages after
+  admitted anonymization and hold release. Preserve original issuance and
+  explicit revocation history. Install the optional irreversible schema under
+  the retained issuance or revocation history before activating disposal.
+
 - Discover retained native TOTP/OTP enrollment and recovery-regeneration output
   origins in bounded, admitted subject pages without caller-supplied original
   command IDs. Dispatch only through the exact kernel custody owner in the
