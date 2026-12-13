@@ -5587,6 +5587,18 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
+		if extensions.anonymizeNativeTOTPStepUpOutput {
+			f.recomposeLegacySignupOutputMigration = func() reference.StoreSet {
+				configured := c
+				anonymization := *c.UserAnonymization
+				anonymization.EnableSignupOutputErasure = true
+				configured.UserAnonymization = &anonymization
+				stores, _ := composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+					return reference.ComposeStores(configured, deps)
+				})
+				return stores
+			}
+		}
 		if extensions.anonymizeReferenceTOTPURIOutputs {
 			f.recomposeTOTPProvisioningOutputs = func(selected reference.TOTPProvisioningOutputCleanupConfiguration, lateSignupOutput bool) (reference.StoreSet, reference.FeatureSet) {
 				configured := c

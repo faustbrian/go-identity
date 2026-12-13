@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject late legacy preparation-trigger replacements that would remove an
+  installed native TOTP step-up cleanup guard.
+
 - Verify cleanup of the preparation retained by a genuine authenticated TOTP
   step-up, including exact holds, rollback and credential-free recovery.
 

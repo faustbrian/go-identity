@@ -138,10 +138,10 @@ func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, 
 }
 
 // These published migrations replace the whole preparation-trigger predicate.
-// The native URI history requires installing them first. Match immutable source
-// names rather than inspecting or changing their SQL. Attributed phases are
-// harmless on replay and must not make an already applied command incompatible.
-func rewritesInstalledTOTPProvisioningGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
+// Native TOTP URI and step-up disposition histories require these migrations
+// first. Match immutable source names rather than changing published SQL.
+// Attributed phases are harmless on replay of an already applied command.
+func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
 	receipts := progress.Receipts()
 	for _, batch := range command.Batches {
 		for _, step := range batch.Migrations {
