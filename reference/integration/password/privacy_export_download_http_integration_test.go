@@ -27,7 +27,7 @@ import (
 // This exercises the real selected HTTPS router in process, with native
 // session, issuance, atomic rate, grant, journal and portable archive owners.
 // It does not claim socket/browser interoperability or full export-worker coverage.
-func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire, csrfWire string, plaintext []byte, digest [32]byte) {
+func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issueRequest sessionpg.PrivacyDownloadIssueRequest, downloader *reference.PortablePrivacyDownloader, audience, cookieWire, csrfWire string, plaintext []byte, digest [32]byte, consumer *nativePrivacyDownloadConsumer) {
 	t.Helper()
 	if len(plaintext) == 0 || !json.Valid(plaintext) || digest != sha256.Sum256(plaintext) || cookieWire == "" {
 		t.Fatal("HTTP download requires the exact original canonical plaintext and cookie")
@@ -72,7 +72,7 @@ func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *dat
 	}
 	network := identityhttp.NetworkConfig{
 		Limits:               identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 1024, MaximumBodyBytes: 16384, MaximumDecodedBytes: 16384, MaximumFields: 16, MaximumDepth: 4},
-		MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: origin.Host, TenantID: issueRequest.Source.TenantID}},
+		MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: origin.Hostname(), TenantID: issueRequest.Source.TenantID}},
 	}
 	policy := identityhttp.TransportPolicy{Network: network, HandlerTimeout: 5 * time.Second,
 		Document: identityhttp.DocumentConfig{Title: "Native portable privacy download", Version: "1"}}
@@ -98,6 +98,11 @@ func proveNativePrivacyDownloadHTTP(t *testing.T, ctx context.Context, pool *dat
 		t.Fatal("compose native documented security router", err)
 	}
 	proveSelectedPrivacyExportHTTPStatus(t, ctx, policy, config, router, statusOwner, issueRequest, cookieWire, atomicCount)
+	if consumer != nil {
+		config.Status = statusOwner
+		proveNativePrivacyDownloadConsumer(t, ctx, pool, policy, config, issueRequest, cookieWire, csrfWire, len(plaintext), digest, consumer)
+		return
+	}
 	const issuePath = "/v1/privacy-export/download-capability-issue"
 	const downloadPath = "/v1/privacy-export/download"
 	var metadata struct {

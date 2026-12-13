@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Consume an already-ready privacy export over verified Reference HTTPS with
+  one original capability issuance and one original download. Keep the opaque
+  capability transient, preserve the original cookie and unread native download
+  response, and reject unacknowledged issuance without retries or redirects.
+
 - Drive the native username rename, SCIM User Get and workload token exchange
   over verified Reference HTTPS with their original credentials and bindings.
   Return native responses unread, without redirects or automatic retries.

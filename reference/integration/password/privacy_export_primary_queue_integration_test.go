@@ -224,12 +224,13 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 		expected := captureNativePrivacyLocalSealExpected(t, ctx, pool, intent)
 		proveLocalSealDownload = func(exportID identity.PrivacyExportJobID) {
 			artifact := proveNativePrivacyLocalSeal(t, ctx, pool, key, intent, exportID, registry)
-			browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, primary, issuer, key, intent, exportID)
+			consumer := newNativePrivacyDownloadConsumer(t)
+			browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, primary, issuer, key, intent, exportID, consumer.origin())
 			csrfWire, err := browser.issue.CSRF.Reveal()
 			if err != nil {
 				t.Fatal("reveal the original session synchronizer", err)
 			}
-			proveNativePrivacyLocalSealDownload(t, ctx, pool, browser.issuer, browser.status, browser.config, browser.issue, artifact, expected, primary.Session.Token(), csrfWire)
+			proveNativePrivacyLocalSealDownload(t, ctx, pool, browser.issuer, browser.status, browser.config, browser.issue, artifact, expected, primary.Session.Token(), csrfWire, consumer)
 		}
 	}
 	denied, err := service.Request(ctx, request)

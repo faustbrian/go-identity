@@ -316,7 +316,7 @@ WHERE tenant_id=$1 AND purpose=$2 AND origin_command_id=$3`, string(issueRequest
 		if err != nil {
 			t.Fatal("compose portable browser download", err)
 		}
-		proveNativePrivacyDownloadHTTP(t, ctx, pool, issuer, statusOwner, issueRequest, portable, issuedConfig.Audience, cookieWire, csrfWire, ciphertext.plaintext, manifest.Record().ArchiveDigest)
+		proveNativePrivacyDownloadHTTP(t, ctx, pool, issuer, statusOwner, issueRequest, portable, issuedConfig.Audience, cookieWire, csrfWire, ciphertext.plaintext, manifest.Record().ArchiveDigest, nil)
 	})
 	t.Run("Reference commits a verified portable JSON response, not ciphertext", func(t *testing.T) {
 		issued := issue()

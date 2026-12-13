@@ -35,6 +35,40 @@ scope and resource. Each helper returns the native response unread. Close it
 promptly and assert the native outcome; never log a request or response that
 retains the original credential or a newly issued token.
 
+## Download an already-ready privacy export
+
+`IdentitytestPrivacyExportDownload` takes a `PrivacyExportDownloadRequest` with
+the original adopted ordinary session, original issuance `CSRF` synchronizer,
+exact already-ready `JobID`, publication `ExpectedVersion` and configured
+`Audience`. Use the verified HTTP/1 loopback TLS client and exact origin described
+below. The helper does not create, start, poll or prepare an export job.
+
+It sends one native capability-issuance request. Only the exact successful
+bounded native response, without a response cookie, permits one original
+download request using the unchanged opaque capability and original session.
+The capability stays transient inside the dialog. The server alone determines
+authorization, expiry, generation validity and one-use disclosure. The helper
+does not manufacture a proof or repeat an uncertain operation.
+
+The original download response is yours to read and promptly close, including
+native archive bytes, digest/length metadata, denials and redirects. A nil error
+means HTTP completion, not a successful download. The helper never retries,
+follows redirects or adopts response cookies, and never forwards an issuance
+denial to download. Do not log or serialize the response: its request retains
+the original session, and its body may contain private data. Test cleanup closes
+the body, cancels remaining IO and closes only cloned idle connections. The
+shared eight-second bound includes both requests and response reads; earlier
+caller/client deadlines win. Caller inputs and client configuration must not be
+mutated during the dialog or response read.
+
+For the native integration test, build this module's test binary with
+`go test -race -c -o /absolute/path/identitytest.test .`. Set
+`IDENTITYTEST_REFERENCE_PRIVACY_DOWNLOAD_BINARY` to that path and run
+`go test -race -tags=integration -run '^TestNativePrivacyExportLocalSealIntegration$' ./integration/password`
+from the Reference module with its existing disposable PostgreSQL fixture.
+The test uses the real local-seal archive, verifies its HTTPS bytes and
+digest, and checks that the original download commits one spend and audit.
+
 ## Drive a real password sign-in
 
 Use only a caller-owned disposable Reference fixture, a canonical HTTPS

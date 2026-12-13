@@ -26,6 +26,7 @@ import (
 
 const nativePrivacyDownloadIssueProfile = "privacy-export-download-issue"
 const nativePrivacyDownloadPurpose = "identity.privacy-export.download"
+const nativePrivacyDownloadOrigin = "https://identity.example.test"
 
 func TestNativePrivacyExportDownloadIssuanceIntegration(t *testing.T) {
 	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyDownloadIssueProfile)
@@ -38,7 +39,7 @@ type nativePrivacyDownloadBrowser struct {
 	issue  sessionpg.PrivacyDownloadIssueRequest
 }
 
-func prepareNativePrivacyDownloadBrowser(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, source passwordpg.ReauthenticationRequest, signer *capabilitypg.Issuer, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, exportID identity.PrivacyExportJobID) nativePrivacyDownloadBrowser {
+func prepareNativePrivacyDownloadBrowser(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, source passwordpg.ReauthenticationRequest, signer *capabilitypg.Issuer, key identity.PrivacyExportEvidenceKey, intent identity.PrivacyExportRequestCommand, exportID identity.PrivacyExportJobID, origin string) nativePrivacyDownloadBrowser {
 	t.Helper()
 	csrf, err := session.NewCSRFToken()
 	if err != nil {
@@ -91,7 +92,7 @@ func prepareNativePrivacyDownloadBrowser(t *testing.T, ctx context.Context, pool
 	cfg := sessionpg.PrivacyDownloadIssuerConfig{Coordinator: config.Coordinator, Authorization: passwordQueryPolicy{}, PolicyID: "privacy-export-download", PolicyVersion: 9, AuditRetentionVersion: 1,
 		Source: sessionpg.SessionServiceConfig{Repository: config.Session, Profile: config.Profile, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: config.Profile.Audience,
 			Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: config.LookupKeys}},
-		Origin: "https://identity.example.test", Audience: config.PrivacyExport.Audience, Issuer: config.Issuer, TTL: time.Minute,
+		Origin: origin, Audience: config.PrivacyExport.Audience, Issuer: config.Issuer, TTL: time.Minute,
 		CSRF: csrfKey, EvidenceKeys: []identity.PrivacyExportEvidenceKey{key}, Capabilities: signer, Preparation: prep, Envelopes: output, EnvelopeKey: outputKey, Deployment: deployment}
 	owner, err := sessionpg.NewPrivacyDownloadIssuer(pool, cfg)
 	if err != nil {
@@ -129,7 +130,7 @@ func proveNativePrivacyDownloadIssue(t *testing.T, ctx context.Context, pool *da
 	if !ok || published.State != "published" || !manifest.Valid() {
 		t.Fatal("original work did not publish its authenticated archive")
 	}
-	browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, source, signer, key, intent, manifest.Record().ExportID)
+	browser := prepareNativePrivacyDownloadBrowser(t, ctx, pool, config, source, signer, key, intent, manifest.Record().ExportID, nativePrivacyDownloadOrigin)
 	owner, statusOwner, cfg, req := browser.issuer, browser.status, browser.config, browser.issue
 	op := kernel.PrivacyExportDownloadIssuanceOperation()
 	for _, variant := range []struct {

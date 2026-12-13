@@ -171,7 +171,7 @@ func nativePrivacyLocalSealExpectedPlaintext(t *testing.T, artifact nativePrivac
 // Reuse the real native cookie/CSRF issuer and selected HTTPS journey. Unlike
 // the portable-wire fixture, storage is borrowed directly from the sealer;
 // this helper never installs, encrypts or replaces an archive.
-func proveNativePrivacyLocalSealDownload(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, artifact nativePrivacyLocalSealedArtifact, captured nativePrivacyLocalSealExpected, cookieWire, csrfWire string) {
+func proveNativePrivacyLocalSealDownload(t *testing.T, ctx context.Context, pool *database.Pool, issuer *sessionpg.PrivacyDownloadIssuer, statusOwner *sessionpg.PrivacyExportStatusReader, issuedConfig sessionpg.PrivacyDownloadIssuerConfig, issueRequest sessionpg.PrivacyDownloadIssueRequest, artifact nativePrivacyLocalSealedArtifact, captured nativePrivacyLocalSealExpected, cookieWire, csrfWire string, consumer *nativePrivacyDownloadConsumer) {
 	t.Helper()
 	sealed, valid := artifact.seal.Record()
 	published, hasPublication := artifact.publication.Record()
@@ -199,7 +199,7 @@ func proveNativePrivacyLocalSealDownload(t *testing.T, ctx context.Context, pool
 		t.Fatal("compose portable download without replacing native ciphertext", err)
 	}
 	waitNativePrivacyDownloadCreationBoundary(t, ctx, manifest.CreatedAtMicroseconds)
-	proveNativePrivacyDownloadHTTP(t, ctx, pool, issuer, statusOwner, issueRequest, portable, issuedConfig.Audience, cookieWire, csrfWire, plaintext, manifest.ArchiveDigest)
+	proveNativePrivacyDownloadHTTP(t, ctx, pool, issuer, statusOwner, issueRequest, portable, issuedConfig.Audience, cookieWire, csrfWire, plaintext, manifest.ArchiveDigest, consumer)
 	name := "object-" + string(sealed.Reservation.ObjectID)
 	retained, readErr := artifact.archive.ReadFile(name)
 	info, statErr := artifact.archive.Stat(name)
