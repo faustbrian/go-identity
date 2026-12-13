@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an explicit versioned view of the current user's own sessions for
+  version-checked revocation. Keep the existing display projection and access
+  checks unchanged, with no second source read.
+
 - Admit completed trusted-device sessions only under explicit method selection.
   Encrypted caching preserves original device history and the evidence deadline
   without upgrading single-factor password assurance.

@@ -141,7 +141,7 @@ type AdmittedListResult struct {
 // pages return no partial metadata. Reader data must not renew caller freshness.
 func (s *ListService) List(ctx context.Context, request ListRequest) (ListResult, error) {
 	out, err := s.list(ctx, request, nil)
-	return out.ListResult, err
+	return unversionedList(out.VersionedListResult), err
 }
 
 // ListWithAdmission charges a trusted transport quota for the authenticated
@@ -152,13 +152,14 @@ func (s *ListService) ListWithAdmission(ctx context.Context, request ListRequest
 	if admit == nil {
 		return AdmittedListResult{}, ErrInvalidInput
 	}
-	return s.list(ctx, request, admit)
+	out, err := s.list(ctx, request, admit)
+	return AdmittedListResult{ListResult: unversionedList(out.VersionedListResult), AdmissionExpiresAt: out.AdmissionExpiresAt}, err
 }
 
-func (s *ListService) list(ctx context.Context, request ListRequest, admit func(context.Context, identity.UserID) error) (out AdmittedListResult, err error) {
+func (s *ListService) list(ctx context.Context, request ListRequest, admit func(context.Context, identity.UserID) error) (out AdmittedVersionedListResult, err error) {
 	defer func() {
 		if recover() != nil {
-			out, err = AdmittedListResult{}, ErrUnavailable
+			out, err = AdmittedVersionedListResult{}, ErrUnavailable
 		}
 	}()
 	if s == nil || ctx == nil || s.sessions == nil || issuerNil(s.pages) || request.Limit < 1 || request.Limit > 100 || !authorityKey(request.CorrelationID, 128) {
@@ -236,7 +237,7 @@ func (s *ListService) list(ctx context.Context, request ListRequest, admit func(
 	if caller.ValidateAt(now) != nil {
 		return out, ErrUnauthenticated
 	}
-	devices, last, err := projectSessionPage(page, query, caller.Session, spec, now, request.IncludeInactive)
+	devices, last, err := projectVersionedSessionPage(page, query, caller.Session, spec, now, request.IncludeInactive)
 	if err != nil {
 		return out, err
 	}
@@ -258,10 +259,15 @@ func (s *ListService) list(ctx context.Context, request ListRequest, admit func(
 }
 
 func projectSessionPage(page SessionPage, query SessionPageQuery, caller Session, actor SessionSpec, now time.Time, includeInactive bool) ([]Device, string, error) {
+	devices, last, err := projectVersionedSessionPage(page, query, caller, actor, now, includeInactive)
+	return unversionedList(VersionedListResult{Sessions: devices}).Sessions, last, err
+}
+
+func projectVersionedSessionPage(page SessionPage, query SessionPageQuery, caller Session, actor SessionSpec, now time.Time, includeInactive bool) ([]VersionedDevice, string, error) {
 	if len(page.Entries) > int(query.Limit) || (page.HasMore && len(page.Entries) != int(query.Limit)) {
 		return nil, "", ErrUnavailable
 	}
-	devices := make([]Device, 0, len(page.Entries))
+	devices := make([]VersionedDevice, 0, len(page.Entries))
 	last := query.AfterSessionID
 	for _, row := range page.Entries {
 		r, e := row.Session.Bindings()
@@ -287,7 +293,7 @@ func projectSessionPage(page SessionPage, query SessionPageQuery, caller Session
 				return nil, "", ErrUnavailable
 			}
 		}
-		devices = append(devices, Device{SessionID: r.SessionID, Label: strings.Clone(row.Label), LastSeenAt: r.LastActivityAt.UTC(), ExpiresAt: lifetime.ExpiresAt.UTC(), Current: current, Inactive: inactive})
+		devices = append(devices, VersionedDevice{Device: Device{SessionID: r.SessionID, Label: strings.Clone(row.Label), LastSeenAt: r.LastActivityAt.UTC(), ExpiresAt: lifetime.ExpiresAt.UTC(), Current: current, Inactive: inactive}, Version: SessionVersion(r.Version)})
 	}
 	return devices, last, nil
 }
