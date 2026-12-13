@@ -395,6 +395,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeRecoveryCodeErasure        bool
 	anonymizeNativeOTPFactorErasure           bool
 	anonymizeNativeOTPEnrollmentOutput        bool
+	anonymizeNativeOTPReplacementOutput       referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput bool
 	anonymizeMFAMaterialCleanup               bool
 
@@ -926,7 +927,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.phonePasswordReset {
 		resetRiskVersion = 9
 	}
-	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil
+	otpReplacementPrivacy := extensions.anonymizeNativeOTPReplacementOutput != nil
+	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil || otpReplacementPrivacy
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
 	if extensions.userAnonymization {
 		c.OTP.Store.UserPolicyNamespace = "identity-self"
@@ -1705,7 +1707,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || otpReplacementPrivacy {
 		selected := c
 		signin := *c.PasswordSignin
 		verification := *c.PasswordVerification
@@ -1713,7 +1715,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, true, 3)
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, !otpReplacementPrivacy, 3)
+		if otpReplacementPrivacy {
+			configureReferenceMFAOTPActive(t, &selected, origin)
+			selected.MFAOTPEnrollment.Listing = true
+			selected.MFAOTPEnrollment.ActiveStepUp.FactorManagement = &mfapg.FactorUpdateConfig{
+				MaximumAge: time.Minute, PrimaryMaximumAge: 5 * time.Minute,
+				Replacement: &mfapg.TOTPReplacementConfig{RecoveryCodes: referenceOTPReplacementRecoveryCodes},
+			}
+			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
+		}
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
 	if extensions.anonymizeMFAMaterialCleanup {
@@ -1797,7 +1808,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
-		if extensions.anonymizeMFAMaterialCleanup {
+		if extensions.anonymizeMFAMaterialCleanup || otpReplacementPrivacy {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
 		}
 	}
@@ -3016,7 +3027,7 @@ END $$`); err != nil {
 		}
 		applyReferenceSCIMDeletionNativeMigrations(t, ctx, f, stores)
 	}
-	if extensions.mfaOTPReplacement != nil {
+	if extensions.mfaOTPReplacement != nil || otpReplacementPrivacy {
 		installReferenceOTPReplacementIndexes(t, ctx, f, stores, features)
 	}
 	if extensions.userAnonymization {
@@ -5534,9 +5545,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
-		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
+		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || otpReplacementPrivacy {
 			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
-			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF, extensions.anonymizeNativeOTPEnrollmentOutput)
+			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF,
+				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput)
 			return
 		}
 		if extensions.anonymizePasswordResetCompletionOutputs {
