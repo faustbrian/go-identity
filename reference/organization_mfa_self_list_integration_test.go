@@ -244,6 +244,11 @@ func installOrganizationMFASelfListFixture(t *testing.T, ctx context.Context, f 
 	if _, err := f.pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
 		t.Fatal("install native organization history in the OTP graph", err)
 	}
+	return seedOrganizationMFASelfListFixture(t, ctx, f, actor)
+}
+
+func seedOrganizationMFASelfListFixture(t *testing.T, ctx context.Context, f liveStores, actor identity.UserID) []organization.ID {
+	t.Helper()
 	ownerID, err := identity.NewSubjectID()
 	if err != nil {
 		t.Fatal(err)

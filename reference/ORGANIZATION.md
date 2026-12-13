@@ -19,6 +19,12 @@ This profile does not mount mutations or active selection, and cannot be
 combined with the bearer organization configuration. Omit the selector to
 leave the routes and their cookie security scheme unselected.
 
+Use `ComposeStoresWithOrganizationMFASelfListReads` instead to select the
+current actor's `GET /v1/organization/list` with that same completed MFA
+cookie. Send a limit of 1–200 and return any emitted cursor unchanged. The
+route has no target-user parameter and rechecks native authorization and
+membership when each page is read. Get and MemberList remain opt-in.
+
 For native Go consumers, the Organization PostgreSQL adapter also exposes
 `NewPasskeyReader` and `NewOAuthReader` for explicitly selected passkey-only
 or ordinary linked social OAuth cookies. Supply the original cookie credential,

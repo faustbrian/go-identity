@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into the existing current-user organization list over HTTPS with a
+  completed password/MFA cookie.
+
 - Verify the native MFA organization self-list with genuine password/OTP
   completion and the published PostgreSQL module.
 

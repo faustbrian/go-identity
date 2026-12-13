@@ -31,17 +31,29 @@ type OrganizationMFAReadConfiguration struct {
 // It cannot coexist with the bearer organization configuration. It exposes
 // no mutation, active-organization selection, or credential fallback.
 func ComposeStoresWithOrganizationMFAReads(c StoreConfiguration, d ReferenceDependencies, selected OrganizationMFAReadConfiguration) (StoreSet, error) {
+	return composeStoresWithOrganizationMFAReads(c, d, selected, false)
+}
+
+// ComposeStoresWithOrganizationMFASelfListReads selects the current actor's
+// organization list using a completed password/MFA cookie. Get and MemberList
+// stay opt-in. The selected routes share the native owner and rate boundary;
+// this profile does not mount mutations, active selection, or bearer fallback.
+func ComposeStoresWithOrganizationMFASelfListReads(c StoreConfiguration, d ReferenceDependencies, selected OrganizationMFAReadConfiguration) (StoreSet, error) {
+	return composeStoresWithOrganizationMFAReads(c, d, selected, true)
+}
+
+func composeStoresWithOrganizationMFAReads(c StoreConfiguration, d ReferenceDependencies, selected OrganizationMFAReadConfiguration, selfList bool) (StoreSet, error) {
 	if c.Organization != nil || c.HTTPOrganization != nil || c.Session == nil || c.OTP == nil || c.HTTPRate == nil || d.PostgreSQL == nil {
 		return StoreSet{}, invalidOrganizationMFAReads()
 	}
-	if !selected.Get && !selected.MemberList || selected.Core.Clock != nil {
+	if !selfList && !selected.Get && !selected.MemberList || selected.Core.Clock != nil {
 		return StoreSet{}, invalidOrganizationMFAReads()
 	}
 	p := c.PasswordSignin
 	if p == nil || p.Native.Transport != password.CookieSignin || p.MFA == nil || p.TOTP == nil && p.OTP == nil && p.Recovery == nil {
 		return StoreSet{}, invalidOrganizationMFAReads()
 	}
-	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{organizationMFAReads: &selected})
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{organizationMFAReads: &selected, organizationMFASelfList: selfList})
 }
 
 type organizationMFAReadHTTPState struct {
@@ -51,6 +63,7 @@ type organizationMFAReadHTTPState struct {
 	now             func() time.Time
 	maximum         time.Duration
 	get, memberList bool
+	selfList        bool
 }
 
 func (s *organizationMFAReadHTTPState) close() {
@@ -59,7 +72,7 @@ func (s *organizationMFAReadHTTPState) close() {
 	}
 }
 
-func composeOrganizationMFAReadHTTP(c StoreConfiguration, d ReferenceDependencies, selected *OrganizationMFAReadConfiguration, sessions *sessionState, shared *httpRateState) (*organizationMFAReadHTTPState, error) {
+func composeOrganizationMFAReadHTTP(c StoreConfiguration, d ReferenceDependencies, selected *OrganizationMFAReadConfiguration, sessions *sessionState, shared *httpRateState, selfList bool) (*organizationMFAReadHTTPState, error) {
 	if selected == nil {
 		return nil, nil
 	}
@@ -101,7 +114,7 @@ func composeOrganizationMFAReadHTTP(c StoreConfiguration, d ReferenceDependencie
 	}
 	return &organizationMFAReadHTTPState{
 		reader: reader, rate: rate, cookie: native.Cookie, now: execution.Clock.Now,
-		maximum: core.MaximumDuration, get: selected.Get, memberList: selected.MemberList,
+		maximum: core.MaximumDuration, get: selected.Get, memberList: selected.MemberList, selfList: selfList,
 	}, nil
 }
 
@@ -109,13 +122,23 @@ func (s *Server) organizationMFAReadFeature(network identityhttp.NetworkConfig, 
 	if s.state.features.session == nil {
 		return nil, invalidOrganizationMFAReads()
 	}
-	feature, err := organizationhttp.NewMFAPasswordReadFeature(organizationhttp.MFAPasswordReadFeatureConfig{
-		Config: organizationhttp.MFAPasswordReadConfig{
-			Network: network, Sessions: s.state.features.session.reader, Reader: selected.reader, SafeRate: selected.rate,
-			Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
-		},
-		Get: selected.get, MemberList: selected.memberList,
-	})
+	config := organizationhttp.MFAPasswordReadConfig{
+		Network: network, Sessions: s.state.features.session.reader, Reader: selected.reader, SafeRate: selected.rate,
+		Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
+	}
+	var (
+		feature identityhttp.Feature
+		err     error
+	)
+	if selected.selfList {
+		feature, err = organizationhttp.NewMFAPasswordSelfListFeature(organizationhttp.MFAPasswordSelfListFeatureConfig{
+			Config: config, Lister: selected.reader, Get: selected.get, MemberList: selected.memberList,
+		})
+	} else {
+		feature, err = organizationhttp.NewMFAPasswordReadFeature(organizationhttp.MFAPasswordReadFeatureConfig{
+			Config: config, Get: selected.get, MemberList: selected.memberList,
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
