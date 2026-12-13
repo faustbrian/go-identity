@@ -941,6 +941,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.ssoProviderEnableHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderEnableProtocol == "oauth2", allowSAML: extensions.ssoProviderEnableProtocol == "saml"}
+		if extensions.ssoProviderEnableProtocol == "oidc" {
+			selectedAuthorization = referenceDirectoryProviderSourceAdoptionSetupPolicy{}
+		}
 	}
 	if extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderRegisterOAuthHTTPS != "", allowSAML: extensions.ssoProviderRegisterSAMLHTTPS != ""}

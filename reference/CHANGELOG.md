@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into Go-only adoption of an already-enabled provider's missing native
+  directory source. Apply expansion and validation separately. The existing
+  provider keeps serving, exact retries recover their original receipt, and
+  the graph selects no browser administration or backfill.
+
 - Select last-writer provenance and retained membership-only Group preview
   through the native Go worker, without enabling role execution or HTTP.
 

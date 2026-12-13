@@ -20,7 +20,7 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		return catalog, nil
 	}
 	accountOnly := f.socialOAuth == nil && f.enterpriseSessionSchema() == "" && (f.oneTap == nil || f.oneTap.complete == nil)
-	if accountOnly && !f.directorySync.providerSourceSchema().valid() {
+	if accountOnly && !f.directoryProviderSourceSchema().valid() {
 		return catalog, nil
 	}
 	base := fixedMigrationSource(catalog[0].history)

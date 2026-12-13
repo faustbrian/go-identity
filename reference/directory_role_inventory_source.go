@@ -7,6 +7,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
 // DirectoryRoleInventorySchema selects the forward schema phase for a native
@@ -52,6 +53,37 @@ func invalidDirectoryRoleInventorySource() error {
 
 const directoryRoleSourceHistory = "identity_organization_provider_roles"
 const directoryRoleProviderHistory = "identity_enterprise_oidc"
+const directoryProviderAdoptionHistory = "identity_sso_provider_source_adoption"
+
+func directoryProviderAdoptionMigrationHistory(ctx context.Context, phase DirectoryRoleInventorySchema) (migrationHistory, error) {
+	// The v2 validation and v3 projector are one activation suffix. Only
+	// the v1 expansion must already be applied before planning that suffix.
+	history := migrationHistory{namespace: directoryProviderAdoptionHistory, owners: map[migrations.Version]ModuleID{}, activationBoundary: 2}
+	if !phase.valid() {
+		return migrationHistory{}, invalidDirectoryProviderSourceAdoption()
+	}
+	deletion, err := (ssopg.ProviderDeletionMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	if err := appendEnterpriseMigration(ctx, &history, "sso/postgres", fixedMigrationSource(deletion[:1]), migrationGuard{
+		version: 1, schema: "sso_providers", columns: []string{"providers.deletion_cascade_id"},
+		constraints: []string{"providers.providers_deletion_denial_check"}, functions: []string{"keep_provider_deletion_tombstone"},
+	}); err != nil {
+		return migrationHistory{}, err
+	}
+	if phase == DirectoryRoleInventoryValidate {
+		projection, err := (ssopg.ProviderDeletionRoleProjectionMigrationSource{Version: 3}).Load(ctx)
+		if err != nil {
+			return migrationHistory{}, err
+		}
+		// Validation and projector replacement both deliberately reuse objects
+		// owned by the preceding histories; a collision guard is not applicable.
+		history.history = append(history.history, deletion[1], projection[0])
+		history.owners[2], history.owners[3] = "sso/postgres", "sso/postgres"
+	}
+	return history, nil
+}
 
 func directoryRoleInventorySourceHistory(ctx context.Context, phase DirectoryRoleInventorySchema) (migrationHistory, error) {
 	if !phase.valid() {
@@ -145,8 +177,9 @@ func directoryRoleInventoryCompatiblePrefix(before, after migrationHistory) erro
 }
 
 func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error {
-	directory := s.state.features.directorySync
-	phase := directory.providerSourceSchema()
+	f := s.state.features
+	directory := f.directorySync
+	phase := f.directoryProviderSourceSchema()
 	if phase == 0 {
 		return nil
 	}
@@ -173,8 +206,10 @@ func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error
 		switch history.namespace {
 		case "identity_social_kernel", directoryRoleSourceHistory, directoryRoleProviderHistory:
 			return false
+		case directoryProviderAdoptionHistory:
+			return !f.directoryProviderSourceAdoptionSchema.valid()
 		case directoryTeamGrantHistory, directoryTeamRoleHistory, directoryMemberInventoryHistory:
-			return !directory.memberInventorySchema.valid()
+			return directory == nil || !directory.memberInventorySchema.valid()
 		default:
 			return true
 		}
@@ -187,4 +222,11 @@ func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error
 		return identity.UnavailableError{}
 	}
 	return ctx.Err()
+}
+
+func (f *featureState) directoryProviderSourceSchema() DirectoryRoleInventorySchema {
+	if f.directoryProviderSourceAdoptionSchema.valid() {
+		return f.directoryProviderSourceAdoptionSchema
+	}
+	return f.directorySync.providerSourceSchema()
 }

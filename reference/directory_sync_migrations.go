@@ -16,18 +16,36 @@ const directoryTeamRoleHistory = "identity_organization_directory_roles"
 const directoryMemberInventoryHistory = "identity_organization_directory_member_source"
 
 func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.directorySync == nil {
+	f := s.state.features
+	if f == nil {
+		return catalog, nil
+	}
+	phase, profile := f.directoryProviderSourceSchema(), f.directorySync
+	if profile == nil && !phase.valid() {
 		return catalog, nil
 	}
 	catalog, err := organizationCredentialAuthorityMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
-	if phase := s.state.features.directorySync.providerSourceSchema(); phase.valid() {
+	if phase.valid() {
 		catalog, err = directoryRoleInventorySourceCatalog(ctx, catalog, phase)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if adoption := f.directoryProviderSourceAdoptionSchema; adoption.valid() {
+		// Adoption requires the published deletion-aware projector, not just
+		// the ordinary role-source trigger. Install its owner history after
+		// the organization source and canonical provider prerequisites.
+		history, err := directoryProviderAdoptionMigrationHistory(ctx, adoption)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, history)
+	}
+	if profile == nil {
+		return catalog, nil
 	}
 	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oidc" }) {
 		providers, err := enterpriseProviderMigrationHistory(ctx, false, false)
@@ -44,7 +62,6 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	if err != nil {
 		return nil, err
 	}
-	profile := s.state.features.directorySync
 	if profile.groups != nil && profile.groups.mixed != nil && profile.groups.mixed.custodyHistory {
 		err = appendEnterpriseMigration(ctx, &generation, "sso/postgres", ssopg.DirectorySyncMixedCustodyMigrationSource{Version: 2},
 			migrationGuard{version: 2, schema: "sso_providers",

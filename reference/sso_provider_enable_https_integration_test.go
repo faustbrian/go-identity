@@ -401,6 +401,10 @@ func proveReferenceSSOProviderEnableHTTPS(t *testing.T, ctx context.Context, f l
 	if retained, err := repository.GetDomainProof(ctx, organization.DomainProofKey(proof)); err != nil || retained != proof {
 		t.Fatal("browser enable changed the independently organization-owned domain proof", err)
 	}
+	if protocol == "oidc" {
+		proveReferenceDirectoryProviderSourceAdoption(t, ctx, f, c, deps, workers, features, bearer,
+			auth.NewBearerCredential(cookies[0].Value), trusted, provider, trustedPolicy)
+	}
 	if protocol == "saml" {
 		synchronizer, err := session.ParseCSRFToken(csrf)
 		if err != nil {

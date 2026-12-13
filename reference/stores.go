@@ -142,6 +142,10 @@ type StoreConfiguration struct {
 	// migration planning. HTTPDirectorySync independently exposes its controls.
 	DirectorySync     *DirectorySyncConfiguration
 	HTTPDirectorySync *HTTPDirectorySyncConfiguration
+	// DirectoryProviderSourceAdoption selects direct Go adoption for an
+	// already-enabled provider. Use the explicit phased constructor; no HTTP
+	// route or automatic provider backfill is selected.
+	DirectoryProviderSourceAdoption *DirectoryProviderSourceAdoptionConfiguration
 	// SSOProviderUpdate selects disabled static OIDC/OAuth2 update custody and
 	// its installed native histories without exposing an HTTP operation.
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
@@ -617,13 +621,17 @@ type referenceWorkflowProfiles struct {
 	sessionRefresh         sessionRefreshProfile
 	directoryRoleInventory DirectoryRoleInventorySchema
 
-	directoryMemberInventory DirectoryMemberInventorySchema
+	directoryMemberInventory        DirectoryMemberInventorySchema
+	directoryProviderSourceAdoption DirectoryRoleInventorySchema
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,
 	proxyRetirement *oauthpg.ProxyRetirementAuthority, maintenance OAuthProxyMaintenanceSchema, profiles referenceWorkflowProfiles) (StoreSet, error) {
 	if err := validateRequiredSSOSelection(c); err != nil {
 		return StoreSet{}, err
+	}
+	if c.DirectoryProviderSourceAdoption != nil && !profiles.directoryProviderSourceAdoption.valid() {
+		return StoreSet{}, invalidDirectoryRoleInventorySource()
 	}
 	if c.OAuthProxyPreview != nil && (c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.OTP == nil || c.OAuthWorkload != nil || c.ProviderDiscovery != nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_proxy_preview"}
