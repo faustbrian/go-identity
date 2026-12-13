@@ -313,6 +313,7 @@ func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) 
 }
 
 type signupGraphExtensions struct {
+	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderDisableHTTPS                 string
@@ -1854,7 +1855,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFA.PasswordTOTPVerify = false
 		}
 	}
-	if extensions.emailSignin != "" {
+	if extensions.emailSignin != "" || extensions.firstPasswordSource != nil {
 		c.HTTPEmailSignin = &reference.HTTPEmailSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9, TargetID: "login", Address: c.PasswordSignin.Native.Address}
 	}
 	if extensions.postgresBaseline {
@@ -5340,6 +5341,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale)
+		if fixture := extensions.firstPasswordSource; fixture != nil {
+			f.config = c
+			fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		}
 	}
 }
 
