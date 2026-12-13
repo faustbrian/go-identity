@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover retained audited, unattached password-change noncommits in bounded
+  same-account pages without opening generated output or changing custody.
+  Current holds hide candidates and progress; exact erasure stays separate.
+
 - Atomically erase both retained ciphertexts for an exact unattached native
   password change already settled as an audited noncommit. The opt-in
   history preserves original refusal, the receipt, and current legal holds.
