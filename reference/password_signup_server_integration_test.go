@@ -653,6 +653,7 @@ type signupGraphExtensions struct {
 	mfaOTPEnrollmentLocale      *referenceMFAOTPEnrollmentLocaleFixture
 	mfaOTPListing               bool
 	mfaOTPListingHTTP           bool
+	organizationMFARead         func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
@@ -734,6 +735,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
+	f.organizationMFARead = extensions.organizationMFARead
 	f.mfaOTPActiveCase = extensions.mfaOTPActiveCase
 	f.anonymizeMFAContinuationScopes = extensions.anonymizeMFAContinuationScopes
 	f.anonymizeNativeRecoveryRegenerationOutput = extensions.anonymizeNativeRecoveryRegenerationOutput

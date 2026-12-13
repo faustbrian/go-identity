@@ -400,6 +400,9 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.organizationMFARead != nil {
+		f.organizationMFARead(t, ctx, f, credential, binding.UserID)
+	}
 	response, _ = invoke("/v1/mfa/otp-verify", completion, "", cookies)
 	if response.StatusCode == http.StatusOK || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("OTP replay redelivered session")

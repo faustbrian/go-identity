@@ -62,6 +62,7 @@ type liveStores struct {
 	mfaOTPEnrollment                   bool
 	mfaOTPEnrollmentOnly               bool
 	mfaOTPEnrollmentLocale             *referenceMFAOTPEnrollmentLocaleFixture
+	organizationMFARead                func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	phoneTOTP                          bool
 	phoneTOTPOnly                      bool
 	phoneTOTPRollback                  bool
