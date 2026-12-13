@@ -308,6 +308,35 @@ func TestReferenceServerNativePasswordSignup(t *testing.T) {
 	t.Run("competing", func(t *testing.T) { proveReferenceSignupGraph(t, true) })
 }
 
+func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	base := mfapg.RecoveryMigrationSource{Base: mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	activation := mfapg.TOTPActivationMigrationSource{Base: mfapg.URIRevealMigrationSource{Base: base, Version: 5}, Version: 6}
+	references := mfapg.FactorReferenceMigrationSource{Base: activation, Version: 13}
+	factors := mfapg.OTPFactorMigrationSource{Base: references, Version: 14}
+	sends := mfapg.OTPSendMigrationSource{Base: factors, Version: 15}
+	verifications := mfapg.OTPFactorVerificationMigrationSource{Base: sends, Version: 17}
+	history, err := (mfapg.OTPFactorManagementMigrationSource{Base: verifications, Version: 18}).Load(ctx)
+	if err != nil {
+		t.Fatal("load native OTP presentation metadata history", err)
+	}
+	// The disposable graph already installed enrollment history through v15.
+	// Apply the exact native v17/v18 suffix without selecting active-OTP workflows.
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal("begin native OTP witness schema migration", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, step := range history[len(history)-2:] {
+		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("apply native OTP witness schema migration", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal("commit native OTP witness schema migration", err)
+	}
+}
+
 func proveReferenceSignupGraph(t *testing.T, competing bool, protected ...bool) {
 	proveReferenceSignupGraphExtensions(t, competing, signupGraphExtensions{}, protected...)
 }
@@ -340,6 +369,7 @@ type signupGraphExtensions struct {
 
 	anonymizeNativeTOTPFactorErasure   bool
 	anonymizeNativeRecoveryCodeErasure bool
+	anonymizeNativeOTPFactorErasure    bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -1553,6 +1583,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.mfaOTPListingHTTP {
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
+	}
+	if extensions.anonymizeNativeOTPFactorErasure {
+		selected := c
+		signin := *c.PasswordSignin
+		verification := *c.PasswordVerification
+		verification.Native.Targets = slices.Clone(verification.Native.Targets)
+		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
+		// The shared OTP selector replaces TOTP login/enrollment. Derive only
+		// its native enrollment owner, preserving this graph's real TOTP admin.
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, true)
+		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
 	if extensions.mfaListing {
 		c.MFAEnrollment.Listing = true
@@ -2780,6 +2821,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.anonymizeNativeOTPFactorErasure {
+		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
 	}
 	if extensions.anonymizePasswordMaterial {
 		activateReferencePasswordMaterial(t, ctx, stores, features, materialStores, materialFeatures)
@@ -5200,6 +5244,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
+		if extensions.anonymizeNativeOTPFactorErasure {
+			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
+			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF)
+			return
+		}
 		if extensions.anonymizePasswordResetCompletionOutputs {
 			proveReferenceUserAnonymizationPasswordResetCompletionOutputs(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, extensions.anonymizePasswordResetCompletionOutputDurable)
 			return

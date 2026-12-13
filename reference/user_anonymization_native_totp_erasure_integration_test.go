@@ -153,15 +153,23 @@ type referenceNativeTOTPFactorSnapshot struct {
 
 func observeReferenceNativeTOTPFactor(t *testing.T, ctx context.Context, q referenceNativeTOTPQuery, tenant identity.TenantID, user identity.UserID) referenceNativeTOTPFactorSnapshot {
 	t.Helper()
+	return observeReferenceNativeTOTPFactorSnapshot(t, ctx, q, tenant, user, true)
+}
+
+func observeReferenceNativeTOTPFactorSnapshot(t *testing.T, ctx context.Context, q referenceNativeTOTPQuery, tenant identity.TenantID, user identity.UserID, requirePresentationMetadata bool) referenceNativeTOTPFactorSnapshot {
+	t.Helper()
 	var result referenceNativeTOTPFactorSnapshot
-	var originals, activated bool
+	var originals, activated, hasLabel bool
 	// Digest original ciphertext and recovery custody in PostgreSQL; only
 	// presence, exact retained identity and non-secret comparison hashes leave it.
+	// The OTP erasure fixture uses a real TOTP administrator without selecting
+	// TOTP management; the TOTP erasure fixture still requires its label column.
 	err := q.QueryRow(ctx, `SELECT t.factor_id,t.state,t.row_version::bigint,
- a.version::bigint,a.active_factors,t.encrypted_secret IS NOT NULL,t.last_step IS NOT NULL,t.label<>'',
+ a.version::bigint,a.active_factors,t.encrypted_secret IS NOT NULL,t.last_step IS NOT NULL,
+ COALESCE(to_jsonb(t)->>'label','')<>'',to_jsonb(t) ? 'label',
  t.confirmed_at IS NOT NULL AND t.reveal_consumed,
  c.state='committed' AND c.terminal_class='committed' AND c.purpose='identity.mfa.enable',
- encode(sha256(convert_to(jsonb_build_array(t.encrypted_secret,t.last_step,t.label)::text,'UTF8')),'hex'),
+ encode(sha256(convert_to(jsonb_build_array(t.encrypted_secret,t.last_step,COALESCE(to_jsonb(t)->>'label',''))::text,'UTF8')),'hex'),
  encode(sha256(convert_to(jsonb_build_array(NULL::bytea,NULL::numeric,''::text)::text,'UTF8')),'hex'),
  encode(sha256(convert_to(jsonb_build_object(
  'factor',to_jsonb(t)-ARRAY['state','row_version','encrypted_secret','last_step','label'],
@@ -184,8 +192,8 @@ func observeReferenceNativeTOTPFactor(t *testing.T, ctx context.Context, q refer
  AND 1=(SELECT count(*) FROM identity_mfa.totp_factors x WHERE x.tenant_id=t.tenant_id AND x.user_id=t.user_id)`,
 		string(tenant), string(user)).Scan(&result.factorID, &result.state, &result.rowVersion,
 		&result.authorityVersion, &result.activeFactors, &result.secret, &result.replay, &result.label,
-		&activated, &originals, &result.materialDigest, &result.emptyMaterialDigest, &result.retainedDigest, &result.otherMFADigest)
-	if err != nil || !activated || !originals || len(result.materialDigest) != 64 || len(result.emptyMaterialDigest) != 64 ||
+		&hasLabel, &activated, &originals, &result.materialDigest, &result.emptyMaterialDigest, &result.retainedDigest, &result.otherMFADigest)
+	if err != nil || !activated || !originals || (requirePresentationMetadata && !hasLabel) || len(result.materialDigest) != 64 || len(result.emptyMaterialDigest) != 64 ||
 		len(result.retainedDigest) != 64 || len(result.otherMFADigest) != 64 {
 		t.Fatal("genuine native enrollment lost original committed activation, identity or retained custody", err)
 	}

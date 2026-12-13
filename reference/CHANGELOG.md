@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prove native OTP factor erasure from genuine Reference enrollment and
+  anonymization admission. A bounded page clears the target's factor
+  material without changing the administrator or acknowledging all MFA data.
+
 - Verify the opt-in API-key request extractor over HTTPS with the native
   PostgreSQL quota store. A request debits quota once, even when its principal
   is reused, and does not issue a browser session.
