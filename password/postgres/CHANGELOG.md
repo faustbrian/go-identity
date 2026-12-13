@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover bounded pages of retained audited password-change noncommits through
+  the original bearer/browser input owner. Preserve kernel admission and current
+  holds; exact erasure requires a separate transaction and no output is opened.
+
 - Authenticate and stage paired input/output erasure for one exact keyed
   password change whose unattached profile-4 preparation settled as an audited
   dependency-failure noncommit. Reuse the original bearer/browser input owner

@@ -75,6 +75,28 @@ func (s *KeyedPasswordChangeService) ListUnclaimedPasswordChangeInputCandidates(
 	return coordinator.ListUserAnonymizePasswordChangeUnclaimedInputCandidates(ctx, tx, scope, selection, after, limit, owner)
 }
 
+// ListAbortedPasswordChangeCustodyCandidates authenticates a bounded page of
+// retained native bearer or derived browser password-change inputs whose
+// unattached profile-4 preparation settled as an audited dependency-failure
+// noncommit. Use the original immutable native configuration, retained local
+// envelope keys and validated kernel input-observation/aborted-custody histories.
+// Start with an empty cursor and request 1..16 entries; a current hold returns
+// neither candidates nor cursor, and skipped same-account inputs may advance
+// progress without establishing eligibility or Password clearance.
+//
+// The caller owns a finite primary transaction on this service's database and
+// borrows it serially. Close it before calling StageAbortedPasswordChangeCustodyErasure
+// in a fresh transaction, where the kernel independently revalidates the exact
+// original. Discovery changes no state, grants no erasure/execution authority,
+// opens no generated output and acknowledges no Password/account lifecycle.
+func (s *KeyedPasswordChangeService) ListAbortedPasswordChangeCustodyCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, after identity.CommandID, limit int) (kernel.UserAnonymizePasswordChangeAbortedCustodyCandidates, error) {
+	coordinator, owner, err := s.passwordChangeInputOwner(ctx)
+	if err != nil {
+		return kernel.UserAnonymizePasswordChangeAbortedCustodyCandidates{}, err
+	}
+	return coordinator.ListUserAnonymizePasswordChangeAbortedCustodyCandidates(ctx, tx, scope, selection, after, limit, owner)
+}
+
 func (s *KeyedPasswordChangeService) passwordChangeInputOwner(ctx context.Context) (*kernel.Coordinator, *keyedPasswordChangePhase, error) {
 	if ctx == nil || s == nil {
 		return nil, nil, password.ErrPasswordWork
