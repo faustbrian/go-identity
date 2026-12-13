@@ -44,6 +44,14 @@ func TestReferencePostgresUserAnonymizationMFAMaterialCleanup(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresUserAnonymizationMFAGeneratedOutputPages(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, activeStepUp: true, regeneration: true,
+		passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true,
+		anonymizeMFAMaterialCleanup: true, anonymizeMFAGeneratedOutputPages: true,
+	}, true)
+}
+
 func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, userAnonymizationHTTP: true,
@@ -629,14 +637,20 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 				t.Fatal("release the genuine target's hold before selected material cleanup", err)
 			}
 		}
+		proveOutputHold := proveReferenceMFAMaterialOutputHold
+		if f.anonymizeMFAGeneratedOutputPages {
+			proveOutputHold = proveReferenceMFAGeneratedOutputHold
+		}
 		totpPages := proveReferenceMFAMaterialPages(t, ctx, f, worker, result)
-		totpOutputs := proveReferenceMFAMaterialOutputHold(t, ctx, f, active, result, worker, recoveryOrigin, referenceNativeEnrollmentRecoveryOrigin{}, nil,
+		totpOutputs := proveOutputHold(t, ctx, f, active, result, worker, recoveryOrigin, referenceNativeEnrollmentRecoveryOrigin{}, nil,
 			regenerationOrigin, otpEnrollment[1].query.CommandID)
 		otpPages := proveReferenceMFAMaterialPages(t, ctx, f, worker, otpAdmission)
-		otpOutputs := proveReferenceMFAMaterialOutputHold(t, ctx, f, active, otpAdmission, worker, referenceNativeEnrollmentRecoveryOrigin{},
+		otpOutputs := proveOutputHold(t, ctx, f, active, otpAdmission, worker, referenceNativeEnrollmentRecoveryOrigin{},
 			otpEnrollment[1], &otpEnrollment[0], referenceNativeRecoveryRegenerationOrigin{}, recoveryOrigin.query.CommandID, regenerationOrigin.query.CommandID)
 		release(result.Binding.UserID)
-		proveReferenceMFAMaterialCommitFailure(t, ctx, f, worker, result, regenerationOrigin, c.UserAnonymization)
+		if !f.anonymizeMFAGeneratedOutputPages {
+			proveReferenceMFAMaterialCommitFailure(t, ctx, f, worker, result, regenerationOrigin, c.UserAnonymization)
+		}
 		totpOutputs()
 		totpPages()
 		release(otpAdmission.Binding.UserID)

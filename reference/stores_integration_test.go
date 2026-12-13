@@ -48,6 +48,7 @@ type organizationMFAReadHTTPWitness interface {
 type liveStores struct {
 	recomposeMFAMaterialCleanup       func(retain bool) (reference.StoreSet, reference.FeatureSet)
 	mfaReplacementOutputCleanupWorker *reference.UserAnonymizationMFAMaterialWorker
+	anonymizeMFAGeneratedOutputPages  bool
 
 	anonymizeMFAContinuationScopes bool
 

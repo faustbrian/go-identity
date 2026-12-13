@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sweep retained TOTP and OTP enrollment output and recovery regeneration
+  output in the existing trusted anonymization worker without supplying
+  original command IDs or changing selected migration histories.
+
 - Opt into bounded TOTP and OTP replacement-output discovery in the trusted
   anonymization worker without supplying original command IDs. Existing
   material cleanup and installed migration histories remain unchanged.

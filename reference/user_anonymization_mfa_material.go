@@ -89,6 +89,33 @@ func (w *UserAnonymizationMFAMaterialWorker) SweepRecoveryCodes(ctx context.Cont
 	})
 }
 
+// SweepTOTPEnrollmentOutputs erases retained generated output discovered in
+// one bounded page of TOTP factor origins. It does not erase factor material
+// or acknowledge MFA. Save the returned cursor only on success.
+func (w *UserAnonymizationMFAMaterialWorker) SweepTOTPEnrollmentOutputs(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeTOTPEnrollmentOutputPage) (mfapg.UserAnonymizeEnrollmentOutputPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeEnrollmentOutputPageResult, error) {
+		return mfapg.EraseUserAnonymizeTOTPEnrollmentOutputPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepOTPEnrollmentOutputs erases retained generated output discovered in
+// one bounded page of OTP factor origins. It does not erase factor material
+// or acknowledge MFA. Save the returned cursor only on success.
+func (w *UserAnonymizationMFAMaterialWorker) SweepOTPEnrollmentOutputs(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeOTPEnrollmentOutputPage) (mfapg.UserAnonymizeEnrollmentOutputPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeEnrollmentOutputPageResult, error) {
+		return mfapg.EraseUserAnonymizeOTPEnrollmentOutputPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepRecoveryRegenerationOutputs erases retained generated output discovered
+// in one bounded page of recovery-set origins. It does not erase code digests
+// or acknowledge MFA. Save the returned cursor only on success.
+func (w *UserAnonymizationMFAMaterialWorker) SweepRecoveryRegenerationOutputs(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeRecoveryRegenerationOutputPage) (mfapg.UserAnonymizeRecoveryRegenerationOutputPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeRecoveryRegenerationOutputPageResult, error) {
+		return mfapg.EraseUserAnonymizeRecoveryRegenerationOutputPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
 // DisposeTOTPEnrollmentOutput erases output of one known original TOTP enrollment.
 func (w *UserAnonymizationMFAMaterialWorker) DisposeTOTPEnrollmentOutput(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (kernel.UserAnonymizeTOTPEnrollmentOutputResult, error) {
 	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (kernel.UserAnonymizeTOTPEnrollmentOutputResult, error) {

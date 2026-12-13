@@ -1320,13 +1320,21 @@ native history readers and drain old recovery workers before enabling cleanup.
 Set `EnableMFAMaterialCleanup` to obtain the trusted Go worker from
 `FeatureSet.UserAnonymizationMFAMaterial()`. It exposes bounded
 `SweepTOTPFactors`, `SweepOTPFactors`, `SweepTOTPVerification`,
-`SweepOTPVerification`, and `SweepRecoveryCodes` operations. The
+`SweepOTPVerification`, and `SweepRecoveryCodes` operations. To sweep
+generated output without original command IDs, use `SweepTOTPEnrollmentOutputs`,
+`SweepOTPEnrollmentOutputs`, and `SweepRecoveryRegenerationOutputs`. Supply the
+original admitted scope, an empty initial factor or recovery-set cursor, and a
+limit of 1–64. Each page examines retained origins, including other creation
+purposes; a page with no matching output can still have more origins to read.
+Sweeping regeneration output does not erase recovery-code digests.
+
+When you already have the original command ID, the existing
 `DisposeTOTPEnrollmentOutput`, `DisposeOTPEnrollmentOutput`, and
-`DisposeRecoveryRegenerationOutput` methods take a known original command ID.
-Pass the original admitted scope. The worker respects the current legal hold
-and returns only committed results. After a commit error, retry the same
-original or last confirmed cursor. Keep history selected when disabling the
-worker. This default material profile does not discover replacement output.
+`DisposeRecoveryRegenerationOutput` methods remain available. The worker
+respects the current legal hold and returns only committed results. After a
+commit error, retry the same original or last confirmed cursor. Keep history
+selected when disabling the worker. This default material profile does not
+discover replacement output.
 
 To sweep replacement output without retaining original command IDs, select
 `ComposeStoresWithMFAReplacementOutputCleanup` in the mixed TOTP/OTP native

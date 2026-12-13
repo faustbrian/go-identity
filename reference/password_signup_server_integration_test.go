@@ -399,6 +399,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeRecoveryRegenerationOutput bool
 	anonymizeMFAMaterialCleanup               bool
 	anonymizeMFAReplacementOutputCleanup      bool
+	anonymizeMFAGeneratedOutputPages          bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -5598,6 +5599,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 		if extensions.anonymizeMFAMaterialCleanup {
+			f.anonymizeMFAGeneratedOutputPages = extensions.anonymizeMFAGeneratedOutputPages
 			f.recomposeMFAMaterialCleanup = func(retain bool) (reference.StoreSet, reference.FeatureSet) {
 				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
 					selectReferenceMFAMaterialCleanup(selected, retain)
