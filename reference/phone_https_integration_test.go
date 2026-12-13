@@ -67,7 +67,7 @@ func configureReferencePhone(t *testing.T, c *reference.StoreConfiguration, orig
 
 // Every identity, password proof, challenge and delivery is created through the
 // real graph and HTTPS. The only provider substitution is the declared sender.
-func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, server *reference.Server, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, afterVerified func(), selectedRemoval ...bool) {
+func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, server *reference.Server, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, afterVerified func(), locales *phoneVerificationLocaleFixture, selectedRemoval ...bool) {
 	t.Helper()
 	document := string(server.OpenAPI().JSON())
 	for _, path := range []string{"/v1/phone/send-verification", "/v1/phone/verify", "/v1/phone/verify/recover"} {
@@ -208,6 +208,9 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 		}
 		return out
 	}
+	if locales != nil {
+		locales.beforeSend(t, ctx, features, user, cookies, csrf)
+	}
 	r, wire = call("POST", "/v1/phone/send-verification", body, "phone-https-original", csrf, origin, ownedCookies)
 	sent := decode(r, wire)
 	if r.StatusCode != 202 || !sent.Accepted || sent.CommitOutcome != "committed" || sent.CommandID == "" {
@@ -227,6 +230,13 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	if r.StatusCode != 409 {
 		t.Fatal("same-key changed phone input did not conflict", r.StatusCode)
 	}
+	if locales != nil {
+		locales.beforeDelivery(t, ctx, features, user, fresh, readSession)
+		r, wire = call("POST", "/v1/phone/send-verification", body, "phone-https-original", csrf, origin, ownedCookies)
+		if replay := decode(r, wire); r.StatusCode != 202 || replay.CommandID != sent.CommandID || replay.CommitOutcome != sent.CommitOutcome {
+			t.Fatal("changed language replaced the original phone send")
+		}
+	}
 	if processed, err := workers.ProcessDeliveryOne(ctx, 1); err != nil || !processed.Claimed {
 		t.Fatal("selected real SMS worker failed", err)
 	}
@@ -235,6 +245,9 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	case code = <-messages:
 	case <-ctx.Done():
 		t.Fatal("native SMS missing")
+	}
+	if locales != nil {
+		code = locales.code(t, code)
 	}
 	if len(code) != 6 {
 		t.Fatal("captured SMS did not contain the native phone code")

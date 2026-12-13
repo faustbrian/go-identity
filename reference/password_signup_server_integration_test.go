@@ -485,6 +485,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLoginHTTP bool
 	localePreferences           bool
 	localePreferencesHTTP       bool
+	phoneVerificationLocale     *phoneVerificationLocaleFixture
 	localeEmailDenial           bool
 	localeEmailHints            bool
 	sessionRefresh              bool
@@ -1922,6 +1923,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneEnrollment {
 		configureReferencePhone(t, &c, origin)
+		if extensions.phoneVerificationLocale != nil {
+			extensions.phoneVerificationLocale.configure(&c)
+		}
 	}
 	if extensions.phonePassword {
 		c.PhoneSignin = &reference.PhoneSigninConfiguration{Policy: c.Phone.Policy}
@@ -4747,7 +4751,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin)
 				}
 			}
-			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
+			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
 			if extensions.phoneTOTP {
 				// Phone verification correctly invalidates its initiating session.
 				// Obtain a real new email/password session before TOTP enrollment;
@@ -4988,7 +4992,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
