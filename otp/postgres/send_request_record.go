@@ -38,7 +38,7 @@ func (sendRequestRecord) MarshalText() ([]byte, error) { return nil, otp.ErrSens
 
 func (s sendRequestRecord) validate(binding identity.CommandBinding) error {
 	b, err := s.continuation.Bindings()
-	p, _, policyErr := s.policy.Bindings()
+	p, checks, policyErr := s.policy.Bindings()
 	op, opErr := boundIssuanceOperation(binding)
 	if err != nil || policyErr != nil || opErr != nil || s.authority.validate(binding) != nil || !issuanceScopeMatches(binding, b.Scope) ||
 		p.Purpose != b.Scope.Purpose || !nativeTime(s.issuedAt) || !nativeTime(s.expiresAt) ||
@@ -58,6 +58,12 @@ func (s sendRequestRecord) validate(binding identity.CommandBinding) error {
 		}
 		original, _ := flow.mfaOriginal.Bindings()
 		if s.issuedAt.Before(original.Binding.IssuedAt) || s.expiresAt.After(original.Binding.ExpiresAt) {
+			return ErrInvalidCommand
+		}
+		return nil
+	}
+	if original, action, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		if op != issuanceOperation(identity.FeatureSubjectUser) || checks.Enabled || !firstPasswordIssuanceBinding(binding, action) || !firstPasswordRecipient(original, s.recipient) || !s.issuedAt.Equal(action.IssuedAt) || s.expiresAt.After(action.ExpiresAt) {
 			return ErrInvalidCommand
 		}
 		return nil
@@ -96,7 +102,13 @@ func encodeSendRequestRecord(s sendRequestRecord, binding identity.CommandBindin
 	if _, _, bound := bindings.Authorization.MFAContinuation(); bound {
 		prefix = mfaSendRecipientRequestPrefix
 	}
-	out := appendSendContinuation([]byte(prefix), s.continuation)
+	if _, _, selected := bindings.Authorization.OTPFirstPasswordSession(); selected {
+		prefix = firstPasswordSendRequestPrefix
+	}
+	out := appendSelectedSendContinuation([]byte(prefix), s.continuation)
+	if out == nil {
+		return nil, ErrInvalidCommand
+	}
 	p, checks, _ := s.policy.Bindings()
 	out = appendAuthorityText(out, p.Alphabet)
 	out = binary.BigEndian.AppendUint32(out, uint32(p.Length))
@@ -149,11 +161,20 @@ func decodeSendRequestRecord(wire []byte, binding identity.CommandBinding) (send
 		prefix = mfaSendRecipientRequestPrefix
 		data, authority, err = decodeAuthorityProfile(wire, binding, prefix)
 	}
+	if err != nil {
+		prefix = firstPasswordSendRequestPrefix
+		data, authority, err = decodeAuthorityProfile(wire, binding, prefix)
+	}
 	if err != nil || authority == nil || !bytes.HasPrefix(data, []byte(prefix)) {
 		return bad()
 	}
 	r := recordReader{data: data[len(prefix):], ok: true}
-	continuation, err := readSendContinuation(&r, prefix == csrfSendRequestPrefix || prefix == csrfSendRecipientRequestPrefix, prefix == mfaSendRecipientRequestPrefix)
+	var continuation otp.Continuation
+	if prefix == firstPasswordSendRequestPrefix {
+		continuation, err = readFirstPasswordSendContinuation(&r)
+	} else {
+		continuation, err = readSendContinuation(&r, prefix == csrfSendRequestPrefix || prefix == csrfSendRecipientRequestPrefix, prefix == mfaSendRecipientRequestPrefix)
+	}
 	if err != nil {
 		return bad()
 	}
@@ -177,7 +198,7 @@ func decodeSendRequestRecord(wire []byte, binding identity.CommandBinding) (send
 	issuedAt, e1 := time.Parse(time.RFC3339Nano, issued)
 	expiresAt, e2 := time.Parse(time.RFC3339Nano, expires)
 	var recipient *kernel.RecipientRecord
-	if prefix == sendRecipientRequestPrefix || prefix == csrfSendRecipientRequestPrefix || prefix == mfaSendRecipientRequestPrefix {
+	if prefix == sendRecipientRequestPrefix || prefix == csrfSendRecipientRequestPrefix || prefix == mfaSendRecipientRequestPrefix || prefix == firstPasswordSendRequestPrefix {
 		selected, err := readSendRecipient(&r)
 		if err != nil {
 			return bad()

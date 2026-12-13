@@ -66,6 +66,7 @@ type Contributor struct {
 	phoneConfirmation         *phoneEnrollmentConfirmation
 	phoneSignin               *phoneSigninProfile
 	phoneRecovery             *phoneRecoveryProfile
+	firstPassword             *firstPasswordProfile
 }
 
 var _ kernel.OTPAttemptContributor = (*Contributor)(nil)
@@ -80,6 +81,10 @@ func NewContributor(c ContributorConfig) (*Contributor, error) {
 }
 
 func newContributor(c ContributorConfig, sessionConfig *SessionAdmissionConfig) (*Contributor, error) {
+	return newContributorWithFirstPassword(c, sessionConfig, nil)
+}
+
+func newContributorWithFirstPassword(c ContributorConfig, sessionConfig *SessionAdmissionConfig, first *firstPasswordProfile) (*Contributor, error) {
 	if !validSchema(c.Schema) || c.Codec == nil || c.Codec.crypto == nil ||
 		(kernel.DirectoryAuthorityQuery{GlobalAuthorityID: c.GlobalAuthorityID, TenantID: "validation"}).Validate() != nil ||
 		(authoritypg.AuthorityScope{TenantID: "validation", SubjectID: "validation", PolicyNamespace: c.UserPolicyNamespace}).Validate() != nil {
@@ -94,13 +99,13 @@ func newContributor(c ContributorConfig, sessionConfig *SessionAdmissionConfig) 
 		return nil, err
 	}
 	var p *preAuthProfile
-	if c.PreAuth != (sessionpg.Config{}) || len(c.PreAuthCookieKeys) != 0 || s == nil {
+	if c.PreAuth != (sessionpg.Config{}) || len(c.PreAuthCookieKeys) != 0 || s == nil && first == nil {
 		p, err = newPreAuthProfile(c.PreAuth, c.PreAuthCookieKeys)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return &Contributor{schema: c.Schema, global: c.GlobalAuthorityID, namespace: c.UserPolicyNamespace, codec: c.Codec, lockout: l, preauth: p, session: s}, nil
+	return &Contributor{schema: c.Schema, global: c.GlobalAuthorityID, namespace: c.UserPolicyNamespace, codec: c.Codec, lockout: l, preauth: p, session: s, firstPassword: first}, nil
 }
 
 // Format redacts retained secret configuration, including nil receivers.

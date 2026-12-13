@@ -33,7 +33,13 @@ func encodeIssuanceRecord(challenge otp.Challenge) []byte {
 	if _, _, bound := b.Authorization.MFAContinuation(); bound {
 		prefix = mfaIssuanceRecordPrefix
 	}
-	out := appendSendContinuation([]byte(prefix), s.Continuation)
+	if _, _, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		prefix = firstPasswordIssuanceRecordPrefix
+	}
+	out := appendSelectedSendContinuation([]byte(prefix), s.Continuation)
+	if out == nil {
+		return nil
+	}
 	out = appendAuthorityText(out, p.Alphabet)
 	out = binary.BigEndian.AppendUint32(out, uint32(p.Length))
 	for _, d := range []time.Duration{p.TTL, p.ResendInterval, checks.LockoutAfter} {
@@ -85,7 +91,8 @@ func decodeIssuanceRecord(data []byte) (otp.Challenge, error) {
 	bad := func() (otp.Challenge, error) { return otp.Challenge{}, ErrInvalidCommand }
 	csrfBound := bytes.HasPrefix(data, []byte(csrfIssuanceRecordPrefix))
 	mfaBound := bytes.HasPrefix(data, []byte(mfaIssuanceRecordPrefix))
-	if len(data) > 8192 || !csrfBound && !mfaBound && !bytes.HasPrefix(data, []byte(issuanceRecordPrefix)) {
+	firstPasswordBound := bytes.HasPrefix(data, []byte(firstPasswordIssuanceRecordPrefix))
+	if len(data) > 8192 || !csrfBound && !mfaBound && !firstPasswordBound && !bytes.HasPrefix(data, []byte(issuanceRecordPrefix)) {
 		return bad()
 	}
 	prefix := issuanceRecordPrefix
@@ -95,8 +102,17 @@ func decodeIssuanceRecord(data []byte) (otp.Challenge, error) {
 	if mfaBound {
 		prefix = mfaIssuanceRecordPrefix
 	}
+	if firstPasswordBound {
+		prefix = firstPasswordIssuanceRecordPrefix
+	}
 	r := recordReader{data: data[len(prefix):], ok: true}
-	continuation, err := readSendContinuation(&r, csrfBound, mfaBound)
+	var continuation otp.Continuation
+	var err error
+	if firstPasswordBound {
+		continuation, err = readFirstPasswordSendContinuation(&r)
+	} else {
+		continuation, err = readSendContinuation(&r, csrfBound, mfaBound)
+	}
 	if err != nil {
 		return bad()
 	}

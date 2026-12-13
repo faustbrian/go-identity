@@ -32,6 +32,8 @@ func (p *Contributor) mapSendRequest(ctx context.Context, request sendRequestRec
 	var command identity.Command
 	if _, ok := b.Authorization.AuthenticatedSession(); ok {
 		command, err = identity.NewFeatureSessionCommand(spec, bearer)
+	} else if _, _, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		command, err = identity.NewFeatureSessionCommand(spec, bearer)
 	} else {
 		command, err = identity.NewFeaturePreAuthCommand(spec, bearer)
 	}

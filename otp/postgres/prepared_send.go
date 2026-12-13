@@ -130,6 +130,10 @@ func newPreparedSendContributor(store *Contributor, d *deliverypg.Contributor, c
 		frame = append(frame, []byte("phone-otp-signin-v1\x00")...)
 		frame = append(frame, store.phoneSignin.configuration[:]...)
 	}
+	if store.firstPassword != nil {
+		frame = append(frame, []byte("otp-first-password-email-send-v1\x00")...)
+		frame = append(frame, store.firstPassword.configuration[:]...)
+	}
 	copyOfStore := *store
 	copyOfStore.send = &preparedSendProfile{preparer: preparer, delivery: d, policy: c.preparation.Policy, template: c.preparation.TemplateID, templateVersion: c.preparation.TemplateVersion, provider: c.provider, contributors: append([]kernel.ContributorDescriptor(nil), c.contributors...), configuration: sha256.Sum256(frame), renderer: renderer, locales: append([]string(nil), c.preparation.LocaleChain...), publicAudit: c.publicAudit}
 	return &copyOfStore, nil
@@ -420,6 +424,11 @@ func (p *Contributor) admitSendPrimary(ctx context.Context, w kernel.Work, r sen
 	if err := w.RequireActiveDirectoryAuthority(ctx, owner, a.Directory); err != nil {
 		return err
 	}
+	if flow.firstPassword != (otp.OTPFirstPasswordBinding{}) {
+		if err := p.requireFirstPasswordIdentifier(ctx, w, owner, flow, b); err != nil {
+			return err
+		}
+	}
 	if b.UserID != "" {
 		expected := kernel.UserAuthorityAdmission{UserAuthorityVersion: a.UserAuthorityVersion, IdentifierAuthorityVersion: a.IdentifierAuthorityVersion, CredentialAuthorityVersion: a.CredentialAuthorityVersion}
 		if err := w.RequireActiveUserAuthority(ctx, owner, expected); err != nil {
@@ -531,7 +540,11 @@ func (p *Contributor) generatePreparedSendWithPreparer(ctx context.Context, orig
 		if r.recipient != nil {
 			selected = []kernel.RecipientRecord{*r.recipient}
 		}
-		generated, err = p.codec.mapIssuance(ctx, challenge, spec, bearer, r.authority, sessionBound, selected...)
+		if p.firstPassword != nil {
+			generated, err = p.codec.mapFirstPasswordIssuance(ctx, challenge, spec, bearer, r.authority, selected...)
+		} else {
+			generated, err = p.codec.mapIssuance(ctx, challenge, spec, bearer, r.authority, sessionBound, selected...)
+		}
 		if err != nil {
 			return err
 		}

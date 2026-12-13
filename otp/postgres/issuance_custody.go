@@ -183,10 +183,17 @@ func validIssuance(challenge otp.Challenge, spec identity.FeatureCommandSpec) bo
 		return err == nil && op == mfaLoginSendOperation()
 	}
 	_, ok := b.Authorization.AuthenticatedSession()
+	if _, action, first := b.Authorization.OTPFirstPasswordSession(); first {
+		return spec.Operation == issuanceOperation(identity.FeatureSubjectUser) && firstPasswordIssuanceBinding(spec.Binding, action) && s.IssuedAt.Equal(action.IssuedAt) && !s.ExpiresAt.After(action.ExpiresAt)
+	}
 	return ok && spec.Binding.UserID != ""
 }
 
 func (c *AttemptCodec) mapIssuance(ctx context.Context, challenge otp.Challenge, spec identity.FeatureCommandSpec, bearer auth.BearerCredential, original AttemptAuthority, authenticated bool, recipient ...kernel.RecipientRecord) (identity.Command, error) {
+	return c.mapIssuanceProfile(ctx, challenge, spec, bearer, original, authenticated, false, recipient...)
+}
+
+func (c *AttemptCodec) mapIssuanceProfile(ctx context.Context, challenge otp.Challenge, spec identity.FeatureCommandSpec, bearer auth.BearerCredential, original AttemptAuthority, authenticated, firstPassword bool, recipient ...kernel.RecipientRecord) (identity.Command, error) {
 	bad := func(err error) (identity.Command, error) { return identity.Command{}, err }
 	if ctx == nil || c == nil || c.crypto == nil || len(spec.Fields) > 126 {
 		return bad(ErrInvalidCommand)
@@ -210,6 +217,14 @@ func (c *AttemptCodec) mapIssuance(ctx context.Context, challenge otp.Challenge,
 		}
 	}
 	_, sessionBound := b.Authorization.AuthenticatedSession()
+	if original, _, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		if !firstPassword || len(recipient) != 1 || !firstPasswordRecipient(original, &recipient[0]) {
+			return bad(ErrInvalidCommand)
+		}
+		sessionBound = true
+	} else if firstPassword {
+		return bad(ErrInvalidCommand)
+	}
 	if sessionBound != authenticated {
 		return bad(ErrInvalidCommand)
 	}
@@ -230,6 +245,9 @@ func (c *AttemptCodec) mapIssuance(ctx context.Context, challenge otp.Challenge,
 		return bad(ErrInvalidCommand)
 	}
 	record := encodeIssuanceRecord(challenge)
+	if len(record) == 0 {
+		return bad(ErrInvalidCommand)
+	}
 	if len(recipient) > 1 {
 		clear(record)
 		return bad(ErrInvalidCommand)
@@ -355,6 +373,9 @@ func (c *AttemptCodec) restoreIssuanceContext(parent context.Context, spec ident
 		return bad()
 	}
 	s, _ := challenge.Bindings()
+	if original, _, selected := firstPasswordAuthorization(s.Continuation); selected && !firstPasswordRecipient(original, recipient) {
+		return bad()
+	}
 	if spec.Operation == phoneResetSendOperation() && (sendRequestRecord{continuation: s.Continuation, policy: s.Policy, authority: *authority, recipient: recipient, issuedAt: s.IssuedAt, expiresAt: s.ExpiresAt}).validate(spec.Binding) != nil {
 		return bad()
 	}
@@ -430,6 +451,9 @@ func (p *Contributor) authenticateSendFlow(ctx context.Context, command identity
 	b, err := continuation.Bindings()
 	if err != nil {
 		return bad(ErrInvalidCommand)
+	}
+	if original, action, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		return p.authenticateFirstPasswordSend(command, original, action, a)
 	}
 	var flow nativeFlow
 	if original, sessionBound := b.Authorization.AuthenticatedSession(); sessionBound {

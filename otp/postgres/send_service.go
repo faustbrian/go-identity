@@ -90,6 +90,10 @@ func NewSendService(pool *database.Pool, c SendConfig, crypto *envelope.Service)
 }
 
 func newSendService(pool *database.Pool, c SendConfig, crypto *envelope.Service, email, changeDomain *emailVerificationProfile, phoneProfile ...*phoneSigninProfile) (*SendService, error) {
+	return newSendServiceWithFirstPassword(pool, c, crypto, nil, email, changeDomain, phoneProfile...)
+}
+
+func newSendServiceWithFirstPassword(pool *database.Pool, c SendConfig, crypto *envelope.Service, first *firstPasswordProfile, email, changeDomain *emailVerificationProfile, phoneProfile ...*phoneSigninProfile) (*SendService, error) {
 	if pool == nil || pool.Raw() == nil || crypto == nil || c.Timeout < time.Millisecond || c.Timeout > 5*time.Second || c.Store.Codec != nil {
 		return nil, ErrInvalidConfiguration
 	}
@@ -98,7 +102,7 @@ func newSendService(pool *database.Pool, c SendConfig, crypto *envelope.Service,
 		return nil, ErrInvalidConfiguration
 	}
 	c.Store.Codec = codec
-	store, err := newContributor(c.Store, c.Session)
+	store, err := newContributorWithFirstPassword(c.Store, c.Session, first)
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}

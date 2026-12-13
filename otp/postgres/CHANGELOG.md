@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into issuing a first-password email OTP for a verified native email
+  OTP session. Retain the original session, identifier, and authorized
+  password-setting action through commit and exact retry. This does not
+  consume the OTP or create a password.
+
 - Add opt-in request-bound locale selection for native phone-reset code SMS.
   Select only the frozen configured locale allowlist, bind the explicit ordered
   chain to original authenticated preparation and retain it on retry. The

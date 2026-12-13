@@ -111,6 +111,7 @@ type publicSigninScenario struct {
 	rotation                                                     bool
 	commitFault                                                  *signinCommitFault
 	sourceDenialSQL                                              string
+	firstPassword                                                string
 }
 
 func TestPublicSigninPostgresLostCommitAcknowledgment(t *testing.T) {
@@ -428,6 +429,10 @@ CREATE TRIGGER reject_signin_session BEFORE INSERT ON session_store.sessions FOR
 	accepted, err := reader.Get(ctx, session.GetRequest{TenantID: request.TenantID, Credential: credential})
 	if err != nil || !accepted.Authenticated {
 		t.Fatal("reconstructed reader rejected real issued credential", err)
+	}
+	if scenario.firstPassword != "" {
+		exerciseFirstPasswordIssuerPostgres(t, ctx, db, sender, config, c, request, result, wire, scenario.firstPassword)
+		return
 	}
 	var finalized, consumed, issuances, audits, lifecycle int
 	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE challenge_id=$1 AND state='finalized'),(SELECT count(*) FROM session_store.preauth_transactions WHERE state='consumed'),(SELECT count(*) FROM session_store.session_issuances WHERE purpose='identity.otp.signin'),(SELECT count(*) FROM audit.records WHERE action='otp.signin' AND correlation_id=$2),(SELECT count(*) FROM public.outbox_messages WHERE topic='otp.signed-in.v1')`, string(sent.CommandID), string(result.Issuance.CommandID)).Scan(&finalized, &consumed, &issuances, &audits, &lifecycle); err != nil {

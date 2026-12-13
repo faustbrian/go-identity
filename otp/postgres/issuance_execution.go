@@ -162,6 +162,11 @@ func (p *issuanceContributor) applyPreparedIssuance(ctx context.Context, w kerne
 	if err := w.RequireActiveDirectoryAuthority(ctx, owner, a.Directory); err != nil {
 		return bad(err)
 	}
+	if flow.firstPassword != (otp.OTPFirstPasswordBinding{}) {
+		if err := p.store.requireFirstPasswordIdentifier(ctx, w, owner, flow, binding); err != nil {
+			return bad(err)
+		}
+	}
 	if binding.UserID != "" {
 		expected := kernel.UserAuthorityAdmission{UserAuthorityVersion: a.UserAuthorityVersion, IdentifierAuthorityVersion: a.IdentifierAuthorityVersion, CredentialAuthorityVersion: a.CredentialAuthorityVersion}
 		if err := w.RequireActiveUserAuthority(ctx, owner, expected); err != nil {

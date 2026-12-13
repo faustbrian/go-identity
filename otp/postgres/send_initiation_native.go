@@ -24,7 +24,7 @@ var _ kernel.RequestKeyPreparationContributor = (*Contributor)(nil)
 // readers. It creates no schema, goroutine, policy service or replay store.
 // Register this exact returned pointer with the kernel coordinator.
 func newSendInitiationContributor(store *Contributor, pool *database.Pool, c sendInitiationConfig) (*Contributor, error) {
-	if store == nil || store.send == nil || store.codec == nil || pool == nil || pool.Raw() == nil || store.preauth == nil && store.session == nil {
+	if store == nil || store.send == nil || store.codec == nil || pool == nil || pool.Raw() == nil || store.preauth == nil && store.session == nil && store.firstPassword == nil {
 		return nil, ErrInvalidConfiguration
 	}
 	p, err := newSendInitiationProfile(store.send.configuration, c)
@@ -42,6 +42,12 @@ func newSendInitiationContributor(store *Contributor, pool *database.Pool, c sen
 	}
 	if store.session != nil {
 		p.sessions, err = sessionpg.NewRepository(pool, store.session.store)
+		if err != nil {
+			return nil, ErrInvalidConfiguration
+		}
+	}
+	if store.firstPassword != nil {
+		p.sessions, err = sessionpg.NewRepository(pool, store.firstPassword.source.config)
 		if err != nil {
 			return nil, ErrInvalidConfiguration
 		}
@@ -90,6 +96,9 @@ func (p *Contributor) PrepareRequestKey(parent context.Context, k kernel.Request
 	}
 	if !initiationBindingMatches(b, k) {
 		return nil, ErrInvalidCommand
+	}
+	if p.firstPassword != nil {
+		return p.prepareFirstPasswordInitiation(ctx, aad, b, r)
 	}
 	flow, remember, flowExpiry, originalSession, err := p.readInitiatingFlow(ctx, b, r)
 	if err != nil {

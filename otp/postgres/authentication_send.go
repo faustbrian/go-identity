@@ -482,7 +482,7 @@ func (p *authenticationSendContributor) CheckFeatureCommit(ctx context.Context, 
 	if p == nil || p.store == nil {
 		return ErrInvalidCommand
 	}
-	if p.store.emailChange == nil {
+	if p.store.emailChange == nil && p.store.firstPassword == nil {
 		return nil
 	}
 	original, err := p.store.originalFromGenerated(ctx, command)

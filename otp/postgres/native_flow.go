@@ -19,9 +19,10 @@ type nativeFlow struct {
 	session session.Session
 	// A consumed MFA primary never enters the ordinary pre-auth arm, so OTP
 	// reservation, release and finalization cannot mutate that primary again.
-	mfaOriginal session.PreAuthTransaction
-	mfa         otp.MFAFlowBinding
-	binding     identity.CommandBinding
+	mfaOriginal   session.PreAuthTransaction
+	mfa           otp.MFAFlowBinding
+	binding       identity.CommandBinding
+	firstPassword otp.OTPFirstPasswordBinding
 }
 
 func (p *Contributor) authenticateFlow(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (nativeFlow, error) {
@@ -118,6 +119,12 @@ func requireNativeFlow[R sessionpg.SessionRows](ctx context.Context, q sessionpg
 		return sessionpg.RequireMFAOTPConsumedPreAuth(ctx, q, flow.binding, p.preauth.config, flow.mfaOriginal, flow.mfa.PrimaryCommandID)
 	}
 	if flow.session != (session.Session{}) {
+		if flow.firstPassword != (otp.OTPFirstPasswordBinding{}) {
+			if p.firstPassword == nil {
+				return ErrInvalidCommand
+			}
+			return sessionpg.RequireSession(ctx, q, p.firstPassword.source.config, flow.session)
+		}
 		if p.session == nil {
 			return ErrInvalidCommand
 		}
@@ -146,6 +153,9 @@ func reserveNativeFlow[R sessionpg.SessionRows](ctx context.Context, q sessionpg
 }
 
 func (p *Contributor) flowTime(flow nativeFlow, now time.Time) error {
+	if flow.firstPassword != (otp.OTPFirstPasswordBinding{}) {
+		return p.firstPasswordTime(flow.session, flow.firstPassword, now)
+	}
 	if flow.session != (session.Session{}) {
 		return p.sessionTime(flow.session, now)
 	}
