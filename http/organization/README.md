@@ -1,5 +1,29 @@
 # go-identity/http/organization
 
+`NewPasskeyReadFeature` and `NewOAuthReadFeature` separately select `Get` and
+`MemberList` for a current passkey-only or ordinary social OAuth cookie.
+Supply the matching `PasskeyReadConfig` or `OAuthReadConfig` with the genuine
+native `PasskeyReadService` or `OAuthReadService`, its current `Sessions`, shared
+`SafeRate`, secure session `Cookie`, mapped HTTPS `Network`, trusted `Now` and
+bounded `MaximumDuration`. The typed ports accept the corresponding native
+`organization.PasskeyReadRequest` or `organization.OAuthReadRequest` and are
+implemented by the native `PasskeyReader` and `OAuthReader`.
+
+The genuine passkey session owner must validate the current RP, credential
+mapping and original known-empty factor fence. The genuine OAuth owner must
+validate the current linked provider credential and original known-empty factor
+fence. The transport does not infer that authority from historical metadata.
+Passkey reads require a passkey-only, phishing-resistant session; social OAuth
+reads require an ordinary single-factor OAuth session. MFA, enterprise SSO,
+credential continuations and active-organization-bound sessions are not accepted
+by these profiles. Newly enrolled factors invalidate the original empty fence.
+No feature changes another profile's defaults or falls back to bearer access.
+
+All three cookie profiles use the existing read routes, closed queries, safe
+response projection and shared rate admission described below. Each feature
+selects only its own cookie security scheme in OpenAPI. Selecting multiple
+credential profiles for the same operation is a composition error.
+
 `NewMFAPasswordReadFeature` separately selects `Get` and `MemberList` for a
 completed password/MFA cookie session. Supply `MFAPasswordReadConfig` with the
 genuine native `MFAPasswordReadService`, its current `Sessions`, shared

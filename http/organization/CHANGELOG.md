@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Separately select organization Get and member-list reads for current
+  passkey-only and ordinary social OAuth cookies through their genuine native
+  owners, preserving bounded reads, known-empty factor fences and existing
+  MFA/bearer profiles without fallback or mutation authority.
+
 - Separately select existing organization Get and member-list routes for an
   exact completed password/MFA cookie, preserving native current authority,
   bounded safe projections and legacy bearer/active-selection behavior.
