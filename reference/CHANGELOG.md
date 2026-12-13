@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into browser sibling-session revocation with versioned inventory, the
+  original password cookie and stored synchronizer. Keep the current session
+  and default inventory response unchanged.
+
 - Opt into Reference membership-bound OAuth session access for genuine
   organization-selected password bearer sessions. Keep private cookie routes
   disabled for the membership profile and reuse the native membership window.

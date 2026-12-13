@@ -23,7 +23,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261205082907-133b39edc2dd
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261212084845-5927c59d50d6
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
-	github.com/faustbrian/go-identity/http v0.0.0-20261212130955-dc4767501882
+	github.com/faustbrian/go-identity/http v0.0.0-20261213051314-552ed3cbe9ae
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261130100723-5d83ad7e79cf
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261130103105-ef7be5273c3c
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
@@ -38,7 +38,7 @@ require (
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261212211225-9fe1bc6cecee
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261212121915-8e95893aa3fa
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261204175907-8c3fbda9551d
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261212044738-aced90d9add6
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261213052636-a30947540e86
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261212201307-ae743f9b4ee3
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261205082907-133b39edc2dd
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
@@ -67,7 +67,7 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261213043911-2f177856d9a4
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a
-	github.com/faustbrian/go-identity/session v0.0.0-20261212145348-3cd0d32dd66f
+	github.com/faustbrian/go-identity/session v0.0.0-20261213052253-ef9a4d81dac3
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261213024008-8daefb86aba5
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c

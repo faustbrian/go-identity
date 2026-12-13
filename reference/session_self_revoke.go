@@ -1,0 +1,215 @@
+package reference
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	authentication "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+type sessionSelfRevokeState struct {
+	reader        *session.SessionService
+	targets       *sessionpg.Repository
+	executor      *sessionpg.CookieRevokeOneExecutor
+	keys          []session.CSRFKey
+	authorize     authorization.Service
+	policyID      string
+	policyVersion uint64
+	now           func() time.Time
+	duration      time.Duration
+	rate          *identityhttp.KeyedSecretRateLimiter
+}
+
+func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, executor *sessionpg.CookieRevokeOneExecutor) (*sessionSelfRevokeState, error) {
+	if c.HTTPSession == nil || !c.HTTPSession.SelfRevoke {
+		return nil, nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_session_self_revoke"}
+	p, h := c.PasswordSignin, c.HTTPSession
+	if c.Session == nil || p == nil || p.Native.Transport != password.CookieSignin || p.MFA != nil || p.TOTP != nil || p.Recovery != nil || p.OTP != nil || p.TrustedDevice != nil || p.TrustedDeviceUse != nil ||
+		h.Transport != session.CredentialCookie || !h.SelfDeviceInventory || h.AccountSessions || c.Session.Stateless != nil || executor == nil || reader == nil || len(c.Session.CSRFKeys) == 0 || c.HTTPRate == nil || !c.HTTPRate.AtomicAdmission {
+		return nil, invalid
+	}
+	e := c.Session.Native.Execution
+	targets, err := sessionpg.NewRepository(d.PostgreSQL, e.Repository)
+	if err != nil {
+		return nil, err
+	}
+	return &sessionSelfRevokeState{reader: reader, targets: targets, executor: executor, keys: append([]session.CSRFKey(nil), c.Session.CSRFKeys...), authorize: e.Authorization, policyID: e.PolicyID, policyVersion: e.PolicyVersion, now: e.Clock.Now, duration: c.Session.Native.MaximumDuration}, nil
+}
+
+// Compose this once before publishing the graph, from its existing shared
+// native backend. It introduces no second rate store or counter algorithm.
+func (s *sessionSelfRevokeState) configureRate(c StoreConfiguration, rate *httpRateState) error {
+	if s == nil || rate == nil || !rate.atomicAdmission || c.HTTPRate == nil {
+		return identity.InvalidInputError{Field: "reference_session_self_revoke"}
+	}
+	selected, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: s.now, MaximumDuration: c.HTTPRate.MaximumDuration})
+	if err != nil {
+		return err
+	}
+	s.rate = selected
+	return nil
+}
+
+func (s *sessionSelfRevokeState) operation(network identityhttp.NetworkConfig, cookie session.CookiePolicy, origins []identityhttp.Origin, duration time.Duration) (identityhttp.OperationDescriptor, error) {
+	attributes, err := cookie.DeletionAttributes()
+	if err != nil {
+		return identityhttp.OperationDescriptor{}, err
+	}
+	return sessionhttp.NewSelfRevokeOperation(sessionhttp.SelfRevokeConfig{Network: network, OriginalCookieName: attributes.Name, TrustedOrigins: origins, Native: s, Rate: s.rate, MaximumDuration: duration})
+}
+
+func ordinaryPasswordRevokeSession(record session.Session) bool {
+	spec, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	vector, err := spec.Authority.Bindings()
+	return err == nil && spec.Authentication.Kind == session.AuthenticationVerified && spec.Authentication.Proof.Method == "password" && spec.Authentication.Proof.Assurance == authentication.AssuranceSingleFactor && !vector.Organization.Present && !vector.Factor.Present && !vector.Passkey.Present
+}
+
+// RevokeWithAdmission orchestrates existing primary/session command owners;
+// it owns no transaction, durable journal, authority store or retry mechanism.
+func (s *sessionSelfRevokeState) RevokeWithAdmission(ctx context.Context, in sessionhttp.SelfRevokeInput, admit func(context.Context, identity.UserID) error) (out sessionhttp.SelfRevokeResult, err error) {
+	entered := false
+	defer func() {
+		if recover() != nil {
+			out.Revoked, out.AlreadyRevoked = false, false
+			if entered {
+				out.CommitOutcome = identity.CommitOutcomeUnknown
+				err = identity.UnknownCommitError{CommandID: out.CommandID}
+			} else {
+				out = sessionhttp.SelfRevokeResult{}
+				err = session.ErrUnavailable
+			}
+		}
+	}()
+	if s == nil || ctx == nil || admit == nil || in.Credential.Kind() != session.CredentialCookie || in.ExpectedVersion == 0 || in.ExpectedVersion == ^uint64(0) {
+		return out, session.ErrInvalidInput
+	}
+	if _, err := identity.ParseCommandID(string(in.CommandID)); err != nil {
+		return out, session.ErrInvalidInput
+	}
+	bounded, stop := context.WithTimeout(ctx, s.duration)
+	defer stop()
+	caller, err := s.reader.Get(bounded, session.GetRequest{TenantID: in.TenantID, Credential: in.Credential})
+	if err != nil {
+		return out, session.ErrUnavailable
+	}
+	if !caller.Authenticated || !ordinaryPasswordRevokeSession(caller.Session) {
+		return out, session.ErrUnauthenticated
+	}
+	source, _ := caller.Session.Bindings()
+	now := s.now()
+	if caller.ValidateAt(now) != nil {
+		return out, session.ErrUnauthenticated
+	}
+	valid, stopValidity := context.WithTimeout(bounded, caller.ValidUntil().Sub(now))
+	defer stopValidity()
+	csrfState, err := caller.Session.CSRFState().Bindings()
+	if err != nil {
+		return out, session.ErrCSRFDenied
+	}
+	var key session.CSRFKey
+	for _, candidate := range s.keys {
+		if candidate.Version() == csrfState.KeyVersion {
+			key = candidate
+			break
+		}
+	}
+	if caller.Session.CSRFState().Check(csrfState.Binding, in.Proof, key) != nil {
+		return out, session.ErrCSRFDenied
+	}
+	// Reject self-targets: exact current transport removal remains signout's
+	// responsibility, including its inactive success and cookie-deletion policy.
+	if in.SessionID == source.SessionID {
+		return out, identity.ForbiddenError{}
+	}
+	target, err := s.targets.Get(valid, in.TenantID, in.SessionID)
+	if errors.Is(err, sessionpg.ErrRecordAbsent) {
+		return out, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return out, session.ErrUnavailable
+	}
+	destination, err := target.Session.Bindings()
+	if err != nil || destination.TenantID != source.TenantID || destination.UserID != source.UserID || destination.Audience != source.Audience || !ordinaryPasswordRevokeSession(target.Session) {
+		return out, identity.ForbiddenError{}
+	}
+	if destination.Version != in.ExpectedVersion {
+		return out, identity.ConflictError{}
+	}
+	decision, err := s.authorize.Decide(valid, authorization.DecisionContext{PolicyRevision: authorization.Revision(s.policyVersion), CorrelationID: string(in.CommandID), Request: authorization.Request{Subject: authorization.Subject{ID: authorization.SubjectID(source.UserID), Kind: authorization.SubjectUser}, Action: authorization.Action(session.RevokeOneOperation().OperationID), Tenant: authorization.TenantID(source.TenantID), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(source.UserID)}}})
+	if err != nil {
+		return out, session.ErrUnavailable
+	}
+	if decision.Outcome != authorization.Allow || decision.Revision != authorization.Revision(s.policyVersion) {
+		return out, identity.ForbiddenError{}
+	}
+	if caller.ValidateAt(s.now()) != nil || valid.Err() != nil {
+		return out, session.ErrUnauthenticated
+	}
+	if err := admit(valid, source.UserID); err != nil {
+		return out, err
+	}
+	if caller.ValidateAt(s.now()) != nil || valid.Err() != nil {
+		return out, session.ErrUnauthenticated
+	}
+	// Retained revoked state is observable only after original authentication,
+	// exact ownership/version, stored proof, current policy and subject admission.
+	// No absent/foreign row is converted into this successful no-op.
+	if target.Revoked {
+		out.AlreadyRevoked = true
+		return out, nil
+	}
+	if target.FamilyRevoked || target.CurrentFamilyVersion != destination.FamilyVersion {
+		return out, identity.ForbiddenError{}
+	}
+	op := session.RevokeOneOperation()
+	binding := identity.CommandBinding{CommandID: in.CommandID, TenantID: source.TenantID, UserID: source.UserID, ActorID: identity.ActorID(source.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, PolicyID: s.policyID, PolicyVersion: s.policyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: string(in.CommandID), RecordID: destination.SessionID}
+	command, err := session.NewRevokeOneCommand(binding, target.Session)
+	if err != nil {
+		return out, session.ErrUnavailable
+	}
+	request, err := s.reader.PrepareRevokeOneWithCSRF(caller, command, in.Proof, key)
+	if err != nil {
+		return out, err
+	}
+	out.CommandID = in.CommandID
+	out.Recovery = identity.RecoveryQuery{CommandID: in.CommandID, TenantID: binding.TenantID, UserID: binding.UserID, ActorID: binding.ActorID, ActorKind: binding.ActorKind, OperationID: binding.OperationID, RecordID: binding.RecordID}
+	entered = true
+	out.CommitOutcome = identity.CommitOutcomeUnknown
+	receipt, executionErr := s.executor.ExecuteRevokeOneWithCSRF(valid, request)
+	var forbidden identity.ForbiddenError
+	if receipt == (identity.CommandResult{}) && executionErr != nil && (errors.As(executionErr, &forbidden) || errors.Is(executionErr, session.ErrCSRFDenied) || errors.Is(executionErr, session.ErrUnauthenticated) || errors.Is(executionErr, session.ErrInvalidInput)) {
+		out.CommitOutcome = identity.CommitOutcomeInvalid
+		return out, executionErr
+	}
+	if receipt.Validate() != nil || receipt.Binding != binding || receipt.Feature == nil || receipt.Feature.Operation != op || receipt.Outcome == identity.CommitOutcomeCommitted && (receipt.Feature.BeforeVersion != destination.Version || receipt.Feature.AfterVersion != destination.Version+1) {
+		return out, identity.UnknownCommitError{CommandID: in.CommandID}
+	}
+	out.CommitOutcome, out.RetryAfter = receipt.Outcome, receipt.RetryAfter
+	if executionErr != nil || valid.Err() != nil {
+		return out, session.ErrUnavailable
+	}
+	switch receipt.Outcome {
+	case identity.CommitOutcomeCommitted:
+		out.Revoked = true
+		return out, nil
+	case identity.CommitOutcomeConflict:
+		return out, identity.ConflictError{CommandID: in.CommandID}
+	case identity.CommitOutcomeInProgress:
+		return out, identity.InProgressError{CommandID: in.CommandID, RetryAfter: receipt.RetryAfter}
+	default:
+		return out, session.ErrUnavailable
+	}
+}

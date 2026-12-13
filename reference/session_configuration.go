@@ -126,6 +126,7 @@ type sessionState struct {
 	updateSnapshotAnonymization bool
 	organizationSelectionSchema string
 	selfDevices                 *session.ListService
+	selfRevoke                  *sessionSelfRevokeState
 	selfDevicesClock            func() time.Time
 	labelUpdate                 *sessionLabelUpdateState
 	lastLoginHistorySchema      string
@@ -415,6 +416,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		state.cookie, err = session.NewCookieSignOutService(base, c.Session.CSRFKeys)
 		if err != nil {
 			return nil, invalid
+		}
+		state.selfRevoke, err = composeSessionSelfRevoke(c, d, reader, executor)
+		if err != nil {
+			return nil, err
 		}
 		if c.AuditInvestigation != nil && c.AuditInvestigation.Export != nil {
 			state.auditExportSession = executor

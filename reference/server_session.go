@@ -61,6 +61,7 @@ type HTTPSessionConfiguration struct {
 	// cookie. It requires Session.DeviceHistory and cannot select ambient
 	// ordinary credentials alongside AccountSessions.
 	SelfDeviceInventory bool
+	SelfRevoke          bool
 	// LabelUpdate selects keyed label edits on the ordinary password cookie
 	// profile, using the same retained DeviceHistory as inventory.
 	LabelUpdate *HTTPSessionLabelUpdateConfiguration
@@ -84,6 +85,7 @@ type sessionHTTPState struct {
 	rate             *identityhttp.SafeRateLimiter
 	lastMethodKeys   []session.CSRFKey
 	accountSelection *accountSelectionHTTPState
+	selfRevokeRate   *identityhttp.KeyedSecretRateLimiter
 }
 
 func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRateState) (*sessionHTTPState, error) {
@@ -95,6 +97,14 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		return nil, invalid
 	}
 	h := *c.HTTPSession
+	if h.SelfRevoke != (owner.selfRevoke != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_session_self_revoke"}
+	}
+	if owner.selfRevoke != nil {
+		if err := owner.selfRevoke.configureRate(c, rate); err != nil {
+			return nil, err
+		}
+	}
 	if h.SelfDeviceInventory != (owner.selfDevices != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
 	}
@@ -162,11 +172,18 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 		_ = limiter.Close()
 		return nil, err
 	}
-	return &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys, accountSelection: selection}, nil
+	state := &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys, accountSelection: selection}
+	if owner.selfRevoke != nil {
+		state.selfRevokeRate = owner.selfRevoke.rate
+	}
+	return state, nil
 }
 
 func (s *sessionHTTPState) close() {
 	_ = s.rate.Close()
+	if s.selfRevokeRate != nil {
+		_ = s.selfRevokeRate.Close()
+	}
 	if s.accountSelection != nil {
 		_ = s.accountSelection.rate.Close()
 	}
@@ -292,10 +309,16 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_session_self_devices"}
 		}
-		inventory, err := sessionhttp.NewSelfSessionListOperation(sessionhttp.SelfSessionListConfig{
+		config := sessionhttp.SelfSessionListConfig{
 			Network: network, OriginalCookieName: cookie.Name, Native: owner.selfDevices, Rate: h.rate,
 			Now: owner.selfDevicesClock, MaximumDuration: owner.config.MaximumDuration,
-		})
+		}
+		var inventory identityhttp.OperationDescriptor
+		if h.config.SelfRevoke {
+			inventory, err = sessionhttp.NewVersionedSelfSessionListOperation(config, owner.selfDevices)
+		} else {
+			inventory, err = sessionhttp.NewSelfSessionListOperation(config)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -307,6 +330,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 			return nil, err
 		}
 		ops = append(ops, update)
+	}
+	if selected := owner.selfRevoke; selected != nil {
+		revoke, err := selected.operation(network, owner.config.Cookie, h.config.TrustedOrigins, owner.config.MaximumDuration)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, revoke)
 	}
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig

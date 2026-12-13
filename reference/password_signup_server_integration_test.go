@@ -464,6 +464,7 @@ type signupGraphExtensions struct {
 	passwordTOTPSessionRefresh  bool
 	passwordTOTPPersistent      bool
 	sessionSelfDeviceList       bool
+	sessionSelfRevoke           bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
 	deploymentAuthority         bool
@@ -1284,6 +1285,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionSelfDeviceList {
 		c.Session.DeviceHistory = true
 		c.HTTPSession.SelfDeviceInventory = true
+	}
+	if extensions.sessionSelfRevoke {
+		c.HTTPSession.SelfRevoke = true
+		c.HTTPRate.AtomicAdmission = true
 	}
 	if extensions.sessionCookieLabel {
 		c.Session.DeviceHistory = true
@@ -3020,6 +3025,12 @@ END $$`); err != nil {
 		t.Fatal("self-device inventory OpenAPI selection differs from configured HTTP")
 	}
 	if extensions.sessionSelfDeviceList {
+		wantOperations++
+	}
+	if seen["identity.session.revoke-one"] != extensions.sessionSelfRevoke {
+		t.Fatal("self revoke operation does not match opt-in selection")
+	}
+	if extensions.sessionSelfRevoke {
 		wantOperations++
 	}
 	if seen["identity.session.update"] != extensions.sessionCookieLabel {
@@ -4943,6 +4954,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			assertExternalSessionDeviceInventoryConsumer(t, ctx, network)
 		}
 	}
+	if extensions.sessionSelfRevoke {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSelfSessionRevoke(t, ctx, features, client, network.URL, origin, cookies, proof, fresh)
+		}
+	}
 	if extensions.sessionCookieLabel {
 		f.config = c
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
@@ -5330,6 +5346,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.sessionSelfDeviceList {
 		if err := stores.Close(ctx); err != nil {
 			t.Fatal("close enabled inventory graph", err)
+		}
+		if extensions.sessionSelfRevoke {
+			c.HTTPSession.SelfRevoke = false
 		}
 		proveReferenceSelfDeviceInventoryDisabled(t, ctx, c, deps, config, workerConfigs)
 	}
