@@ -52,7 +52,7 @@ func TestReferenceRecoveryRegenerationRejectsChangedAuthority(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, activeStepUp: true, regeneration: true, regenerationDenials: true}, true)
 }
 
-func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string) string {
+func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, bearer, csrfWire, origin string, proof proofauth.ReauthenticationProof, client *http.Client, base, cookieName string, observe ...func(mfa.RecoveryRegenerateRequest, identity.RecoveryQuery, mfa.RecoveryRegenerateResult)) string {
 	t.Helper()
 	service, err := features.MFARecoveryRegeneration()
 	if err != nil {
@@ -187,7 +187,10 @@ func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liv
 	if err != nil || history.Outcome != identity.CommitOutcomeCommitted || len(history.RecoveryCodes.Codes) != 0 {
 		t.Fatal("replacement recovery lost outcome or redelivered")
 	}
-	if f.completionFault != nil {
+	for _, observer := range observe {
+		observer(r, query, history)
+	}
+	if f.completionFault != nil || len(observe) != 0 {
 		return ""
 	}
 	var wire string

@@ -226,39 +226,56 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 	}
 	var proofOrigin referenceNativeTOTPProofOrigin
+	var regenerationOrigin referenceNativeRecoveryRegenerationOrigin
+	var regenerate func()
 	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
-	if nativeTOTPProofOrigin {
+	if nativeTOTPProofOrigin || f.anonymizeNativeRecoveryRegenerationOutput {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
-			proofOrigin = prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
+			original, proof := prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
+			proofOrigin = original
+			if f.anonymizeNativeRecoveryRegenerationOutput {
+				regenerate = func() {
+					proveReferenceRecoveryRegeneration(t, ctx, f, features, human.cookies[0].Value, human.csrf, origin,
+						proof, &transport, url, human.cookies[0].Name,
+						func(request mfa.RecoveryRegenerateRequest, query identity.RecoveryQuery, result mfa.RecoveryRegenerateResult) {
+							regenerationOrigin = captureReferenceNativeRecoveryRegenerationOrigin(t, ctx, features, request, query, result)
+						})
+				}
+			}
 		}
 	}
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
-	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepareTarget, nil, nativeTOTPProofOrigin, observeEnrollment, observeSignin, func(first organizationTestHuman) {
-		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
-			// Registration already signs in both accounts. Only the target needs
-			// a second original sign-in for a genuine two-page sweep.
-			result, _ := referencePasswordLogin(t, ctx, f, &transport, url, origin, nil, c.PasswordSignin.Native, targetPassword, targetProfile+"@example.invalid")
-			if !result.SignedIn || result.SessionID == first.sessionID {
-				t.Fatal("second genuine signed password sign-in was not established before TOTP enrollment")
+	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
+		prepareTarget, nil, observeSignin != nil, observeEnrollment, observeSignin, func(first organizationTestHuman) {
+			if c.UserAnonymization.EnablePasswordSigninRecordSweep {
+				// Registration already signs in both accounts. Only the target needs
+				// a second original sign-in for a genuine two-page sweep.
+				result, _ := referencePasswordLogin(t, ctx, f, &transport, url, origin, nil, c.PasswordSignin.Native, targetPassword, targetProfile+"@example.invalid")
+				if !result.SignedIn || result.SessionID == first.sessionID {
+					t.Fatal("second genuine signed password sign-in was not established before TOTP enrollment")
+				}
 			}
-		}
-		if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
-			durablePasswordOutput = prepareReferenceAnonymizationPasswordChangeOutputDurable(t, ctx, f, features, first)
-		} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
-			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
-		}
-		if withArchive {
-			archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
-		}
-		if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
-			locale = prepareReferenceLocaleAnonymization(t, ctx, features, first)
-		}
-		// Register the key while its password-only enrollment profile is
-		// applicable. The same user then enrolls TOTP and signs in with it.
-		proveReferencePasskeyWithPassword(t, ctx, features, c, first.user, first.cookies, first.csrf, targetPassword, true, nil,
-			func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
-	})
+			if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
+				durablePasswordOutput = prepareReferenceAnonymizationPasswordChangeOutputDurable(t, ctx, f, features, first)
+			} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
+				passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
+			}
+			if withArchive {
+				archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
+			}
+			if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
+				locale = prepareReferenceLocaleAnonymization(t, ctx, features, first)
+			}
+			// Register the key while its password-only enrollment profile is
+			// applicable. The same user then enrolls TOTP and signs in with it.
+			proveReferencePasskeyWithPassword(t, ctx, features, c, first.user, first.cookies, first.csrf, targetPassword, true, nil,
+				func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
+		})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	if regenerate != nil {
+		// Record the target's active session identity before regeneration revokes it.
+		regenerate()
+	}
 	var targetMFAOrigin *referencePasswordMFAAnonymizationOrigin
 	if c.UserAnonymization.EnablePasswordMFAPrimarySweep {
 		// Both actors already produced a genuine MFA primary for session
@@ -539,6 +556,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if nativeTOTPEnrollmentOutput {
 		proveReferenceNativeTOTPEnrollmentOutputSelection(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+	if f.anonymizeNativeRecoveryRegenerationOutput {
+		proveReferenceNativeRecoveryRegenerationOutputErasure(t, ctx, f, features, c, result, regenerationOrigin)
 	}
 	if nativeRecoveryCodeErasure {
 		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)

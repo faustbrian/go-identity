@@ -367,12 +367,13 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
-	anonymizeNativeTOTPFactorErasure    bool
-	anonymizeNativeTOTPProofOrigin      bool
-	anonymizeNativeTOTPEnrollmentOutput bool
-	anonymizeNativeRecoveryCodeErasure  bool
-	anonymizeNativeOTPFactorErasure     bool
-	anonymizeNativeOTPEnrollmentOutput  bool
+	anonymizeNativeTOTPFactorErasure          bool
+	anonymizeNativeTOTPProofOrigin            bool
+	anonymizeNativeTOTPEnrollmentOutput       bool
+	anonymizeNativeRecoveryCodeErasure        bool
+	anonymizeNativeOTPFactorErasure           bool
+	anonymizeNativeOTPEnrollmentOutput        bool
+	anonymizeNativeRecoveryRegenerationOutput bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -717,6 +718,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.mfaOTPActiveCase = extensions.mfaOTPActiveCase
 	f.anonymizeMFAContinuationScopes = extensions.anonymizeMFAContinuationScopes
+	f.anonymizeNativeRecoveryRegenerationOutput = extensions.anonymizeNativeRecoveryRegenerationOutput
 	f.mfaOTPRemoval = extensions.mfaOTPRemoval
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
 	f.mfaOTPDisable, f.mfaOTPDisableAll = extensions.mfaOTPDisable, extensions.mfaOTPDisableAll

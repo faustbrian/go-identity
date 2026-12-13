@@ -35,7 +35,7 @@ type referenceNativeTOTPProofOrigin struct {
 	caller authorization.DecisionContext
 }
 
-func prepareReferenceNativeTOTPProofOrigin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, human organizationTestHuman, factor mfa.FactorID, wireCode, origin string) referenceNativeTOTPProofOrigin {
+func prepareReferenceNativeTOTPProofOrigin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, human organizationTestHuman, factor mfa.FactorID, wireCode, origin string) (referenceNativeTOTPProofOrigin, proofauth.ReauthenticationProof) {
 	t.Helper()
 	owner, err := features.MFAActiveStepUp()
 	if err != nil {
@@ -69,7 +69,7 @@ func prepareReferenceNativeTOTPProofOrigin(t *testing.T, ctx context.Context, f 
 	}, caller: caller}
 	original.requireSignedMaterial(t, ctx, f)
 	original.requireOutcome(t, ctx, owner)
-	return original
+	return original, bindings
 }
 
 func (o referenceNativeTOTPProofOrigin) proveDisposal(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, admission identity.CommandResult) {
