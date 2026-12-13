@@ -59,11 +59,12 @@ type liveStores struct {
 
 	anonymizeMFAContinuationScopes bool
 
-	anonymizeNativeRecoveryRegenerationOutput bool
-	anonymizeNativeTOTPURIOutput              bool
-	anonymizeNativeTOTPStepUpOutput           bool
-	anonymizeNativeTrustedDeviceOutput        bool
-	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
+	anonymizeNativeRecoveryRegenerationOutput       bool
+	anonymizeNativeTOTPURIOutput                    bool
+	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
+	anonymizeNativeTOTPStepUpOutput                 bool
+	anonymizeNativeTrustedDeviceOutput              bool
+	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
 
 	recomposeMFAContinuationScopes     func(retain bool) (reference.StoreSet, reference.FeatureSet)
 	mfaContinuationScopeCommit         *referenceMFAContinuationScopeCommitFixture

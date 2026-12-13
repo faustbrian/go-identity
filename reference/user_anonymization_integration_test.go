@@ -235,6 +235,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
 	var abortedEnrollment identity.CommandID
+	var unattachedEnrollment identity.CommandID
 	selectedMaterial := f.recomposeMFAMaterialCleanup != nil
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
 	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial || f.recomposeTOTPAbortedEnrollmentOutputs != nil {
@@ -293,7 +294,12 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
 		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput, observeEnrollment, observeSignin, func(first organizationTestHuman) {
 			if f.recomposeTOTPAbortedEnrollmentOutputs != nil {
-				abortedEnrollment = prepareReferenceNativeAbortedTOTP(t, ctx, f, features, first, targetPassword)
+				request := prepareReferenceNativeTOTPEnrollmentRequest(t, ctx, features, first, targetPassword)
+				abortedEnrollment = produceReferenceNativeAbortedTOTP(t, ctx, f, features, request, first.user)
+			}
+			if f.anonymizeNativeTOTPUnattachedEnrollmentRecovery {
+				request := prepareReferenceNativeTOTPEnrollmentRequest(t, ctx, features, first, targetPassword)
+				unattachedEnrollment = produceReferenceNativeUnattachedTOTP(t, ctx, f, features, request, first.user)
 			}
 			if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 				// Registration already signs in both accounts. Only the target needs
@@ -687,6 +693,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if f.recomposeTOTPAbortedEnrollmentOutputs != nil {
 		proveReferenceTOTPAbortedEnrollmentOutputErasure(t, ctx, f, features, result, abortedEnrollment, recoveryOrigin)
+	}
+	if f.anonymizeNativeTOTPUnattachedEnrollmentRecovery {
+		proveReferenceNativeTOTPUnattachedSettlement(t, ctx, f, features, c, result, unattachedEnrollment)
 	}
 }
 

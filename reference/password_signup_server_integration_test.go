@@ -388,27 +388,28 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
-	anonymizeNativeTOTPFactorErasure               bool
-	anonymizeNativeTOTPProofOrigin                 bool
-	anonymizeNativeTOTPEnrollmentOutput            bool
-	anonymizeNativeTOTPURIOutput                   bool
-	anonymizeNativeTOTPStepUpOutput                bool
-	anonymizeNativeTrustedDeviceOutput             bool
-	anonymizeReferenceTOTPURIOutputs               bool
-	anonymizeReferenceTOTPStepUpOutputs            bool
-	anonymizeReferenceTOTPAbortedEnrollmentOutputs bool
-	anonymizeReferenceTrustedDeviceOutputs         bool
-	anonymizeNativeTOTPReplacementOutput           referenceNativeTOTPReplacementOutputWitness
-	anonymizeNativeRecoveryCodeErasure             bool
-	anonymizeNativeOTPFactorErasure                bool
-	anonymizeNativeOTPEnrollmentOutput             bool
-	anonymizeNativeMFAOTPInput                     bool
-	anonymizeMFAOTPInputPages                      bool
-	anonymizeNativeOTPReplacementOutput            referenceNativeOTPReplacementOutputWitness
-	anonymizeNativeRecoveryRegenerationOutput      bool
-	anonymizeMFAMaterialCleanup                    bool
-	anonymizeMFAReplacementOutputCleanup           bool
-	anonymizeMFAGeneratedOutputPages               bool
+	anonymizeNativeTOTPFactorErasure                bool
+	anonymizeNativeTOTPProofOrigin                  bool
+	anonymizeNativeTOTPEnrollmentOutput             bool
+	anonymizeNativeTOTPURIOutput                    bool
+	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
+	anonymizeNativeTOTPStepUpOutput                 bool
+	anonymizeNativeTrustedDeviceOutput              bool
+	anonymizeReferenceTOTPURIOutputs                bool
+	anonymizeReferenceTOTPStepUpOutputs             bool
+	anonymizeReferenceTOTPAbortedEnrollmentOutputs  bool
+	anonymizeReferenceTrustedDeviceOutputs          bool
+	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
+	anonymizeNativeRecoveryCodeErasure              bool
+	anonymizeNativeOTPFactorErasure                 bool
+	anonymizeNativeOTPEnrollmentOutput              bool
+	anonymizeNativeMFAOTPInput                      bool
+	anonymizeMFAOTPInputPages                       bool
+	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
+	anonymizeNativeRecoveryRegenerationOutput       bool
+	anonymizeMFAMaterialCleanup                     bool
+	anonymizeMFAReplacementOutputCleanup            bool
+	anonymizeMFAGeneratedOutputPages                bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -779,6 +780,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.anonymizeMFAContinuationScopes = extensions.anonymizeMFAContinuationScopes
 	f.anonymizeNativeRecoveryRegenerationOutput = extensions.anonymizeNativeRecoveryRegenerationOutput
 	f.anonymizeNativeTOTPURIOutput = extensions.anonymizeNativeTOTPURIOutput
+	f.anonymizeNativeTOTPUnattachedEnrollmentRecovery = extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery
 	f.anonymizeNativeTOTPStepUpOutput = extensions.anonymizeNativeTOTPStepUpOutput
 	f.anonymizeNativeTrustedDeviceOutput = extensions.anonymizeNativeTrustedDeviceOutput
 	f.anonymizeNativeTOTPReplacementOutput = extensions.anonymizeNativeTOTPReplacementOutput

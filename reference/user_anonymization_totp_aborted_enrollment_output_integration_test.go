@@ -28,7 +28,7 @@ func TestReferencePostgresUserAnonymizationTOTPAbortedEnrollmentOutputErasure(t 
 	}, true)
 }
 
-func prepareReferenceNativeAbortedTOTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, target organizationTestHuman, currentPassword string) identity.CommandID {
+func prepareReferenceNativeTOTPEnrollmentRequest(t *testing.T, ctx context.Context, features reference.FeatureSet, target organizationTestHuman, currentPassword string) mfa.EnableRequest {
 	t.Helper()
 	if len(target.cookies) != 1 {
 		t.Fatal("target's ordinary registration cookie unavailable")
@@ -80,10 +80,10 @@ func prepareReferenceNativeAbortedTOTP(t *testing.T, ctx context.Context, f live
 		t.Fatal("native reauthentication did not issue the original enrollment proof", err)
 	}
 	caller.Request.Action = "identity.mfa.enable"
-	return produceReferenceNativeAbortedTOTP(t, ctx, f, features, mfa.EnableRequest{
+	return mfa.EnableRequest{
 		TenantID: otpTenant, Session: credential, CSRFToken: csrf, PrimaryProof: bindings.Authentication.Proof, Reauthentication: proof.Proof,
 		Caller: caller, Network: "127.0.0.1", FactorPolicy: mfa.FactorPolicy{Method: "totp", RecoveryCodes: 10},
-	}, target.user)
+	}
 }
 
 func proveReferenceTOTPAbortedEnrollmentOutputErasure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, original identity.CommandID, control referenceNativeEnrollmentRecoveryOrigin) {
