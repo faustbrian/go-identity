@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let the selected session revoke-one route use the stored synchronizer
+  and existing secret-rate IP and authenticated-subject admission.
+
 - Admit exact original-command secret-rate debits for trusted-device
   revocation without enabling a request key or other repeat operations.
 

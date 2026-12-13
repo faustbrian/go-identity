@@ -503,6 +503,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" || r.OperationID == "identity.session.update" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Owned-session revocation uses the current session's original stored
+		// synchronizer, not an independently aged token or bearer authority.
+		if r.OperationID == "identity.session.revoke-one" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Account switching, enrollment and slot rebind validate original
 		// session synchronizers in native owners without an origin-only fallback.
 		if r.OperationID == "identity.session.select-active" || r.OperationID == "identity.session.container-enroll" || r.OperationID == "identity.session.container-rebind" {

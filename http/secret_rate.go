@@ -253,6 +253,24 @@ func (l *KeyedSecretRateLimiter) AdmitSessionAccountRebindSubject(ctx context.Co
 	return l.admitSecretBuckets(ctx, facts, user, "", 0, correlation, false, true)
 }
 
+// AdmitSessionRevokeOneSubject spends the shared subject budget after the same
+// attempt's AdmitInspectionIP and current session/CSRF/ownership verification.
+// Use the authenticated current user, never a target's claimed subject. Canonical
+// revoke-one repeats have no challenge or client key; each attempt gets a fresh
+// debit without recounting IP or creating a separate subject budget.
+func (l *KeyedSecretRateLimiter) AdmitSessionRevokeOneSubject(ctx context.Context, facts NetworkFacts, user identity.UserID) (AuthRateResult, error) {
+	const operation = "identity.session.revoke-one"
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.inspectionOperations[operation] || !ascii(string(user), 128, false) {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return AuthRateResult{}, ErrRateUnavailable
+	}
+	correlation := l.digest("inspection-subject", l.config.Namespace, string(facts.TenantID()), operation, string(command))
+	return l.admitSecretBuckets(ctx, facts, user, "", 0, correlation, false, true)
+}
+
 func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] {
 		return AuthRateResult{}, ErrInvalidInput
