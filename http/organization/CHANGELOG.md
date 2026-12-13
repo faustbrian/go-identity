@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separately select existing organization Get and member-list routes for an
+  exact completed password/MFA cookie, preserving native current authority,
+  bounded safe projections and legacy bearer/active-selection behavior.
+
 - Admit API-key expiry through the existing shared administrator rate limits
   and preserve the original operation in denial audits.
 

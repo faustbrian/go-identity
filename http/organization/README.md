@@ -1,5 +1,28 @@
 # go-identity/http/organization
 
+`NewMFAPasswordReadFeature` separately selects `Get` and `MemberList` for a
+completed password/MFA cookie session. Supply `MFAPasswordReadConfig` with the
+genuine native `MFAPasswordReadService`, its current `Sessions`, shared
+`SafeRate`, the configured secure session `Cookie`, mapped HTTPS `Network`,
+trusted `Now` and bounded `MaximumDuration`. This does not change `NewFeature`'s
+bearer profile or active-organization operations. Selecting both credential
+profiles for the same route is a composition error.
+
+This profile uses the existing `GET /v1/organization/get?organizationID=...`
+and `GET /v1/organization/member/list?organizationID=...` routes. Member pages
+accept an optional canonical decimal `limit` of 1..100 (default 100) and an
+optional exclusive user-ID `cursor`. Get accepts only `organizationID`.
+Authorization headers, duplicate session cookies, request keys, bodies,
+trailers and caller-selected tenant or actor fields are rejected. The actual
+native owner revalidates the completed password/MFA session, current factor,
+membership and exact read policy; structural metadata grants no authority.
+Responses retain the existing safe organization/membership/page projection,
+no-store and nosniff headers. There is no bearer conversion, CSRF mutation,
+refresh, credential issuance or active-selection change. Original acceptance
+expiry is never renewed, and failed or late reads disclose no partial view.
+Only selected reads and their configured cookie security scheme enter OpenAPI;
+omitted features expose neither routes nor metadata.
+
 `ActiveSet` and `ActiveGet` independently select exact-session active
 organization endpoints. Supply the native `ActiveOrganizationService`,
 current sessions and shared `SafeRate`. This profile uses an ordinary
