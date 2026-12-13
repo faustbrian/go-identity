@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define an additive keyed administrator port for bounded expired-key cleanup.
+  Continuations retain the original cutoff and exact replay returns the
+  original tombstone count without changing existing service interfaces.
+
 - Opt into request-only authentication using a single explicitly selected
   API-key header and the native verifier. Reuse scoped user authority within
   the original request without another debit, session or cookie.
