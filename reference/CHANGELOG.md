@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the native MFA organization self-list with genuine password/OTP
+  completion and the published PostgreSQL module.
+
 - Opt into organization Get and member listing with a current passkey-only
   or ordinary social OAuth cookie in the Reference HTTPS graph.
 
