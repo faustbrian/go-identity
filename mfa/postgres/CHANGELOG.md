@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Erase native OTP-factor recipient references and labels in bounded pages
+  for an admitted user anonymization command. Preserve original enrollment
+  attribution and leave cascade acknowledgement to its owner.
+
 - Fence the original known-empty factor version for the exact typed native
   first-password operation. Reject missing, changed, or nonempty authority
   without renewing custody or extending other OTP paths.
