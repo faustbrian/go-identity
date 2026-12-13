@@ -108,6 +108,7 @@ type featureState struct {
 	directorySync                         *directorySyncState
 	directoryProviderSourceAdoption       *directoryProviderSourceAdoptionState
 	directoryProviderSourceAdoptionSchema DirectoryRoleInventorySchema
+	directoryUserPreviewSchema            DirectoryUserPreviewSchema
 	ssoProviderUpdate                     *ssoProviderUpdateState
 	ssoProviderDisable                    *ssoProviderDisableState
 	ssoProviderEnable                     *ssoProviderEnableState
@@ -1592,6 +1593,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.enterpriseOAuth2 = enterpriseOAuth2Owner
 	s.features.enterpriseSAML = enterpriseSAMLOwner
 	s.features.directorySync = directorySync
+	s.features.directoryUserPreviewSchema = profiles.directoryUserPreview
 	s.features.directoryProviderSourceAdoption = providerSourceAdoption
 	s.features.directoryProviderSourceAdoptionSchema = profiles.directoryProviderSourceAdoption
 	s.features.ssoProviderUpdate = ssoProviderUpdate
@@ -1842,6 +1844,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if err := (StoreSet{state: s}).requireSCIMDeletionMigrations(w); err != nil {
+		return err
+	}
+	if err := (StoreSet{state: s}).requireDirectoryUserPreviewMigrations(w); err != nil {
 		return err
 	}
 	if err := (StoreSet{state: s}).requireDirectoryInventoryMigrations(w); err != nil {

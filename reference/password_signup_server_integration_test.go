@@ -444,6 +444,7 @@ type signupGraphExtensions struct {
 	directoryGroupApply         bool
 	directoryGroupRoleApply     bool
 	directoryUserApply          bool
+	directoryUserPreview        bool
 	directoryMixedApply         bool
 	directoryMixedRecovery      referenceDirectoryMixedRecovery
 	sessionCache                *referenceSessionCacheProof
@@ -4358,6 +4359,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				bindUser := func(ctx context.Context, apply reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService {
 					return bindReferenceDirectoryUserGraph(t, ctx, selectedConfig, deps, workerConfigs, apply)
 				}
+				var userPreview referenceDirectoryUserPreviewBinding
+				if extensions.directoryUserPreview {
+					userPreview = prepareReferenceDirectoryUserPreviewBinding(t, ctx, selectedConfig, deps, workerConfigs)
+				}
 				var roleJourney referenceDirectoryRoleJourney
 				if extensions.directoryGroupRoleApply {
 					roleJourney = func(owner organizationTestHuman, generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection) [32]byte {
@@ -4373,7 +4378,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 				proveReferenceDirectorySyncHTTPS(t, ctx, f, selected, client, network.URL, origin, cookies, csrf, extensions.directorySyncStandalone,
-					selectedConfig.OTP.Coordinator, directoryGroupSource, directoryUserSource, bind, bindUser, roleJourney, mixedJourney)
+					selectedConfig.OTP.Coordinator, directoryGroupSource, directoryUserSource, bind, bindUser, roleJourney, mixedJourney, userPreview)
 				if extensions.directoryGroupApply {
 					sessions, err := selected.Sessions()
 					if err != nil {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select validated native User inventory paging and encrypted
+  read-only continuation across initialized Reference graph recreation. Keep
+  native source authority, deadlines and the existing User executor, without
+  changing default Apply/inventory behavior or adding HTTP or repair actions.
+
 - Opt into strict browser revoke-other and revoke-all for ordinary password
   sessions. Keep the native set migration selected independently of the
   routes and clear the exact current cookie only after a committed revoke.

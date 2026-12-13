@@ -269,7 +269,16 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return s.trustedDeviceUseMigrationCatalog(ctx, catalog)
+	catalog, err = s.trustedDeviceUseMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	if s.state.features == nil {
+		return catalog, nil
+	}
+	// Legacy SCIM sources build their own suffixes from projection v1..v3.
+	// Append the optional epoch only after every such consumer has composed.
+	return appendDirectoryUserPreviewEpochCatalog(ctx, catalog, s.state.features.directoryUserPreviewSchema)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

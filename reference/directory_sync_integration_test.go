@@ -178,12 +178,21 @@ type referenceDirectoryProjection struct {
 
 type referenceDirectoryApplyBinding func(context.Context, reference.DirectoryGroupApplyConfiguration) *reference.DirectoryGroupApplyService
 
+type referenceDirectoryUserPreviewBinding func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService
+
 type referenceDirectoryRoleJourney func(organizationTestHuman, referenceDirectoryProjection, [32]byte, func() referenceDirectoryProjection) [32]byte
 
 type referenceDirectoryMixedJourney func(organizationTestHuman, referenceDirectoryProjection, [32]byte, func() referenceDirectoryProjection) [32]byte
 
-func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney) {
+func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, preview ...referenceDirectoryUserPreviewBinding) {
 	t.Helper()
+	if len(preview) > 1 {
+		t.Fatal("the directory journey accepts at most one explicit User-preview binder")
+	}
+	var bindUserPreview referenceDirectoryUserPreviewBinding
+	if len(preview) == 1 {
+		bindUserPreview = preview[0]
+	}
 	sessions, err := features.Sessions()
 	if err != nil || len(cookies) != 1 || csrf == "" {
 		t.Fatal("directory journey requires the genuinely signed-in browser")
@@ -351,7 +360,7 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 	case userSource != nil:
 		applied = proveReferenceMappedUserApply(t, ctx, f, *userSource, first, [32]byte(checkpoint), bindUser, func() referenceDirectoryProjection {
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))
-		})
+		}, bindUserPreview)
 		wantApplied = 2
 	}
 	if wantApplied != 0 {

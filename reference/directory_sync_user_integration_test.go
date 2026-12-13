@@ -59,7 +59,7 @@ func configureReferenceDirectoryUserApply(t *testing.T, c *reference.StoreConfig
 	return source
 }
 
-func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStores, source referenceDirectorySCIMSource, generation referenceDirectoryProjection, predecessor [32]byte, bind func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, status func() referenceDirectoryProjection) [32]byte {
+func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStores, source referenceDirectorySCIMSource, generation referenceDirectoryProjection, predecessor [32]byte, bind func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, status func() referenceDirectoryProjection, bindPreview referenceDirectoryUserPreviewBinding) [32]byte {
 	t.Helper()
 	user := source.createUser(t, ctx, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceDirectoryMember","displayName":"Reference directory member","active":true}`)
 	resourceID := referenceDirectorySCIMResourceID(t, user, http.StatusCreated)
@@ -193,6 +193,10 @@ func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStor
 	}
 	assertInventory(missingInventory, scimorganization.DirectoryMembershipDriftMissingSourceGrant)
 	assertUnchanged(beforeAdmission)
+	if bindPreview != nil {
+		proveReferenceDirectoryUserInventoryPages(t, ctx, source, inventoryRequest, inventoryApply,
+			bind, bindPreview, func() { assertUnchanged(beforeAdmission) })
+	}
 	if missing, err := worker.ObserveDrift(ctx, request); err != nil || missing != (ssopg.DirectoryUserDrift{
 		Kind:   scimorganization.DirectoryMembershipDriftMissingSourceGrant,
 		Source: scimpostgres.DirectoryUserObservation{State: scimpostgres.DirectoryMembershipUserActive, Revision: user.ETag},

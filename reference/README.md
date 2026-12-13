@@ -3085,6 +3085,36 @@ no-prefix budget/error behavior are preserved. Formatting stays redacted and
 JSON serialization fails closed. No configuration, HTTP route, migration,
 repair or generation advancement is added.
 
+For bounded native User paging, select
+`ComposeStoresWithDirectoryUserPreview(..., DirectoryUserPreviewExpand)` and
+apply the selected `scim/postgres` plan through the existing operator flow.
+Then select `DirectoryUserPreviewValidate` and initialize the graph. Expand
+cannot serve, and Validate refuses missing, changed or dirty native epoch
+history, missing source-epoch schema, or disabled or missing epoch triggers.
+The original SCIM projection prefix
+and independent Bulk history are preserved. Keep Validate selected when
+unsetting `UserSource.Apply`; disabling execution does not drop or downgrade
+the installed native history.
+
+Obtain the same initialized `DirectoryUserApplyService` and call
+`ObserveInventoryDriftPage` to begin the preview. `ContinueInventoryDriftPage`
+continues its owner-bound in-process cursor. Both preserve native budgets,
+exact source identities and classifications, original generation/checkpoint,
+authority and deadlines. The ordinary complete-inventory and Apply profiles
+remain unchanged.
+
+Call `RetainInventoryDriftPages(ctx)` on that handle only when encrypted,
+server-internal continuation must be retained. Its `SealCursor` and `Continue`
+use the graph's existing configured envelope/key and joined native User
+executor; callers supply neither keys nor replacement source authority.
+Retained bytes are not a client token, checkpoint or permission. A separately
+initialized identical preview selection may continue them only while their
+original authority and deadlines remain valid. Every operation re-enters its
+own graph's tenant/lifetime gate; an old handle cannot outlive or be revived by
+a new graph. Errors or closure expose no page, successor or retained bytes.
+No HTTP route, ingestion worker, repair, Apply or migration is performed by
+these methods; source restoration and current authority remain native-owned.
+
 To retain exact last-writer membership provenance and preview previous Groups
 without saved member IDs, select `ComposeStoresWithDirectoryMemberInventory`.
 Apply `DirectoryMemberInventoryExpand` first, then `DirectoryMemberInventoryValidate`.
