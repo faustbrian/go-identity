@@ -534,6 +534,8 @@ type signupGraphExtensions struct {
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 
+	socialNativeTokenOptionalExpiry bool
+
 	socialOIDC                  bool
 	socialDiscord               *referenceSocialDiscordFixture
 	socialNativeWitness         func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, string, identity.UserID, []*http.Cookie, string)
@@ -1168,6 +1170,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			registeredProxy = []string{"https://production.example/oauth2/callback/proxy"}
 		}
 		socialIssuer = configureReferenceSocialOIDC(t, &c, socialOrigin, extensions.socialOIDCLinkOnly, extensions.socialOIDCPostAuth, registeredProxy...)
+		if extensions.socialNativeTokenOptionalExpiry {
+			c.SocialOAuth.RetainRefreshHistory = true
+		}
 		if fixture := extensions.socialDiscord; fixture != nil {
 			configureReferenceSocialDiscord(t, &c, socialOrigin, fixture)
 		}

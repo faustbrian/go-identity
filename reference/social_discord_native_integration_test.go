@@ -94,15 +94,20 @@ func referenceDiscordTLS(t *testing.T, handler http.Handler) *http.Client {
 	return referenceSocialProviderTLS(t, "discord.com", handler)
 }
 
-func referenceSocialProviderTLS(t *testing.T, host string, handler http.Handler) *http.Client {
+func referenceSocialProviderTLS(t *testing.T, host string, handler http.Handler, additionalHosts ...string) *http.Client {
 	t.Helper()
+	hosts := append([]string{host}, additionalHosts...)
+	peers := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		peers[host+":443"] = true
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal("create controlled provider TLS key")
 	}
 	now := time.Now()
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{host},
+		SerialNumber: big.NewInt(1), DNSNames: hosts,
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		BasicConstraintsValid: true, IsCA: true,
 		KeyUsage:    x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
@@ -125,7 +130,7 @@ func referenceSocialProviderTLS(t *testing.T, host string, handler http.Handler)
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address != host+":443" {
+			if !peers[address] {
 				return nil, errors.New("unexpected controlled provider fixture host")
 			}
 			return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, network, server.Listener.Addr().String())
