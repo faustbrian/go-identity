@@ -1,6 +1,6 @@
 # Built-in OAuth profiles and direct operations
 
-This experimental module supplies explicitly configured Discord, Google, Keycloak,
+This experimental module supplies explicitly configured Auth0, Discord, Google, Keycloak,
 GitLab and GitHub code/query/S256 providers through the existing OAuth owners and
 `identity.oauth.provider-apple-client-secret-sign`, which signs an Apple
 client-secret JWT using an explicitly configured, preprovisioned encrypted
@@ -51,6 +51,19 @@ UserInfo enrichment, refresh, revocation, unlink, provider logout or One Tap
 operation in this finite builder. Controlled TLS/signature/native tests do not
 claim live Google interoperability. The full 43-row provider matrix and all
 unimplemented Google cells remain binding and unverified.
+
+## Auth0 existing-account browser flow
+
+`NewAuth0(Auth0Config{...})` selects a canonical hosted `.auth0.com` tenant,
+exact trailing-slash issuer, reviewed pinned metadata and trusted signing keys.
+Its sealed `*Auth0Provider` forwards the existing `oauth.Provider` contract and
+`Close`; it does not expose a generic profile-injection hook. Metadata must
+explicitly advertise code/query, Basic authentication, S256, RS256 and RFC 9207
+issuer responses; nonce is required and verified. Missing issuer-response support
+rejects rather than falling back. See the [profile and trust inputs](docs/auth0.md)
+and [official references and synthetic fixture limits](docs/auth0-sources.md).
+Custom domains, signup, native-token, UserInfo enrichment, refresh, remote
+logout and HTTP/Reference wiring are not selected, and no live tenant is qualified.
 
 ## Keycloak existing-account browser flow
 
@@ -111,7 +124,7 @@ enterprise or HTTP/Reference operation and does not claim live interoperability.
 
 `NewCatalog(CatalogConfig{Providers: selectedOwners, CursorKey: deploymentKey})`
 snapshots the same configured `oauth.Provider` owners used by native composition.
-The finite current selection is `NewDiscord`, `NewGoogle`, `NewGitHub`,
+The finite current selection is `NewAuth0`, `NewDiscord`, `NewGoogle`, `NewGitHub`,
 `NewGitLab` and `NewKeycloak`; nil, duplicate, unknown and unsupported variants reject rather
 than inheriting support from the planned 43-provider matrix. Supply only the
 actual enabled built-in owners, not a synthetic provider or a caller-provided
@@ -119,6 +132,8 @@ profile. The catalog neither authenticates providers nor selects native services
 Discord additionally requires the concrete native OAuth2 owner with the exact
 closed Discord policy and full profile; a generic owner labeled `discord` or a
 wrapper does not acquire catalog support.
+Auth0 additionally requires the sealed `*Auth0Provider` returned by `NewAuth0`;
+an ordinary OIDC instance with identical public facts or any wrapper rejects.
 
 ```go
 limit, err := providers.NewPageLimit(2) // 1..100; zero is invalid.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `NewAuth0` for an explicitly pinned hosted-tenant existing-account OIDC
+  browser profile with exact trailing-slash issuer, fixed same-tenant metadata
+  endpoints, Basic client authentication, code/query/S256/nonce/RS256 and required
+  advertised RFC 9207 callback issuer. Seal catalog admission to the configured
+  built-in owner and advertise only authorization-code mode. Custom domains,
+  signup, email auto-link/verification, native-token, UserInfo enrichment,
+  refresh, remote logout and HTTP/Reference are not selected; synthetic contract
+  fixtures do not establish live Auth0 interoperability.
+
 - Add `NewDiscord` for identify-only existing-account OAuth2 browser linking
   and signin with closed metadata endpoints, code/query/S256, POST client
   credentials, issuer-bound callbacks and exact string Snowflake user ID.
