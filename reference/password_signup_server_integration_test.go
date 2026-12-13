@@ -477,6 +477,8 @@ type signupGraphExtensions struct {
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
 
+	directoryGroupTargetedPreview bool
+
 	scimFinalization                 *referenceSCIMFinalizationJourney
 	scimStandalonePatchWriterRollout bool
 
@@ -4713,6 +4715,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
 					proveReferenceDirectoryRoleSourceInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner)
+				}
+				if extensions.directoryGroupTargetedPreview {
+					proveReferenceDirectoryGroupTargetedPreview(t, ctx, f, *directoryGroupSource, selectedConfig, deps, client, network.URL, origin, cookies, csrf, f.directoryGroupPreview)
 				}
 			} else if extensions.organizationRoles {
 				proveReferenceOrganizationRoles(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)

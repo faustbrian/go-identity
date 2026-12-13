@@ -3262,6 +3262,22 @@ original authority through an independently initialized selected graph.
 Retained bytes are private, and no preview call changes source records,
 grants, or checkpoints. This does not add an HTTP route.
 
+Leave `DirectorySync.GroupSource.Apply.TargetedUserPreview` false to retain
+the whole-User lookup and legacy sealed-cursor profile. With validated Group
+preview selected, set it to true to read only the distinct canonical direct
+User IDs referenced by each native Group page. `MaximumEdges` still counts
+every direct User reference, including repeated IDs, before attribution; both
+User-budget fields must fit the native source's configured limits, even for
+empty pages or early overflow. Missing Users remain unproven, nested Groups
+are never flattened, and overflow yields no prefix or successor.
+
+Rebuild retained-preview graphs with the same explicit targeted selection,
+mapping, policies and keys. Legacy and targeted graphs reject each other's
+sealed custody. Original source epoch, current permission and deadline checks
+remain native-owned. The option changes neither Apply nor the whole-inventory
+inspection operation, adds no permission, schema or route, and performs no I/O
+during composition. It cannot be selected with Group-preview unset or Expand.
+
 To retain exact last-writer membership provenance and preview previous Groups
 without saved member IDs, select `ComposeStoresWithDirectoryMemberInventory`.
 Apply `DirectoryMemberInventoryExpand` first, then `DirectoryMemberInventoryValidate`.

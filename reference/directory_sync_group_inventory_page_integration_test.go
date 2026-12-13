@@ -5,13 +5,20 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	organization "github.com/faustbrian/go-organization"
 	scim "github.com/faustbrian/go-scim"
 	scimorganization "github.com/faustbrian/go-scim/organization"
 	scimpostgres "github.com/faustbrian/go-scim/postgres"
@@ -24,6 +31,257 @@ func TestReferencePostgresDirectoryGroupInventoryPages(t *testing.T) {
 		postgresBaseline: true, organization: true, directorySync: true,
 		directorySyncStandalone: true, directoryGroupApply: true, directoryGroupPreview: true,
 	})
+}
+
+func TestReferencePostgresDirectoryGroupTargetedInventoryPages(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, directorySync: true,
+		directorySyncStandalone: true, directoryGroupApply: true, directoryGroupPreview: true,
+		directoryGroupTargetedPreview: true,
+	})
+}
+
+type referenceDirectoryTargetedPreviewPolicy struct {
+	denied bool
+}
+
+func (p *referenceDirectoryTargetedPreviewPolicy) ObserveDirectoryGroupAuthorization(ctx context.Context, d authorization.DecisionContext, version uint64) (ssopg.ProviderUpdateAuthorizationEvidence, error) {
+	if p.denied {
+		return ssopg.ProviderUpdateAuthorizationEvidence{}, sso.ErrForbidden
+	}
+	return (referenceDirectoryGroupInventoryPolicy{}).ObserveDirectoryGroupAuthorization(ctx, d, version)
+}
+
+func proveReferenceDirectoryGroupTargetedPreview(t *testing.T, ctx context.Context, f liveStores,
+	source referenceDirectorySCIMSource, selected reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, bind referenceDirectoryApplyBinding,
+) {
+	t.Helper()
+	if bind == nil || len(cookies) != 1 {
+		t.Fatal("targeted proof requires the existing validated Group graph and genuine browser")
+	}
+	unrelated, err := source.native.Execute(ctx, scim.Request{Operation: scim.UserCreate, Credential: source.bearer,
+		ContentType: "application/scim+json", IdempotencyKey: "reference-targeted-unreferenced-user",
+		Body: []byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceUnreferencedPreviewUser","active":true}`)})
+	if err != nil {
+		t.Fatal("create the second genuine retained native User outside preview", err)
+	}
+	unrelatedID := referenceDirectorySCIMResourceID(t, unrelated, http.StatusCreated)
+	call := func(method, path, body string) referenceDirectoryProjection {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewBufferString(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.AddCookie(cookies[0])
+		if method == http.MethodPost {
+			r.Header.Set("Origin", origin)
+			r.Header.Set("X-CSRF-Token", csrf)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Idempotency-Key", "reference-targeted-preview-generation")
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("use existing directory administration on the genuine Reference graph", err)
+		}
+		wire, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		var projection referenceDirectoryProjection
+		if response.StatusCode != http.StatusOK || readErr != nil || closeErr != nil || len(wire) > 16384 || json.Unmarshal(wire, &projection) != nil || projection.GenerationID == "" {
+			t.Fatal("existing directory API did not return the exact bounded generation", response.StatusCode, readErr, closeErr)
+		}
+		return projection
+	}
+	generation := call(http.MethodPost, "/v1/sso/directory-sync-start", `{"providerID":"reference-directory-provider","providerVersion":3,"mappingVersion":2,"mode":"apply"}`)
+	status := func() referenceDirectoryProjection {
+		return call(http.MethodGet, "/v1/sso/directory-sync-status?generationID="+string(generation.GenerationID), "")
+	}
+	running := status()
+	checkpoint, err := base64.RawURLEncoding.DecodeString(running.Checkpoint)
+	if err != nil || len(checkpoint) != 32 || running.State != "running" || generation.ProviderID != source.config.Scope.ProviderID || generation.MappingVersion == 0 {
+		t.Fatal("targeted proof requires a genuine fresh running generation", err)
+	}
+	var groupID, userID, teamID string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT group_id,user_id,team_id FROM organization.directory_team_grants
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3 AND connection_id=$4`, source.config.Scope.TenantID,
+		source.config.Scope.OrganizationID, source.config.Scope.ProviderID, source.config.Scope.ConnectionID).Scan(&groupID, &userID, &teamID); err != nil {
+		t.Fatal("read the exact genuine source attribution established by ordinary Apply", err)
+	}
+	mapping := scimorganization.DirectoryMappingConfig{TenantID: source.config.Scope.TenantID, OrganizationID: source.config.Scope.OrganizationID,
+		ProviderID: sso.ProviderID(source.config.Scope.ProviderID), ConnectionID: source.config.Scope.ConnectionID, MappingVersion: generation.MappingVersion,
+		Groups:  []scimorganization.DirectoryGroupTeamMapping{{GroupID: groupID, TeamID: organization.ID(teamID)}},
+		Members: []scimorganization.DirectoryMemberUserMapping{{MemberID: userID, UserID: identity.UserID(userID)}},
+	}
+	apply := reference.DirectoryGroupApplyConfiguration{Mapping: mapping, Authorization: referenceDirectoryPolicy{}, ApplyAuthorization: referenceDirectoryGroupInventoryPolicy{}, TargetedUserPreview: true}
+	for _, phase := range []reference.DirectoryGroupPreviewSchema{0, reference.DirectoryGroupPreviewExpand} {
+		config := selected
+		admin, native := *config.DirectorySync, *config.DirectorySync.GroupSource
+		native.Apply, admin.GroupPreview = &apply, phase
+		admin.GroupSource, config.DirectorySync = &native, &admin
+		if stores, err := reference.ComposeStores(config, deps); !errors.As(err, new(identity.InvalidInputError)) {
+			if err == nil {
+				_ = stores.Close(ctx)
+			}
+			t.Fatal("targeted User selection composed without validated Group-preview selection", err)
+		}
+	}
+	original, err := source.groups.ObserveDirectorySource(ctx, source.config.Scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullBudget := scim.SnapshotBudget{Resources: 3, Bytes: source.config.Limits.SnapshotBytes}
+	groups, err := source.groups.ReadDirectoryGroupInventory(ctx, original, fullBudget)
+	if err != nil || !groups.Complete || len(groups.Groups) != 3 {
+		t.Fatal("retain the original genuine direct, empty and nested Groups", err)
+	}
+	users, err := source.groups.ReadDirectoryUserInventory(ctx, original, fullBudget)
+	if err != nil || !users.Complete || len(users.Users) != 2 || unrelatedID == userID {
+		t.Fatal("targeted topology must retain two distinct genuine native Users", err)
+	}
+	var want ssopg.DirectoryGroupInventoryDriftEntry
+	for _, group := range groups.Groups {
+		if group.ResourceID == groupID {
+			want = ssopg.DirectoryGroupInventoryDriftEntry{GroupID: groupID, GroupRevision: group.Revision, GroupGeneration: group.Generation, GroupCommandID: group.CommandID,
+				MemberResourceID: userID, TeamID: organization.ID(teamID), Disposition: ssopg.DirectoryGroupInventoryMapped,
+				Drift: scimorganization.DirectoryMembershipDrift{Kind: scimorganization.DirectoryMembershipDriftInSync}}
+		}
+	}
+	for _, user := range users.Users {
+		if user.ResourceID == userID {
+			want.User = user
+		}
+	}
+	if want.User.State != scimpostgres.DirectoryMembershipUserActive || want.User.UserID != identity.UserID(userID) || want.GroupRevision == "" {
+		t.Fatal("expected attribution must use exact native metadata and persisted local identity")
+	}
+	type previewState struct {
+		generation referenceDirectoryProjection
+		grants     string
+		counts     [5]int64
+	}
+	observeState := func() previewState {
+		t.Helper()
+		out := previewState{generation: status()}
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY group_id,team_id,user_id)::text FROM organization.directory_team_grants g),'[]'),
+ (SELECT count(*) FROM organization.directory_team_grants), (SELECT count(*) FROM audit.records),
+ (SELECT count(*) FROM outbox_messages), (SELECT count(*) FROM identity.commands),
+ (SELECT count(*) FROM identity.identity_command_id_claims)`).Scan(&out.grants, &out.counts[0], &out.counts[1], &out.counts[2], &out.counts[3], &out.counts[4]); err != nil {
+			t.Fatal("read exact preview-protected state", err)
+		}
+		return out
+	}
+	before := observeState()
+	request := ssopg.DirectoryGroupInventoryDriftRequest{GenerationID: generation.GenerationID, ProviderID: sso.ProviderID(generation.ProviderID), MappingVersion: generation.MappingVersion,
+		PredecessorCheckpoint: [32]byte(checkpoint), GroupBudget: scim.SnapshotBudget{Resources: 1, Bytes: fullBudget.Bytes}, UserBudget: scim.SnapshotBudget{Resources: 1, Bytes: fullBudget.Bytes}, MaximumEdges: 1}
+	budget := ssopg.DirectoryGroupInventoryDriftPageBudget{GroupBudget: request.GroupBudget, UserBudget: request.UserBudget, MaximumEdges: request.MaximumEdges}
+	legacyApply := apply
+	legacyApply.TargetedUserPreview = false
+	legacy := bind(ctx, legacyApply)
+	if page, err := legacy.ObserveInventoryDriftPage(ctx, request); err != nil || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("default-off Reference graph no longer requires the whole User inventory", err)
+	}
+	selectedWorker := bind(ctx, apply)
+	first, err := selectedWorker.ObserveInventoryDriftPage(ctx, request)
+	if err != nil || first.Epoch.Revision == 0 || first.Next == (ssopg.DirectoryGroupInventoryDriftPageCursor{}) {
+		t.Fatal("targeted Reference graph did not issue a bounded exact native page", err)
+	}
+	issuer, err := selectedWorker.RetainInventoryDriftPages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, err := issuer.SealCursor(ctx, first.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(retained)
+	policy := &referenceDirectoryTargetedPreviewPolicy{}
+	rebuiltApply := apply
+	rebuiltApply.ApplyAuthorization = policy
+	rebuilt := bind(ctx, rebuiltApply)
+	receiver, err := rebuilt.RetainInventoryDriftPages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, err := rebuilt.ContinueInventoryDriftPage(ctx, first.Next, budget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("rebuilt Reference graph adopted another graph's in-process cursor", err)
+	}
+	entries := append([]ssopg.DirectoryGroupInventoryDriftEntry(nil), first.Memberships...)
+	ordinary := first
+	wire := append([]byte(nil), retained...)
+	defer func() { clear(wire) }()
+	for pageNumber := 0; !ordinary.Complete; pageNumber++ {
+		if pageNumber > 2 {
+			t.Fatal("three-Group targeted traversal did not exhaust")
+		}
+		next, err := selectedWorker.ContinueInventoryDriftPage(ctx, ordinary.Next, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored, err := receiver.Continue(ctx, wire, budget)
+		if err != nil || restored.Epoch != first.Epoch || restored.Complete != next.Complete || !reflect.DeepEqual(restored.Memberships, next.Memberships) || (restored.Next == (ssopg.DirectoryGroupInventoryDriftPageCursor{})) != (next.Next == (ssopg.DirectoryGroupInventoryDriftPageCursor{})) {
+			t.Fatal("rebuilt graph's sealed continuation changed native selection, epoch or attribution", err)
+		}
+		entries = append(entries, restored.Memberships...)
+		ordinary = next
+		if !restored.Complete {
+			following, err := receiver.SealCursor(ctx, restored.Next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clear(wire)
+			wire = following
+		}
+	}
+	if !reflect.DeepEqual(entries, []ssopg.DirectoryGroupInventoryDriftEntry{want}) {
+		t.Fatal("targeted graph selected the unrelated User, flattened a nested Group, or changed the exact native result")
+	}
+	legacyRequest := request
+	legacyRequest.UserBudget.Resources = 2
+	legacyFirst, err := legacy.ObserveInventoryDriftPage(ctx, legacyRequest)
+	if err != nil || legacyFirst.Next == (ssopg.DirectoryGroupInventoryDriftPageCursor{}) {
+		t.Fatal("legacy profile lost its genuine complete bounded control", err)
+	}
+	legacyOwner, err := legacy.RetainInventoryDriftPages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyWire, err := legacyOwner.SealCursor(ctx, legacyFirst.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(legacyWire)
+	legacyBudget := budget
+	legacyBudget.UserBudget.Resources = 2
+	if page, err := receiver.Continue(ctx, legacyWire, budget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("targeted Reference graph accepted legacy custody", err)
+	}
+	if page, err := legacyOwner.Continue(ctx, retained, legacyBudget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("legacy Reference graph accepted targeted custody", err)
+	}
+	policy.denied = true
+	if page, err := receiver.Continue(ctx, retained, budget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("restored targeted custody replaced current inspection permission", err)
+	}
+	policy.denied = false
+	if after := observeState(); after != before {
+		t.Fatal("targeted generation, continuation, retention or denial changed exact protected state")
+	}
+	finalGroups, groupErr := source.groups.ReadDirectoryGroupInventory(ctx, original, fullBudget)
+	finalUsers, userErr := source.groups.ReadDirectoryUserInventory(ctx, original, fullBudget)
+	if groupErr != nil || userErr != nil || !reflect.DeepEqual(finalGroups, groups) || !reflect.DeepEqual(finalUsers, users) {
+		t.Fatal("targeted Reference preview changed retained native source records", groupErr, userErr)
+	}
+	if _, err := source.groups.Execute(ctx, scim.Request{Operation: scim.GroupCreate, Credential: source.bearer, ContentType: "application/scim+json",
+		IdempotencyKey: "reference-targeted-later-empty-group", Body: []byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Later empty Group","members":[]}`)}); err != nil {
+		t.Fatal("advance the real native epoch through a separate ordinary source command", err)
+	}
+	changedSource := observeState()
+	if page, err := receiver.Continue(ctx, retained, budget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(page, ssopg.DirectoryGroupInventoryDriftPage{}) {
+		t.Fatal("rebuilt targeted graph renewed a retained original after its source epoch changed", err)
+	}
+	if observeState() != changedSource {
+		t.Fatal("denied stale-epoch continuation changed protected state")
+	}
 }
 
 func prepareReferenceDirectoryGroupPreviewBinding(t *testing.T, ctx context.Context, selected reference.StoreConfiguration,

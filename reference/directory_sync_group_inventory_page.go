@@ -12,8 +12,9 @@ import (
 // ObserveInventoryDriftPage begins a bounded native Group inventory preview.
 // The graph must explicitly select validated Group-preview history and its
 // separate Group inventory inspection permission. Only positive direct User
-// references are classified; the native complete bounded User lookup, edge
-// ceiling, source epoch and original deadlines remain unchanged. No Apply,
+// references are classified. User lookup covers the whole native inventory
+// unless the graph explicitly selects TargetedUserPreview. Native budgets,
+// the edge ceiling, source epoch and original deadlines still apply. No Apply,
 // HTTP route, source authority or generation advancement is added.
 func (s *DirectoryGroupApplyService) ObserveInventoryDriftPage(ctx context.Context, request ssopg.DirectoryGroupInventoryDriftRequest) (ssopg.DirectoryGroupInventoryDriftPage, error) {
 	bounded, done, err := s.enterInventoryDriftPage(ctx)

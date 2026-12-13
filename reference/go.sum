@@ -229,8 +229,8 @@ github.com/faustbrian/go-scim v0.0.0-20261204152350-ee01eb098846 h1:J1Q40g7D9QcP
 github.com/faustbrian/go-scim v0.0.0-20261204152350-ee01eb098846/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
 github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436 h1:O/FGlJPUOu/O00h5MeLpl2lIFJQZcsxr+vM9zV923rk=
 github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
-github.com/faustbrian/go-scim/postgres v0.0.0-20261213052949-e1dac4ebffdc h1:I+GqEqUcR+3isdEzmLs1MJCczZM+GJsNBm2CRYVEZB4=
-github.com/faustbrian/go-scim/postgres v0.0.0-20261213052949-e1dac4ebffdc/go.mod h1:BCpjQOuG8m7PWUEoCJCYQ66IxHhoFx87dhLBQ6Pi5ZA=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261213221136-24a15ec28397 h1:MOp6lAEmm4VJPZq/S4wU8dvAvwbnAyoP/PcD4esX0pg=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261213221136-24a15ec28397/go.mod h1:BCpjQOuG8m7PWUEoCJCYQ66IxHhoFx87dhLBQ6Pi5ZA=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.3 h1:3GtSwoD95DHiS2WaMUyGygY7J+KWVcHdfj9KhmTVP8g=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.3/go.mod h1:ckNJnKQzXk1rB+VCjLU0lf47ezuNyvrcaqc7IxsaMJU=
 github.com/faustbrian/go-service v1.1.2 h1:8gKlxhILZzn1gQg5edVzRomlqLLaa07e2nC9dZ2rxIM=
@@ -245,8 +245,8 @@ github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2 h1:SF35PH
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2/go.mod h1:NjsH0PHgTEWNmOy5J8CN3vpV1+tAMxzulMSwDGVxIZY=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261212180744-cdb77c5789f5 h1:kq53rjuRGeO5MDga58fH4XvXPKSe819IwSxRTdI2MRA=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261212180744-cdb77c5789f5/go.mod h1:ozVajaP5/+dLYu1Oeo5bOuZHgfSZN5AX2QjZQzjYd5k=
-github.com/faustbrian/go-sso/postgres v0.0.0-20261213054924-ac496abf06b2 h1:JN/J5wDbbMyQraaDEstS8NZpMpEWUaX3WV/AwB15oZA=
-github.com/faustbrian/go-sso/postgres v0.0.0-20261213054924-ac496abf06b2/go.mod h1:xP8tDyQm7WAuIfZTnDjJgXKQE4ill+0Yod+kXqtp0rw=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261213221608-8c5095990d71 h1:mlWWzoW7KGB5vTFPUVQrD+Kqo1Nwc8O6pNt5dqHbBEs=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261213221608-8c5095990d71/go.mod h1:Pxr43EEtvo+grsyPFrUtU68yXXNlK9+ASuBEn8n38Js=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44 h1:0h44r20EgwbxaHl4VrY+MD8hHq5YT6PAPoid9ilOKMI=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261211145715-b84ded9a1c28 h1:XgXpT0EiWJjUpKw4uZzjalQk4vd2eu9vwgxoYTmfvNI=

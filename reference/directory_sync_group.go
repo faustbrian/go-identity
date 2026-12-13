@@ -43,6 +43,11 @@ type DirectoryGroupApplyConfiguration struct {
 	Mapping            scimorganization.DirectoryMappingConfig
 	Authorization      authorization.Service
 	ApplyAuthorization ssopg.DirectorySyncGroupAuthorization
+	// TargetedUserPreview opts paged Group previews into native reads of only
+	// the distinct direct User IDs in the selected page. It requires the
+	// existing DirectoryGroupPreviewValidate selection. Zero preserves whole-
+	// User lookup and legacy sealed custody; Apply and permissions are unchanged.
+	TargetedUserPreview bool
 }
 
 type directoryGroupSource struct {
@@ -92,6 +97,9 @@ func composeDirectoryGroupSource(d ReferenceDependencies, scope DirectorySyncCon
 		return source, nil
 	}
 	config := *c.Apply
+	if config.TargetedUserPreview && scope.GroupPreview != DirectoryGroupPreviewValidate {
+		return nil, invalid
+	}
 	mapping := config.Mapping
 	if mapping.TenantID != selected.TenantID || mapping.OrganizationID != selected.OrganizationID ||
 		string(mapping.ProviderID) != selected.ProviderID || mapping.ConnectionID != selected.ConnectionID {
@@ -110,6 +118,12 @@ func composeDirectoryGroupSource(d ReferenceDependencies, scope DirectorySyncCon
 	})
 	if err != nil {
 		return nil, invalid
+	}
+	if config.TargetedUserPreview {
+		executor, err = executor.WithTargetedGroupPreview()
+		if err != nil {
+			return nil, invalid
+		}
 	}
 	source.executor = executor
 	return source, nil

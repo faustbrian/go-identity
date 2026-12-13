@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Explicitly select `DirectoryGroupApplyConfiguration.TargetedUserPreview`
+  with validated Group preview to resolve only each page's direct User IDs.
+  Preserve native budget, edge, mapping, permission and epoch checks across
+  rebuilt-graph sealed continuation. The default retains whole-User lookup;
+  sealed cursor profiles remain separate and Apply is unchanged.
+
 - Sweep retained authenticated TOTP step-up preparation from the opt-in
   Reference worker without collecting original command IDs. Keep credential-free
   recovery and native migration history intact.
