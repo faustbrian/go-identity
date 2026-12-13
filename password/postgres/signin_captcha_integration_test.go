@@ -336,7 +336,14 @@ func TestNativeSigninCaptchaRiskPrerequisiteIntegration(t *testing.T) {
 
 func signinCaptchaRiskOwnerFixture(t *testing.T, ctx context.Context, pool *database.Pool, request password.SigninRequest) (SigninCaptchaConfig, risk.AuthenticationAdmissionCustodyConfig, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
-	policy, err := signupCaptchaRuntimePolicy(t, false).WithPasswordSigninCaptcha()
+	base := signupCaptchaRuntimePolicy(t, false)
+	action := risk.Action("identity.password.signin")
+	selectCaptcha := base.WithPasswordSigninCaptcha
+	if request.Caller.Request.Action == "identity.phone.password-signin" {
+		action = "identity.phone.password-signin"
+		selectCaptcha = base.WithPhonePasswordSigninCaptcha
+	}
+	policy, err := selectCaptcha()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +382,7 @@ func signinCaptchaRiskOwnerFixture(t *testing.T, ctx context.Context, pool *data
 		verifications.Add(1)
 		flow, err := input.Flow.Bindings()
 		_, bounded := call.Deadline()
-		if err != nil || !bounded || call.Err() != nil || flow.Operation != "identity.password.signin" || flow.Kind != risk.FlowPreAuth || flow.Tenant != string(request.TenantID) || flow.PreAuthTransaction != string(request.PreAuthID) || flow.AnonymousFlow != string(request.PreAuthID) || flow.ChallengeID != string(request.PreAuthID) || flow.Subject != "" || flow.Session != "" || flow.Actor != "" || !bytes.Equal(input.Token, []byte("synthetic-native-signin-captcha-response")) {
+		if err != nil || !bounded || call.Err() != nil || flow.Operation != action || flow.Kind != risk.FlowPreAuth || flow.Tenant != string(request.TenantID) || flow.PreAuthTransaction != string(request.PreAuthID) || flow.AnonymousFlow != string(request.PreAuthID) || flow.ChallengeID != string(request.PreAuthID) || flow.Subject != "" || flow.Session != "" || flow.Actor != "" || !bytes.Equal(input.Token, []byte("synthetic-native-signin-captcha-response")) {
 			return risk.CaptchaObservation{}, risk.ErrInvalidEvidenceRequest
 		}
 		now := time.Now().UTC()

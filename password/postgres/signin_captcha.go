@@ -21,7 +21,8 @@ import (
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
-// SigninCaptchaConfig selects one verifier for verified-email browser signin.
+// SigninCaptchaConfig selects one verifier for an explicit password-cookie
+// signin profile.
 // The repository must retain the matching original issuance custody. The
 // service supplies Issuer.Executor. ConfigurationID versions the borrowed
 // verifier and clock; callbacks must honor cancellation and be concurrency-safe.
@@ -47,6 +48,23 @@ func NewSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha Si
 	if c.Transport != password.CookieSignin || c.Username != nil || c.Phone != nil {
 		return nil, password.ErrPasswordWork
 	}
+	return newSigninServiceWithCaptcha(pool, c, captcha)
+}
+
+// NewPhoneSigninServiceWithCaptcha selects native one-use CAPTCHA for
+// verified-phone/password cookie signin. Supply the phone number policy and
+// select phone/password CAPTCHA in Risk. Install the existing risk evidence,
+// use-custody and phone signin histories. Ordinary Signin fails closed on this
+// service; RecoverSignin stays password- and provider-free. It selects no
+// username, bearer, MFA continuation or HTTP.
+func NewPhoneSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin || c.Username != nil || c.Phone == nil {
+		return nil, password.ErrPasswordWork
+	}
+	return newSigninServiceWithCaptcha(pool, c, captcha)
+}
+
+func newSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
 	frozen, err := freezeSignupCaptcha((*SignupCaptchaConfig)(&captcha))
 	if err != nil {
 		return nil, password.ErrPasswordWork
@@ -90,7 +108,11 @@ func (s *SigninService) evaluateSigninRisk(ctx context.Context, r password.Signi
 		return risk.EvaluateResult{}, zero, err
 	}
 	var used risk.CaptchaEvidenceUse
-	result, err := s.c.Risk.Evaluation.EvaluateSigninWithCaptcha(ctx, request, expected, func(call context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+	evaluate := s.c.Risk.Evaluation.EvaluateSigninWithCaptcha
+	if s.c.Phone != nil {
+		evaluate = s.c.Risk.Evaluation.EvaluatePhoneSigninWithCaptcha
+	}
+	result, err := evaluate(ctx, request, expected, func(call context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if scope.Tenant != string(b.TenantID) || scope.Operation != risk.Action(b.OperationID) || scope.Attempt != string(b.CommandID) {
 			return zero, risk.ErrInvalidEvidenceRequest
 		}
@@ -103,7 +125,7 @@ func (s *SigninService) evaluateSigninRisk(ctx context.Context, r password.Signi
 
 func (s *SigninService) signinCaptchaFlow(b identity.CommandBinding, transaction session.PreAuthTransaction) (risk.FlowContextInput, error) {
 	spec, err := transaction.Bindings()
-	if err != nil || b.ValidateFor(signinOperation()) != nil || string(spec.Binding.ID) != b.AnonymousFlowID || spec.Binding.Intent.TenantID != b.TenantID {
+	if err != nil || b.ValidateFor(s.operation()) != nil || string(spec.Binding.ID) != b.AnonymousFlowID || spec.Binding.Intent.TenantID != b.TenantID {
 		return risk.FlowContextInput{}, risk.ErrInvalidEvidenceRequest
 	}
 	// The native flow already binds origin, callback, remember policy and its
@@ -112,6 +134,13 @@ func (s *SigninService) signinCaptchaFlow(b identity.CommandBinding, transaction
 	mac := hmac.New(sha256.New, s.c.IdentifierKey)
 	_, _ = fmt.Fprintf(mac, "identity-password-signin-captcha-v1\x00%s\x00%s\x00%s\x00%s\x00%d\x00", s.captcha.ConfigurationID, b.TenantID, b.AnonymousFlowID, b.CommandID, spec.Version)
 	_, _ = mac.Write(spec.Binding.Intent.Nonce[:])
+	if s.c.Phone != nil {
+		identifier := spec.Binding.Intent.IdentifierBinding
+		if identifier == ([32]byte{}) {
+			return risk.FlowContextInput{}, risk.ErrInvalidEvidenceRequest
+		}
+		_, _ = mac.Write(identifier[:])
+	}
 	return risk.FlowContextInput{Kind: risk.FlowPreAuth, Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), AnonymousFlow: b.AnonymousFlowID, PreAuthTransaction: b.AnonymousFlowID, ChallengeID: b.AnonymousFlowID, RequestFingerprint: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}, nil
 }
 
@@ -164,7 +193,11 @@ func (s *SigninService) bindSigninCaptcha(command identity.Command, use risk.Cap
 	if s.captcha == nil {
 		return command, nil, nil
 	}
-	mapped, plan, err := riskpg.MapCaptchaUsePasswordSignin(use, command)
+	mapUse := riskpg.MapCaptchaUsePasswordSignin
+	if s.c.Phone != nil {
+		mapUse = riskpg.MapCaptchaUsePhonePasswordSignin
+	}
+	mapped, plan, err := mapUse(use, command)
 	if err != nil {
 		return identity.Command{}, nil, password.ErrPasswordWork
 	}

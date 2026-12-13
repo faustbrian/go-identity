@@ -207,6 +207,14 @@ commit atomically; failures do not return new browser credentials. Ordinary
 the provider, compare a password or disclose session credentials again. This
 constructor does not expose an HTTP endpoint.
 
+For a verified phone/password cookie flow, select
+`NewPhoneSigninServiceWithCaptcha`, configure the native number policy, and
+select `WithPhonePasswordSigninCaptcha` on the risk policy. Use the original
+phone-number-bound pre-auth cookie and the same `SigninWithCaptcha` and
+`RecoverSignin` methods. Browser and persistent remember choices keep the
+normal session behavior. This is separate from the email selection and does
+not enable phone OTP, MFA, bearer or HTTP.
+
 ## Explicit bearer password signin
 
 `NewSigninService` retains cookie/synchronizer signin by default. To select the

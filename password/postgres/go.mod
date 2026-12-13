@@ -27,8 +27,8 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261204183602-393f84d8ad84
 	github.com/faustbrian/go-identity/phone v0.0.0-20261212115503-7ae52a5fdc68
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261213084247-aa4b18bc0d46
-	github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab
-	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261213043911-2f177856d9a4
+	github.com/faustbrian/go-identity/risk v0.0.0-20261213142708-2d3364108027
+	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261213142708-2d3364108027
 	github.com/faustbrian/go-identity/session v0.0.0-20261213053704-a6bbc3d696e3
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261213084842-48115ad150fe
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native CAPTCHA for verified phone/password cookie signin. Enforce
+  the original phone pre-auth binding and consume CAPTCHA with the committed
+  session; recovery returns history without another provider call.
+
 - Freeze the new-number verification SMS locale after phone-change admission
   and risk checks. Retained requests restore the original SMS without a new
   preference read; the old-number notice is unchanged.
