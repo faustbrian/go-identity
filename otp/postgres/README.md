@@ -166,6 +166,19 @@ replacement phone, verified status or session. Native action proof, current
 factor/recovery/risk/CSRF checks and final fencing remain required; this
 participant alone does not enable complete phone change or an HTTP route.
 
+Optionally set `PhoneEnrollmentIssuerConfig.PreferredLocale` when constructing
+`NewPhoneChangeIssuer` to select the original authenticated session owner's saved
+language for the new-number verification SMS. Call `PrepareGeneration` after
+native admission and risk, before starting coordinator generation; call the
+returned opaque `PhoneChangeGeneration.Generate` only after acknowledgement.
+Only exact configured locales with complete canonical SMS templates are eligible;
+absent or unsupported preferences retain the default, and lookup failures deny
+new preparation. Locale-enabled issuers reject the legacy direct `Generate`.
+`Restore` preserves the original encrypted message, code, predecessor and absolute
+deadlines without another preference lookup. Unselected callers retain their
+existing configuration and output format. This selection neither changes an
+old-recipient notice nor authorizes phone replacement.
+
 `RestoreChangeConfirmation` consumes only the original committed native
 preparation. It preserves both target versions, the original factor generation,
 session and challenge interval; send has not advanced an identifier epoch.

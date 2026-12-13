@@ -133,8 +133,46 @@ func (i phoneEnrollmentSendInput) previousMatches() bool {
 		p.CredentialAuthorityVersion == i.Authority.CredentialAuthorityVersion
 }
 
+// PhoneChangeGeneration freezes one original native phone-change invocation's
+// code-free SMS preparation. It cannot change the command, original session,
+// predecessor or locale, grant admission or persist anything. Copies share
+// immutable custody and own no resources; zero denies.
+type PhoneChangeGeneration struct {
+	read func() PhoneEnrollmentGeneration
+}
+
+func (g PhoneChangeGeneration) state() PhoneEnrollmentGeneration {
+	if g.read == nil {
+		return PhoneEnrollmentGeneration{}
+	}
+	return g.read()
+}
+
+// PrepareGeneration authenticates original phone-change input and session
+// custody, then resolves optional saved-language policy after native admission
+// and risk but before the coordinator starts generation. It uses no entropy or
+// persistence and grants no current authority. Lookup errors/panics fail closed
+// as ErrUnavailable; cancellation wins. The invocation never rereads preference.
+func (s *PhoneChangeIssuer) PrepareGeneration(ctx context.Context, root identity.Command, input PhoneChangeSendInput) (PhoneChangeGeneration, error) {
+	generation, err := s.state().PrepareGeneration(ctx, root, input.state())
+	if err != nil {
+		return PhoneChangeGeneration{}, err
+	}
+	return PhoneChangeGeneration{read: func() PhoneEnrollmentGeneration { return generation }}, nil
+}
+
+// Generate delegates to the existing sole OTP generator for the frozen original
+// invocation only after its coordinator acknowledges generation. It creates no
+// durable effect or new authority. Restore retained or uncertain output instead
+// of regenerating; current preferences are never consulted.
+func (g PhoneChangeGeneration) Generate(ctx context.Context, generation uint64) ([]byte, error) {
+	return g.state().Generate(ctx, generation)
+}
+
 // Generate delegates once to the existing OTP generator after the native
 // coordinator acknowledges its generation marker. It creates no durable effect.
+// With PreferredLocale configured, use PrepareGeneration before that marker and
+// the returned invocation's Generate after it; this legacy entry point denies.
 // Ambiguous or retained generations must restore their original output instead.
 func (s *PhoneChangeIssuer) Generate(ctx context.Context, root identity.Command, input PhoneChangeSendInput, generation uint64) ([]byte, error) {
 	return s.state().Generate(ctx, root, input.state(), generation)
@@ -197,6 +235,21 @@ func (PhoneChangeSendInput) Format(s fmt.State, _ rune) {
 
 // MarshalJSON denies implicit original-input export.
 func (PhoneChangeSendInput) MarshalJSON() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
+
+// Format redacts original session and preparation custody.
+func (PhoneChangeGeneration) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("otp.postgres.PhoneChangeGeneration(redacted)"))
+}
+
+// MarshalJSON denies implicit generation custody export.
+func (PhoneChangeGeneration) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+
+// MarshalText denies implicit generation custody export.
+func (PhoneChangeGeneration) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
 
 // Format redacts retained encrypted-delivery correlation.
 func (PreparedPhoneChangeSend) Format(s fmt.State, _ rune) {

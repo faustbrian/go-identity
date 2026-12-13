@@ -44,7 +44,8 @@ type PhoneEnrollmentIssuerConfig struct {
 	// retain the configured default. Every entry requires its own SMS template.
 	// Errors and panics become redacted ErrUnavailable; cancellation wins. The
 	// callback must honor ctx and support concurrent calls. Restores never call
-	// it. It selects enrollment only, not phone change, authority or intent.
+	// it. It selects only the constructed enrollment or phone-change issuer's
+	// new-destination SMS, never authority, intent or an old-recipient notice.
 	PreferredLocale func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)
 }
 
@@ -78,7 +79,7 @@ func NewPhoneEnrollmentIssuer(c PhoneEnrollmentIssuerConfig) (*PhoneEnrollmentIs
 }
 
 func newPhoneSMSIssuer(c PhoneEnrollmentIssuerConfig, replacement bool) (*PhoneEnrollmentIssuer, error) {
-	if c.PreferredLocale != nil && (replacement || !completePhoneEnrollmentLocaleTemplates(c)) {
+	if c.PreferredLocale != nil && !completePhoneEnrollmentLocaleTemplates(c) {
 		return nil, ErrInvalidConfiguration
 	}
 	profile, checks, err := c.Policy.Bindings()

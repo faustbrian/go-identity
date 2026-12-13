@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add optional saved-language selection for native phone-change verification
+  SMS through an opaque invocation prepared before generation. Reuse the
+  authenticated session, fixed SMS templates and existing encrypted preparation;
+  restore original code, language, predecessor and deadlines without another
+  lookup. Unselected callers and old-recipient notification policy are unchanged.
+
 - Add the native consuming attachment for first-password email OTP. Restore
   only the original committed Send under its existing session, action and
   lifetime, and preserve secret-free recovery. Generic Check stays closed.
