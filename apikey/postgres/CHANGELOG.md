@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify request-only API-key authentication with the native quota owner.
+  Reuse one original user grant without another debit, retain lost-commit
+  ambiguity without minting authority, and deny the next revoked request.
+
 - Return a definitive verification denial for a valid inactive USER owner
   instead of reporting a temporary source outage. Malformed authority and
   storage errors remain unavailable.
