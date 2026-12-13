@@ -32,6 +32,7 @@ type factorUpdateInput struct {
 	Before             mfa.FactorProjection
 	CreatedAt, Until   time.Time
 	Replacement        *PendingTOTPMetadata `json:",omitempty"`
+	OTPReplacement     *PendingOTPMetadata  `json:",omitempty"`
 	ReplacementOrigin  string               `json:",omitempty"`
 	ReplacementNetwork string               `json:",omitempty"`
 	ReplacementUntil   *time.Time           `json:",omitempty"`
@@ -247,6 +248,12 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 			return nil, identity.UnavailableError{}
 		}
 		in.Replacement = &PendingTOTPMetadata{TenantID: b.TenantID, UserID: b.UserID, FactorID: string(id), AuthorityVersion: record.FactorAuthorityVersion, Profile: p.state.shared.config.Profile, CreatedAt: in.CreatedAt, ExpiresAt: in.CreatedAt.Add(p.state.shared.config.TTL)}
+		if p.state.otp != nil {
+			in.OTPReplacement, err = p.originalOTPReplacementRecipient(ctx, *in.Replacement)
+			if err != nil {
+				return nil, err
+			}
+		}
 		in.ReplacementOrigin, in.ReplacementNetwork = r.Origin, r.Network
 		ceiling := in.Replacement.ExpiresAt
 		for _, candidate := range []time.Time{record.Original.Proof.Proof.ExpiresAt, record.Original.Proof.Proof.IssuedAt.Add(p.state.config.MaximumAge), s.Authentication.Proof.IssuedAt.Add(p.state.config.PrimaryMaximumAge)} {
@@ -507,7 +514,13 @@ func (a *factorUpdateAdmission) Generate(ctx context.Context, generation uint64)
 	p := a.phase
 	output := factorUpdateOutput{Schema: 1, Generation: generation, Risk: enrollmentStoredRisk(a.risk.Prepared())}
 	if p.request.Action == mfa.Replace {
-		material, err := generateEnrollmentMaterial(ctx, p.state.shared, *p.input.Replacement, generation, p.state.config.Replacement.RecoveryCodes)
+		var material totpEnrollmentOutput
+		var err error
+		if p.state.otp != nil {
+			material, err = generateOTPEnrollmentMaterial(ctx, p.state.shared, *p.input.Replacement, p.input.OTPReplacement, generation, p.state.config.Replacement.RecoveryCodes)
+		} else {
+			material, err = generateEnrollmentMaterial(ctx, p.state.shared, *p.input.Replacement, generation, p.state.config.Replacement.RecoveryCodes)
+		}
 		if err != nil {
 			return nil, err
 		}

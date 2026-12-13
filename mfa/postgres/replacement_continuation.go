@@ -114,6 +114,9 @@ func (p *totpURIPhase) refreshPrimary(ctx context.Context) error {
 // after predecessor replacement, metadata change, proof substitution or expiry.
 func (p *totpURIPhase) checkReplacementPredecessor(ctx context.Context, w kernel.Work) error {
 	in := p.pending.Replacement
+	if in != nil && in.OTPReplacement != nil {
+		return p.checkOTPReplacementPredecessor(ctx, w, false)
+	}
 	if in == nil {
 		return nil
 	}

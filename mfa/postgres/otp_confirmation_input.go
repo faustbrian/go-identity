@@ -61,7 +61,11 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND f.state IN(1,2)`, s
 	defer clear(plain)
 	var input otpEnrollmentSendInput
 	if decodeEnrollmentJSON(plain, &input) != nil {
+		clearOTPReplacementParent(input.Replacement)
 		return invalidEnrollment()
+	}
+	if input.Replacement != nil {
+		return p.loadOTPReplacementConfirmation(ctx, key, input, gen, outputWire, state, row, before, activationID)
 	}
 	retain := false
 	defer func() {

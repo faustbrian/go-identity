@@ -16,6 +16,12 @@ import (
 )
 
 func (p *factorUpdatePhase) validReplacementInput(in *factorUpdateInput) bool {
+	if p.state.otp != nil {
+		return p.validOTPReplacementInput(in)
+	}
+	if in.OTPReplacement != nil {
+		return false
+	}
 	if p.request.Action != mfa.Replace {
 		return in.Replacement == nil && in.ReplacementOrigin == "" && in.ReplacementNetwork == "" && in.ReplacementUntil == nil
 	}
@@ -28,6 +34,9 @@ func (p *factorUpdatePhase) validReplacementInput(in *factorUpdateInput) bool {
 }
 
 func (p *factorUpdatePhase) restoreReplacementMaterial(ctx context.Context, generation uint64, out *totpEnrollmentOutput) error {
+	if p.state.otp != nil {
+		return p.restoreOTPReplacementMaterial(ctx, generation, out)
+	}
 	if out == nil || p.input.Replacement == nil || out.Schema != 1 || out.Generation != generation || out.RecoveryKeyVersion != p.state.shared.config.RecoveryKeyVersion || !reflect.DeepEqual(out.Meta, *p.input.Replacement) || len(out.Codes) != int(p.state.config.Replacement.RecoveryCodes) || len(out.Digests) != len(out.Codes) || len(out.Envelope) == 0 || len(out.Envelope) > 4096 {
 		return invalidAuthority()
 	}
@@ -79,6 +88,9 @@ func (p *factorUpdatePhase) restoreReplacementMaterial(ctx context.Context, gene
 // Existing tenant serialization and original proof lock own the whole effect;
 // generation, encryption and recovery digests were restored before these locks.
 func (p *factorUpdatePhase) applyReplacement(ctx context.Context, w kernel.Work, c identity.Command, now time.Time) (identity.FeatureReceipt, error) {
+	if p.state.otp != nil {
+		return p.applyOTPReplacement(ctx, w, c, now)
+	}
 	if p.replacement == nil || p.input.Replacement == nil || now.Before(p.input.CreatedAt) || !now.Before(p.input.Replacement.ExpiresAt) {
 		return identity.FeatureReceipt{}, invalidAuthority()
 	}
@@ -156,6 +168,9 @@ func replacementWriteError(err error) error {
 }
 
 func (p *factorUpdatePhase) checkReplacement(ctx context.Context, w kernel.Work, c identity.Command) error {
+	if p.state.otp != nil {
+		return p.checkOTPReplacement(ctx, w, c)
+	}
 	if err := p.lockProof(ctx, w, true); err != nil {
 		return err
 	}
@@ -207,7 +222,7 @@ func (p *factorUpdatePhase) replacementDelivery(ctx context.Context) (*mfa.TOTPR
 	if err != nil {
 		return nil, err
 	}
-	return &mfa.TOTPReplacementEnrollment{Enrollment: mfa.Enrollment{ID: mfa.EnrollmentID(m.FactorID), FactorMethod: "totp", ExpiresAt: m.ExpiresAt, Version: 1}, RecoveryMaterial: codes}, nil
+	return &mfa.TOTPReplacementEnrollment{Enrollment: mfa.Enrollment{ID: mfa.EnrollmentID(m.FactorID), FactorMethod: p.state.method(), ExpiresAt: m.ExpiresAt, Version: 1}, RecoveryMaterial: codes}, nil
 }
 
 // Historical initiation recovery authenticates committed lineage and proof use,
@@ -216,6 +231,9 @@ func (p *factorUpdatePhase) replacementDelivery(ctx context.Context) (*mfa.TOTPR
 // is expected, not evidence of rollback. Later confirmation/retirement keeps
 // this creation attribution and never authorizes a second secret delivery.
 func (p *factorUpdatePhase) recoverReplacement(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding, l kernel.LifecyclePlan) (bool, kernel.RecoveryStatus, error) {
+	if p.state.otp != nil {
+		return p.recoverOTPReplacement(ctx, w, b, l)
+	}
 	id, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if err != nil {
 		return false, kernel.RecoveryUnknown, invalidAuthority()

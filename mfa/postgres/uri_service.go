@@ -236,6 +236,13 @@ func (p *totpURIPending) binding() identity.CommandBinding {
 	return p.Input.Binding
 }
 
+func (p *totpURIPending) otpMetadata() *PendingOTPMetadata {
+	if p.Replacement != nil {
+		return p.Replacement.OTPReplacement
+	}
+	return p.Input.OTP
+}
+
 func (p *totpURIPhase) load(ctx context.Context) error {
 	r := p.request
 	s := p.state.enrollment

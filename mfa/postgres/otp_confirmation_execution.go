@@ -28,11 +28,14 @@ func (p *totpURIPhase) admitOTPConfirmation(ctx context.Context, w kernel.Work, 
 }
 
 func (p *totpURIPhase) checkOTPConfirmationState(ctx context.Context, w kernel.Work, applied bool) error {
-	if p == nil || p.pending == nil || p.pending.Input.OTP == nil || p.sendInput == nil || p.otpConfirmation == nil {
+	if p == nil || p.pending == nil || p.pending.otpMetadata() == nil || p.sendInput == nil || p.otpConfirmation == nil {
 		return invalidEnrollment()
 	}
-	m := *p.pending.Input.OTP
+	m := *p.pending.otpMetadata()
 	expectedAuthority, expectedActive := p.pending.AuthorityVersion, int32(0)
+	if p.pending.Replacement != nil {
+		expectedActive = 1
+	}
 	if applied {
 		expectedAuthority++
 		expectedActive = 1
@@ -111,7 +114,7 @@ func (p *totpURIPhase) applyOTPConfirmation(ctx context.Context, w kernel.Work, 
 	if err = p.CheckFeatureCommit(ctx, w, c); err != nil {
 		return bad(err)
 	}
-	m := *p.pending.Input.OTP
+	m := *p.pending.otpMetadata()
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return bad(err)
@@ -124,6 +127,11 @@ func (p *totpURIPhase) applyOTPConfirmation(ctx context.Context, w kernel.Work, 
 	if err != nil {
 		return bad(invalidEnrollment())
 	}
+	if p.pending.Replacement != nil {
+		if err = p.retireOTPReplacementPredecessor(ctx, w, c); err != nil {
+			return bad(err)
+		}
+	}
 	n, err := w.Exec(ctx, `UPDATE identity_mfa.otp_factors SET state=2,confirmed_at=$4,activation_command_id=$5,activation_before_version=row_version,activation_authority_before=$6::numeric,row_version=row_version+1
 WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state=1 AND row_version=$7::numeric AND activation_command_id IS NULL`, string(m.TenantID), string(m.UserID), m.FactorID, now, id, strconv.FormatUint(p.pending.AuthorityVersion, 10), strconv.FormatUint(p.pending.RowVersion, 10))
 	if err != nil {
@@ -132,14 +140,18 @@ WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state=1 AND row_version=$
 	if n != 1 {
 		return bad(identity.ForbiddenError{})
 	}
-	n, err = w.Exec(ctx, `UPDATE identity_mfa.recovery_sets SET state=2,row_version=row_version+1 WHERE tenant_id=$1 AND user_id=$2 AND set_id=$3 AND factor_id=$3 AND factor_method='otp' AND state=1 AND row_version=1 AND set_version=1 AND created_command_id=$4 AND created_purpose='identity.mfa.enable'`, string(m.TenantID), string(m.UserID), m.FactorID, parent)
+	n, err = w.Exec(ctx, `UPDATE identity_mfa.recovery_sets SET state=2,row_version=row_version+1 WHERE tenant_id=$1 AND user_id=$2 AND set_id=$3 AND factor_id=$3 AND factor_method='otp' AND state=1 AND row_version=1 AND set_version=1 AND created_command_id=$4 AND created_purpose=$5`, string(m.TenantID), string(m.UserID), m.FactorID, parent, p.pending.binding().OperationID)
 	if err != nil {
 		return bad(err)
 	}
 	if n != 1 {
 		return bad(identity.ForbiddenError{})
 	}
-	n, err = w.Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1,version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0 AND version=$3::numeric`, string(m.TenantID), string(m.UserID), strconv.FormatUint(p.pending.AuthorityVersion, 10))
+	beforeActive := 0
+	if p.pending.Replacement != nil {
+		beforeActive = 1
+	}
+	n, err = w.Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1,version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=$4 AND version=$3::numeric`, string(m.TenantID), string(m.UserID), strconv.FormatUint(p.pending.AuthorityVersion, 10), beforeActive)
 	if err != nil {
 		return bad(err)
 	}
@@ -147,7 +159,21 @@ WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state=1 AND row_version=$
 		return bad(identity.ForbiddenError{})
 	}
 	p.applied = true
-	if err = p.CheckFeatureCommit(ctx, w, c); err != nil {
+	if p.pending.Replacement != nil {
+		p.activated = true
+		if err = p.otpReplacementConfiguration().Sessions.Apply(ctx, w, p, c); err != nil {
+			return bad(err)
+		}
+		// The typed session final agreement requires the coordinator's commit
+		// invocation and this feature's returned receipt. Keep the same native
+		// state/bounds fences here; the coordinator checks the agreement next.
+		if err = p.checkOTPReplacementPredecessor(ctx, w, true); err != nil {
+			return bad(err)
+		}
+		if err = p.checkFeatureCommitState(ctx, w); err != nil {
+			return bad(err)
+		}
+	} else if err = p.CheckFeatureCommit(ctx, w, c); err != nil {
 		return bad(err)
 	}
 	return identity.FeatureReceipt{Operation: otpConfirmationOperation(), BeforeVersion: p.pending.RowVersion, AfterVersion: p.pending.RowVersion + 1}, nil
@@ -162,7 +188,7 @@ func (p *totpURIPhase) recoverOTPConfirmation(ctx context.Context, w kernel.Reco
 	if err != nil {
 		return kernel.RecoveryUnknown, invalidEnrollment()
 	}
-	rows, err := w.Query(ctx, `SELECT f.user_id,f.factor_id,f.activation_before_version::text,r.state,r.row_version::text FROM identity_mfa.otp_factors f LEFT JOIN identity_mfa.recovery_sets r ON r.tenant_id=f.tenant_id AND r.user_id=f.user_id AND r.factor_id=f.factor_id AND r.set_id=f.factor_id AND r.factor_method='otp' WHERE f.tenant_id=$1 AND f.activation_command_id=$2`, string(b.TenantID), id)
+	rows, err := w.Query(ctx, `SELECT f.user_id,f.factor_id,f.activation_before_version::text,r.state,r.row_version::text,f.created_purpose FROM identity_mfa.otp_factors f LEFT JOIN identity_mfa.recovery_sets r ON r.tenant_id=f.tenant_id AND r.user_id=f.user_id AND r.factor_id=f.factor_id AND r.set_id=f.factor_id AND r.factor_method='otp' WHERE f.tenant_id=$1 AND f.activation_command_id=$2`, string(b.TenantID), id)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
@@ -173,15 +199,26 @@ func (p *totpURIPhase) recoverOTPConfirmation(ctx context.Context, w kernel.Reco
 		}
 		return kernel.RecoveryNotCommitted, nil
 	}
-	var user, factor, before string
+	var user, factor, before, purpose string
 	var state *int16
 	var version *string
-	if rows.Scan(&user, &factor, &before, &state, &version) != nil || rows.Next() || rows.Err() != nil || user != string(b.UserID) || factor != b.RecordID || before != strconv.FormatUint(life.BeforeVersion, 10) || state == nil || *state < 2 || version == nil {
+	if rows.Scan(&user, &factor, &before, &state, &version, &purpose) != nil || rows.Next() || rows.Err() != nil || user != string(b.UserID) || factor != b.RecordID || before != strconv.FormatUint(life.BeforeVersion, 10) || state == nil || *state < 2 || version == nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	v, err := strconv.ParseUint(*version, 10, 64)
 	if err != nil || v < 2 {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
+	}
+	rows.Close()
+	if purpose == factorUpdateOperation().OperationID {
+		selected := p.otpReplacementConfiguration()
+		if selected == nil || nilEnrollmentPrimary(selected.Sessions) {
+			return kernel.RecoveryUnknown, identity.ForbiddenError{}
+		}
+		return selected.Sessions.Recover(ctx, w, p)
+	}
+	if purpose != enrollmentOperation().OperationID {
+		return kernel.RecoveryUnknown, identity.ForbiddenError{}
 	}
 	return kernel.RecoveryCommitted, nil
 }

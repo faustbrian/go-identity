@@ -26,6 +26,7 @@ type otpEnrollmentSendInput struct {
 	Schema          uint32
 	Binding         identity.CommandBinding
 	Parent          totpEnrollmentInput
+	Replacement     *factorUpdateInput `json:",omitempty"`
 	RowVersion      uint64
 	IssuedAt        time.Time
 	Origin, Network string
@@ -68,9 +69,10 @@ func (p *totpURIPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 		return nil, err
 	}
 	defer clear(input.Parent.Primary)
+	defer clearOTPReplacementParent(input.Replacement)
 	defer clear(input.NativeInput)
 	p.sendInput = &input
-	p.pending = &totpURIPending{Input: input.Parent, RowVersion: input.RowVersion, Wire: slices.Clone(input.NativeInput), AuthorityVersion: input.Parent.OTP.AuthorityVersion + 1}
+	p.pending = input.pending(input.RowVersion)
 	if err = p.buildCommand(); err != nil {
 		return nil, err
 	}
@@ -91,6 +93,12 @@ func (p *totpURIPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 }
 
 func (p *totpURIPhase) loadOTPSendParent(ctx context.Context, k kernel.RequestKeyPreparationBinding) (otpEnrollmentSendInput, error) {
+	if p.send.replacement != nil {
+		input, matched, err := p.loadOTPReplacementSendParent(ctx, k)
+		if matched || err != nil {
+			return input, err
+		}
+	}
 	bad := func(err error) (otpEnrollmentSendInput, error) { return otpEnrollmentSendInput{}, err }
 	s, r := p.state.enrollment, p.sendRequest
 	var parent, fingerprint, ciphertext []byte
@@ -207,7 +215,11 @@ func (p *totpURIPhase) restoreOTPSendInput(ctx context.Context, k kernel.Request
 	defer clear(plain)
 	var input otpEnrollmentSendInput
 	if decodeEnrollmentJSON(plain, &input) != nil {
+		clearOTPReplacementParent(input.Replacement)
 		return invalidEnrollment()
+	}
+	if input.Replacement != nil {
+		return p.restoreOTPReplacementSendInput(ctx, k, input)
 	}
 	retained := false
 	defer func() {

@@ -25,6 +25,9 @@ type OTPEnrollmentSendConfig struct {
 	Primary        OTPEnrollmentSendPrimarySource
 	Issuance       OTPEnrollmentIssuanceOwner
 	AllowedOrigins []string
+	// Replacement explicitly selects active-session successor custody. Nil
+	// keeps ordinary enable-only sending and its existing identity unchanged.
+	Replacement *OTPReplacementContinuationConfig
 }
 
 // OTPEnrollmentSendService sends a purpose-bound challenge for an existing
@@ -33,9 +36,10 @@ type OTPEnrollmentSendConfig struct {
 // Concurrent calls require immutable configuration and borrowed request inputs.
 type OTPEnrollmentSendService struct{ state *otpEnrollmentSendState }
 type otpEnrollmentSendState struct {
-	common   *totpURIState
-	primary  OTPEnrollmentSendPrimarySource
-	issuance OTPEnrollmentIssuanceOwner
+	common      *totpURIState
+	primary     OTPEnrollmentSendPrimarySource
+	issuance    OTPEnrollmentIssuanceOwner
+	replacement *OTPReplacementContinuationConfig
 }
 
 func otpSendOperation() identity.FeatureOperation {
@@ -67,12 +71,27 @@ func NewOTPEnrollmentSendService(enrollment *OTPEnrollmentService, c OTPEnrollme
 		}
 	}
 	s.common.config.AllowedOrigins = origins
+	if c.Replacement != nil {
+		selected := *c.Replacement
+		if selected.Management == nil || selected.Management.state == nil || nilEnrollmentPrimary(selected.Primary) || nilEnrollmentPrimary(selected.Sessions) {
+			return nil, invalidEnrollment()
+		}
+		management := selected.Management.state()
+		if management == nil || management.shared != s.common.enrollment || management.otp == nil || management.config.Replacement == nil {
+			return nil, invalidEnrollment()
+		}
+		s.replacement = &selected
+	}
 	profile, err := s.common.enrollment.config.Counters.CommandCounters.Policy.Admit(risk.Action(otpSendOperation().OperationID))
 	if err != nil || profile.Profile.Class != risk.CredentialMutation {
 		return nil, invalidEnrollment()
 	}
 	frame := append(slices.Clone(s.common.enrollment.identity[:]), []byte("mfa-otp-send-v1\x00")...)
 	frame = append(frame, configuration[:]...)
+	if s.replacement != nil {
+		frame = append(frame, []byte("otp-replacement-v1\x00")...)
+		frame = append(frame, s.replacement.Management.state().identity[:]...)
+	}
 	for _, origin := range origins {
 		frame = append(frame, []byte(origin+"\x00")...)
 	}

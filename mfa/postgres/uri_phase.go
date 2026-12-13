@@ -117,12 +117,12 @@ func (p *totpURIPhase) buildCommand() error {
 		field("factor.uri.label", identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: label[:]}),
 	}
 	if p.send != nil || p.otpConfirmation != nil {
-		if p.sendInput == nil || p.pending.Input.OTP == nil {
+		if p.sendInput == nil || p.pending.otpMetadata() == nil {
 			return invalidEnrollment()
 		}
 		// Audit/counter time belongs to this original send, not its older parent.
 		m.CreatedAt = p.sendInput.IssuedAt
-		om := p.pending.Input.OTP
+		om := p.pending.otpMetadata()
 		fields = []identity.FeatureField{
 			field("factor.parent-command", identity.FeatureValue{Kind: identity.FeatureText, Text: string(p.pending.binding().CommandID)}),
 			field("factor.before", identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: p.pending.RowVersion}),
@@ -136,6 +136,9 @@ func (p *totpURIPhase) buildCommand() error {
 			field("factor.otp.identifier-version", identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: om.IdentifierVersion}),
 			field("factor.otp.verification-version", identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: om.VerificationVersion}),
 			field("factor.otp.issued-at", identity.FeatureValue{Kind: identity.FeatureText, Text: m.CreatedAt.Format(time.RFC3339Nano)}),
+		}
+		if p.pending.Replacement != nil {
+			fields = append(fields, field("factor.parent-purpose", identity.FeatureValue{Kind: identity.FeatureText, Text: p.pending.binding().OperationID}))
 		}
 		if p.otpConfirmation != nil {
 			key := p.state.enrollment.config.intentKey()
@@ -613,7 +616,11 @@ func (p *totpURIPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c 
 	if p == nil || p.output == nil || c != p.command && c != p.generatedOTP {
 		return invalidEnrollment()
 	}
-	if p.activated && p.pending.Replacement != nil {
+	if p.pending.Replacement != nil && p.pending.Replacement.OTPReplacement != nil {
+		if err := p.checkOTPReplacementContinuation(ctx, w, c); err != nil {
+			return err
+		}
+	} else if p.activated && p.pending.Replacement != nil {
 		if err := p.state.config.Replacement.Sessions.Check(ctx, w, p, c); err != nil {
 			return err
 		}
@@ -628,6 +635,10 @@ func (p *totpURIPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c 
 			return err
 		}
 	}
+	return p.checkFeatureCommitState(ctx, w)
+}
+
+func (p *totpURIPhase) checkFeatureCommitState(ctx context.Context, w kernel.Work) error {
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err

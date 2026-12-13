@@ -11,7 +11,7 @@ import (
 )
 
 func (p *totpURIPhase) admitOTPSend(ctx context.Context, w kernel.Work) error {
-	if p.sendInput == nil || p.pending == nil || p.pending.Input.OTP == nil {
+	if p.sendInput == nil || p.pending == nil || p.pending.otpMetadata() == nil {
 		return invalidEnrollment()
 	}
 	if err := p.checkOTPSendState(ctx, w, false); err != nil {
@@ -24,10 +24,10 @@ func (p *totpURIPhase) admitOTPSend(ctx context.Context, w kernel.Work) error {
 // issuance separately fences its original directory/credential/recipient and
 // send-family authority. A late check cannot renew either original lifetime.
 func (p *totpURIPhase) checkOTPSendState(ctx context.Context, w kernel.Work, applied bool) error {
-	if p.sendInput == nil || p.pending == nil || p.pending.Input.OTP == nil {
+	if p.sendInput == nil || p.pending == nil || p.pending.otpMetadata() == nil {
 		return invalidEnrollment()
 	}
-	m := *p.pending.Input.OTP
+	m := *p.pending.otpMetadata()
 	b := p.pending.binding()
 	rows, err := w.Query(ctx, `SELECT version::text,active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, string(m.TenantID), string(m.UserID))
 	if err != nil {
@@ -41,7 +41,11 @@ func (p *totpURIPhase) checkOTPSendState(ctx context.Context, w kernel.Work, app
 	}
 	extra, rowErr := rows.Next(), rows.Err()
 	rows.Close()
-	if extra || rowErr != nil || active != 0 || authority != strconv.FormatUint(p.pending.AuthorityVersion, 10) {
+	expectedActive := int32(0)
+	if p.pending.Replacement != nil {
+		expectedActive = 1
+	}
+	if extra || rowErr != nil || active != expectedActive || authority != strconv.FormatUint(p.pending.AuthorityVersion, 10) {
 		return identity.ForbiddenError{}
 	}
 	rows, err = w.Query(ctx, `SELECT row_version::text,created_command_id,identifier_id,identifier_version::text,verification_version::text,channel,enrollment_expires_at,last_send_command_id,COALESCE(last_send_before_version::text,'') FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state=1 FOR UPDATE`, string(m.TenantID), string(m.UserID), m.FactorID)
@@ -80,6 +84,9 @@ func (p *totpURIPhase) checkOTPSendState(ctx context.Context, w kernel.Work, app
 	}
 	if now.Before(p.sendInput.IssuedAt) || !now.Before(m.ExpiresAt) {
 		return identity.ForbiddenError{}
+	}
+	if p.pending.Replacement != nil {
+		return p.checkOTPReplacementPredecessor(ctx, w, false)
 	}
 	return nil
 }

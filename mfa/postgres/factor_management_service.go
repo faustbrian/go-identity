@@ -42,8 +42,8 @@ type FactorRemovalRecoverySource interface {
 // Default selection supports TOTP rename; explicit email recovery selection
 // adds removal of the sole active TOTP. Explicit Replacement adds a pending
 // same-profile successor. NewOTPFactorUpdateService selects confirmed email OTP
-// rename and, with explicit email recovery, sole-active-OTP removal; it rejects
-// replacement configuration.
+// rename and, with explicit email recovery, sole-active-OTP removal. Replacement
+// selects an unconfirmed same-email OTP successor under that constructor.
 type FactorUpdateConfig struct {
 	Primary           FactorUpdatePrimarySource
 	Sessions          RecoveryRegenerationSessionEffects
@@ -53,14 +53,16 @@ type FactorUpdateConfig struct {
 	// request/completion owner; unsupported paths and missing authority deny.
 	RemovalRecoveryPath auth.RecoveryPath
 	RemovalRecovery     FactorRemovalRecoverySource
-	// Replacement explicitly selects same-profile pending TOTP replacement.
+	// Replacement explicitly selects a same-method pending successor. The
+	// OTP-native constructor retains the predecessor's exact verified email.
 	// Nil preserves rename/removal-only behavior and retained config identity.
 	Replacement *TOTPReplacementConfig
 }
 
 // TOTPReplacementConfig selects the complete pending successor recovery set.
 // RecoveryCodes is 1..64; zero is not a default or a permission to omit recovery.
-// The existing enrollment owner supplies the immutable TOTP profile and TTL.
+// The existing enrollment owner supplies its immutable method profile and TTL.
+// NewOTPFactorUpdateService selects OTP, never TOTP cryptographic material.
 type TOTPReplacementConfig struct {
 	RecoveryCodes uint32
 }
