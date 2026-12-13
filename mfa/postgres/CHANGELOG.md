@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the original known-empty factor version for the exact typed native
+  first-password operation. Reject missing, changed, or nonempty authority
+  without renewing custody or extending other OTP paths.
+
 - Fence the original confirmed TOTP enrollment and account-wide factor
   generation during exact native self-session refresh. Reuse the existing
   authority locks without renewing the original authentication proof or
