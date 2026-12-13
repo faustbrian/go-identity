@@ -20,6 +20,8 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	"github.com/faustbrian/go-identity/i18n"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	password "github.com/faustbrian/go-identity/password"
@@ -32,6 +34,7 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
+	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
 type phoneRecoveryDisclosurePolicy struct {
@@ -69,6 +72,16 @@ func TestNativePhoneEnrollmentIntegration(t *testing.T) {
 					})
 				})
 			}
+		})
+	}
+}
+
+func TestNativePhoneEnrollmentStoredLocale(t *testing.T) {
+	for _, outcome := range []string{"stored-locale", "absent-locale", "unavailable-locale"} {
+		t.Run(outcome, func(t *testing.T) {
+			testNativeSigninPhaseIntegration(t, "phone enrollment locale", func(t *testing.T, ctx context.Context, pool *database.Pool, signup *SignupService, c SignupConfig, keys *keyring.Provider, fresh func(string, byte) password.SignupRequest) {
+				testNativePhoneEnrollment(t, ctx, pool, signup, c, keys, fresh, session.CredentialBearer, outcome)
+			})
 		})
 	}
 }
@@ -171,7 +184,7 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	_, signinConfig := publicSigninFixture(t, pool, c.Repository.HashPolicy, c.Screening.Primitive, c.Screening.DummyHash, c.Session, profile)
 	signinConfig.Risk = counted
 	signinConfig.Coordinator.LeaseDuration = 500 * time.Millisecond
-	if outcome == "normal" || strings.HasPrefix(outcome, "change-send:concurrent") {
+	if outcome == "normal" || strings.HasSuffix(outcome, "-locale") || strings.HasPrefix(outcome, "change-send:concurrent") {
 		// These cases require normal committed Work, not prompt lease expiry.
 		// Keep the short lease for the ambiguous-COMMIT recovery cases.
 		signinConfig.Coordinator.LeaseDuration = signinConfig.Coordinator.MaximumDuration
@@ -300,6 +313,113 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		t.Fatal(err)
 	}
 	issuerConfig := otppg.PhoneEnrollmentIssuerConfig{Store: otppg.ContributorConfig{Schema: "phone_codes", GlobalAuthorityID: profile.GlobalAuthorityID, UserPolicyNamespace: profile.PolicyNamespace, Codec: codec, LockoutKey: [32]byte{133}}, Session: otppg.SessionAdmissionConfig{Store: c.Session, Profile: profile, RetainedTokenKeys: map[uint32][]byte{1: bytes.Repeat([]byte{82}, 32)}, FreshnessLimit: 10 * time.Minute}, Delivery: deliveryOwner, Policy: codePolicy, TemplateID: "phone-code", TemplateVersion: 1, ProviderVersion: 2, LocaleChain: []string{"en"}, Templates: templates}
+	var updatePreference func()
+	localeReads := 0
+	if strings.HasSuffix(outcome, "-locale") {
+		finnish := templates[0]
+		finnish.Locale, finnish.Body = "fi", "Vahvistuskoodi: {{.code}}"
+		templates = append(templates, finnish)
+		issuerConfig.Templates, issuerConfig.LocaleChain = templates, []string{"en", "fi"}
+		history, err := (i18npg.PreferenceMigrationSource{Version: 180}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, migration := range history {
+			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("phone locale preference history", err)
+			}
+		}
+		audits, err := auditpg.NewIdentityContributor(auditpg.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lifecycle, err := lifecyclepg.NewContributor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		preferences, err := i18npg.NewPreferenceStoreFactory(pool, i18npg.PreferenceStoreConfig{
+			Supported: []i18n.Locale{"en", "fi"}, CurrentNoticeVersion: 7, PolicyID: "phone-locale", PolicyVersion: 3, AuditRetentionVersion: 1,
+			Authorization: signinConfig.Coordinator.QueryPolicy.Authorization, Clock: signinConfig.Issuance.Clock, CSRFKey: signinConfig.CSRFKey, Coordinator: signinConfig.Coordinator, Audit: audits, Lifecycle: lifecycle,
+			Session: sessionpg.SessionServiceConfig{Repository: c.Session, Profile: profile, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: profile.Audience, Clock: signinConfig.Issuance.Clock, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{signinConfig.Issuance.LookupKey}}},
+		})
+		if err != nil {
+			t.Fatal("phone locale native preference composition", err)
+		}
+		writer, err := preferences.ForSession(i18npg.PreferenceCredentials{Bearer: bearerauth.NewBearerCredential(bearerWire), CSRF: authenticated.CSRFToken})
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := i18n.PreferenceKey{TenantID: original.TenantID, SubjectID: original.UserID}
+		var preferenceVersion uint64
+		setPreference := func(locale string) {
+			t.Helper()
+			command, err := identity.NewCommandID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := writer.SetPreference(ctx, i18n.PreferenceCommand{Key: key, ExpectedVersion: preferenceVersion, Locale: locale, ConsentNoticeVersion: 7, CommandID: command})
+			if err != nil || saved.Locale != locale || saved.Version != preferenceVersion+1 {
+				t.Fatal("phone locale genuine authenticated preference mutation", err)
+			}
+			preferenceVersion = saved.Version
+		}
+		if outcome != "absent-locale" {
+			setPreference("fi")
+		}
+		updatePreference = func() {
+			// Attaching the candidate advances identifier authority. A separate
+			// preference write needs a real current session; the original phone
+			// command retains its own original proof/session and expiry.
+			next := request
+			next.PreAuthID, err = identity.NewPreAuthTransactionID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			nextBrowser := browser
+			nextBrowser.ID, nextBrowser.IssuedAt, nextBrowser.ExpiresAt = next.PreAuthID, now, now.Add(5*time.Minute)
+			nextBrowser.Intent.Nonce = [32]byte{139}
+			digest, err := browserToken.PreAuthDigest(signinConfig.FlowKeys[0], nextBrowser)
+			if err != nil {
+				t.Fatal(err)
+			}
+			flow, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: nextBrowser, Cookie: digest, Version: 1})
+			if err != nil || sessionpg.InsertPreAuth(ctx, signinTestTx{pool}, c.Session, flow) != nil {
+				t.Fatal("phone locale later genuine browser", err)
+			}
+			current, err := signin.Signin(ctx, next)
+			if err != nil || current.State != auth.SignInStateAuthenticated {
+				t.Fatal("phone locale later genuine signin", err)
+			}
+			wire, err := current.Issuance.Token.Reveal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer, err = preferences.ForSession(i18npg.PreferenceCredentials{Bearer: bearerauth.NewBearerCredential(wire), CSRF: current.CSRFToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			setPreference("en")
+		}
+		issuerConfig.PreferredLocale = func(ctx context.Context, tenant identity.TenantID, user identity.UserID, bearer bearerauth.BearerCredential) (string, error) {
+			localeReads++
+			if tenant != original.TenantID || user != original.UserID || bearer.Token() != bearerWire {
+				t.Fatal("phone locale lookup replaced original authenticated actor")
+			}
+			if outcome == "unavailable-locale" {
+				return "", errors.New("private preference failure")
+			}
+			reader, err := preferences.ForSession(i18npg.PreferenceCredentials{Bearer: bearer})
+			if err != nil {
+				return "", err
+			}
+			preference, err := reader.GetPreference(ctx, i18n.PreferenceKey{TenantID: tenant, SubjectID: user})
+			if errors.As(err, new(i18n.PreferenceNotFoundError)) {
+				return "", nil
+			}
+			return preference.Locale, err
+		}
+	}
 	issuer, err := otppg.NewPhoneEnrollmentIssuer(issuerConfig)
 	if err != nil || issuer.Initialize(ctx, pool) != nil {
 		t.Fatal("actual phone issuer startup", err)
@@ -380,6 +500,16 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		t.Fatal("preliminary rate-source read allocated enrollment, phone or challenge", err)
 	}
 	sent, err := service.SendVerification(ctx, enrollment)
+	if outcome == "unavailable-locale" {
+		if !errors.As(err, new(identity.UnavailableError)) || localeReads != 1 {
+			t.Fatal("unavailable preference did not stop phone send", err)
+		}
+		var generations, effects int
+		if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.commands WHERE purpose=$1 AND preparation_started_generation IS NOT NULL)+(SELECT count(*) FROM identity.commands WHERE purpose=$1 AND preparation_ciphertext IS NOT NULL),(SELECT count(*) FROM phone_codes.challenges)+(SELECT count(*) FROM identity.identifiers WHERE kind='phone')`, phonePrimaryAction).Scan(&generations, &effects); err != nil || generations != 0 || effects != 0 {
+			t.Fatal("failed preference lookup started generation or created phone effects", err)
+		}
+		return
+	}
 	if outcome == "late-send-factor" {
 		if err == nil {
 			t.Fatal("late factor withdrawal admitted phone enrollment")
@@ -409,6 +539,9 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	send, err := sent.Bindings()
 	if err != nil || send.Outcome != identity.CommitOutcomeCommitted || send.IdentifierID == "" || send.Replayed {
 		t.Fatal("phone send did not commit one pending candidate", err)
+	}
+	if updatePreference != nil {
+		updatePreference()
 	}
 	replayed, err := service.SendVerification(ctx, enrollment)
 	if err != nil {
@@ -461,12 +594,16 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	}
 	var code string
 	calls := 0
+	codePrefix := "Code: "
+	if outcome == "stored-locale" {
+		codePrefix = "Vahvistuskoodi: "
+	}
 	worker, err := queue.NewWorker(deliverypg.WorkerConfig{Scope: authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "phone-worker", Request: authorization.Request{Tenant: authorization.TenantID(original.TenantID), Action: "identity.delivery.process", Subject: authorization.Subject{ID: "phone-worker", Kind: authorization.SubjectServiceAccount}, Resource: authorization.Resource{Type: "identity.delivery-worker", ID: "phone-worker"}}}, ProviderConfigVersion: 2}, signupVerificationSender(func(_ context.Context, attempt delivery.Attempt) (delivery.DeliveryResult, error) {
-		if attempt.Recipient != "+12025550123" || !strings.HasPrefix(string(attempt.Body), "Code: ") {
+		if attempt.Recipient != "+12025550123" || !strings.HasPrefix(string(attempt.Body), codePrefix) {
 			t.Error("phone worker did not retain exact SMS recipient/content")
 		}
 		calls++
-		code = strings.TrimPrefix(string(attempt.Body), "Code: ")
+		code = strings.TrimPrefix(string(attempt.Body), codePrefix)
 		return delivery.DeliveryResult{State: delivery.StateDelivered, ObservedAt: time.Now().UTC()}, nil
 	}))
 	if err != nil {
@@ -475,6 +612,15 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	processed, err := worker.ProcessOne(ctx)
 	if err != nil || !processed.Claimed || calls != 1 || len(code) != 6 {
 		t.Fatal("actual encrypted SMS delivery", err)
+	}
+	if updatePreference != nil {
+		if localeReads != 1 {
+			t.Fatal("original send retry or worker reread current locale preference")
+		}
+		again, err := worker.ProcessOne(ctx)
+		if err != nil || again.Claimed || calls != 1 {
+			t.Fatal("localized original SMS dispatched more than once", err)
+		}
 	}
 	completionFlow, err := otp.NewSessionSendFlow(original.SessionID, bearerauth.NewBearerCredential(bearerWire))
 	if err != nil {

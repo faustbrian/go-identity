@@ -156,8 +156,9 @@ func (s *phoneVerificationService) readEnrollmentOutput(ctx context.Context, b i
 }
 
 type phoneEnrollmentAdmission struct {
-	phase     *phoneEnrollmentPhase
-	admission risk.AuthenticationAdmission
+	phase      *phoneEnrollmentPhase
+	admission  risk.AuthenticationAdmission
+	generation otppg.PhoneEnrollmentGeneration
 }
 
 func (a *phoneEnrollmentAdmission) Check(ctx context.Context) error {
@@ -174,7 +175,7 @@ func (a *phoneEnrollmentAdmission) Generate(ctx context.Context, generation uint
 	spec, _ := p.command.Feature()
 	// Only the coordinator's acknowledged generation path calls the actual OTP
 	// generator. Retained/ambiguous generations restore their checkpoint instead.
-	output, err := p.service.config().Issuer.Generate(ctx, p.command, p.input, generation)
+	output, err := a.generation.Generate(ctx, generation)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +201,13 @@ func (p *phoneEnrollmentPhase) PrepareFeatureAdmission(ctx context.Context, c id
 		return nil, err
 	}
 	a := &phoneEnrollmentAdmission{phase: p, admission: admission}
+	if err := a.Check(ctx); err != nil {
+		return nil, err
+	}
+	a.generation, err = p.service.config().Issuer.PrepareGeneration(ctx, p.command, p.input)
+	if err != nil {
+		return nil, err
+	}
 	return a, a.Check(ctx)
 }
 func (*phoneEnrollmentPhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
