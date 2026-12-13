@@ -176,6 +176,10 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	if replay, err := service.OtpVerify(ctx, check); err == nil || replay.Outcome == identity.CommitOutcomeCommitted || replay.StepUpProof.Bindings().Proof.ID != "" {
 		t.Fatal("consumed active OTP authorized another proof")
 	}
+	if f.mfaOTPActiveCase == "disposed-recovery" {
+		proveReferenceDisposedOTPVerifyRecovery(t, ctx, f, features, service, proof.Proof.ID, factor, user, caller)
+		return ""
+	}
 	if f.mfaOTPDisable {
 		proveReferenceOTPDisable(t, ctx, f, features, bearer, csrf, origin, factor, user, proof)
 		return ""
