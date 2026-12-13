@@ -4246,6 +4246,16 @@ login that requests `trustDevice` returns a separate host-only cookie. Replay,
 receipt recovery and uncertain outcomes do not return that credential.
 Issuance alone does not enable trusted-device login, rotation, or revocation.
 
+For the verified phone/password profile, also set
+`PhoneSignin.TOTP.EnableTrustedDeviceIssuance` and use the same
+`PasswordSignin.TrustedDevice` deployment policy. The phone-only TOTP graph
+does not need email/password TOTP. Apply the same optional native storage
+history, then call `FeatureSet.PhoneTOTP()` with `TotpVerifyRequest.TrustDevice`
+set. Only the first known committed completion can return the device
+credential. After recovery proves non-commit, restart phone/password sign-in
+for a new continuation; the released proof cannot be reused. This opt-in adds
+no HTTP route or remembered-device use.
+
 For the selected email/password browser profile, separately configure
 `PasswordSignin.TrustedDeviceUse`. Supply retained device lookup keys with
 one current version and a separate, stable `IntentKey` for live command

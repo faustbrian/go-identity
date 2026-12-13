@@ -41,7 +41,7 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 	}
 	invalid := identity.InvalidInputError{Field: "reference_password_totp"}
 	if c.PasswordSignin.TOTP == nil {
-		if c.PasswordSignin.TrustedDevice != nil {
+		if c.PasswordSignin.TrustedDevice != nil && !c.PhoneSignin.selectsTrustedDeviceIssuance() {
 			return nil, invalid
 		}
 		return nil, nil
@@ -74,13 +74,14 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		flowKeys[digest.KeyVersion] = key
 	}
 	config := MagicLinkTOTPCompletionConfig{MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Coordinator: p.Coordinator, Issuer: m.Issuer, Session: p.Session, Profile: sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: p.Profile.GlobalAuthorityID, PolicyNamespace: p.Profile.PolicyNamespace, Audience: p.Profile.Audience}, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, CookieKeys: flowKeys, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys}, Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID}
+	constructor := newPasswordTOTPService
 	if p.Phone != nil {
-		if c.PasswordSignin.TrustedDevice != nil {
+		if c.PasswordSignin.TrustedDevice != nil && !c.PhoneSignin.selectsTrustedDeviceIssuance() {
 			return nil, invalid
 		}
-		return newPhonePasswordTOTPService(d.PostgreSQL, primary, config, p.Profile, keys)
+		constructor = newPhonePasswordTOTPService
 	}
-	service, err := newPasswordTOTPService(d.PostgreSQL, primary, config, p.Profile, keys)
+	service, err := constructor(d.PostgreSQL, primary, config, p.Profile, keys)
 	if err != nil {
 		return nil, err
 	}

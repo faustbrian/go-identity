@@ -644,6 +644,7 @@ type signupGraphExtensions struct {
 	phonePassword               bool
 	phoneTOTP                   bool
 	phoneTOTPOnly               bool
+	phoneTrustedDeviceIssuance  *referencePhoneTrustedDeviceIssuanceFixture
 	phonePasswordReset          bool
 	phoneResetRollback          bool
 	phoneTOTPRollback           bool
@@ -727,6 +728,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTP = extensions.usernameTOTP
 	f.phoneTOTP = extensions.phoneTOTP
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
+	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
 	f.phoneResetRollback = extensions.phoneResetRollback
 	if extensions.phonePasswordReset {
@@ -1996,8 +1998,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if extensions.phoneTOTPOnly {
 				c.PasswordSignin.MFA, c.PasswordSignin.TOTP, c.HTTPMFA = nil, nil, nil
 			}
+			if fixture := extensions.phoneTrustedDeviceIssuance; fixture != nil {
+				fixture.configure(t)
+				if fixture.selected {
+					c.PasswordSignin.TrustedDevice = &fixture.configuration
+					c.PhoneSignin.TOTP.EnableTrustedDeviceIssuance = true
+				}
+			}
 		}
-		c.HTTPPhoneSignin = &reference.HTTPPasswordSigninConfiguration{ActorID: c.HTTPPasswordSignin.ActorID, PolicyRevision: c.HTTPPasswordSignin.PolicyRevision}
+		if extensions.phoneTrustedDeviceIssuance == nil {
+			c.HTTPPhoneSignin = &reference.HTTPPasswordSigninConfiguration{ActorID: c.HTTPPasswordSignin.ActorID, PolicyRevision: c.HTTPPasswordSignin.PolicyRevision}
+		}
 	}
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
@@ -2569,6 +2580,22 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPAuditExport.AdminNamespace = "reference-test-admin"
 			c.HTTPAuditExport.AdminKey = [32]byte{0x76}
 			c.HTTPAuditExport.Denied = func(context.Context, organizationhttp.AdminRateEvent) error { return nil }
+		}
+	}
+	if fixture := extensions.phoneTrustedDeviceIssuance; fixture != nil && fixture.selected && fixture.trustRequested {
+		raw := c
+		signin := *c.PasswordSignin
+		signin.Native.Phone = c.PhoneSignin.Policy
+		signin.MFA, signin.TOTP = &c.PhoneSignin.TOTP.Challenge, &c.PhoneSignin.TOTP.Completion
+		raw.PasswordSignin, raw.PhoneSignin, raw.HTTPPasswordSignin = &signin, nil, nil
+		rawStores, err := reference.ComposeStores(raw, deps)
+		if err == nil {
+			_ = rawStores.Close(ctx)
+			t.Fatal("embedded native phone TOTP enabled device issuance without the explicit phone selection")
+		}
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != "reference_password_totp" {
+			t.Fatal("embedded native phone configuration did not reach the device-issuance selection guard", err)
 		}
 	}
 	var stores reference.StoreSet
@@ -4804,7 +4831,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.phoneEnrollment {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			var afterVerified func()
-			if extensions.phonePassword && extensions.phoneRemoval == "" && !extensions.phoneChange {
+			if extensions.phonePassword && extensions.phoneTrustedDeviceIssuance == nil && extensions.phoneRemoval == "" && !extensions.phoneChange {
 				afterVerified = func() {
 					proveReferencePhonePasswordHTTPS(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, *c.HTTPPreAuth.Device, user, readSession)
 				}

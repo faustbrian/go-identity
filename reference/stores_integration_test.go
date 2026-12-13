@@ -65,6 +65,7 @@ type liveStores struct {
 	phoneTOTPOnly                      bool
 	phoneTOTPRollback                  bool
 	phoneTOTPCompleted                 *bool
+	phoneTrustedDeviceIssuance         *referencePhoneTrustedDeviceIssuanceFixture
 	phonePasswordReset                 bool
 	phoneResetRequestOutputs           bool
 	phoneResetRequestOutputDurable     *referencePhoneResetRequestOutputDurableFixture

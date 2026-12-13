@@ -28,8 +28,8 @@ type PhoneSigninConfiguration struct {
 	TOTP *PhoneTOTPConfiguration
 	// TrustedDeviceUse separately selects reuse of an already persisted device
 	// for this phone/password primary. It requires TOTP challenge composition
-	// and PasswordSignin.TrustedDevice's existing issuance policy, but never
-	// enables fresh device issuance from phone TOTP completion.
+	// and PasswordSignin.TrustedDevice's existing issuance policy, but does
+	// not itself enable fresh issuance.
 	TrustedDeviceUse *PasswordTrustedDeviceUseConfiguration
 }
 
@@ -39,6 +39,14 @@ type PhoneSigninConfiguration struct {
 type PhoneTOTPConfiguration struct {
 	Challenge  passwordpg.MFAChallengeConfig
 	Completion PasswordTOTPConfiguration
+	// EnableTrustedDeviceIssuance permits a new credential only on a fresh
+	// successful phone/password TOTP completion that requests one. It
+	// requires PasswordSignin.TrustedDevice and does not enable device use.
+	EnableTrustedDeviceIssuance bool
+}
+
+func (c *PhoneSigninConfiguration) selectsTrustedDeviceIssuance() bool {
+	return c != nil && c.TOTP != nil && c.TOTP.EnableTrustedDeviceIssuance
 }
 
 func (PhoneTOTPConfiguration) Format(s fmt.State, _ rune) {
@@ -91,6 +99,12 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 		challenge, completion := c.PhoneSignin.TOTP.Challenge, c.PhoneSignin.TOTP.Completion
 		profile.MFA, profile.TOTP = &challenge, &completion
 	}
+	if c.PhoneSignin.selectsTrustedDeviceIssuance() {
+		if c.PasswordSignin.TrustedDevice == nil {
+			return nil, invalid
+		}
+		profile.TrustedDevice = c.PasswordSignin.TrustedDevice
+	}
 	selected.PasswordSignin = &profile
 	owner, err := composePasswordSignin(selected, d, evaluator)
 	if err != nil {
@@ -100,8 +114,8 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 	if err != nil {
 		return nil, err
 	}
-	// Phone completion retains its no-issuance policy. Only the separately
-	// selected use owner consumes the original device deployment and keys.
+	// Reuse can select the deployment policy even when this phone graph
+	// cannot issue a new device. The completion owner is already sealed.
 	profile.TrustedDevice, profile.TrustedDeviceUse = c.PasswordSignin.TrustedDevice, c.PhoneSignin.TrustedDeviceUse
 	deviceUse, err := composePasswordTrustedDeviceUse(selected, totp)
 	if err != nil {

@@ -509,7 +509,12 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 			proveReferencePhonePasswordReset(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret, cookies)
 			return
 		}
-		proveReferencePhoneTOTP(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret)
+		if fixture := f.phoneTrustedDeviceIssuance; fixture != nil {
+			proveReferencePhoneTrustedDeviceIssuance(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret, fixture)
+			*f.phoneTOTPCompleted = fixture.completed
+		} else {
+			proveReferencePhoneTOTP(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret)
+		}
 	}
 	if f.usernameTOTP {
 		proveReferencePasswordMFAHTTP(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret, "username")

@@ -541,7 +541,8 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if err != nil {
 			return nil, err
 		}
-		if selected := s.state.features.passwordTOTP; selected != nil && selected.state != nil && selected.state().trustedDevice != nil {
+		phone := s.state.features.phoneSignin
+		if s.state.features.passwordTOTP.issuesTrustedDevices() || phone != nil && phone.totp.issuesTrustedDevices() {
 			catalog, err = passwordTOTPTrustedDeviceMigrationCatalog(ctx, catalog)
 			if err != nil {
 				return nil, err

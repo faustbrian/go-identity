@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into fresh trusted-device issuance at verified phone/password and
+  TOTP completion, sharing the existing device policy and migration.
+  Replays and recovery return no credential; no HTTP or device use is selected.
+
 - Expose one opt-in trusted Go worker for native TOTP/OTP factor and proof
   disposition, recovery-code digests, and known-original MFA outputs.
   Keep the forward histories when disabling cleanup; no MFA acknowledgement

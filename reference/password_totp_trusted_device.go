@@ -28,6 +28,14 @@ type passwordTOTPTrustedDevice struct {
 	lifetime time.Duration
 }
 
+func (s *magicLinkTOTPService) issuesTrustedDevices() bool {
+	if s == nil || s.state == nil {
+		return false
+	}
+	state := s.state()
+	return state != nil && state.trustedDevice != nil
+}
+
 func newPasswordTOTPTrustedDevice(c PasswordTOTPTrustedDeviceConfiguration, schema string, maximum time.Duration) (*passwordTOTPTrustedDevice, error) {
 	invalid := identity.InvalidInputError{Field: "reference_password_totp_trusted_device"}
 	if c.Lifetime%time.Microsecond != 0 {
