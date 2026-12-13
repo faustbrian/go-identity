@@ -556,6 +556,7 @@ type signupGraphExtensions struct {
 	socialOIDCHTTPForeignOrigin bool
 	socialOIDCPostAuth          bool
 	socialProviderRefresh       string
+	socialDiscordRefresh        *referenceDiscordRefreshFixture
 	socialProviderRefreshHTTPS  bool
 	socialProviderInfoHTTPS     bool
 	socialProviderUnlinkRemote  string
@@ -4602,6 +4603,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if refreshFixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if fixture := extensions.socialDiscordRefresh; fixture != nil {
+				proveNativeStoredDiscordRefresh(t, ctx, c, deps, origin, fixture, user, cookies, csrf, fresh)
+				return
+			}
 			if extensions.socialProviderUnlinkRemote != "" {
 				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh, nil, func() {
 					proveReferenceSocialUnlinkHTTPS(t, ctx, client, network.URL, origin, fresh, readSession, func() {

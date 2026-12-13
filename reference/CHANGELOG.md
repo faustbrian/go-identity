@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify native Discord stored-grant refresh with published dependencies,
+  including successive durable rotation and exact retry. No new HTTP route.
+
 - Opt into authenticated stored language for active OTP factor-action email.
   The existing password-only preference writer and exact OTP replay are unchanged.
 
