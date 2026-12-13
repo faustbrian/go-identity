@@ -67,6 +67,8 @@ type commandObservation struct {
 	result, plan          []byte
 	preparationProfile    *int16
 	declaration           []byte
+
+	totpUnattachedAuthenticated bool
 }
 
 // CommandRecord is a safe historical command observation. It contains scope,
@@ -457,6 +459,15 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 		}
 		if feature == nil || observed.state == nil || (*observed.state != "pending" && *observed.state != "aborted") || observed.preparationProfile == nil || (*observed.preparationProfile != 3 && *observed.preparationProfile != 4) {
 			return CommandPlan{}, false, identity.UnavailableError{}
+		}
+		// TOTP and OTP enrollment share a declaration. Only the exact native
+		// recovery reader authenticates the method; generic readers cannot use it.
+		if observed.totpUnattachedAuthenticated && *feature == totpEnrollmentOutputOperation() {
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 4 || !validTOTPUnattachedEnrollmentPreparation(binding, plan) {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
 		}
 		if passwordChangePreparationOperation(*feature) {
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)

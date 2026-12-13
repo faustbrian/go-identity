@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Settle an exact native TOTP enrollment with retained preparation output
+  but no final attachment after its lease expires. Require authenticated
+  original custody and an unheld MFA cascade. Preserve the retained output
+  and original provenance; this only records the audited noncommit.
+
 - Discover attached-denied native TOTP enrollment output in bounded,
   authenticated same-account pages without reading generated output or
   changing custody. Honor current holds and refuse foreign cursors; exact

@@ -150,9 +150,13 @@ func configureKernelWork(ctx context.Context, w Work) error {
 	}
 	// All kernel writers and recovery use this tenant lock before aggregate
 	// access. Hash collisions add contention, never scope or authority.
-	key := sha256.Sum256(cborMap(map[string][]byte{"profile": cborText("identity-tenant-lock-v1"), "tenant": cborText(string(w.state.binding.TenantID))}))
-	_, err := w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(key[:8])))
+	_, err := w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, kernelWorkTenantLockKey(w.state.binding.TenantID))
 	return err
+}
+
+func kernelWorkTenantLockKey(tenant identity.TenantID) int64 {
+	key := sha256.Sum256(cborMap(map[string][]byte{"profile": cborText("identity-tenant-lock-v1"), "tenant": cborText(string(tenant))}))
+	return int64(binary.BigEndian.Uint64(key[:8]))
 }
 
 func (p *admittedKernelPlan) snapshot() CommandPlan {

@@ -141,7 +141,12 @@ func (c *Coordinator) recoverCommandReceiptChecked(ctx context.Context, q identi
 // an original writer waiting on a deletion-owned authority or projection lock.
 // The caller must poison its Work on any inconclusive result or error.
 func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pgx.Tx, q identity.RecoveryQuery,
-	check func(commandObservation) error, commitTransaction func(context.Context) error,
+	check func(commandObservation) error, commitTransaction func(context.Context) error) (identity.CommandResult, error) {
+	return c.recoverCommandInTransactionForTOTPUnattached(bounded, tx, q, check, commitTransaction, nil)
+}
+
+func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded context.Context, tx pgx.Tx, q identity.RecoveryQuery,
+	check func(commandObservation) error, commitTransaction func(context.Context) error, proof *userAnonymizeTOTPUnattachedEnrollmentRecovery,
 ) (result identity.CommandResult, err error) {
 	var work Work
 	defer func() {
@@ -166,7 +171,14 @@ func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pg
 	if e != nil {
 		return result, readFailure(bounded, e)
 	}
-	observed, e := readRecoveryObservation(bounded, tx, id)
+	readObservation := readRecoveryObservation
+	if proof != nil {
+		readObservation = proof.observe
+	}
+	observed, e := readObservation(bounded, tx, id)
+	if proof != nil && e != nil {
+		return result, e
+	}
 	result, err = commandReceipt(q, observed, e)
 	if result.Outcome != identity.CommitOutcomeInvalid && check != nil {
 		if e := check(observed); e != nil {
@@ -181,7 +193,10 @@ func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pg
 	if e != nil {
 		return result, readFailure(bounded, e)
 	}
-	observed, e = readRecoveryObservation(bounded, tx, id)
+	observed, e = readObservation(bounded, tx, id)
+	if proof != nil && e != nil {
+		return result, e
+	}
 	result, err = commandReceipt(q, observed, e)
 	if result.Outcome != identity.CommitOutcomeInvalid && check != nil {
 		if e := check(observed); e != nil {
@@ -288,6 +303,18 @@ func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pg
 	if q.OperationID == "identity.identifier.attach" && (admitted.capability == nil || admitted.lifecycle == nil || admitted.lifecycle.BeforeVersion != 0) {
 		return result, identity.UnavailableError{}
 	}
+	if proof != nil {
+		// Exact admission already protects the subject. Do not wait on a tenant
+		// writer that may hold the tenant lock and be waiting for this subject.
+		// The normal Work setup below can safely reacquire a lock we already hold.
+		var tenantLocked bool
+		if e = tx.QueryRow(bounded, `SELECT pg_try_advisory_xact_lock($1)`, kernelWorkTenantLockKey(result.Binding.TenantID)).Scan(&tenantLocked); e != nil {
+			return result, readFailure(bounded, e)
+		}
+		if !tenantLocked {
+			return result, identity.UnavailableError{}
+		}
+	}
 	var owner [16]byte
 	if _, e = rand.Read(owner[:]); e != nil || owner == ([16]byte{}) {
 		return result, identity.UnavailableError{}
@@ -320,7 +347,7 @@ func (c *Coordinator) recoverCommandInTransaction(bounded context.Context, tx pg
 	if e = admitted.bindWork(work); e != nil {
 		return result, e
 	}
-	if commitTransaction != nil {
+	if commitTransaction != nil || proof != nil {
 		if e = configureKernelWork(bounded, work); e != nil {
 			return result, e
 		}
