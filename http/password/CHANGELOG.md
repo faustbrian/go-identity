@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `NewPhoneSigninFeatureWithCaptcha` for bounded write-only CAPTCHA
+  admission on the existing phone/password signin route through the same
+  native owner. Preserve original browser admission, rate order and fresh-only
+  session delivery; ordinary phone signin remains unchanged without fallback.
+
 - Opt in to remembered-device completion through browser password signin.
   Deliver only the original session and any due successor, preserving
   password-only assurance and the original device expiry.

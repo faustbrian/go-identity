@@ -31,6 +31,29 @@ func NewPhoneSigninFeature(c SigninConfig) (identityhttp.Feature, error) {
 	return NewPhoneSigninFeatureWithMiddleware(c, nil)
 }
 
+// NewPhoneSigninFeatureWithCaptcha explicitly selects CAPTCHA admission for
+// POST /v1/phone/password-signin. The same Service must also implement
+// SigninWithCaptcha(context.Context, password.SigninRequest, []byte)
+// (password.SigninResult, error). Closed JSON additionally requires captchaToken,
+// an exact 1..8192-byte UTF-8 string borrowed only for the native call and cleared
+// after the request. Provider verification and target-bound flow consumption
+// remain native-owned; no ordinary signin fallback or other phone route is
+// selected. MFAContinuation must remain false. Construction performs no IO.
+func NewPhoneSigninFeatureWithCaptcha(c SigninConfig) (identityhttp.Feature, error) {
+	if nilOwner(c.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	signin, ok := c.Service.(captchaSigninService)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	op, err := signinOperationProfileSelected(c, nil, phoneSigninProfile, nil, nil, signin)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/phone", Operations: []identityhttp.OperationDescriptor{op}})
+}
+
 // NewPhoneSigninFeatureWithMiddleware binds trusted middleware to the selected
 // native phases. MFAContinuation must be false; unsupported factor authority
 // must deny natively rather than downgrade to single-factor authentication.

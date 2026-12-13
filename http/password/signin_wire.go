@@ -123,7 +123,6 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 	}
 	request := object([]string{"flowID", "identifier", "password", "callbackURL"}, map[string]any{"flowID": id, "identifier": text(1024), "password": map[string]any{"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(1<<20)), "writeOnly": true}, "callbackURL": map[string]any{"type": "string", "maxLength": 2048}, "remember": map[string]any{"type": "boolean"}})
 	if requireCaptcha {
-		request["required"] = append(request["required"].([]string), "captchaToken")
 		request["properties"].(map[string]any)["captchaToken"] = map[string]any{
 			"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(resetRequestCaptchaMaximumTokenBytes)), "writeOnly": true,
 			"description": "Exact provider response for selected native CAPTCHA signin admission. At most 8192 UTF-8 bytes; never log or return it. Provider verification, action binding, one-use evidence and original pre-auth consumption remain native-owned.",
@@ -150,6 +149,9 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 		definition["operationId"] = "identity.phone.password-signin"
 		definition["description"] = "Explicit verified-phone/password browser signin. The original phone-password pre-auth flow must already bind this exact canonical phone target under the native owner's keyed policy; retargeting denies before identifier rate, lookup or comparison. Exact HTTPS tenant/Origin, callback, remember and signed device remain mandatory. Current native account, stored phone profile, credential and known-empty-factor authority are decisive; enrolled or unknown factors deny, never fall back. Only fresh known commitment delivers the original session cookie and synchronizer; ambiguous or historical recovery does not redeliver credentials."
 		definition["security"] = []any{map[string]any{"PhonePasswordSigninOriginalFlow": []string{}, "PhonePasswordSigninBrowserDevice": []string{}}}
+	}
+	if requireCaptcha {
+		request["required"] = append(request["required"].([]string), "captchaToken")
 	}
 	if c.MFAContinuation {
 		definition["description"] = "Explicit password-first MFA selection. Original flow/cookie, mapped HTTPS tenant/Origin, callback, remember and signed device remain mandatory. Correct password commits either the selected single-factor session or a challenge-only X-MFA-Token; partial authentication cannot issue a session. Native current factor/risk/credential authority is decisive. Replay, ambiguity, errors, cancellation and expired response commitment withhold credentials. Recovery preserves original metadata without proof redelivery."

@@ -103,6 +103,22 @@ If also selecting phone enrollment, combine operation descriptors under one
 `identity/phone` feature instead of registering that owner twice. The reference
 composition supplies this wiring without another domain workflow or store.
 
+Select `NewPhoneSigninFeatureWithCaptcha(signinConfig)` to require CAPTCHA on
+that same phone/password route. The same configured `Service` must implement
+`SigninWithCaptcha(context.Context, password.SigninRequest, []byte)
+(password.SigninResult, error)` with native CAPTCHA admission enabled. The
+closed request additionally requires write-only `captchaToken`: exactly 1
+through 8192 UTF-8 bytes, passed without normalization and cleared from local
+borrowed custody after the request. Provider verification, purpose-bound
+evidence and original-flow consumption stay with the native owner.
+
+Original origin/device/flow admission and IP-before-native-source rate order
+remain unchanged. Only a fresh error-free known commit delivers the original
+session cookie and synchronizer; denial, error, cancellation, ambiguity and
+replay never deliver them or fall back to ordinary signin. Ordinary phone
+constructors still reject `captchaToken`. This selection adds no endpoint,
+username, OTP, enrollment or MFA continuation profile.
+
 ### Browser password-reset request
 
 Select `FeatureConfig.ResetRequest` with `ResetRequestConfig`. Supply the native
