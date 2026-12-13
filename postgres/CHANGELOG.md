@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Atomically erase both retained ciphertexts for an exact unattached native
+  password change already settled as an audited noncommit. The opt-in
+  history preserves original refusal, the receipt, and current legal holds.
+
 - Recover the original audited noncommit for an expired password change
   interrupted before its execution plan attached. Live preparations remain
   in progress; recovery leaves the retained preparation payload unchanged.

@@ -17,6 +17,23 @@ commits; retry uncertain commits with the same scope and original. A hold or
 an input belonging to another subject changes nothing. This operation never
 adopts a claimed command, acknowledges Password cleanup or finalizes the user.
 
+## Erase custody after an aborted password change
+
+Install `UserAnonymizePasswordChangeAbortedCustodyMigrationSource` after the
+validated committed-output and unclaimed-input histories with counter
+preparations installed. Apply both phases before enabling erasure. Neither
+phase erases data. Retain the forward history if disabling the caller.
+
+Call `StageUserAnonymizePasswordChangeAbortedCustodyErasure` first in a
+finite primary transaction with the exact pending Password consumer
+admission, original command ID and registered native Password owner. It
+selects only a native profile-4 original with no execution plan that
+settled as an audited noncommit. A hold or an input for another subject
+leaves custody unchanged. Commit the paired erasure together; after an
+uncertain commit, retry with the same scope and original command ID. The
+operation preserves the negative receipt and does not acknowledge Password
+cleanup or finalize the user.
+
 ## Dispose of retained phone-reset request output
 
 Select `UserAnonymizePhoneResetRequestOutputMigrationSource` after the validated

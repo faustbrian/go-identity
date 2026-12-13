@@ -271,6 +271,7 @@ func passwordChangeRetirementReadinessBodies() []any {
 		body("guard_password_change_input_disposition", "$password_change_existing_guard$"),
 		body("require_password_change_unclaimed_preparation_erased", "$password_change_erased$"),
 		body("guard_password_change_preparation_retirement", "$password_change_retirement$"),
+		passwordChangeAbortedCustodyInputGuardBody(),
 	}
 }
 
@@ -289,7 +290,8 @@ const passwordChangeRetirementStorageSQL = `SELECT NOT EXISTS (
  WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
   JOIN pg_catalog.pg_class r ON r.oid=pg_catalog.to_regclass(required.relation)
   JOIN pg_catalog.pg_language l ON l.oid=p.prolang
-  WHERE p.oid=pg_catalog.to_regprocedure(required.signature) AND p.prosrc=required.body AND NOT p.prosecdef
+  WHERE p.oid=pg_catalog.to_regprocedure(required.signature)
+  AND (p.prosrc=required.body OR (required.signature='identity.guard_password_change_input_disposition()' AND p.prosrc=$6::text)) AND NOT p.prosecdef
   AND p.prokind='f' AND NOT p.proisstrict AND NOT p.proleakproof
   AND l.lanname=required.language AND p.provolatile::text=required.volatility
   AND p.proowner=r.relowner AND p.proconfig=ARRAY['search_path=pg_catalog']::text[])
