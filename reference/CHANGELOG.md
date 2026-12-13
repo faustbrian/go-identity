@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the native anonymous email reset guard and preserve the ordinary public
+  acknowledgement when a selected account is suspended during preparation.
+
 - Expose bounded positive direct Group membership drift through the selected
   worker without known Group IDs. Require separate inventory permission and
   never infer a withdrawal from omitted or nested references.
