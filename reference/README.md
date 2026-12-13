@@ -3502,6 +3502,14 @@ selected delivery worker, then call `OtpVerify` with the captured code and
 original enrollment custody. Confirmation activates the factor but issues no
 login session. Original recovery returns no replacement codes or new authority.
 
+Set `MFAOTPEnrollment.UseStoredLocale` to use the signed-in account's stored
+language for fresh pending-enrollment delivery. The graph must also select
+`LocalePreferences`. Supply templates for the configured locale chain and
+enrollment channel. An absent preference or one outside that chain uses the
+configured default; an unavailable preference fails before code generation.
+Retry retains the original language and code. Login, active step-up and
+replacement do not inherit this selection.
+
 Password-origin secondary login separately selects `PasswordSignin.OTP` and
 `HTTPMFA.PasswordOTPSend`/`PasswordOTPVerify`. Its primary returns only a child
 continuation; final OTP completion issues the usable session. Enrollment and

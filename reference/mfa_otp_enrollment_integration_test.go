@@ -137,6 +137,10 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	caller.Request.Action = "identity.mfa.enable"
 	enable := mfa.EnableRequest{TenantID: otpTenant, PrimaryProof: bindings.Authentication.Proof, Reauthentication: proof.Proof, Session: auth.NewBearerCredential(cookies[0].Value), Caller: caller, IdempotencyKey: key, Network: "127.0.0.1", FactorPolicy: mfa.FactorPolicy{Method: "otp", RecoveryCodes: 10}, CSRFToken: csrf}
 	enable.OTP = &mfa.OTPEnrollmentSelection{Channel: delivery.ChannelEmail, IdentifierID: recipient}
+	locale := f.mfaOTPEnrollmentLocale
+	if locale != nil {
+		locale.beforeSend(t, ctx, features, bindings.UserID, cookies, csrfWire)
+	}
 	pending, err := enroller.Enable(ctx, enable)
 	defer func() {
 		for _, code := range pending.RecoveryMaterial.Codes {
@@ -187,6 +191,13 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.DeliveryState != delivery.StateQueued {
 		t.Fatal("public graph enrollment delivery", err)
 	}
+	if locale != nil {
+		locale.beforeDelivery(t, ctx, features, bindings.UserID, cookies, csrfWire)
+		replay, err := confirmation.OtpSend(ctx, send)
+		if err != nil || replay != sent {
+			t.Fatal("exact OTP enrollment retry lost its original queued result", err)
+		}
+	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("OTP enrollment delivery worker", err)
 	}
@@ -195,6 +206,12 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	case code = <-messages:
 	case <-ctx.Done():
 		t.Fatal("captured OTP enrollment code unavailable")
+	}
+	if locale != nil {
+		code = locale.code(t, code)
+		if next, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || next.Claimed {
+			t.Fatal("exact retry added another enrollment delivery", err)
+		}
 	}
 	caller.Request.Action = "identity.mfa.otp-verify"
 	id, _ := identity.NewCommandID()

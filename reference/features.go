@@ -1249,7 +1249,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	mfaOTPEnrollmentOwner, err := composeMFAOTPEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner)
+	mfaOTPEnrollmentOwner, err := composeMFAOTPEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner, localePreferences)
 	if err != nil {
 		return err
 	}

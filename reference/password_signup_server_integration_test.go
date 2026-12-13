@@ -639,6 +639,7 @@ type signupGraphExtensions struct {
 	mfaOTPActive                bool
 	mfaOTPEnrollment            bool
 	mfaOTPEnrollmentOnly        bool
+	mfaOTPEnrollmentLocale      *referenceMFAOTPEnrollmentLocaleFixture
 	mfaOTPListing               bool
 	mfaOTPListingHTTP           bool
 	phoneEnrollment             bool
@@ -726,6 +727,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
 	f.mfaOTPDisable, f.mfaOTPDisableAll = extensions.mfaOTPDisable, extensions.mfaOTPDisableAll
 	f.mfaOTPEnrollmentOnly = extensions.mfaOTPEnrollmentOnly
+	f.mfaOTPEnrollmentLocale = extensions.mfaOTPEnrollmentLocale
 	f.usernameTOTP = extensions.usernameTOTP
 	f.phoneTOTP = extensions.phoneTOTP
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
@@ -1605,6 +1607,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 		}
 		configureReferenceMFAOTPEnrollment(t, &c, origin, extensions.mfaOTPEnrollmentOnly, maximumSends)
+		if proof := extensions.mfaOTPEnrollmentLocale; proof != nil {
+			proof.configure(t, &c)
+		}
 		c.MFAOTPEnrollment.Listing = extensions.mfaOTPListing
 		if extensions.mfaOTPActive {
 			configureReferenceMFAOTPActive(t, &c, origin)
@@ -5106,7 +5111,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil && extensions.mfaOTPEnrollmentLocale == nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())

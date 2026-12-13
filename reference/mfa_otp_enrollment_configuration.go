@@ -44,6 +44,11 @@ type MFAOTPEnrollmentConfiguration struct {
 	TemplateID        string
 	TemplateVersion   uint32
 	LocaleChain       []string
+	// UseStoredLocale selects the authenticated account's stored preference
+	// for fresh pending enrollment delivery only. The preference must be in
+	// LocaleChain; authoritative absence uses the configured default. Native
+	// replay restores the original delivery without a new lookup.
+	UseStoredLocale bool
 }
 
 type mfaOTPEnrollmentState struct {
@@ -58,7 +63,7 @@ type mfaOTPEnrollmentState struct {
 	replacement  *mfaOTPReplacementState
 }
 
-func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService) (*mfaOTPEnrollmentState, error) {
+func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService, locales *localePreferenceState) (*mfaOTPEnrollmentState, error) {
 	if c.MFAOTPEnrollment == nil {
 		return nil, nil
 	}
@@ -68,6 +73,9 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 		return nil, invalid
 	}
 	p, o := c.MFAOTPEnrollment, c.OTP
+	if p.UseStoredLocale && locales == nil {
+		return nil, invalid
+	}
 	n := p.Native
 	if n.Primary != nil || n.Risk.Evaluation != (risk.Evaluator{}) || n.MaximumDuration > o.Timeout || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || n.Counters.CommandCounters.Policy != c.Velocity.Native.Policy || n.RequestKeys.Namespace == o.RequestKeys.Namespace || n.RequestKeys.Policy.PolicyVersion != o.RequestKeys.Policy.PolicyVersion || !sameServerAuthorization(n.RequestKeys.Policy.Authorization, o.RequestKeys.Policy.Authorization) || !emailOTPSessionKeysMatch(c, p.SessionKeys) {
 		return nil, invalid
@@ -116,11 +124,18 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 		TemplateID: p.TemplateID, TemplateVersion: p.TemplateVersion, ProviderVersion: o.ProviderVersion,
 		LocaleChain: p.LocaleChain, Templates: c.Delivery.Templates,
 	}
-	issuer, err := otppg.NewMFAEnrollmentIssuer(issuerConfig)
+	createSend := mfapg.NewOTPEnrollmentSendService
+	var issuer *otppg.MFAEnrollmentIssuer
+	if p.UseStoredLocale {
+		issuer, err = otppg.NewMFAEnrollmentIssuerWithPreferredLocale(issuerConfig, locales.preferredEmailOTPLocale)
+		createSend = mfapg.NewOTPEnrollmentSendServiceWithPreparedGeneration
+	} else {
+		issuer, err = otppg.NewMFAEnrollmentIssuer(issuerConfig)
+	}
 	if err != nil {
 		return nil, invalid
 	}
-	send, err := mfapg.NewOTPEnrollmentSendService(enable, mfapg.OTPEnrollmentSendConfig{Primary: primary, Issuance: issuer, AllowedOrigins: p.AllowedOrigins})
+	send, err := createSend(enable, mfapg.OTPEnrollmentSendConfig{Primary: primary, Issuance: issuer, AllowedOrigins: p.AllowedOrigins})
 	if err != nil {
 		return nil, invalid
 	}

@@ -61,6 +61,7 @@ type liveStores struct {
 	mfaOTPActiveCase                   string
 	mfaOTPEnrollment                   bool
 	mfaOTPEnrollmentOnly               bool
+	mfaOTPEnrollmentLocale             *referenceMFAOTPEnrollmentLocaleFixture
 	phoneTOTP                          bool
 	phoneTOTPOnly                      bool
 	phoneTOTPRollback                  bool

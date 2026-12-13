@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into the authenticated user's stored language for pending MFA OTP
+  enrollment delivery. Exact replay preserves the original message and code.
+
 - Use the signed-in user's stored preference for the phone-change verification
   SMS when selected. Replay retains the original language; the old-number
   notice and HTTP route selection are unchanged.
