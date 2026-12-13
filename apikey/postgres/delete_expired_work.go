@@ -24,8 +24,14 @@ func sessionFieldsForExpiry(p *expiryPhase) ([]identity.FeatureField, error) {
 		return nil, apikey.ErrInvalid
 	}
 	b, err := p.observed.Session.Bindings()
-	if err != nil || b.TenantID != p.binding.TenantID || b.UserID != p.binding.UserID || p.until.After(managementProofDeadline(b)) {
+	if err != nil || b.TenantID != p.binding.TenantID || b.UserID != p.binding.UserID || p.until.After(expiryProofDeadline(p.observed.Session, p.cookie != nil)) {
 		return nil, apikey.ErrInvalid
+	}
+	if p.cookie != nil {
+		bound, ok := p.cookie.original.Binding()
+		if !ok || bound != p.binding || p.cookie.original.Caller() != p.observed.Session || p.cookie.original.Validate(p.cookie.owner.config.Sessions, p.verified) != nil {
+			return nil, apikey.ErrInvalid
+		}
 	}
 	fields, err := sessionpg.OriginalSessionFields(p.observed.Session)
 	if err != nil {
@@ -58,6 +64,29 @@ func (p *expiryPhase) admit(ctx context.Context, w kernel.Work, c identity.Comma
 	if _, _, _, err := w.FeatureScope(p); err != nil {
 		return err
 	}
+	if p.cookie != nil {
+		if err := p.requireCookieActor(ctx, w, c); err != nil {
+			return err
+		}
+	} else if err := p.requireBearerActor(ctx, w, c); err != nil {
+		return err
+	}
+	for i, profile := range p.profiles {
+		if err := p.requireConfiguration(ctx, w, profile, p.authorities[i]); err != nil {
+			return err
+		}
+	}
+	at, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	if p.observed.ValidateAt(at) != nil || at.Before(p.started) || !at.Before(p.until) || p.position.Cutoff.After(at) {
+		return apikey.ErrDenied
+	}
+	return nil
+}
+
+func (p *expiryPhase) requireBearerActor(ctx context.Context, w kernel.Work, c identity.Command) error {
 	config := p.service.config()
 	original := p.observed.Session
 	spec, err := original.Bindings()
@@ -98,18 +127,6 @@ func (p *expiryPhase) admit(ctx context.Context, w kernel.Work, c identity.Comma
 	}
 	if err := sessionpg.RequireSession(ctx, w, config.Session, original); err != nil {
 		return err
-	}
-	for i, profile := range p.profiles {
-		if err := p.requireConfiguration(ctx, w, profile, p.authorities[i]); err != nil {
-			return err
-		}
-	}
-	at, err := w.DatabaseTime(ctx)
-	if err != nil {
-		return err
-	}
-	if p.observed.ValidateAt(at) != nil || at.Before(p.started) || !at.Before(p.until) || p.position.Cutoff.After(at) {
-		return apikey.ErrDenied
 	}
 	return nil
 }

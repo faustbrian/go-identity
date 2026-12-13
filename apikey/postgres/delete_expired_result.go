@@ -81,6 +81,11 @@ func (p *expiryPhase) result(ctx context.Context, receipt identity.CommandResult
 	if err != nil {
 		return out, err
 	}
+	if p.cookie != nil {
+		if err := p.requireCookieWindow(ctx); err != nil {
+			return out, err
+		}
+	}
 	out.Deleted, out.NextCursor = effect.Deleted, effect.NextCursor
 	return out, nativeError(ctx, executionErr)
 }

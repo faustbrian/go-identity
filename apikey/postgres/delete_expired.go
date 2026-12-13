@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
@@ -31,7 +32,9 @@ func deleteExpiredOperation() identity.FeatureOperation {
 
 type expiryPhase struct {
 	service     *Service
-	request     apikey.DeleteExpiredRequest
+	request     expiryPageRequest
+	bearer      auth.BearerCredential
+	cookie      *expiryCookieAdmission
 	observed    session.GetResult
 	status      identity.UserStatusRecord
 	profiles    []apikey.Configuration
@@ -58,6 +61,14 @@ func (s *Service) DeleteExpired(ctx context.Context, r apikey.DeleteExpiredReque
 	if s == nil || s.config == nil || ctx == nil || r.Validate() != nil || s.organizationID != "" {
 		return out, apikey.ErrInvalid
 	}
+	return s.deleteExpired(ctx, func(ctx context.Context) (*expiryPhase, error) {
+		return s.expiryAdmission(ctx, r)
+	})
+}
+
+// Both explicitly selected transports retain the same bounded mutation,
+// coordinator, keyed replay, audit, lifecycle and safe-result owner.
+func (s *Service) deleteExpired(ctx context.Context, admission func(context.Context) (*expiryPhase, error)) (out apikey.DeleteExpiredResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer cancel()
 	var p *expiryPhase
@@ -69,9 +80,17 @@ func (s *Service) DeleteExpired(ctx context.Context, r apikey.DeleteExpiredReque
 			}
 		}
 	}()
-	p, err = s.expiryAdmission(ctx, r)
+	p, err = admission(ctx)
 	if err != nil {
 		return out, err
+	}
+	if p.cookie != nil {
+		valid, stop := context.WithTimeout(ctx, p.until.Sub(s.config().Clock.Now()))
+		defer stop()
+		ctx = valid
+		if err := p.requireCookieWindow(ctx); err != nil {
+			return out, err
+		}
 	}
 	p.coordinator, p.registry, err = s.compose(p)
 	if err != nil {
@@ -79,7 +98,8 @@ func (s *Service) DeleteExpired(ctx context.Context, r apikey.DeleteExpiredReque
 	}
 	actor, _ := p.observed.Session.Bindings()
 	op := deleteExpiredOperation()
-	scope := kernel.RequestKeyScope{TenantID: r.Authentication.TenantID, ActorID: identity.ActorID(actor.UserID), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: op.OperationID}
+	r := p.request
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(actor.UserID), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: op.OperationID}
 	caller := s.decision(scope.TenantID, actor.UserID, op.OperationID, "identity.request-admission", op.OperationID, r.CorrelationID)
 	feature := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}
 	bound, wire, err := p.coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, p.intent, caller, feature, p)
@@ -133,8 +153,17 @@ func (s *Service) expiryAdmission(ctx context.Context, r apikey.DeleteExpiredReq
 	if err != nil {
 		return nil, err
 	}
+	p, err := s.expiryObservedAdmission(ctx, expiryPageRequest{TenantID: r.Authentication.TenantID, IdempotencyKey: r.IdempotencyKey, Cursor: r.Cursor, Limit: r.Limit, CorrelationID: r.CorrelationID}, observed, started, nil)
+	if err == nil {
+		p.bearer = r.Authentication.Bearer
+	}
+	return p, err
+}
+
+func (s *Service) expiryObservedAdmission(ctx context.Context, r expiryPageRequest, observed session.GetResult, started time.Time, cookie *expiryCookieAdmission) (*expiryPhase, error) {
 	b, err := observed.Session.Bindings()
-	if err != nil || !started.Before(managementProofDeadline(b)) {
+	deadline := expiryProofDeadline(observed.Session, cookie != nil)
+	if err != nil || b.TenantID != r.TenantID || !started.Before(deadline) {
 		return nil, apikey.ErrDenied
 	}
 	// This separate tenant-wide resource cannot be satisfied by self-owner
@@ -150,7 +179,7 @@ func (s *Service) expiryAdmission(ctx context.Context, r apikey.DeleteExpiredReq
 	if status.User.Status != identity.StatusActive {
 		return nil, apikey.ErrDenied
 	}
-	p := &expiryPhase{service: s, request: r, observed: observed, status: status, started: started, until: minTime(minTime(observed.ValidUntil(), started.Add(20*time.Second)), managementProofDeadline(b)), changed: make(map[string]bool)}
+	p := &expiryPhase{service: s, request: r, cookie: cookie, observed: observed, status: status, started: started, until: minTime(minTime(observed.ValidUntil(), started.Add(20*time.Second)), deadline), changed: make(map[string]bool)}
 	for _, id := range s.metadataConfigurationIDs() {
 		profile, err := s.selectedConfiguration(id, 0)
 		if err != nil {
@@ -173,22 +202,7 @@ func (s *Service) expiryAdmission(ctx context.Context, r apikey.DeleteExpiredReq
 			return nil, err
 		}
 	}
-	specs := make([]apikey.ConfigurationSpec, len(p.profiles))
-	for i, profile := range p.profiles {
-		specs[i] = profile.Spec()
-	}
-	wire, err := json.Marshal(struct {
-		Cursor        string
-		Limit         uint16
-		Profiles      []apikey.ConfigurationSpec
-		PolicyID      string
-		PolicyVersion uint64
-	}{r.Cursor, r.Limit, specs, s.config().PolicyID, s.config().PolicyVersion})
-	if err != nil {
-		return nil, apikey.ErrInvalid
-	}
-	digest := sha256.Sum256(wire)
-	p.intent, err = identity.NewRequestIntent([]identity.FeatureField{{Name: "apikey.expiry.intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}}})
+	p.intent, err = expiryPageIntent(r, p.profiles, s.config().PolicyID, s.config().PolicyVersion, cookie != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -199,12 +213,42 @@ func (s *Service) expiryAdmission(ctx context.Context, r apikey.DeleteExpiredReq
 	if observed.ValidateAt(p.verified) != nil || p.verified.Before(started) || !p.verified.Before(p.until) {
 		return nil, apikey.ErrDenied
 	}
+	if cookie != nil && cookie.original.Validate(cookie.owner.config.Sessions, p.verified) != nil {
+		return nil, apikey.ErrDenied
+	}
 	for _, profile := range p.profiles {
 		if p.verified.Sub(started) > profile.Spec().MaximumRead {
 			return nil, apikey.ErrDenied
 		}
 	}
 	return p, err
+}
+
+func expiryPageIntent(r expiryPageRequest, profiles []apikey.Configuration, policyID string, policyVersion uint64, cookie bool) (identity.RequestIntent, error) {
+	specs := make([]apikey.ConfigurationSpec, len(profiles))
+	for i, profile := range profiles {
+		specs[i] = profile.Spec()
+	}
+	var cookieProfile string
+	if cookie {
+		cookieProfile = "ordinary-password-totp-cookie-csrf-v1"
+	}
+	// Omitting the additive cookie selection retains the exact existing bearer
+	// intent. Both remain session-independent for allowed fresh-session recovery;
+	// the weaker bearer admission cannot recover a cookie-created batch.
+	wire, err := json.Marshal(struct {
+		Cursor        string
+		Limit         uint16
+		Profiles      []apikey.ConfigurationSpec
+		PolicyID      string
+		PolicyVersion uint64
+		CookieProfile string `json:",omitempty"`
+	}{r.Cursor, r.Limit, specs, policyID, policyVersion, cookieProfile})
+	if err != nil {
+		return identity.RequestIntent{}, apikey.ErrInvalid
+	}
+	digest := sha256.Sum256(wire)
+	return identity.NewRequestIntent([]identity.FeatureField{{Name: "apikey.expiry.intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}}})
 }
 
 func (*expiryPhase) Descriptor() kernel.ContributorDescriptor {
@@ -284,11 +328,23 @@ func (p *expiryPhase) RestoreRequestKey(ctx context.Context, b kernel.RequestKey
 }
 
 func (p *expiryPhase) mapCommand() error {
+	if p.cookie != nil {
+		var err error
+		p.cookie.original, err = p.cookie.owner.config.Sessions.PrepareAPIKeyExpiryAdministrator(p.observed, p.binding, p.cookie.token, p.cookie.owner.config.CSRFKey)
+		if err != nil {
+			return apikey.ErrDenied
+		}
+	}
 	fields, err := sessionFieldsForExpiry(p)
 	if err != nil {
 		return err
 	}
-	p.command, err = identity.NewFeatureSessionCommand(identity.FeatureCommandSpec{Binding: p.binding, Operation: deleteExpiredOperation(), Fields: fields}, p.request.Authentication.Bearer)
+	spec := identity.FeatureCommandSpec{Binding: p.binding, Operation: deleteExpiredOperation(), Fields: fields}
+	if p.cookie != nil {
+		p.command, err = identity.NewFeatureCommand(spec)
+	} else {
+		p.command, err = identity.NewFeatureSessionCommand(spec, p.bearer)
+	}
 	return err
 }
 
