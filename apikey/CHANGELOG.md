@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into request-only authentication using a single explicitly selected
+  API-key header and the native verifier. Reuse scoped user authority within
+  the original request without another debit, session or cookie.
+
 - Add an explicitly selected modern organization positive-metadata codec with
   distinct current-organization reader, lookup and authenticated purpose. Preserve
   creator/owner separation, non-expanding grants and earliest original freshness;
