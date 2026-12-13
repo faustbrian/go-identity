@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add explicit saved-language selection for authenticated active MFA action
+  email OTP. Validate original action/session and configured templates before
+  lookup, freeze supported language before generation, and restore the same
+  encrypted code and language without another lookup. Existing owner identity,
+  consuming proof and unselected/pending/replacement/login behavior are unchanged.
+
 - Add explicit saved-language selection for authenticated pending MFA OTP
   enrollment. Freeze the original session owner's supported email/SMS template
   selection before generation, fail closed on lookup or template errors, and

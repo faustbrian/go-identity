@@ -37,6 +37,20 @@ constructor does not consult the preference store.
 
 ## Authenticated MFA action issuance
 
+`NewMFAActiveIssuerForPurposesWithPreferredLocale` adds saved-language selection
+to the same explicit active-action email-OTP owner. Its callback receives only
+the original authenticated tenant, user and bearer. Native MFA calls
+`PrepareStepUpGeneration` after admission and risk but before acknowledging
+generation; the returned closure uses the existing sole OTP generator only
+after that acknowledgement. Every configured canonical locale must have an
+eligible email code template. Blank or unsupported preferences retain configured
+order; lookup or template failures deny preparation without generating a code.
+`GenerateStepUpSend` fails closed on the explicitly selected issuer. Original
+configuration, action binding, encrypted output and consuming verification are
+unchanged. Retained retries restore their original code and language without
+looking up today's preference. Unselected issuers retain their existing policy;
+this selection does not enable SMS, pending enrollment, replacement or login.
+
 `NewMFAActiveIssuerForPurposes` explicitly selects one or both closed actions:
 `identity.mfa.factor-update` and `identity.mfa.disable`. Empty selection preserves
 the original factor-update-only issuer and composition identity. Duplicate or

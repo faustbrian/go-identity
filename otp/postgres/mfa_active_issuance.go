@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -79,6 +80,32 @@ func NewMFAActiveIssuerForPurposes(c MFAActiveIssuerConfig, purposes []auth.Purp
 	return s, nil
 }
 
+// NewMFAActiveIssuerForPurposesWithPreferredLocale explicitly selects saved
+// language for the original authenticated active-action email OTP. Purposes
+// retain NewMFAActiveIssuerForPurposes's closed action selection and identity.
+// Preferred receives the authenticated tenant, user and original bearer only
+// after native MFA admission and risk, before generation. It must honor ctx and
+// support concurrent calls. Exact configured locales are eligible; blank or
+// unsupported values retain configured order. Errors and panics are redacted as
+// ErrUnavailable; caller cancellation wins. Nil preferred or noncanonical
+// configured locales return ErrInvalidConfiguration. Construction performs no IO.
+//
+// Call PrepareStepUpGeneration instead of GenerateStepUpSend, which fails closed
+// on this issuer. Original configuration and checkpoint bytes are unchanged;
+// RestoreStepUpSend and RestoreStepUpVerification never read preferences. This
+// selects no pending enrollment, replacement, login, SMS or dispatch policy.
+func NewMFAActiveIssuerForPurposesWithPreferredLocale(c MFAActiveIssuerConfig, purposes []auth.Purpose, preferred func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)) (*MFAActiveIssuer, error) {
+	if preferred == nil || validateMFAPreferredLocales(c.LocaleChain) != nil {
+		return nil, ErrInvalidConfiguration
+	}
+	issuer, err := NewMFAActiveIssuerForPurposes(c, purposes)
+	if err != nil {
+		return nil, err
+	}
+	issuer.native.preferredLocale = preferred
+	return issuer, nil
+}
+
 func (s *MFAEnrollmentIssuer) sendOperation() identity.FeatureOperation {
 	if s != nil && s.active {
 		return mfaActiveSendOperation()
@@ -130,6 +157,34 @@ func (s *MFAActiveIssuer) GenerateStepUpSend(ctx context.Context, root identity.
 		return nil, err
 	}
 	return n.GenerateEnrollmentSend(ctx, root, input, generation)
+}
+
+// PrepareStepUpGeneration freezes code-free generation for this exact original
+// authenticated active-action command and input. Native MFA must call it after
+// admission and risk, before coordinator generation. It authenticates original
+// action, binding, recipient, authority and bearer and checks every configured
+// locale's code template on the original email channel before preference lookup
+// or entropy. It grants no live authority or Work admission.
+//
+// The concurrent-safe closure owns immutable decoded input and locale selection
+// and must run only after the sole coordinator acknowledges generation. Retained
+// or uncertain output must use RestoreStepUpSend, never regeneration. Borrowed
+// dependencies remain immutable. Nil context or invalid original denies; failure
+// returns no closure. Ordinary issuers retain configured default order.
+func (s *MFAActiveIssuer) PrepareStepUpGeneration(ctx context.Context, root identity.Command, inputWire []byte) (func(context.Context, uint64) ([]byte, error), error) {
+	n, err := s.owner()
+	if err != nil {
+		return nil, err
+	}
+	input, err := n.restoreEnrollmentInput(root, inputWire)
+	if err != nil {
+		return nil, err
+	}
+	record, _, err := n.original(ctx, root, input, 1)
+	if err != nil {
+		return nil, err
+	}
+	return n.prepareMFAGeneration(ctx, root, input, record)
 }
 
 // RestoreStepUpSend conserves the exact original input/output/generation and

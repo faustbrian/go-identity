@@ -287,7 +287,19 @@ func (p preferenceStorage) SetPreference(ctx context.Context, cmd i18n.Preferenc
 }
 
 func (s *PreferenceStore) authenticate(ctx context.Context, key i18n.PreferenceKey, action string) (session.GetResult, authorization.DecisionContext, error) {
-	token, err := session.ParseToken(s.credentials.Bearer.Token())
+	authority := preferenceReadAuthority{sessions: s.sessions, authorization: s.config.Authorization, clock: s.config.Clock, policyVersion: s.config.PolicyVersion}
+	return authority.authenticate(ctx, s.credentials.Bearer, key, action)
+}
+
+type preferenceReadAuthority struct {
+	sessions      *session.SessionService
+	authorization authorization.Service
+	clock         clock.Clock
+	policyVersion uint64
+}
+
+func (a preferenceReadAuthority) authenticate(ctx context.Context, bearer authentication.BearerCredential, key i18n.PreferenceKey, action string) (session.GetResult, authorization.DecisionContext, error) {
+	token, err := session.ParseToken(bearer.Token())
 	if err != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
@@ -295,11 +307,11 @@ func (s *PreferenceStore) authenticate(ctx context.Context, key i18n.PreferenceK
 	if err != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
-	observed, err := s.sessions.Get(ctx, session.GetRequest{TenantID: key.TenantID, Credential: credential})
+	observed, err := a.sessions.Get(ctx, session.GetRequest{TenantID: key.TenantID, Credential: credential})
 	if err != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceUnavailableError{}
 	}
-	now := s.config.Clock.Now()
+	now := a.clock.Now()
 	if !observed.Authenticated || observed.ValidateAt(now) != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
@@ -307,15 +319,15 @@ func (s *PreferenceStore) authenticate(ctx context.Context, key i18n.PreferenceK
 	if err != nil || spec.TenantID != key.TenantID || spec.UserID != key.SubjectID {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
-	caller := authorization.DecisionContext{PolicyRevision: authorization.Revision(s.config.PolicyVersion), Request: authorization.Request{Subject: authorization.Subject{ID: authorization.SubjectID(spec.UserID), Kind: authorization.SubjectUser}, Tenant: authorization.TenantID(spec.TenantID), Action: authorization.Action(action), Resource: authorization.Resource{Type: preferenceSubject, ID: authorization.ResourceID(spec.UserID)}, Environment: authorization.Environment{Time: now.UTC()}}}
-	decision, err := s.config.Authorization.Decide(ctx, caller)
+	caller := authorization.DecisionContext{PolicyRevision: authorization.Revision(a.policyVersion), Request: authorization.Request{Subject: authorization.Subject{ID: authorization.SubjectID(spec.UserID), Kind: authorization.SubjectUser}, Tenant: authorization.TenantID(spec.TenantID), Action: authorization.Action(action), Resource: authorization.Resource{Type: preferenceSubject, ID: authorization.ResourceID(spec.UserID)}, Environment: authorization.Environment{Time: now.UTC()}}}
+	decision, err := a.authorization.Decide(ctx, caller)
 	if err != nil || ctx.Err() != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceUnavailableError{}
 	}
 	if decision.Outcome != authorization.Allow || decision.Revision != caller.PolicyRevision {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
-	if observed.ValidateAt(s.config.Clock.Now()) != nil {
+	if observed.ValidateAt(a.clock.Now()) != nil {
 		return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
 	}
 	return observed, caller, nil
@@ -365,7 +377,11 @@ func scanPreference(row interface{ Scan(...any) error }, key i18n.PreferenceKey)
 }
 
 func (s *PreferenceStore) current(ctx context.Context, key i18n.PreferenceKey) (preferenceState, error) {
-	return scanPreference(s.pool.Raw().QueryRow(ctx, preferenceCurrentSQL, string(key.TenantID), string(key.SubjectID)), key)
+	return currentPreference(ctx, s.pool, key)
+}
+
+func currentPreference(ctx context.Context, pool *database.Pool, key i18n.PreferenceKey) (preferenceState, error) {
+	return scanPreference(pool.Raw().QueryRow(ctx, preferenceCurrentSQL, string(key.TenantID), string(key.SubjectID)), key)
 }
 
 func (s *PreferenceStore) get(ctx context.Context, key i18n.PreferenceKey) (i18n.Preference, error) {
@@ -373,14 +389,18 @@ func (s *PreferenceStore) get(ctx context.Context, key i18n.PreferenceKey) (i18n
 	if err != nil {
 		return i18n.Preference{}, err
 	}
-	state, err := s.current(ctx, key)
+	return readCurrentPreference(ctx, s.pool, key, observed, s.config.Clock)
+}
+
+func readCurrentPreference(ctx context.Context, pool *database.Pool, key i18n.PreferenceKey, observed session.GetResult, clock clock.Clock) (i18n.Preference, error) {
+	state, err := currentPreference(ctx, pool, key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i18n.Preference{}, i18n.PreferenceNotFoundError{}
 	}
 	if err != nil {
 		return i18n.Preference{}, i18n.PreferenceUnavailableError{}
 	}
-	if state.closed || observed.ValidateAt(s.config.Clock.Now()) != nil {
+	if state.closed || observed.ValidateAt(clock.Now()) != nil {
 		return i18n.Preference{}, i18n.PreferenceDeniedError{}
 	}
 	if state.value.Version == 0 {

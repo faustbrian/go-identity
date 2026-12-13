@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let selected active OTP sends freeze code-free delivery preparation after
+  native admission and before generation, without changing proof verification
+  or retained checkpoint recovery.
+
 - Let selected pending OTP enrollment freeze code-free delivery preparation
   after native admission and before generation, without changing original
   checkpoint recovery or ordinary enrollment.

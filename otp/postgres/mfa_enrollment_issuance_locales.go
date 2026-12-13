@@ -24,14 +24,8 @@ import (
 // bytes are unchanged: Restore never reads preferences. This constructor does
 // not select active-action, factor-replacement or login issuance.
 func NewMFAEnrollmentIssuerWithPreferredLocale(c MFAEnrollmentIssuerConfig, preferred func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)) (*MFAEnrollmentIssuer, error) {
-	if preferred == nil || len(c.LocaleChain) == 0 || len(c.LocaleChain) > 8 {
+	if preferred == nil || validateMFAPreferredLocales(c.LocaleChain) != nil {
 		return nil, ErrInvalidConfiguration
-	}
-	for _, locale := range c.LocaleChain {
-		canonical, err := i18n.CanonicalLocale(locale)
-		if err != nil || string(canonical) != locale {
-			return nil, ErrInvalidConfiguration
-		}
 	}
 	issuer, err := NewMFAEnrollmentIssuer(c)
 	if err != nil {
@@ -39,6 +33,19 @@ func NewMFAEnrollmentIssuerWithPreferredLocale(c MFAEnrollmentIssuerConfig, pref
 	}
 	issuer.preferredLocale = preferred
 	return issuer, nil
+}
+
+func validateMFAPreferredLocales(locales []string) error {
+	if len(locales) == 0 || len(locales) > 8 {
+		return ErrInvalidConfiguration
+	}
+	for _, locale := range locales {
+		canonical, err := i18n.CanonicalLocale(locale)
+		if err != nil || string(canonical) != locale {
+			return ErrInvalidConfiguration
+		}
+	}
+	return nil
 }
 
 // PrepareEnrollmentGeneration freezes code-free generation for this exact
@@ -66,6 +73,13 @@ func (s *MFAEnrollmentIssuer) PrepareEnrollmentGeneration(ctx context.Context, r
 	if s.active || s.store.session != nil && s.store.session.otpReplacement {
 		return nil, ErrInvalidCommand
 	}
+	return s.prepareMFAGeneration(ctx, root, input, record)
+}
+
+// Both public entries authenticate their own original profile before sharing
+// template validation and invocation-local language selection. No profile or
+// retained configuration is substituted by this display policy.
+func (s *MFAEnrollmentIssuer) prepareMFAGeneration(ctx context.Context, root identity.Command, input MFAEnrollmentSendInput, record sendRequestRecord) (generate func(context.Context, uint64) ([]byte, error), err error) {
 	for _, locale := range s.store.send.locales {
 		if _, err := s.store.sendConfigurationForLocales(ctx, record, []string{locale}); err != nil {
 			return nil, err

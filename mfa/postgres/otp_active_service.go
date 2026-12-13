@@ -50,10 +50,17 @@ type OTPActiveStepUpConfig struct {
 type OTPActiveStepUpService struct{ state *otpActiveState }
 
 type otpActiveState struct {
-	shared   *totpEnrollmentState
-	config   OTPActiveStepUpConfig
-	reader   *OTPFactorReader
-	identity [32]byte
+	shared      *totpEnrollmentState
+	config      OTPActiveStepUpConfig
+	reader      *OTPFactorReader
+	preparation otpActiveGenerationOwner
+	identity    [32]byte
+}
+
+// The optional issuer port freezes code-free work before the preparation
+// coordinator writes its generation-start checkpoint for an active send.
+type otpActiveGenerationOwner interface {
+	PrepareStepUpGeneration(context.Context, identity.Command, []byte) (func(context.Context, uint64) ([]byte, error), error)
 }
 
 func otpActiveOperation(verify bool) identity.FeatureOperation {
@@ -68,6 +75,23 @@ func otpActiveOperation(verify bool) identity.FeatureOperation {
 // or generation. Install OTPFactorVerificationMigrationSource and selected
 // OTP/send/delivery histories first, and initialize the real issuance keys.
 func NewOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStepUpConfig) (*OTPActiveStepUpService, error) {
+	return newOTPActiveStepUpService(enrollment, c, nil)
+}
+
+// NewOTPActiveStepUpServiceWithPreparedGeneration explicitly selects an
+// active issuance owner with a code-free PrepareStepUpGeneration method.
+// Native session/action and protected risk admission precede that method;
+// the coordinator then starts generation. Verify, retained output recovery,
+// default construction and the original action/custody frame are unchanged.
+func NewOTPActiveStepUpServiceWithPreparedGeneration(enrollment *OTPEnrollmentService, c OTPActiveStepUpConfig) (*OTPActiveStepUpService, error) {
+	preparation, ok := c.Issuance.(otpActiveGenerationOwner)
+	if !ok || nilEnrollmentPrimary(preparation) {
+		return nil, invalidAuthority()
+	}
+	return newOTPActiveStepUpService(enrollment, c, preparation)
+}
+
+func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStepUpConfig, preparation otpActiveGenerationOwner) (*OTPActiveStepUpService, error) {
 	if enrollment == nil || enrollment.engine == nil || enrollment.engine.state == nil || nilEnrollmentPrimary(c.Primary) || nilEnrollmentPrimary(c.Issuance) || c.AttemptKeyVersion == 0 || c.SigningKey.sign == nil || c.SigningKey.public == nil || c.TTL < time.Second || c.TTL > 5*time.Minute || c.TTL%time.Microsecond != 0 || len(c.AllowedOrigins) < 1 || len(c.AllowedOrigins) > 16 || len(c.VerificationKeys) < 1 || len(c.VerificationKeys) > 64 {
 		return nil, invalidAuthority()
 	}
@@ -109,7 +133,7 @@ func NewOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 	if err != nil || configuration == ([32]byte{}) {
 		return nil, invalidAuthority()
 	}
-	s := &otpActiveState{shared: enrollment.engine.state(), config: c}
+	s := &otpActiveState{shared: enrollment.engine.state(), config: c, preparation: preparation}
 	if s.shared.method != "otp" {
 		return nil, invalidAuthority()
 	}

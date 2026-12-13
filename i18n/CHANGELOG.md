@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a native read-only locale preference owner for verified-password and
+  completed password/MFA sessions. Keep bearer custody request-scoped and the
+  original authorization deadline through lookup, including explicit absence;
+  the password-only preference writer and lifecycle APIs are unchanged.
+
 - Let the identity owner read the original authenticated locale anonymization
   acknowledgement inside its existing PostgreSQL transaction without taking
   ownership of that transaction or emitting another acknowledgement.

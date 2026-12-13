@@ -171,8 +171,9 @@ func (p *otpActivePhase) AdmitFeaturePreparation(ctx context.Context, w kernel.W
 }
 
 type otpActiveAdmission struct {
-	phase *otpActivePhase
-	risk  risk.ProtectedProviderAdmission
+	phase        *otpActivePhase
+	risk         risk.ProtectedProviderAdmission
+	sendGenerate func(context.Context, uint64) ([]byte, error)
 }
 
 func (a *otpActiveAdmission) Check(ctx context.Context) error {
@@ -202,6 +203,19 @@ func (p *otpActivePhase) PrepareFeatureAdmission(ctx context.Context, c identity
 		return nil, err
 	}
 	a := &otpActiveAdmission{phase: p, risk: admitted}
+	if p.verify || p.state.preparation == nil {
+		return a, a.Check(ctx)
+	}
+	if err := a.Check(ctx); err != nil {
+		return nil, err
+	}
+	a.sendGenerate, err = p.state.preparation.PrepareStepUpGeneration(ctx, c, p.input.NativeInput)
+	if err != nil {
+		return nil, err
+	}
+	if a.sendGenerate == nil {
+		return nil, invalidAuthority()
+	}
 	return a, a.Check(ctx)
 }
 func (*otpActivePhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
@@ -224,6 +238,11 @@ func (a *otpActiveAdmission) Generate(ctx context.Context, generation uint64) ([
 			return nil, invalidAuthority()
 		}
 		data, err = json.Marshal(metadata)
+	} else if p.state.preparation != nil {
+		if a.sendGenerate == nil {
+			return nil, invalidAuthority()
+		}
+		data, err = a.sendGenerate(ctx, generation)
 	} else {
 		data, err = p.state.config.Issuance.GenerateStepUpSend(ctx, p.command, p.input.NativeInput, generation)
 	}

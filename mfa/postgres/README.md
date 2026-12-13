@@ -557,6 +557,12 @@ requires the exact original send, a new command and the delivered code, and
 returns one signed `identity.mfa.factor-update` proof. It does not issue a session
 or renew primary authentication. Wrong codes use the existing counted budget.
 
+To select a stored language for fresh email delivery, use
+`NewOTPActiveStepUpServiceWithPreparedGeneration` with the OTP owner's
+prepared issuer. Preference selection follows protected admission and precedes
+code generation. Exact retry restores the original output without reading
+the current preference again. The ordinary constructor remains unchanged.
+
 Select `NewOTPFactorUpdateService` with the same enrollment/step-up owners,
 actual factor-update primary and session effects. Append
 `OTPFactorManagementMigrationSource` and the selected session disposition

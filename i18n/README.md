@@ -297,6 +297,30 @@ dropping their additional authority dimensions. HTTP still owns cookie/header
 extraction, origin/channel enforcement and response escaping; this is not an
 unauthenticated storage endpoint.
 
+### Read-only password/MFA locale selection
+
+`i18n/postgres.NewPasswordMFAPreferenceReader(primaryPool, config)` selects the
+native verified-password and completed password/MFA owners from the same exact
+password profile. Its only operation is
+`Read(ctx, bearer, PreferenceKey) (Preference, error)`: pass the current request's
+bearer without retaining it in deployment configuration. It does not implement
+`PreferenceStore`, accept CSRF, mutate preferences, acknowledge lifecycle work,
+or change the password-only writer's accepted sessions.
+
+Configure `Session`, `Authorization`, `Clock`, a positive `PolicyVersion`, and
+`MaximumDuration` between 1ms and 5s. Install the selected session/password/MFA
+histories and preference schema before enabling reads. Each invocation checks
+native current session and factor authority, exact tenant/subject scope and the
+revision-matched `identity.i18n.get` policy before the existing primary lookup.
+The original session observation's exclusive deadline must still hold when
+returning a preference or its explicit `PreferenceNotFoundError`; no absence,
+cached locale, or lower-priority source becomes authentication authority.
+The reader validates canonical positive stored projections without negotiating
+or persisting a fallback. Trusted-device, passkey, organization and other
+profiles remain unselected; failed MFA authority never falls back to password.
+
+### Password-only preference mutations
+
 Configure `Supported` and `CurrentNoticeVersion` explicitly. A user must submit
 that positive notice version for each new mutation after actually agreeing
 to the presented notice; omission, an older version, a session, or a presented

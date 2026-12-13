@@ -31,3 +31,16 @@ func TestOTPActiveStepUpRequiresActualNativeOwners(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparedOTPActiveStepUpRequiresGenerationOwner(t *testing.T) {
+	enrollment := &OTPEnrollmentService{engine: &TOTPEnrollmentService{state: func() *totpEnrollmentState {
+		return &totpEnrollmentState{method: "otp"}
+	}}}
+	config := OTPActiveStepUpConfig{
+		Primary:  struct{ OTPActivePrimarySource }{},
+		Issuance: struct{ OTPActiveIssuanceOwner }{},
+	}
+	if service, err := NewOTPActiveStepUpServiceWithPreparedGeneration(enrollment, config); err == nil || service != nil {
+		t.Fatal("an issuer without code-free active preparation was accepted")
+	}
+}
