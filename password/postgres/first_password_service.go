@@ -129,7 +129,7 @@ func NewFirstPasswordService(pool *database.Pool, c FirstPasswordConfig) (*First
 	return &FirstPasswordService{read: func() *firstPasswordService { return n }}, nil
 }
 
-func (s *firstPasswordService) coordinator(p *firstPasswordPhase, otpOwner kernel.OTPExecutionContributor) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
+func (s *firstPasswordService) coordinator(p kernel.FirstPasswordContributor, otpOwner kernel.OTPExecutionContributor) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
 	if s == nil || p == nil || otpOwner == nil {
 		return nil, nil, password.ErrPasswordWork
 	}

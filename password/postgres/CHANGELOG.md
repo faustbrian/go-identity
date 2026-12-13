@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add keyed first-password creation using original native Email OTP authority.
+  Exact retries recover the original metadata-only receipt without repeating
+  admitted password or OTP work; changed input conflicts before providers.
+  Keep the original explicit-command Set and OTP-aware Recover profiles intact.
+
 - Opt in to native CAPTCHA for username/password signup. Bind it to the
   original attempt, keep HIBP before hashing, and consume the evidence with
   verification-required registration. Do not issue a session at signup.
