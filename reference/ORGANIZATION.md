@@ -19,6 +19,13 @@ This profile does not mount mutations or active selection, and cannot be
 combined with the bearer organization configuration. Omit the selector to
 leave the routes and their cookie security scheme unselected.
 
+For native Go consumers, the Organization PostgreSQL adapter also exposes
+`NewPasskeyReader` and `NewOAuthReader` for explicitly selected passkey-only
+or ordinary linked social OAuth cookies. Supply the original cookie credential,
+the native profile and the existing organization policy. The Reference
+integration tests exercise both against committed sessions and current
+memberships. Selecting a native reader does not mount HTTP routes.
+
 ## Custom roles and effective permissions
 
 Select a bounded immutable `Organization.Core.DynamicRoles` catalog explicitly:

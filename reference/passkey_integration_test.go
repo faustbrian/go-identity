@@ -283,6 +283,11 @@ func proveReferencePasskey(t *testing.T, ctx context.Context, features reference
 
 func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
 	t.Helper()
+	proveReferencePasskeyWithSessionWitness(t, ctx, features, c, user, cookies, csrfWire, currentPassword, discoverable, sessionHandler, nil, afterRegistration...)
+}
+
+func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, whileAuthenticated func(session.Credential) func(), afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
+	t.Helper()
 	owner, err := features.Passkeys()
 	if err != nil {
 		t.Fatal("selected passkey handle", err)
@@ -574,6 +579,10 @@ func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, featur
 	} else if err == nil && got.Authenticated {
 		t.Fatal("native passkey selection implicitly enabled common sessions")
 	}
+	var afterLogout func()
+	if whileAuthenticated != nil {
+		afterLogout = whileAuthenticated(browser)
+	}
 	foreign := read
 	foreign.TenantID = "foreign-tenant"
 	if got, err := owner.Get(ctx, foreign); err == nil || got.Authenticated {
@@ -666,6 +675,9 @@ func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, featur
 	}
 	if got, err := owner.Get(ctx, read); err != nil || got.Authenticated {
 		t.Fatal("logged-out passkey authenticated", err)
+	}
+	if afterLogout != nil {
+		afterLogout()
 	}
 }
 

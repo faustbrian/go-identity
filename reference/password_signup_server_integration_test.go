@@ -655,6 +655,7 @@ type signupGraphExtensions struct {
 	mfaOTPListingHTTP           bool
 	organizationMFARead         func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAReadHTTP     organizationMFAReadHTTPWitness
+	organizationPasskeyRead     func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
@@ -4909,6 +4910,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					removalConsumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_DELETE_BINARY")
 				}
 				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer)
+			} else if witness := extensions.organizationPasskeyRead; witness != nil {
+				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential) func() {
+						return witness(ctx, f, selectedConfig, credential, user)
+					})
 			} else {
 				proveReferencePasskey(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler)
 			}

@@ -61,6 +61,7 @@ type referenceSocialDiscordFixture struct {
 	client                                  *http.Client
 	redirect                                string
 	signinSubject                           string
+	organizationRead                        func(context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, session.Credential, identity.UserID)
 	mu                                      sync.Mutex
 	grants                                  map[string]referenceSocialDiscordGrant
 	access                                  map[string]string
@@ -449,4 +450,7 @@ func proveReferenceDiscordSession(t *testing.T, ctx context.Context, c reference
 		t.Fatal("Discord callback retry changed user/account cardinality or duplicated session", after, want)
 	}
 	f.assertProviderCalls(t, 2)
+	if f.organizationRead != nil {
+		f.organizationRead(ctx, c, d, credential, account.UserID)
+	}
 }

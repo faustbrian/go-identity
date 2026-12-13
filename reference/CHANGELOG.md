@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify native organization reads from genuine passkey and ordinary social
+  OAuth cookies using the published Organization PostgreSQL adapter.
+
 - Opt in to the existing organization read and member-list routes with a
   current password/MFA cookie. The native reader checks factor, membership
   and operation policy without enabling writes or bearer fallback.
