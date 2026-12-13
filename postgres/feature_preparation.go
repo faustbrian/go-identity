@@ -854,6 +854,19 @@ func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q cla
 		return identity.ConflictError{}
 	}
 	switch q.purpose {
+	case totpEnrollmentOutputPurpose:
+		if q.feature == nil || *q.feature != totpEnrollmentOutputOperation() || q.source == nil {
+			break
+		}
+		spec, ok := commandFeature(*q.source)
+		// OTP shares this operation. The native method field from
+		// mfa/postgres/totp_enrollment.go selects only TOTP preparation.
+		if !ok || !slices.ContainsFunc(spec.Fields, func(field identity.FeatureField) bool {
+			return field.Name == "factor.method" && field.Value.Kind == identity.FeatureText && field.Value.Text == "totp"
+		}) {
+			break
+		}
+		fallthrough
 	case passwordChangeOutputPurpose, passwordResetCompletionOutputPurpose, phoneResetCompletionOutputPurpose, phoneResetRequestOutputPurpose:
 		// Generation runs outside the transaction. Anonymization suspends the
 		// account under this row lock, so it must serialize with retention.
