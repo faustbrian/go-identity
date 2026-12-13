@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to finding audited, aborted password changes without a saved
+  command ID. The exact eraser still revalidates each original separately.
+
 - Opt in to exact paired erasure after a browser password change settles as
   an unattached audited noncommit. Holds preserve both ciphertexts and
   erasure leaves the original negative receipt unchanged.

@@ -22,7 +22,14 @@ func TestReferencePostgresUserAnonymizationAbortedPasswordChangeCustody(t *testi
 	}, true)
 }
 
-func installReferenceAbortedPasswordChangeCustodyHistory(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) {
+func TestReferencePostgresUserAnonymizationAbortedPasswordChangeCustodyDiscovery(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, passwordChangePreparationRecovery: &referencePasswordChangePreparationRecoveryFixture{eraseAfterAdmission: true, discoverAfterAdmission: true},
+	}, true)
+}
+
+func installReferenceAbortedPasswordChangeCustodyHistory(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet, discover bool) {
 	t.Helper()
 	if worker, err := features.UserAnonymizationPasswordChangeUnclaimedInputs(); err == nil || worker != nil {
 		t.Fatal("retaining prerequisite history unexpectedly enabled unclaimed retirement")
@@ -43,6 +50,20 @@ func installReferenceAbortedPasswordChangeCustodyHistory(t *testing.T, ctx conte
 		t.Fatal("load selected native paired-erasure history", err)
 	}
 	installReferencePhoneHistoricalInputHistory(t, ctx, f, source, reference.UserAnonymizationPasswordChangeAbortedCustodyMigrationNamespace)
+	observation, err := stores.UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationSource(ctx)
+	if !discover {
+		if err == nil || observation != nil {
+			t.Fatal("exact-only erasure unexpectedly selected the bounded discovery history")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal("selected aborted discovery did not expose the shared observation history", err)
+	}
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("Reference initialized discovery without the actual writer guard and live index")
+	}
+	installReferencePhoneHistoricalInputHistory(t, ctx, f, observation, reference.UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationNamespace)
 }
 
 func (p *referencePasswordChangePreparationRecoveryFixture) proveErasure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, committed referenceAnonymizationPasswordChangeOutput, admitted identity.CommandResult) {
@@ -62,6 +83,14 @@ func (p *referencePasswordChangePreparationRecoveryFixture) proveErasure(t *test
 		t.Fatal("the genuine aborted change did not retain both ciphertexts before admitted erasure")
 	}
 	held := observeReferenceSignupOutputAdmission(t, ctx, f, scope, true)
+	page, err := worker.Discover(ctx, scope, "", 16)
+	if p.discoverAfterAdmission {
+		if err != nil || !page.Held || len(page.Originals) != 0 || page.More || page.NextAfter != "" {
+			t.Fatal("held discovery exposed an original or progress", err)
+		}
+	} else if !errors.As(err, new(identity.UnavailableError)) || len(page.Originals) != 0 || page.More || page.NextAfter != "" || page.Held {
+		t.Fatal("exact-only mode enabled discovery or exposed material", err)
+	}
 	for range 2 {
 		result, err := worker.Erase(ctx, scope, p.query.CommandID)
 		if err != nil || result != kernel.UserAnonymizePasswordChangeAbortedCustodyErasureHeld ||
@@ -77,7 +106,18 @@ func (p *referencePasswordChangePreparationRecoveryFixture) proveErasure(t *test
 	if result, err := worker.Erase(ctx, scope, committed.original.CommandID); err == nil || result != 0 {
 		t.Fatal("the paired eraser accepted the separate committed password change")
 	}
-	result, err := worker.Erase(ctx, scope, p.query.CommandID)
+	original := p.query.CommandID
+	if p.discoverAfterAdmission {
+		page, err = worker.Discover(ctx, scope, "", 16)
+		if err != nil || len(page.Originals) != 1 || page.Originals[0] != p.query.CommandID || page.More || page.NextAfter != "" || page.Held {
+			t.Fatal("without a saved ID discovery did not find only the genuine aborted original", err)
+		}
+		if observeAbortedPasswordChangeCustody(t, ctx, f, scope, p.query.CommandID) != before {
+			t.Fatal("discovery erased or changed the original without the exact worker")
+		}
+		original = page.Originals[0]
+	}
+	result, err := worker.Erase(ctx, scope, original)
 	if err != nil || result != kernel.UserAnonymizePasswordChangeAbortedCustodyErasureStaged {
 		t.Fatal("Reference did not commit exact original paired erasure", err)
 	}
@@ -87,6 +127,12 @@ func (p *referencePasswordChangePreparationRecoveryFixture) proveErasure(t *test
 	fresh, err := features.UserAnonymizationPasswordChangeAbortedCustody()
 	if err != nil {
 		t.Fatal("reopen the selected exact eraser after commit", err)
+	}
+	if p.discoverAfterAdmission {
+		page, err := fresh.Discover(ctx, scope, "", 16)
+		if err != nil || len(page.Originals) != 0 || page.More || page.NextAfter != "" || page.Held {
+			t.Fatal("a fresh discovery still found disposed custody or implied another action", err)
+		}
 	}
 	owner, err := features.CookiePasswordChange()
 	if err != nil {

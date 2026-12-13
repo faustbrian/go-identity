@@ -33,6 +33,7 @@ type referencePasswordChangeOutputStoredContextKey struct{}
 type referencePasswordChangeOutputCommitContextKey struct{}
 
 type referencePasswordChangePreparationRecoveryFixture struct {
+	discoverAfterAdmission                bool
 	armed, stored, committed, interrupted atomic.Bool
 	eraseAfterAdmission                   bool
 	query                                 identity.RecoveryQuery

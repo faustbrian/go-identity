@@ -9,8 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// UserAnonymizationPasswordChangeAbortedCustodyWorker erases custody of one
-// exact original aborted Password change under its pending anonymization.
+// UserAnonymizationPasswordChangeAbortedCustodyWorker erases one exact aborted
+// Password change under its pending anonymization. Bounded discovery requires
+// separate selection.
 type UserAnonymizationPasswordChangeAbortedCustodyWorker struct{ service UserAnonymizationService }
 
 // UserAnonymizationPasswordChangeAbortedCustody exposes the explicitly selected
@@ -27,6 +28,44 @@ func (f FeatureSet) UserAnonymizationPasswordChangeAbortedCustody() (*UserAnonym
 		return nil, identity.UnavailableError{}
 	}
 	return &UserAnonymizationPasswordChangeAbortedCustodyWorker{service: UserAnonymizationService{state: f.state}}, nil
+}
+
+// Discover authenticates one bounded page of original aborted change IDs.
+// Begin with an empty cursor and finish or retry each returned original with
+// Erase before advancing NextAfter. A skipped page may have More without IDs;
+// a hold supplies neither. The read transaction ends before Erase begins.
+// Exhaustion is not Password clearance. Exact-only mode cannot Discover.
+func (w *UserAnonymizationPasswordChangeAbortedCustodyWorker) Discover(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int) (kernel.UserAnonymizePasswordChangeAbortedCustodyCandidates, error) {
+	var zero kernel.UserAnonymizePasswordChangeAbortedCustodyCandidates
+	if w == nil {
+		return zero, identity.UnavailableError{}
+	}
+	if limit < 1 || limit > 16 {
+		return zero, identity.InvalidInputError{Field: "password_change_aborted_custody_discovery_limit"}
+	}
+	call, release, state, err := w.service.enter(ctx, scope.TenantID)
+	if err != nil {
+		return zero, err
+	}
+	defer release()
+	if !state.passwordChangeAbortedDiscovery || state.passwordChangeAbortedCustody == nil {
+		return zero, identity.UnavailableError{}
+	}
+	call, cancel := context.WithTimeout(call, 5*time.Second)
+	defer cancel()
+	tx, err := w.service.state.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return zero, checkFailure(call, err)
+	}
+	defer func() {
+		cleanup, finish := context.WithTimeout(context.WithoutCancel(call), time.Second)
+		defer finish()
+		_ = tx.Rollback(cleanup)
+	}()
+	selection := kernel.UserAnonymizeConsumerSelection{
+		ID: "identity/password", Contract: state.passwordSelection.Contract, RetentionPolicyVersion: state.passwordSelection.RetentionPolicyVersion,
+	}
+	return state.passwordChangeAbortedCustody.ListAbortedPasswordChangeCustodyCandidates(call, tx, scope, selection, after, limit)
 }
 
 // Erase commits paired erasure for the exact aborted original, or confirms the

@@ -124,6 +124,10 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeAbortedCustodyErasureHistory keeps installed
 	// erasure guards without selecting the worker.
 	RetainPasswordChangeAbortedCustodyErasureHistory bool
+	// EnablePasswordChangeAbortedCustodyDiscovery allows the exact eraser to
+	// find retained originals. Select aborted erasure and install the shared
+	// input observation fence and index. No scan or background job is started.
+	EnablePasswordChangeAbortedCustodyDiscovery bool
 	// EnablePasswordChangeUnclaimedInputDiscovery allows the exact retirement
 	// worker to find original IDs. Select retirement and install both native
 	// observation phases beforehand. This does not start a scan or job.
@@ -342,6 +346,7 @@ type userAnonymizationState struct {
 	passwordChangeUnclaimed               *passwordpg.KeyedPasswordChangeService
 	passwordChangeAbortedCustodyHistory   bool
 	passwordChangeAbortedCustody          *passwordpg.KeyedPasswordChangeService
+	passwordChangeAbortedDiscovery        bool
 	passwordChangeUnclaimedDiscovery      bool
 	passwordChangeInputObservationHistory bool
 	passwordResetOutputHistory            bool
@@ -435,6 +440,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure && c.PasswordChange == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_aborted_custody"}
+	}
+	if c.UserAnonymization.EnablePasswordChangeAbortedCustodyDiscovery && !c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_aborted_custody_discovery"}
 	}
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputDiscovery && !c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input_discovery"}
@@ -787,8 +795,9 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeInputs:                  passwordChangeInputs,
 		passwordChangeUnclaimedHistory:        n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory || abortedCustodyHistory,
 		passwordChangeAbortedCustodyHistory:   abortedCustodyHistory,
+		passwordChangeAbortedDiscovery:        n.EnablePasswordChangeAbortedCustodyDiscovery,
 		passwordChangeUnclaimedDiscovery:      n.EnablePasswordChangeUnclaimedInputDiscovery,
-		passwordChangeInputObservationHistory: n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory,
+		passwordChangeInputObservationHistory: n.EnablePasswordChangeAbortedCustodyDiscovery || n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory,
 		passwordResetOutputHistory:            n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
 		passwordResetOutputDurableHistory:     durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
 		passwordResetOutputs: passwordResetOutputs,

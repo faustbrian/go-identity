@@ -1646,6 +1646,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		if fixture := extensions.passwordChangePreparationRecovery; fixture != nil {
 			c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure = fixture.eraseAfterAdmission
+			c.UserAnonymization.EnablePasswordChangeAbortedCustodyDiscovery = fixture.discoverAfterAdmission
 		}
 		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
@@ -3649,7 +3650,7 @@ END $$`); err != nil {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {
-		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features)
+		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features, fixture.discoverAfterAdmission)
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)

@@ -1079,8 +1079,19 @@ erases the original input and generated output
 together while preserving the original audited noncommit. A hold or another
 subject leaves them unchanged. Retry an uncertain result with the same scope
 and original. To disable dispatch without losing guard history, use
-`RetainPasswordChangeAbortedCustodyErasureHistory`. This worker does not
-enumerate originals, acknowledge Password cleanup, or finalize the account.
+`RetainPasswordChangeAbortedCustodyErasureHistory`.
+
+To find unknown aborted originals, also select
+`EnablePasswordChangeAbortedCustodyDiscovery`. Install the shared observation
+fence and concurrent index with the
+`UserAnonymizationPasswordChangeUnclaimedInputDiscoveryMigrationSource` above.
+This does not select unclaimed retirement or unclaimed discovery. After
+initialization, call `Discover` on the aborted custody worker with an empty
+cursor and a limit of 1–16. Erase or retry each returned original separately
+before advancing `NextAfter`. A hold exposes no continuation. Exhaustion is
+not Password clearance, an acknowledgement, or account finalization. To keep
+the observation history without enabling either discovery mode, use
+`RetainPasswordChangeUnclaimedInputDiscoveryHistory`.
 
 To dispose only of generated email-reset completion output, select
 `UserAnonymization.EnablePasswordResetCompletionOutputSweep`. Apply the
