@@ -404,6 +404,25 @@ borrowed Work; standalone calls deny. Applications configure native owners and
 bounded sender callbacks, not missing OTP workflow stores. This issuer does not
 confirm enrollment, authenticate a login child or issue a session.
 
+`NewMFAEnrollmentIssuerWithPreferredLocale` opts authenticated pending enrollment
+into the original session owner's saved language. Compose it with MFA's explicitly
+selected preferred-locale enrollment service. Call `PrepareEnrollmentGeneration`
+after native admission and risk, before starting coordinator generation, then
+invoke its returned closure only after acknowledgement. The original verified
+recipient selects email or SMS; every configured canonical locale needs an
+eligible code-bearing template on that channel. An exact supported preference
+moves first in an invocation-owned chain; absent or unsupported values retain
+the configured order. Callback errors and panics deny new preparation with
+redacted errors; cancellation wins. The callback must honor its context and
+support concurrent calls. Locale-enabled issuers reject direct `Generate` and
+`GenerateEnrollmentSend`, preventing a silent default-language bypass.
+
+Locale is display policy, not command intent, authority or a new checkpoint
+format. Existing configuration and original output remain restorable without a
+preference lookup or changes to code, parent, recipient, generation or lifetime.
+Ordinary issuers retain their existing generation behavior. This opt-in does not
+change active-action, factor-replacement, login or dispatch policy.
+
 The same issuer also implements MFA's `OTPEnrollmentConfirmationOwner`.
 `RestoreEnrollmentConfirmation` authenticates the exact original send root,
 input, generation, bearer and encrypted output without generation or comparison.

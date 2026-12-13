@@ -39,7 +39,14 @@ type otpEnrollmentSendState struct {
 	common      *totpURIState
 	primary     OTPEnrollmentSendPrimarySource
 	issuance    OTPEnrollmentIssuanceOwner
+	preparation otpEnrollmentGenerationOwner
 	replacement *OTPReplacementContinuationConfig
+}
+
+// The optional issuer port freezes code-free work before the preparation
+// coordinator writes its generation-start checkpoint.
+type otpEnrollmentGenerationOwner interface {
+	PrepareEnrollmentGeneration(context.Context, identity.Command, []byte) (func(context.Context, uint64) ([]byte, error), error)
 }
 
 func otpSendOperation() identity.FeatureOperation {
@@ -51,10 +58,28 @@ func otpSendOperation() identity.FeatureOperation {
 // initialize the OTP issuer's stable keys before serving requests. Missing
 // protected risk, primary/CSRF, issuance, delivery or exact-origin owners deny.
 func NewOTPEnrollmentSendService(enrollment *OTPEnrollmentService, c OTPEnrollmentSendConfig) (*OTPEnrollmentSendService, error) {
+	return newOTPEnrollmentSendService(enrollment, c, nil)
+}
+
+// NewOTPEnrollmentSendServiceWithPreparedGeneration explicitly selects an
+// issuance owner with a code-free PrepareEnrollmentGeneration method. After
+// native authentication and risk, the service freezes preparation before the
+// coordinator starts generation. Original-output recovery still restores the
+// existing checkpoint. Replacement uses its own issuance profile and is not
+// selected by this constructor.
+func NewOTPEnrollmentSendServiceWithPreparedGeneration(enrollment *OTPEnrollmentService, c OTPEnrollmentSendConfig) (*OTPEnrollmentSendService, error) {
+	preparation, ok := c.Issuance.(otpEnrollmentGenerationOwner)
+	if !ok || nilEnrollmentPrimary(preparation) || c.Replacement != nil {
+		return nil, invalidEnrollment()
+	}
+	return newOTPEnrollmentSendService(enrollment, c, preparation)
+}
+
+func newOTPEnrollmentSendService(enrollment *OTPEnrollmentService, c OTPEnrollmentSendConfig, preparation otpEnrollmentGenerationOwner) (*OTPEnrollmentSendService, error) {
 	if enrollment == nil || enrollment.engine == nil || enrollment.engine.state == nil || nilEnrollmentPrimary(c.Primary) || nilEnrollmentPrimary(c.Issuance) || len(c.AllowedOrigins) < 1 || len(c.AllowedOrigins) > 16 {
 		return nil, invalidEnrollment()
 	}
-	s := &otpEnrollmentSendState{common: &totpURIState{enrollment: enrollment.engine.state()}, primary: c.Primary, issuance: c.Issuance}
+	s := &otpEnrollmentSendState{common: &totpURIState{enrollment: enrollment.engine.state()}, primary: c.Primary, issuance: c.Issuance, preparation: preparation}
 	if s.common.enrollment.method != "otp" || c.Issuance.DeliveryContributor() == nil {
 		return nil, invalidEnrollment()
 	}

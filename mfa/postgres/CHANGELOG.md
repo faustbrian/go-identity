@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let selected pending OTP enrollment freeze code-free delivery preparation
+  after native admission and before generation, without changing original
+  checkpoint recovery or ordinary enrollment.
+
 - Dispose native TOTP and OTP factors with or without optional management
   history, clearing labels when present without changing existing migrations.
 

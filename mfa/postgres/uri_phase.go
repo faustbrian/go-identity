@@ -329,8 +329,9 @@ func (p *totpURIPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Wor
 }
 
 type totpURIAdmission struct {
-	phase *totpURIPhase
-	risk  risk.ProtectedProviderAdmission
+	phase              *totpURIPhase
+	risk               risk.ProtectedProviderAdmission
+	enrollmentGenerate func(context.Context, uint64) ([]byte, error)
 }
 
 func (a *totpURIAdmission) Check(ctx context.Context) error {
@@ -367,6 +368,22 @@ func (p *totpURIPhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 		return nil, err
 	}
 	a := &totpURIAdmission{phase: p, risk: admission}
+	if p.send == nil || p.send.preparation == nil {
+		return a, a.Check(ctx)
+	}
+	if err := a.Check(ctx); err != nil {
+		return nil, err
+	}
+	if p.sendInput == nil {
+		return nil, invalidEnrollment()
+	}
+	a.enrollmentGenerate, err = p.send.preparation.PrepareEnrollmentGeneration(ctx, c, p.sendInput.NativeInput)
+	if err != nil {
+		return nil, err
+	}
+	if a.enrollmentGenerate == nil {
+		return nil, invalidEnrollment()
+	}
 	return a, a.Check(ctx)
 }
 func (*totpURIPhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
@@ -436,7 +453,16 @@ func (a *totpURIAdmission) Generate(ctx context.Context, generation uint64) ([]b
 		if p.sendInput == nil {
 			return nil, invalidEnrollment()
 		}
-		output, err := p.send.issuance.GenerateEnrollmentSend(ctx, p.command, p.sendInput.NativeInput, generation)
+		var output []byte
+		var err error
+		if p.send.preparation != nil {
+			if a.enrollmentGenerate == nil {
+				return nil, invalidEnrollment()
+			}
+			output, err = a.enrollmentGenerate(ctx, generation)
+		} else {
+			output, err = p.send.issuance.GenerateEnrollmentSend(ctx, p.command, p.sendInput.NativeInput, generation)
+		}
 		if err != nil {
 			return nil, err
 		}

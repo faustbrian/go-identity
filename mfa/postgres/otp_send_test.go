@@ -21,6 +21,19 @@ func TestOTPEnrollmentSendRejectsUnownedNativeWorkflow(t *testing.T) {
 	}
 }
 
+func TestPreparedOTPEnrollmentSendRequiresPreparationOwner(t *testing.T) {
+	state := &totpEnrollmentState{method: "otp"}
+	enrollment := &OTPEnrollmentService{engine: &TOTPEnrollmentService{state: func() *totpEnrollmentState { return state }}}
+	config := OTPEnrollmentSendConfig{
+		Primary:        struct{ OTPEnrollmentSendPrimarySource }{},
+		Issuance:       struct{ OTPEnrollmentIssuanceOwner }{},
+		AllowedOrigins: []string{"https://identity.example.test"},
+	}
+	if service, err := NewOTPEnrollmentSendServiceWithPreparedGeneration(enrollment, config); err == nil || service != nil {
+		t.Fatal("an issuance owner without code-free preparation was accepted")
+	}
+}
+
 func TestOTPSendIntentDoesNotConsumeBorrowedSynchronizer(t *testing.T) {
 	csrf, err := session.NewCSRFToken()
 	if err != nil {

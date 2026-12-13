@@ -484,6 +484,14 @@ remain unchanged. Select `NewOTPEnrollmentSendService` with the same
 an `otp/postgres.NewMFAEnrollmentIssuer` and exact HTTPS origins. Initialize the
 issuer's stable keys against installed OTP and delivery histories first.
 
+To select an authenticated stored language, pair
+`NewOTPEnrollmentSendServiceWithPreparedGeneration` with OTP's
+`NewMFAEnrollmentIssuerWithPreferredLocale`. The sender freezes that selection
+after native admission and risk, before starting code generation. Recovery
+continues to use the original encrypted output. This pairing is only for
+ordinary pending enrollment; it does not select replacement, active step-up
+or login.
+
 Call `OtpSend` with the pending factor ID, exact enrolled channel, idempotency
 key, trusted caller/origin/network and `OTPEnrollmentContext` containing the
 original session and synchronizer. The server assigns one command/challenge ID;

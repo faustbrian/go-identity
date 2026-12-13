@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -48,10 +49,11 @@ type MFAEnrollmentIssuerConfig struct {
 // goroutine, transaction or command authority and cannot authenticate an MFA
 // factor. Inputs and dependencies must remain immutable during calls.
 type MFAEnrollmentIssuer struct {
-	store          *Contributor
-	configuration  [32]byte
-	active         bool
-	activePurposes []auth.Purpose
+	store           *Contributor
+	configuration   [32]byte
+	active          bool
+	activePurposes  []auth.Purpose
+	preferredLocale func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)
 }
 
 var _ mfapg.OTPEnrollmentIssuanceOwner = (*MFAEnrollmentIssuer)(nil)
@@ -431,6 +433,9 @@ func originalMFASend(ctx context.Context, store *Contributor, root identity.Comm
 // in the existing preparation output. It grants no admission and persists
 // nothing. Never call it to replace original uncertain or retained output.
 func (s *MFAEnrollmentIssuer) Generate(ctx context.Context, root identity.Command, input MFAEnrollmentSendInput, generation uint64) ([]byte, error) {
+	if s != nil && s.preferredLocale != nil {
+		return nil, ErrInvalidCommand
+	}
 	record, aad, err := s.original(ctx, root, input, generation)
 	if err != nil {
 		return nil, err

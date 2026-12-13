@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit saved-language selection for authenticated pending MFA OTP
+  enrollment. Freeze the original session owner's supported email/SMS template
+  selection before generation, fail closed on lookup or template errors, and
+  retain the same encrypted code and language on retry without another lookup.
+  Existing configuration, checkpoint bytes and unselected issuers are unchanged;
+  active-action, replacement, login and dispatch policy are not selected.
+
 - Add optional saved-language selection for native phone-change verification
   SMS through an opaque invocation prepared before generation. Reuse the
   authenticated session, fixed SMS templates and existing encrypted preparation;
