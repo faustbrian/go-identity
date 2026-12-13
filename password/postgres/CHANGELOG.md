@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Authenticate and stage paired input/output erasure for one exact keyed
+  password change whose unattached profile-4 preparation settled as an audited
+  dependency-failure noncommit. Reuse the original bearer/browser input owner
+  and validated optional kernel migration history; preserve current holds,
+  original receipts and identical uncertain-commit retries. The caller owns
+  commit, and this neither opens generated output nor acknowledges cleanup.
+
 - Recover the original audited noncommit for a keyed password change whose
   prepared execution plan never attached. No password input is needed for
   recovery, and existing retained output is not erased by this operation.

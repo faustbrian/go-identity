@@ -27,11 +27,39 @@ import (
 // no Password family or account lifecycle. It creates no execution authority
 // and requires no current request, bearer or reauthentication proof.
 func (s *KeyedPasswordChangeService) StageUnclaimedPasswordChangeInputRetirement(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, original identity.CommandID) (kernel.UserAnonymizePasswordChangeUnclaimedInputRetirement, error) {
-	coordinator, owner, err := s.unclaimedInputOwner(ctx)
+	coordinator, owner, err := s.passwordChangeInputOwner(ctx)
 	if err != nil {
 		return 0, err
 	}
 	return coordinator.StageUserAnonymizePasswordChangeUnclaimedInputRetirement(ctx, tx, scope, selection, original, owner)
+}
+
+// StageAbortedPasswordChangeCustodyErasure authenticates and stages paired
+// erasure of the exact native password-change input and generated output only
+// after its profile-4 preparation settled as an audited dependency-failure
+// noncommit with no attached command plan. Use the original immutable native
+// configuration and retained local envelope keys. The base bearer owner also
+// authenticates its derived cookie profile. Install and validate both optional
+// kernel aborted-custody migration phases, including their required predecessor
+// histories, before use.
+//
+// Invoke first in a fresh finite primary transaction on this service's database,
+// carrying no locks from earlier observation. Borrow the transaction serially;
+// the kernel owns admission, current hold, terminal validation and exact-input
+// subject matching. Commit only on Staged, which remains provisional until that
+// outer commit. Otherwise roll back. After uncertain commit, retry identical
+// scope, selection and original; the committed retry needs no input opener.
+//
+// This never opens generated output, returns input or another subject, changes
+// the original command receipt, or acknowledges any Password/account lifecycle.
+// It requires no current bearer or reauthentication proof, creates no execution
+// authority, and leaves committed and never-claimed cleanup behavior unchanged.
+func (s *KeyedPasswordChangeService) StageAbortedPasswordChangeCustodyErasure(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, original identity.CommandID) (kernel.UserAnonymizePasswordChangeAbortedCustodyErasure, error) {
+	coordinator, owner, err := s.passwordChangeInputOwner(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return coordinator.StageUserAnonymizePasswordChangeAbortedCustodyErasure(ctx, tx, scope, selection, original, owner)
 }
 
 // ListUnclaimedPasswordChangeInputCandidates authenticates a bounded page of
@@ -40,14 +68,14 @@ func (s *KeyedPasswordChangeService) StageUnclaimedPasswordChangeInputRetirement
 // retiring any candidate. An exhausted page neither acknowledges Password
 // nor establishes account clearance; no request payload can escape.
 func (s *KeyedPasswordChangeService) ListUnclaimedPasswordChangeInputCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, after identity.CommandID, limit int) (kernel.UserAnonymizePasswordChangeUnclaimedInputCandidates, error) {
-	coordinator, owner, err := s.unclaimedInputOwner(ctx)
+	coordinator, owner, err := s.passwordChangeInputOwner(ctx)
 	if err != nil {
 		return kernel.UserAnonymizePasswordChangeUnclaimedInputCandidates{}, err
 	}
 	return coordinator.ListUserAnonymizePasswordChangeUnclaimedInputCandidates(ctx, tx, scope, selection, after, limit, owner)
 }
 
-func (s *KeyedPasswordChangeService) unclaimedInputOwner(ctx context.Context) (*kernel.Coordinator, *keyedPasswordChangePhase, error) {
+func (s *KeyedPasswordChangeService) passwordChangeInputOwner(ctx context.Context) (*kernel.Coordinator, *keyedPasswordChangePhase, error) {
 	if ctx == nil || s == nil {
 		return nil, nil, password.ErrPasswordWork
 	}
