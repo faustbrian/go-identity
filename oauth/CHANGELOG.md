@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Allow explicit refresh selection for the closed Discord OAuth2 application
+  profile. Require reported identify scope, positive bounded bearer expiry and
+  a valid distinct refresh successor; incomplete responses remain unknown with
+  no presumed predecessor retention. Generic, shared-issuer and GitHub behavior
+  remains unchanged; no provider-token lifetime or invalidation is inferred.
+
 - Add a closed Discord OAuth2 profile policy for identify-only sign-in with
   an exact issuer-tagged callback and canonical string Snowflake subject.
   Other OAuth2 callback and subject rules remain unchanged.

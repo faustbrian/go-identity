@@ -58,13 +58,22 @@ func (RefreshResult) MarshalText() ([]byte, error) { return nil, failure(Invalid
 // Native storage owns per-grant single-flight, generation checks and recovery.
 type OAuth2RefreshProvider struct{ provider *OAuth2UserInfoProvider }
 
-// NewOAuth2RefreshProvider selects only the existing ordinary zero-policy OAuth2
-// profile: exact configured same-origin HTTPS token endpoint, POST client
-// credentials, space-delimited scopes and required positive bounded expiry.
+// NewOAuth2RefreshProvider selects the existing ordinary zero-policy OAuth2
+// profile or the explicitly selected closed Discord OAuth2 application profile.
+// Both use their exact HTTPS token endpoint, POST client credentials,
+// space-delimited scopes and required positive bounded expiry. Discord also
+// requires reported identify scope and a valid non-identical refresh successor;
+// an incomplete response is Unknown, never presumed predecessor retention.
 // GitHub/OIDC/catalog profiles and other authentication methods are not inferred.
 // Construction performs no I/O or credential copy and does not own Close.
 func NewOAuth2RefreshProvider(provider *OAuth2UserInfoProvider) (*OAuth2RefreshProvider, error) {
-	if provider == nil || provider.client == nil || provider.policy != "" || provider.profile.Validate() != nil {
+	if provider == nil || provider.client == nil {
+		return nil, failure(InvalidInput, nil)
+	}
+	if provider.policy != "" && provider.policy != OAuth2DiscordOAuthAppPolicy {
+		return nil, failure(InvalidInput, nil)
+	}
+	if provider.profile.ValidateForTokenPolicy(provider.policy) != nil {
 		return nil, failure(InvalidInput, nil)
 	}
 	provider.mu.Lock()
@@ -117,9 +126,10 @@ func (p *OAuth2RefreshProvider) Refresh(ctx context.Context, input RefreshToken)
 
 // RefreshWithExplicitScope has the same admission, lifetime, one-attempt and
 // outcome contract as Refresh, but sends exactly the immutable custody scopes
-// as the space-delimited scope parameter. An omitted response scope denotes
-// that explicit selection, allowing native custody to retain narrowed effective
-// access without restoring the original grant's broader access-token scope.
+// as the space-delimited scope parameter. For the zero-policy profile, an
+// omitted response scope denotes that explicit selection, allowing native
+// custody to retain narrowed effective access without restoring the original
+// grant's broader access-token scope. Discord still requires reported identify.
 // RFC 6749 section 6 keeps any replacement refresh token's original grant scope;
 // this method neither changes nor proves a narrowing of that grant authority.
 func (p *OAuth2RefreshProvider) RefreshWithExplicitScope(ctx context.Context, input RefreshToken) (RefreshResult, error) {
@@ -184,6 +194,9 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json")
+	if p.policy == OAuth2DiscordOAuthAppPolicy {
+		request.Header.Set("User-Agent", discordOAuthUserAgent)
+	}
 	if ctx.Err() != nil {
 		return RefreshResult{}, failure(Unavailable, ctx)
 	}
@@ -199,7 +212,7 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 		return RefreshResult{}, failure(Unknown, ctx)
 	}
 	received := c.Clock.Now()
-	parsed, kind := parseTokenResponse(response.StatusCode, response.Header.Get("Content-Type"), raw, c, false, false)
+	parsed, kind := parseTokenResponseWithPolicy(response.StatusCode, response.Header.Get("Content-Type"), raw, c, false, false, p.policy)
 	if kind == Refused {
 		kind = refreshRefusal(response.StatusCode, raw)
 	}
@@ -208,6 +221,14 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 	}
 	defer parsed.clear()
 	if received.IsZero() {
+		return RefreshResult{}, failure(Unknown, ctx)
+	}
+	// Discord's Refresh Token Exchange returns scope and a new refresh token:
+	// discord/discord-api-docs@38e22fabbdb2e72ef4274f80db6ab8d6a1fdfd02,
+	// developers/topics/oauth2.mdx. This selected profile requires both, rather
+	// than inferring that an omitted or unchanged successor leaves the old token
+	// usable. A distinct successor does not establish predecessor invalidation.
+	if p.policy == OAuth2DiscordOAuthAppPolicy && (!parsed.scopeReported || len(parsed.refresh) == 0 || bytes.Equal(parsed.refresh, token)) {
 		return RefreshResult{}, failure(Unknown, ctx)
 	}
 	owner := &tokenOwner{access: bytes.Clone(parsed.access), refresh: bytes.Clone(parsed.refresh)}

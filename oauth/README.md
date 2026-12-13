@@ -253,12 +253,13 @@ cannot outlive the bearer token. Preserve denial/unknown outcomes through the
 native owner. Move successful `TokenSet` custody directly to that owner's vault
 and destroy inputs, tokens, and provider-owned credentials when finished.
 
-## Explicit ordinary OAuth2 refresh
+## Explicit OAuth2 refresh
 
 `NewOAuth2RefreshProvider(provider)` separately selects refresh for an existing
-ordinary `OAuth2UserInfoProvider` with zero token policy. It does not add refresh
-to `Provider`, existing providers, OIDC, or any catalog preset. This selection
-uses that provider's exact immutable HTTPS token endpoint, POST client credentials,
+ordinary `OAuth2UserInfoProvider` with zero token policy or the exact closed
+`OAuth2DiscordOAuthAppPolicy`. It does not add refresh to `Provider`, existing
+providers, OIDC, or any catalog preset. This selection uses that provider's exact
+immutable HTTPS token endpoint, POST client credentials,
 bounded owned HTTP/1 transport and lifetime; keep the provider open until admitted
 operations finish. Construction performs no I/O. Basic/public client methods and
 the GitHub response policy are not selected by this adapter.
@@ -277,9 +278,10 @@ unlink/version races and unknown-result recovery remain mandatory separate owner
 UserInfo, follows a redirect, retries, issues identity evidence, changes an account,
 or issues a credential or session. The form omits `scope`: under
 [RFC 6749 section 6](https://www.rfc-editor.org/rfc/rfc6749#section-6), its effective
-scope is the original stored grant. Missing response `scope` therefore preserves
-those scopes, never the broader provider configuration. Explicit response scopes
-must be a subset; `Tokens.ScopeReported()` preserves the distinction.
+scope is the original stored grant. For the zero-policy profile, missing response
+`scope` therefore preserves those scopes, never the broader provider configuration.
+Explicit response scopes must be a subset; `Tokens.ScopeReported()` preserves the
+distinction.
 `Tokens.RequestedScopes()` records the effective original refresh-grant scopes,
 whereas `Tokens.GrantedScopes()` records the new access-token scopes. A narrower
 access-token scope does not redefine the refresh grant's original scope.
@@ -292,6 +294,21 @@ its presence does not prove when the provider invalidated the old token. Encrypt
 through `Tokens.Use` and destroy all temporary custody promptly on every path.
 Receipt time and required positive bounded expiry describe only provider tokens,
 not authentication age, native authorization or session validity.
+
+The explicitly selected Discord profile instead requires a successful response
+to report exactly `identify` and a valid refresh token different from the
+submitted token. It sends the original token to the fixed
+`https://discord.com/api/oauth2/token` endpoint with `client_secret_post` and the
+selected Discord user agent. Missing, malformed or unchanged successor bytes,
+or missing response scope, return `Unknown` after the request without exposing
+tokens or authorizing predecessor retention. This applies even when using
+`RefreshWithExplicitScope`. A valid result always reports `RotatedRefreshToken`;
+it does not establish predecessor invalidation or a refresh-token lifetime.
+This is the bounded local profile for Discord's documented
+[Refresh Token Exchange](https://github.com/discord/discord-api-docs/blob/38e22fabbdb2e72ef4274f80db6ab8d6a1fdfd02/developers/topics/oauth2.mdx#refresh-token-exchange),
+not live provider-interoperability evidence. Zero-policy and shared-issuer
+refresh keep their existing optional-successor and omitted-scope behavior;
+GitHub remains unselected.
 
 `RefreshGrantRejected` means a coherent `invalid_grant` response: the provider
 definitively rejected the submitted grant, which may be expired, invalid, revoked

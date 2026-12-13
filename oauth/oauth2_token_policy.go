@@ -18,8 +18,10 @@ const OAuth2GitHubOAuthAppPolicy OAuth2TokenPolicy = "github-oauth-app-v1"
 
 // OAuth2DiscordOAuthAppPolicy selects Discord's identify-only confidential
 // OAuth2 application profile with exact response issuer and a string Snowflake.
-// It retains ordinary positive token expiry and does not select OIDC, email
-// linking, refresh, revocation or native-token operations.
+// It retains ordinary positive token expiry. NewOAuth2RefreshProvider may
+// explicitly borrow this profile for refresh with reported identify scope and
+// a distinct successor. The policy alone does not select refresh, OIDC, email
+// linking, revocation or native-token operations.
 const OAuth2DiscordOAuthAppPolicy OAuth2TokenPolicy = "discord-oauth-app-v1"
 
 // OAuth2TokenPolicyFacts is an optional immutable provider capability. Native
