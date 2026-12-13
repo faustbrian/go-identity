@@ -93,7 +93,7 @@ func configureReferencePhoneRemoval(t *testing.T, c *reference.StoreConfiguratio
 	return calls
 }
 
-func proveReferencePhoneRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, c reference.StoreConfiguration, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, mode string, rebuild func() *reference.PhoneRemovalService) {
+func proveReferencePhoneRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, c reference.StoreConfiguration, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, mode string, rebuild func() *reference.PhoneRemovalService, toolkit *referencePhoneRemovalToolkit) {
 	t.Helper()
 	owner, err := features.PhoneRemoval()
 	if err != nil {
@@ -429,17 +429,31 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 				t.Fatal("phone removal accepted absent key/query authority", response.StatusCode)
 			}
 		}
-		response, payload := call("/v1/phone/remove", body, cookies, "phone-removal-native", csrfWire)
+		const requestKey = "phone-removal-native"
+		var payload []byte
+		if toolkit != nil {
+			payload = toolkit.remove(t, ctx, referencePhoneRemovalToolkitInput{
+				Origin: origin, CSRF: csrfWire, RequestKey: requestKey, ProofID: string(verified.Proof.Proof.ID),
+				Number: body["number"], IdentifierID: id, Reason: body["reason"],
+				ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification,
+			}, cookies)
+		} else {
+			response, nativePayload := call("/v1/phone/remove", body, cookies, requestKey, csrfWire)
+			if response.StatusCode != http.StatusOK || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+				t.Fatal("phone removal HTTP did not return selected native success", response.StatusCode)
+			}
+			payload = nativePayload
+		}
 		var removed phonehttp.RemovalResponse
-		if response.StatusCode != 200 || json.Unmarshal(payload, &removed) != nil || !removed.Removed || removed.CommitOutcome != "committed" || removed.CascadeStatus != "pending" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
-			t.Fatal("phone removal HTTP did not commit selected native owner", response.StatusCode, removed.Error, removed.CommitOutcome)
+		if json.Unmarshal(payload, &removed) != nil || !removed.Removed || removed.CommitOutcome != "committed" || removed.CascadeStatus != "pending" {
+			t.Fatal("phone removal HTTP did not commit selected native owner", removed.Error, removed.CommitOutcome)
 		}
 		query := identity.RecoveryQuery{CommandID: removed.CommandID, TenantID: otpTenant, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: "identity.phone.remove", RecordID: id}
 		out, err = owner.RecoverRemoval(ctx, query, caller)
 		if err != nil || out.Cascade == nil || out.Cascade.CascadeID != removed.CascadeID || out.Cascade.Generation != removed.CascadeGeneration {
 			t.Fatal("phone removal HTTP/native history detached", err)
 		}
-		replay, again := call("/v1/phone/remove", body, cookies, "phone-removal-native", csrfWire)
+		replay, again := call("/v1/phone/remove", body, cookies, requestKey, csrfWire)
 		if replay.StatusCode != 200 || !bytes.Equal(payload, again) {
 			t.Fatal("phone removal HTTP original retry changed outcome", replay.StatusCode)
 		}

@@ -227,6 +227,23 @@ fixture to `TestReferencePhonePasswordLoginLoopback`; the child drives browser
 and persistent choices and authenticates each original issued session.
 Synthetic HTTPS tests alone do not prove native phone ownership or signin.
 
+## Exercise native phone self-removal
+
+Use `IdentitytestPhoneRemoval` with `PhoneRemovalRequest`. Supply the original
+verified loopback HTTPS client and browser jar, native CSRF synchronizer and
+fresh proof ID for phone removal. Pass the original number, identifier ID,
+identifier and verification versions, reason and request key. The helper
+makes one request. It does not issue a proof, normalize the number, retry, or
+follow redirects. Inspect and close the original unread response. A committed
+pending receipt does not mean downstream cleanup finished. Do not log the
+request or response.
+
+To exercise the genuine native backend, build the test binary and supply it
+to the existing Reference phone-removal HTTPS test through
+`IDENTITYTEST_REFERENCE_PHONE_REMOVAL_BINARY`. Reference checks the original
+pending receipt against replay and native recovery and confirms that the
+removed phone no longer authorizes its previous sessions.
+
 ## Transfer an original browser session to a distinct target
 
 `IdentitytestSessionTransfer` takes a `SessionTransferRequest` with the original

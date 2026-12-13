@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive native phone self-removal with the original session, fresh proof and
+  keyed request. Return the native response unread for caller assertions.
+
 - Drive the native verified-phone OTP sign-in dialog over Reference HTTPS.
   Preserve the caller's original browser, keyed send, remember choice and
   unread response while borrowing one bounded private SMS capture.

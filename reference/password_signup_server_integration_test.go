@@ -5146,7 +5146,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 					return owner
 				}
-				proveReferencePhoneRemoval(t, ctx, f, removalFeatures, workers, messages, client, network.URL, origin, removalConfig, user, fresh, readSession, extensions.phoneRemoval, rebuild)
+				toolkit := selectReferencePhoneRemovalToolkit(t, extensions.phoneRemoval, network.Certificate())
+				proveReferencePhoneRemoval(t, ctx, f, removalFeatures, workers, messages, client, network.URL, origin, removalConfig, user, fresh, readSession, extensions.phoneRemoval, rebuild, toolkit)
 			}
 		}
 	}
