@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an identified single-factor passkey HTTPS signin driver using the native
+  original preauth, keyed options and caller-supplied assertion for the exact
+  challenge/RP. Preserve the browser jar and unread final response without
+  authenticator implementation, retries, redirects or authentication fallback.
+
 - Add a test-only verified-phone/password HTTPS login driver for the native
   target-bound preauth and phone signin routes. Preserve the caller's remember
   choice and original unread response without retries or authentication fallback.

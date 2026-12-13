@@ -154,6 +154,38 @@ the server may still have denied signin, required a challenge, or returned a
 redirect. Assert the native outcome before adopting any session. Signup,
 verification, OTP and server logout retain their existing owners.
 
+## Identified passkey signin
+
+`IdentitytestPasskeyLogin` drives only the existing single-factor identified
+passkey flow. Supply a `PasskeyLoginRequest` with the verified loopback TLS
+`Client` and physical `Origin`, its original isolated browser jar, exact
+configured DNS `ReferenceOrigin`, selected `Identifier`, stable `OptionsKey`
+and explicit native completion `CommandID`. The logical origin changes only
+HTTP Host and Origin; TLS and cookies still belong to the physical listener.
+The native options' `rpId` must match that logical origin's hostname.
+
+The synchronous `Assert` callback receives `PasskeyLoginOptions`: the bounded
+original `Options` JSON, unchanged `Challenge`, `RelyingPartyID` and
+`ReferenceOrigin`. Use your existing disposable authenticator fixture to
+produce the assertion for that exact challenge and RP. Honor the supplied
+context; do not log, mutate or retain the borrowed options, which are cleared
+after the callback. Return a UTF-8 assertion JSON object of at most 262144
+bytes. The driver neither generates credentials nor implements an authenticator.
+
+One explicit passkey preauth with `remember=false`, one keyed identified
+options request and one verify request share the original browser flow and
+eight-second budget. Earlier caller/client deadlines win. Refused or invalid
+earlier stages stop the dialog; there is no retry, redirect, discovery, MFA
+continuation or authentication fallback. The server alone determines
+authentication, consumption and replay denial.
+
+Inspect and promptly close the original unread final response, including a
+native denial or challenge. A nil error means only HTTP completion. Assert
+ordinary native signin before adopting its cookie with `NewSessionFixture`.
+Do not log or serialize the response: its request retains assertion and cookie
+custody. Test cleanup closes it, clears helper-owned wire copies, cancels IO
+and closes cloned idle connections without clearing your jar or assertion.
+
 ## Drive a verified-phone password sign-in
 
 Use `IdentitytestPhonePasswordLogin` with `PhonePasswordLoginRequest` for the

@@ -43,7 +43,7 @@ func runExternalPasskeyRename(t *testing.T, ctx context.Context, binary string, 
 		"IDENTITYTEST_REFERENCE_PASSKEY_RENAME_STDIN", "identitytest passkey rename verified", "reference_passkey_rename_test.go:")
 }
 
-func runExternalPasskeyMutation(t *testing.T, ctx context.Context, binary string, input referencePasskeyConsumerInput, sign func(string) []byte, selector, stdinEnv, marker, source string) {
+func runExternalPasskeyMutation(t *testing.T, ctx context.Context, binary string, input any, sign func(string) []byte, selector, stdinEnv, marker, source string) {
 	t.Helper()
 	if !filepath.IsAbs(binary) || sign == nil {
 		t.Fatal("external passkey mutation requires an absolute test binary and the original authenticator")

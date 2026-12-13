@@ -652,6 +652,7 @@ type signupGraphExtensions struct {
 	passkeyInventoryToolkit     bool
 	passkeyRenameToolkit        bool
 	passkeyRemovalToolkit       bool
+	passkeyLoginToolkit         bool
 	passkeyManagement           bool
 	passkeyDeletion             bool
 	passkeySignup               bool
@@ -3168,9 +3169,9 @@ END $$`); err != nil {
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
-	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit {
-		// The ceremony keeps its DNS relying party. The test-only client reads
-		// the inventory through a separate authorized host for the same tenant.
+	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
+		// The ceremony keeps its DNS relying party; the toolkit's subsequent
+		// inventory and session reads use the authorized physical loopback host.
 		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "127.0.0.1", TenantID: otpTenant})
 	}
 	if extensions.sessionTransfer {
@@ -4972,7 +4973,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				proveReferencePasskeyTOTPFromEnrollment(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, whileAuthenticated)
 			} else if extensions.passkeyHTTP {
-				var consumer, renameConsumer, removalConsumer string
+				var consumer, renameConsumer, removalConsumer, loginConsumer string
 				if extensions.passkeyInventoryToolkit {
 					consumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_LIST_BINARY")
 				}
@@ -4982,7 +4983,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.passkeyRemovalToolkit {
 					removalConsumer = os.Getenv("IDENTITYTEST_REFERENCE_PASSKEY_DELETE_BINARY")
 				}
-				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer)
+				if extensions.passkeyLoginToolkit {
+					loginConsumer = os.Getenv(referencePasskeyLoginToolkitBinary)
+				}
+				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer)
 			} else if witness := extensions.organizationPasskeyReadHTTP; witness != nil {
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
 					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {

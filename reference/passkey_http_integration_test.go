@@ -229,7 +229,7 @@ func proveReferencePasskeyHTTPPrimarySelection(t *testing.T, c reference.StoreCo
 // Only authenticator bytes are controlled. The actual graph owns registration,
 // verification delivery, password sessions, signed proofs, ceremony, rate,
 // mapping, inventory and passkey session effects. No SQL or fake workflow seam.
-func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval string) {
+func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval, externalLogin string) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -452,6 +452,19 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	}
 	if json.Unmarshal(registrationReplay.body, &replayedRegistration) != nil || replayedRegistration.Registered || len(registrationReplay.cookies) != 0 {
 		t.Fatal("enrollment replay repeated verification")
+	}
+	if externalLogin != "" {
+		if discoverable {
+			t.Fatal("external login fixture requires identified passkey mode")
+		}
+		attributes, err := c.Session.Native.Cookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal("selected session cookie policy unavailable", err)
+		}
+		runReferencePasskeyLoginToolkit(t, ctx, externalLogin, server, origin, "registered@example.invalid", attributes.Name, user, func(challenge string) []byte {
+			return referencePasskeyAssertion(t, key, id, userHandle, challenge)
+		})
+		return
 	}
 	var siblingKey *ecdsa.PrivateKey
 	var siblingID []byte
