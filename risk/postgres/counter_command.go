@@ -234,6 +234,10 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 			recovery, _ := c.RecoveryCode()
 			mapped, e = identity.NewFeatureRecoveryCodePreAuthCommand(s, recovery, cookie)
 		}
+	} else if hash, code, bearer, firstSet := c.PasswordFirstSetCustody(); firstSet {
+		// First-password custody is disjoint from password change and generic
+		// features; keep the original typed verifier, OTP and bearer together.
+		mapped, e = identity.NewFeaturePasswordFirstSetCommand(s, hash, code, bearer)
 	} else if hash, bearer, proof, authenticated := c.PasswordChangeCustody(); authenticated {
 		// Rebuild the disjoint variant without dropping or renewing any original
 		// custody. Counter preparation itself authenticates neither the bearer
@@ -257,10 +261,17 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 	return mapped, plan, nil
 }
 
-// Preserve existing Feature admission and add only the explicit authenticated
-// change profile. The separate hash-only profile remains closed.
+// First-password counters require the dedicated typed custody, never a generic
+// command with the same action. Existing feature and authenticated change
+// admission is unchanged; the separate hash-only profile remains closed.
 func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.PasswordFirstSetFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.Feature(); ok {
+		if s.Operation.OperationID == "identity.password.set" {
+			return identity.FeatureCommandSpec{}, false
+		}
 		return s, true
 	}
 	return c.PasswordChangeFeature()

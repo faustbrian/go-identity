@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve exact typed first-password custody when preparing durable risk
+  counters. Reject generic first-password commands; leave other profiles
+  and existing counter evidence unchanged.
+
 - Map the exact trusted-device completion into the original anonymous
   child counter. Keep its browser, attempt and expiry binding without
   treating the device as a TOTP or recovery code.
