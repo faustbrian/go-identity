@@ -1,5 +1,32 @@
 # PostgreSQL MFA authority (in development)
 
+## Erase native active-OTP signed verification material
+
+Install `UserAnonymizeOTPVerificationErasureMigrationSource` after the selected
+native OTP proof/management history, with or without the separately selected
+Disable history. This forward-only expansion changes only OTP record
+nullability and installs irreversible history guards. It scans or backfills no
+rows; a five-second metadata lock timeout fails instead of waiting indefinitely.
+Apply the schema before selecting disposal and retain it on rollback. Material
+cannot be restored. Disposal requires a committed original; terminal recovery
+reads the original receipt without using pending verification evidence.
+
+Call `OTPActiveStepUpService.EraseUserAnonymizeOTPVerificationPage` in a bounded,
+caller-owned primary transaction with the original committed account cascade
+scope and frozen `identity/mfa` selection. Exact admission and current hold are
+locked before proof reads; a hold returns no cursor or effects. The original
+service keys authenticate each present schema-2 OTP record and native tuple,
+including historical factor-update and separately selected disable actions;
+current allowed-purpose configuration does not reinterpret retained history.
+
+Start with an empty `AfterProofID` and a limit of 1–64. Roll back every error;
+retain `NextProofID` only after successful commit. Disposal clears only `record`,
+preserving issuance, use markers and referencing effects. Fresh proof lookup
+returns invalid proof; original verify recovery returns only its historical
+outcome, never reconstructed credentials. Already-disposed rows are unchanged.
+`More=false` ends only this traversal, not MFA cleanup or acknowledgement.
+TOTP proofs, OTP sends, enrollment and login remain separate.
+
 ## Erase native TOTP material after account anonymization admission
 
 Install the native TOTP, recovery and factor-management histories. A trusted

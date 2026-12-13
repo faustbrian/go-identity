@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Dispose native active-OTP signed verification material in bounded admitted
+  anonymization pages, preserving original issuance/use/effect history and
+  credential-free verify recovery. Install the optional irreversible schema
+  before activating disposal. Historical factor-update and optional Disable
+  compatibility are preserved.
+
 - Dispose native TOTP signed-verification material in bounded admitted
   anonymization pages, preserving original issuance/use history and
   credential-free outcome recovery. Install the optional irreversible schema
