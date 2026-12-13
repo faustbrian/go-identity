@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Consume a genuine committed fresh-password primary-email change using one
+  original keyed OTP Send and one private delivered-code capture. Preserve
+  browser custody and the unread confirmation response without retries,
+  redirects, replacement cookies or renewed validity.
+
 - Drive native phone self-removal with the original session, fresh proof and
   keyed request. Return the native response unread for caller assertions.
 

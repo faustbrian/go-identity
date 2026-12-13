@@ -432,6 +432,48 @@ therefore proves only current rendered fixture delivery, not server acceptance,
 purpose binding, challenge selection or one-time use. Submit the code through
 the public endpoint to prove those outcomes.
 
+## Confirm an original primary-email change by OTP
+
+Use `IdentitytestEmailOTPChange` only after the existing native fresh-password
+email-change request has committed a genuine original change and candidate.
+Supply `EmailOTPChangeRequest` with the original isolated browser `Client`,
+exact verified loopback `Origin`, native `CSRF` synchronizer, original session
+`FlowID`, committed `OriginCommandID`, exact pending `AddressID` and original
+stable `SendKey`. The browser jar must retain the original ordinary session and
+signed device cookie. The helper does not create a candidate or obtain proof.
+
+The helper sends one `/v1/otp/email-change-request`. Only its bounded documented
+202 receipt with `accepted:true`, `changed:false`, a canonical command and
+`commitOutcome:"committed"` permits the synchronous private `Capture` callback.
+Capture receives that exact Send command and must return its original delivered
+code, honor the supplied context and neither log nor retain the transferred
+bytes. The helper clears those bytes even on failure. Send acceptance is not
+delivery or replacement; native confirmation retains expiry and code binding.
+
+The helper submits `/v1/otp/email-change-confirm` once without an idempotency
+key. Inspect and promptly close its original unread response, including denial,
+redirect or uncertainty. A nil error means only HTTP completion. Never log the
+response: its request retains code and browser custody. There are no retries,
+redirects, replacement cookies, recovery requests or renewed lifetimes. Both
+requests and final reads share the usual eight-second maximum; earlier caller
+or client deadlines win. Test cleanup closes the body and cloned connections
+without changing the original jar.
+
+For the optional genuine Reference consumer proof, build this module's test
+binary with `go test -race -c -o /absolute/path/identitytest.test .` and set
+`IDENTITYTEST_REFERENCE_EMAIL_OTP_CHANGE_BINARY` to that path. From Reference,
+run `go test -race -tags=integration -run '^TestReferencePostgresEmailOTPChangeToolkit$' .`
+with its existing disposable PostgreSQL integration setup. The private child
+`TestReferenceEmailOTPChangeLoopback` requires
+`IDENTITYTEST_REFERENCE_EMAIL_OTP_CHANGE_STDIN=1`. Its first bounded JSON stdin
+frame carries `Origin`, public `Certificate`, original `SessionCookie` and
+`DeviceCookie` Set-Cookie strings, `CSRF`, `FlowID`, `OriginCommandID`, `AddressID`
+and `SendKey`. After `IDENTITYTEST_EMAIL_OTP_CHANGE_CAPTURE <command>` on stdout,
+the parent delivers exactly one private `{ "Code": "..." }` frame and closes
+stdin. Credentials never belong in environment variables or process arguments.
+The parent owns actual native delivery, primary-replacement and old-session
+invalidation assertions; a synthetic transport test does not prove those effects.
+
 ## Drive a real email OTP sign-in
 
 For a verified fixture recipient and an isolated browser jar, use the public

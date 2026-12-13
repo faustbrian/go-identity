@@ -26,6 +26,7 @@ type emailOTPHTTPSSelection struct {
 	client       *http.Client
 	base, origin string
 	server       *reference.Server
+	network      *httptest.Server
 }
 
 func proveReferenceEmailOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, owner *reference.EmailOTPVerificationService, workers reference.WorkerSet, messages <-chan string, user identity.UserID, pending identity.IdentifierID, cookies []*http.Cookie, readSession func([]*http.Cookie) bool, config reference.StoreConfiguration, csrf, sessionID string, selected ...emailOTPHTTPSSelection) {

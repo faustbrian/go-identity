@@ -2201,7 +2201,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				c.OTP.Coordinator.MaximumDuration = 5 * time.Second
 				c.OTP.Coordinator.LeaseDuration = 6 * time.Second
 			}
-			if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode {
+			if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode || extensions.emailChangeCase == emailOTPChangeToolkitMode {
 				c.HTTPEmailOTPChange = &reference.HTTPEmailOTPChangeConfiguration{Origin: origin, Device: *c.HTTPPreAuth.Device, PolicyRevision: 9}
 			}
 		}
@@ -5265,8 +5265,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						proveReferenceMFAEnrollment(t, ctx, local, upgraded, selectedClient, selectedBase, origin, saved, savedCSRF, binding.SessionID, false)
 					}
 				}
-				if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode {
-					change.httpChange = &emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server}
+				if extensions.emailChangeCase == "otp-change-reference-https" || extensions.emailChangeCase == localizedEmailOTPChangeMode || extensions.emailChangeCase == emailOTPChangeToolkitMode {
+					change.httpChange = &emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server, network: network}
 				} else if strings.HasPrefix(extensions.emailChangeCase, "otp-change") && strings.Contains(string(server.OpenAPI().JSON()), "/v1/otp/email-change") {
 					t.Fatal("native primary change implicitly exposed HTTP metadata")
 				}

@@ -139,6 +139,10 @@ func proveReferenceEmailOTPChangeHTTPS(t *testing.T, ctx context.Context, f live
 	if err != nil {
 		t.Fatal(err)
 	}
+	if options.mode == emailOTPChangeToolkitMode {
+		proveReferenceEmailOTPChangeToolkit(t, ctx, f, options, workers, messages, user, original, cookies, deviceCookie, csrf, string(b.SessionID), oldID)
+		return
+	}
 	invoke := func(path string, body any, key string, modify func(*http.Request)) (int, otphttp.EmailChangeResponse) {
 		t.Helper()
 		data, err := json.Marshal(body)
