@@ -50,10 +50,10 @@ func referenceAdminThroughMFA(t *testing.T, ctx context.Context, client *http.Cl
 
 func referenceAdminThroughMFAWithStepUp(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
-	return referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, stepUp, nil, afterRegistration...)
+	return referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, profile, currentPassword, prepare, external, stepUp, nil, nil, afterRegistration...)
 }
 
-func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
+func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, profile, currentPassword string, prepare func(*organizationTestHuman), external func(referenceAdminSigninContinuation), stepUp bool, observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext), observeSignin func(organizationTestHuman, mfa.FactorID, string), afterRegistration ...func(organizationTestHuman)) ([]*http.Cookie, string) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -171,7 +171,7 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 	fixtureTime := time.Now()
 	enrollmentTime := fixtureTime
 	if stepUp {
-		// In the dedicated external fixture, use the three adjacent valid
+		// In the selected step-up fixtures, use the three adjacent valid
 		// observations around real time. All still traverse native skew and
 		// strictly increasing replay checks; do not rewrite factor state.
 		const period = 30 * time.Second
@@ -229,12 +229,12 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 	// The enrollment step has already been consumed; the configured skew admits
 	// the next step without waiting or mutating the real factor's replay state.
 	code := passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
+	nextCode := ""
+	if stepUp {
+		code = passwordMFAFixtureCode(secret, fixtureTime)
+		nextCode = passwordMFAFixtureCode(secret, fixtureTime.Add(30*time.Second))
+	}
 	if external != nil {
-		nextCode := ""
-		if stepUp {
-			code = passwordMFAFixtureCode(secret, fixtureTime)
-			nextCode = passwordMFAFixtureCode(secret, fixtureTime.Add(30*time.Second))
-		}
 		// Only the isolated external consumer completes this native challenge.
 		external(referenceAdminSigninContinuation{Response: response, FlowCookies: flowCookies,
 			CommandID: string(command), PreAuthID: string(flow.FlowID), ChallengeID: string(challenge.ChallengeID),
@@ -268,6 +268,12 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 	factor, err := observed.Session.MFAAuthentication().Bindings()
 	if err != nil || factor.Method != "totp" || factor.FactorID != string(activated.FactorID) || factor.CommandID != command {
 		t.Fatal("completed approver session did not retain its genuine TOTP authentication")
+	}
+	if observeSignin != nil {
+		if !stepUp || nextCode == "" {
+			t.Fatal("original TOTP step-up observation was not selected")
+		}
+		observeSignin(current, activated.FactorID, nextCode)
 	}
 	return approverCookies, approverCSRF
 }

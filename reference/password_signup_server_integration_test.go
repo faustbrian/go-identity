@@ -367,9 +367,11 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	anonymizeAbsentLocalePreference         bool
 
-	anonymizeNativeTOTPFactorErasure   bool
-	anonymizeNativeRecoveryCodeErasure bool
-	anonymizeNativeOTPFactorErasure    bool
+	anonymizeNativeTOTPFactorErasure    bool
+	anonymizeNativeTOTPProofOrigin      bool
+	anonymizeNativeTOTPEnrollmentOutput bool
+	anonymizeNativeRecoveryCodeErasure  bool
+	anonymizeNativeOTPFactorErasure     bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -5342,7 +5344,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.userAnonymizationHTTP {
 			anonymizationToolkit = selectReferenceUserAnonymizationToolkit(t, network.Certificate())
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)
 		return
 	}
 	if extensions.privacyArchiveHolds {

@@ -17,6 +17,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -134,7 +135,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation bool) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -219,13 +220,20 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
-	if nativeRecoveryCodeErasure {
+	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput {
 		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
 	}
+	var proofOrigin referenceNativeTOTPProofOrigin
+	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
+	if nativeTOTPProofOrigin {
+		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
+			proofOrigin = prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
+		}
+	}
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
-	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepareTarget, nil, false, observeEnrollment, func(first organizationTestHuman) {
+	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword, prepareTarget, nil, nativeTOTPProofOrigin, observeEnrollment, observeSignin, func(first organizationTestHuman) {
 		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
 			// Registration already signs in both accounts. Only the target needs
 			// a second original sign-in for a genuine two-page sweep.
@@ -521,6 +529,12 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if nativeTOTPErasure {
 		proveReferenceNativeTOTPFactorErasure(t, ctx, f, c, result)
+	}
+	if nativeTOTPProofOrigin {
+		proofOrigin.proveDisposal(t, ctx, f, features, c, result)
+	}
+	if nativeTOTPEnrollmentOutput {
+		proveReferenceNativeTOTPEnrollmentOutputSelection(t, ctx, f, features, c, result, recoveryOrigin)
 	}
 	if nativeRecoveryCodeErasure {
 		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)
