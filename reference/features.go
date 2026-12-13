@@ -852,6 +852,23 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			userAnonymization.mfaMaterialCleanup.replacementOutputs = choice.Enable
 		}
 	}
+	if userAnonymization != nil {
+		selection := kernel.UserAnonymizeConsumerSelection{
+			ID: "identity/mfa", Contract: c.UserAnonymization.ConsumerContracts["identity/mfa"],
+			RetentionPolicyVersion: c.UserAnonymization.RetentionPolicyVersion,
+		}
+		if profiles.totpProvisioningOutputCleanup != nil {
+			choice := *profiles.totpProvisioningOutputCleanup
+			userAnonymization.totpProvisioningOutputCleanup = &choice
+			userAnonymization.totpProvisioningOutputSelection = selection
+		}
+		if profiles.trustedDeviceOutputCleanup != nil {
+			choice := *profiles.trustedDeviceOutputCleanup
+			userAnonymization.trustedDeviceOutputCleanup = &choice
+			userAnonymization.trustedDeviceOutputSelection = selection
+			userAnonymization.trustedDeviceOutputRevocationHistory = c.MFAEnrollment != nil && c.MFAEnrollment.TrustedDeviceRevoke != nil
+		}
+	}
 	if err := composeSocialOAuthUnlink(c.SocialOAuth, socialOAuthOwner, passwordVerificationOwner); err != nil {
 		return err
 	}

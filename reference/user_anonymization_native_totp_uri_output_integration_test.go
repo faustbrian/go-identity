@@ -5,11 +5,14 @@ package reference_test
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -155,4 +158,197 @@ func observeReferenceTOTPURIOutput(t *testing.T, ctx context.Context, q referenc
 	}
 	out.original = identity.CommandID(base64.RawURLEncoding.EncodeToString(key))
 	return out
+}
+
+func TestReferencePostgresUserAnonymizationTOTPProvisioningOutputPages(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizeNativeTOTPURIOutput: true, anonymizeReferenceTOTPURIOutputs: true,
+	}, true)
+}
+
+func proveReferenceTOTPProvisioningOutputPages(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet,
+	c reference.StoreConfiguration, admitted identity.CommandResult, enrollment referenceNativeEnrollmentRecoveryOrigin,
+) {
+	t.Helper()
+	if admitted.Outcome != identity.CommitOutcomeCommitted || admitted.UserAnonymize == nil || !admitted.UserAnonymize.LegalHold ||
+		admitted.Binding.ActorID == identity.ActorID(admitted.Binding.UserID) || enrollment.query.UserID != admitted.Binding.UserID ||
+		f.recomposeTOTPProvisioningOutputs == nil {
+		t.Fatal("URI output pages require the real held subject, independent administrator and selected graph composition")
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID,
+		CascadeID: admitted.UserAnonymize.CascadeID, Generation: admitted.UserAnonymize.Generation}
+	if worker, err := features.UserAnonymizationTOTPProvisioningOutputs(); worker != nil || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("default graph exposed a provisioning output worker")
+	}
+	retainedStores, retained := f.recomposeTOTPProvisioningOutputs(reference.TOTPProvisioningOutputCleanupConfiguration{}, false)
+	if worker, err := retained.UserAnonymizationTOTPProvisioningOutputs(); worker != nil || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("retained provisioning output history exposed dispatch")
+	}
+	activeStores, active := f.recomposeTOTPProvisioningOutputs(reference.TOTPProvisioningOutputCleanupConfiguration{Enable: true}, false)
+	if err := active.Initialize(ctx); err == nil {
+		t.Fatal("provisioning output cleanup initialized before selected native history")
+	}
+	worker, err := active.UserAnonymizationTOTPProvisioningOutputs()
+	if err != nil || worker == nil {
+		t.Fatal("explicit URI output selection did not expose a graph-bound worker", err)
+	}
+	page := mfapg.UserAnonymizeTOTPURIOutputPage{Limit: 1}
+	if result, err := worker.Sweep(ctx, scope, page); result != (mfapg.UserAnonymizeTOTPURIOutputPageResult{}) || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("cold provisioning output graph returned progress before migration readiness", result, err)
+	}
+	modules := []reference.ModuleID{"identity/postgres"}
+	request := applyRequest(t, ctx, activeStores, modules)
+	wantSteps := map[string]bool{"1_identity_totp_uri_output_disposition": true, "2_identity_totp_uri_output_disposition_validate": true}
+	if len(request.Plan.Steps) != len(wantSteps) {
+		t.Fatal("provisioning output rollout selected unrelated or incomplete migration work")
+	}
+	for _, step := range request.Plan.Steps {
+		if !wantSteps[step.ID] || step.Owner != "identity/postgres" {
+			t.Fatal("provisioning output rollout selected the wrong native phase", step.ID)
+		}
+		delete(wantSteps, step.ID)
+	}
+	retainedPlan, err := retainedStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
+	if err != nil || !reflect.DeepEqual(retainedPlan.Plan, request.Plan) {
+		t.Fatal("disabling provisioning output dispatch changed selected native history", err)
+	}
+	request.CommandID = "migration_totp_provisioning_output_01"
+	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("totp-provisioning-output-managed-rollout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := activeStores.ReferenceMigrationApply(ctx, request); err != nil || result.Result.State() != reference.MigrationApplied {
+		t.Fatal("apply provisioning output expansion and validation through the Reference migration authority", err)
+	}
+	if err := retained.Initialize(ctx); err != nil {
+		t.Fatal("retained provisioning output history did not initialize after rollout", err)
+	}
+	if worker, err := retained.UserAnonymizationTOTPProvisioningOutputs(); worker != nil || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("initialized retained provisioning output history activated dispatch")
+	}
+	if err := active.Initialize(ctx); err != nil {
+		t.Fatal("provisioning output cleanup did not initialize after native rollout", err)
+	}
+	if plan, err := activeStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules}); err != nil || len(plan.Plan.Steps) != 0 {
+		t.Fatal("initialized provisioning output cleanup planned additional migration work", err)
+	}
+	worker, err = active.UserAnonymizationTOTPProvisioningOutputs()
+	if err != nil || worker == nil {
+		t.Fatal("initialized provisioning output graph lost its worker", err)
+	}
+	admin := identity.UserID(admitted.Binding.ActorID)
+	target := observeReferenceTOTPURIOutput(t, ctx, f.pool.Raw(), scope, scope.UserID)
+	adminBefore := observeReferenceTOTPURIOutput(t, ctx, f.pool.Raw(), scope, admin)
+	if !target.output || target.marked || !adminBefore.output || adminBefore.marked || target.original == adminBefore.original ||
+		target.original == enrollment.query.CommandID || target.factor != enrollment.query.RecordID {
+		t.Fatal("URI page origin must be a genuine reveal, distinct from enrollment and the administrator's reveal")
+	}
+	owner, err := features.MFAProvisioningURI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery := enrollment.query
+	recovery.OperationID, recovery.CommandID = "identity.mfa.totp-uri", target.original
+	caller := enrollment.caller.Clone()
+	caller.Request.Action = "identity.mfa.totp-uri"
+	pending := observeReferenceSignupOutputAdmission(t, ctx, f, scope, true)
+	assertCustody := func(held bool, want referenceTOTPURIOutputSnapshot) {
+		t.Helper()
+		result, err := owner.RecoverTotpUri(ctx, recovery, caller)
+		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.URI.URI != "" {
+			t.Fatal("URI page cleanup lost original commitment or disclosed provisioning credentials through recovery", err)
+		}
+		if observeReferenceTOTPURIOutput(t, ctx, f.pool.Raw(), scope, scope.UserID) != want ||
+			observeReferenceTOTPURIOutput(t, ctx, f.pool.Raw(), scope, admin) != adminBefore ||
+			observeReferenceSignupOutputAdmission(t, ctx, f, scope, held) != pending {
+			t.Fatal("URI page cleanup changed retained original custody, unrelated administrator output or pending admission")
+		}
+		assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
+	}
+	assertCustody(true, target)
+	for range 2 {
+		result, err := worker.Sweep(ctx, scope, page)
+		if err != nil || result != (mfapg.UserAnonymizeTOTPURIOutputPageResult{Held: true}) {
+			t.Fatal("held URI page exposed a factor cursor, counts or provisional progress", result, err)
+		}
+		assertCustody(true, target)
+	}
+	// This disposable fixture has independent hold authority; the worker does not.
+	if tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
+ WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID)); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("release only the genuinely admitted disposable subject's hold", err)
+	}
+	pending.holdVersion++
+	assertCustody(false, target)
+	disposed := target
+	disposed.output, disposed.marked = false, true
+	wantPage := mfapg.UserAnonymizeTOTPURIOutputPageResult{Examined: 1, Staged: 1, NextFactorID: target.factor}
+	for range 2 {
+		// Empty-start retry uses no original command identity. Exact native
+		// disposal markers reconcile a commit whose acknowledgement was lost.
+		result, err := worker.Sweep(ctx, scope, page)
+		if err != nil || result != wantPage {
+			t.Fatal("URI page did not return exact committed retained-factor progress", result, err)
+		}
+		assertCustody(false, disposed)
+	}
+	if result, err := worker.Sweep(ctx, scope, mfapg.UserAnonymizeTOTPURIOutputPage{AfterFactorID: target.factor, Limit: 1}); err != nil || result != (mfapg.UserAnonymizeTOTPURIOutputPageResult{}) {
+		t.Fatal("exhausted URI traversal returned a cursor or invented further work", result, err)
+	}
+	assertCustody(false, disposed)
+	if c.MFAOTPEnrollment != nil || c.UserAnonymization.EnableMFAMaterialCleanup || c.UserAnonymization.RetainMFAMaterialCleanupHistory {
+		t.Fatal("TOTP provisioning cleanup witness unexpectedly depended on OTP or the mixed material worker")
+	}
+	assertReferenceTOTPProvisioningRolloutOrder(t, ctx, f)
+}
+
+func assertReferenceTOTPProvisioningRolloutOrder(t *testing.T, ctx context.Context, f liveStores) {
+	t.Helper()
+	selection := reference.TOTPProvisioningOutputCleanupConfiguration{Enable: true}
+	lateStores, _ := f.recomposeTOTPProvisioningOutputs(selection, true)
+	request := applyRequest(t, ctx, lateStores, []reference.ModuleID{"identity/postgres"})
+	request.CommandID = "migration_totp_provisioning_order_01"
+	var err error
+	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("totp-provisioning-output-reject-late-signup"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := lateStores.ReferenceMigrationApply(ctx, request)
+	if err == nil || result.Result.State() != reference.MigrationApplyIncompatible {
+		t.Fatal("Reference applied a legacy guard replacement after URI history", err)
+	}
+	var signupMarker bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid='identity.commands'::regclass AND attname='signup_output_erased_cascade_id' AND NOT attisdropped)`).Scan(&signupMarker); err != nil || signupMarker {
+		t.Fatal("rejected rollout changed native command storage", err)
+	}
+	_, intact := f.recomposeTOTPProvisioningOutputs(selection, false)
+	if err := intact.Initialize(ctx); err != nil {
+		t.Fatal("rejected rollout changed the installed URI predicate", err)
+	}
+
+	// An older external native runner can still replace the predicate directly.
+	// A fresh Reference graph must detect that installed drift.
+	db := stdlib.OpenDBFromPool(f.pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := backend.ForNamespace("identity_test_legacy_signup_output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("apply the real legacy optional history through its native runner", err)
+	}
+	_, drift := f.recomposeTOTPProvisioningOutputs(selection, false)
+	if err := drift.Initialize(ctx); err == nil {
+		t.Fatal("Reference accepted an externally replaced URI preparation predicate")
+	}
 }

@@ -284,7 +284,11 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	}
 	// Output migrations preserve preparation predicates already in this
 	// catalog. Install them after every selected predecessor that owns them.
-	return s.userAnonymizationMFAMaterialMigrationCatalog(ctx, catalog)
+	catalog, err = s.userAnonymizationMFAMaterialMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.userAnonymizationMFAOutputMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

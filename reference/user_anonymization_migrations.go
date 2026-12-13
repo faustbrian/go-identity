@@ -53,7 +53,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.resetOriginHistorySelected() || n.magicLinkDeliveryEnabled {
 		modules = append(modules, "capability/postgres/identity")
 	}
-	if n.mfaContinuationScopeHistory || n.mfaMaterialCleanupHistory {
+	if n.mfaContinuationScopeHistory || n.mfaMaterialCleanupHistory || n.trustedDeviceOutputCleanup != nil {
 		modules = append(modules, "identity/mfa/postgres")
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
@@ -265,9 +265,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		}
 	}
 	if n.mfaMaterialCleanupHistory {
-		return s.requireUserAnonymizationMFAMaterialStorage(ctx)
+		if err := s.requireUserAnonymizationMFAMaterialStorage(ctx); err != nil {
+			return err
+		}
 	}
-	return nil
+	return s.requireUserAnonymizationMFAOutputStorage(ctx, n)
 }
 
 func (s StoreSet) requireUserAnonymizationApplicationConstraint(ctx context.Context, requireLocale bool) error {

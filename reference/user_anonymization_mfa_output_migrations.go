@@ -1,0 +1,176 @@
+package reference
+
+import (
+	"context"
+
+	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
+)
+
+const (
+	totpProvisioningOutputNamespace = "identity_mfa_totp_provisioning_disposition"
+	trustedDeviceOutputNamespace    = "identity_mfa_trusted_device_payload_erasure"
+
+	// TrustedDeviceOutputIndexNamespace is the separate native runner ledger
+	// for the concurrent index, after Reference applies expansion and validation.
+	TrustedDeviceOutputIndexNamespace = "identity_mfa_trusted_device_erasure_index"
+)
+
+func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	n := s.state.features.userAnonymization
+	if n == nil {
+		return catalog, nil
+	}
+	if selected := n.totpProvisioningOutputCleanup; selected != nil && !selected.UseInstalledHistory {
+		history, err := (kernel.UserAnonymizeTOTPURIOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: totpProvisioningOutputNamespace, history: history,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"commands.totp_uri_output_erased_cascade_id", "commands.totp_uri_output_erased_generation"},
+				functions:   []string{"guard_totp_uri_output_disposition"},
+				constraints: []string{"commands.identity_totp_uri_output_disposition_shape"},
+			}},
+		})
+	}
+	if selected := n.trustedDeviceOutputCleanup; selected != nil && !selected.UseInstalledHistory {
+		history, err := (trustedDeviceOutputHistory{revocation: n.trustedDeviceOutputRevocationHistory}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		expand, validate, index := history[0].Version(), history[1].Version(), history[2].Version()
+		catalog = append(catalog,
+			migrationHistory{namespace: trustedDeviceOutputNamespace, history: history[:2],
+				owners: map[migrations.Version]ModuleID{expand: "identity/mfa/postgres", validate: "identity/mfa/postgres"},
+				guards: []migrationGuard{{version: expand, schema: "identity_mfa",
+					columns:     []string{"trusted_devices.payload_erased_cascade_id", "trusted_devices.payload_erased_generation"},
+					functions:   []string{"trusted_device_payload_erasure_guard_v1"},
+					constraints: []string{"trusted_devices.mfa_trusted_device_payload_shape"},
+				}},
+			},
+			migrationHistory{namespace: TrustedDeviceOutputIndexNamespace, history: history[2:],
+				nativeOnly: true, nativeAfterReference: true,
+				owners: map[migrations.Version]ModuleID{index: "identity/mfa/postgres"},
+				guards: []migrationGuard{{version: index, schema: "identity_mfa", tables: []string{"mfa_trusted_device_payload_by_user"}}},
+			},
+		)
+	}
+	return catalog, nil
+}
+
+type trustedDeviceOutputHistory struct{ revocation, indexOnly bool }
+
+func (s trustedDeviceOutputHistory) Load(ctx context.Context) ([]migrations.Migration, error) {
+	var base migrations.Source = mfapg.TrustedDeviceIssueMigrationSource{Version: 1}
+	first := migrations.Version(2)
+	if s.revocation {
+		base = trustedDeviceRevokeStorageSource(base)
+		first = 6
+	}
+	history, err := (mfapg.UserAnonymizeTrustedDeviceMigrationSource{
+		Base: base, Version: first, ValidationVersion: first + 1, IndexVersion: first + 2, WithRevocationHistory: s.revocation,
+	}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.indexOnly {
+		return history[len(history)-1:], nil
+	}
+	return history[len(history)-3:], nil
+}
+
+// UserAnonymizationTrustedDeviceOutputIndexMigrationSource selects the native
+// concurrent index of the managed trusted-device disposal history. Apply it
+// using the native runner in TrustedDeviceOutputIndexNamespace after the
+// transactional Reference history and before initialization.
+func (s StoreSet) UserAnonymizationTrustedDeviceOutputIndexMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	f := s.state.features
+	if s.state.closed || f == nil || f.userAnonymization == nil {
+		return nil, identity.UnavailableError{}
+	}
+	n := f.userAnonymization
+	if n.trustedDeviceOutputCleanup == nil || n.trustedDeviceOutputCleanup.UseInstalledHistory {
+		return nil, identity.UnavailableError{}
+	}
+	return trustedDeviceOutputHistory{revocation: n.trustedDeviceOutputRevocationHistory, indexOnly: true}, nil
+}
+
+func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, n *userAnonymizationState) error {
+	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil {
+		return nil
+	}
+	var ready bool
+	if err := s.state.pool.Raw().QueryRow(ctx, mfaOutputStorageReadySQL,
+		n.totpProvisioningOutputCleanup != nil, n.trustedDeviceOutputCleanup != nil, n.trustedDeviceOutputRevocationHistory,
+	).Scan(&ready); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
+}
+
+// These published migrations replace the whole preparation-trigger predicate.
+// The native URI history requires installing them first. Match immutable source
+// names rather than inspecting or changing their SQL. Attributed phases are
+// harmless on replay and must not make an already applied command incompatible.
+func rewritesInstalledTOTPProvisioningGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
+	receipts := progress.Receipts()
+	for _, batch := range command.Batches {
+		for _, step := range batch.Migrations {
+			switch step.Name() {
+			case "identity_signup_output_disposition", "identity_password_change_output_disposition",
+				"identity_password_reset_output_disposition", "identity_phone_reset_output_disposition":
+				applied := false
+				for _, receipt := range receipts {
+					if receipt.Namespace == batch.Namespace && receipt.Record.Version() == step.Version() {
+						applied = true
+						break
+					}
+				}
+				if !applied {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kind) AS (VALUES
+ ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_insert','identity.guard_totp_uri_output_disposition()',7),
+ ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_update','identity.guard_totp_uri_output_disposition()',19),
+ ($1::boolean,'identity.commands','identity_command_preparation_immutable','identity.guard_command_preparation()',19),
+ ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_guard','identity_mfa.trusted_device_payload_erasure_guard_v1()',31),
+ ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_no_truncate','identity_mfa.trusted_device_payload_erasure_guard_v1()',34)),
+ shapes(selected,relation,name) AS (VALUES
+ ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_shape'),
+ ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_payload_shape'))
+ SELECT NOT EXISTS (SELECT 1 FROM guards g WHERE g.selected AND NOT EXISTS (
+   SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass(g.relation) AND t.tgname=g.name
+    AND t.tgfoid=pg_catalog.to_regprocedure(g.handler) AND t.tgtype=g.kind AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')))
+ AND NOT EXISTS (SELECT 1 FROM shapes s WHERE s.selected AND NOT EXISTS (
+   SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass(s.relation)
+    AND c.conname=s.name AND c.contype='c' AND c.convalidated))
+ AND (NOT $1::boolean OR EXISTS (
+   SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands')
+    AND t.tgname='identity_command_preparation_immutable' AND t.tgqual IS NOT NULL
+    AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'totp_uri_output_erased_cascade_id')>0
+    AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'identity.mfa.totp-uri')>0))
+ AND (NOT $2::boolean OR (
+   (pg_catalog.to_regclass('identity_mfa.trusted_device_revocation_authorities') IS NOT NULL)=$3::boolean
+   AND EXISTS(SELECT 1 FROM pg_catalog.pg_index
+    WHERE indexrelid=pg_catalog.to_regclass('identity_mfa.mfa_trusted_device_payload_by_user')
+     AND indrelid=pg_catalog.to_regclass('identity_mfa.trusted_devices') AND indisvalid AND indisready)))`

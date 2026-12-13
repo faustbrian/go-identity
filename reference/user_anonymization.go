@@ -404,6 +404,11 @@ type userAnonymizationState struct {
 	mfaMaterialCleanupHistory             bool
 	mfaMaterialCleanup                    *mfaMaterialCleanupState
 	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
+	totpProvisioningOutputCleanup         *TOTPProvisioningOutputCleanupConfiguration
+	totpProvisioningOutputSelection       kernel.UserAnonymizeConsumerSelection
+	trustedDeviceOutputCleanup            *TrustedDeviceOutputCleanupConfiguration
+	trustedDeviceOutputSelection          kernel.UserAnonymizeConsumerSelection
+	trustedDeviceOutputRevocationHistory  bool
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {

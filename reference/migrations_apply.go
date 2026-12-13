@@ -277,6 +277,17 @@ func (s StoreSet) ReferenceMigrationApply(ctx context.Context, input ReferenceMi
 	if err != nil {
 		return fail(MigrationApplyIncompatible, identity.ConflictError{CommandID: req.CommandID})
 	}
+	if rewritesInstalledTOTPProvisioningGuard(native, progress) {
+		present, err := owned.CatalogPresence(bounded, []migrationdb.CatalogIdentity{{
+			Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_uri_output_erased_cascade_id",
+		}})
+		if err != nil {
+			return failMigrationNative(out, bounded, req.CommandID, err)
+		}
+		if len(present) != 1 || present[0] {
+			return fail(MigrationApplyIncompatible, identity.ConflictError{CommandID: req.CommandID})
+		}
+	}
 	executed = true
 	progress, err = owned.Execute(bounded, native)
 	if progress.ID() != "" {

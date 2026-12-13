@@ -601,10 +601,14 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if nativeTOTPEnrollmentOutput {
 		proveReferenceNativeTOTPEnrollmentOutputSelection(t, ctx, f, features, c, result, recoveryOrigin)
 	}
-	if f.anonymizeNativeTOTPURIOutput {
+	if f.recomposeTOTPProvisioningOutputs != nil {
+		proveReferenceTOTPProvisioningOutputPages(t, ctx, f, features, c, result, recoveryOrigin)
+	} else if f.anonymizeNativeTOTPURIOutput {
 		proveReferenceNativeTOTPURIOutputErasure(t, ctx, f, features, c, result, recoveryOrigin)
 	}
-	if f.anonymizeNativeTrustedDeviceOutput {
+	if f.recomposeTrustedDeviceOutputs != nil {
+		proveReferenceTrustedDeviceOutputPages(t, ctx, f, features, c, result)
+	} else if f.anonymizeNativeTrustedDeviceOutput {
 		proveReferenceNativeTrustedDeviceOutputErasure(t, ctx, f, c, result)
 	}
 	if witness := f.anonymizeNativeTOTPReplacementOutput; witness != nil {

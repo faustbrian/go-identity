@@ -46,6 +46,9 @@ type organizationMFAReadHTTPWitness interface {
 }
 
 type liveStores struct {
+	recomposeTOTPProvisioningOutputs func(reference.TOTPProvisioningOutputCleanupConfiguration, bool) (reference.StoreSet, reference.FeatureSet)
+	recomposeTrustedDeviceOutputs    func(reference.TrustedDeviceOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
+
 	recomposeMFAMaterialCleanup       func(retain bool) (reference.StoreSet, reference.FeatureSet)
 	mfaReplacementOutputCleanupWorker *reference.UserAnonymizationMFAMaterialWorker
 	anonymizeMFAGeneratedOutputPages  bool

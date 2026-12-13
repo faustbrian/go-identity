@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +29,152 @@ func TestReferencePostgresUserAnonymizationNativeTrustedDeviceOutputErasure(t *t
 		userAnonymization: true, anonymizeNativeTrustedDeviceOutput: true,
 		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{},
 	}, true)
+}
+
+func TestReferencePostgresUserAnonymizationTrustedDeviceOutputPages(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizeNativeTrustedDeviceOutput: true, anonymizeReferenceTrustedDeviceOutputs: true,
+		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{},
+	}, true)
+}
+
+func proveReferenceTrustedDeviceOutputPages(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet,
+	c reference.StoreConfiguration, admitted identity.CommandResult,
+) {
+	t.Helper()
+	if admitted.Validate() != nil || admitted.Outcome != identity.CommitOutcomeCommitted || admitted.UserAnonymize == nil ||
+		!admitted.UserAnonymize.LegalHold || admitted.UserAnonymize.Status != identity.RevocationPending ||
+		admitted.Binding.ActorID == identity.ActorID(admitted.Binding.UserID) || f.recomposeTrustedDeviceOutputs == nil {
+		t.Fatal("Reference pages require genuine device issuance and an independent held privacy admission")
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID,
+		CascadeID: admitted.UserAnonymize.CascadeID, Generation: admitted.UserAnonymize.Generation}
+	schema := c.Session.Native.Execution.Repository.Schema
+	before := observeReferenceNativeTrustedDeviceOutput(t, ctx, f.pool.Raw(), scope, schema)
+	if before.state != "active" || before.version != 1 || !before.material || before.empty || before.marked {
+		t.Fatal("Reference worker requires the genuine original retained device before its rollout")
+	}
+	targetMFA := observeReferenceNativeTOTPFactorSnapshot(t, ctx, f.pool.Raw(), scope.TenantID, scope.UserID, false)
+	admin := identity.UserID(admitted.Binding.ActorID)
+	adminMFA := observeReferenceNativeTOTPFactorSnapshot(t, ctx, f.pool.Raw(), scope.TenantID, admin, false)
+	pending := observeReferenceSignupOutputAdmission(t, ctx, f, scope, true)
+	assertCustody := func(want referenceNativeTrustedDeviceOutputSnapshot, held bool) {
+		t.Helper()
+		if observeReferenceNativeTrustedDeviceOutput(t, ctx, f.pool.Raw(), scope, schema) != want ||
+			observeReferenceNativeTOTPFactorSnapshot(t, ctx, f.pool.Raw(), scope.TenantID, scope.UserID, false) != targetMFA ||
+			observeReferenceNativeTOTPFactorSnapshot(t, ctx, f.pool.Raw(), scope.TenantID, admin, false) != adminMFA ||
+			observeReferenceSignupOutputAdmission(t, ctx, f, scope, held) != pending {
+			t.Fatal("Reference device page changed original issuance/session receipts, unrelated custody or pending admission")
+		}
+		assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
+	}
+	var unavailable identity.UnavailableError
+	if worker, err := features.UserAnonymizationTrustedDeviceOutputs(); worker != nil || !errors.As(err, &unavailable) {
+		t.Fatal("default graph exposed trusted-device disposal without selection", err)
+	}
+	stores, active := f.recomposeTrustedDeviceOutputs(reference.TrustedDeviceOutputCleanupConfiguration{Enable: true})
+	retainedStores, retained := f.recomposeTrustedDeviceOutputs(reference.TrustedDeviceOutputCleanupConfiguration{})
+	if worker, err := retained.UserAnonymizationTrustedDeviceOutputs(); worker != nil || !errors.As(err, &unavailable) {
+		t.Fatal("retaining trusted-device disposal history enabled dispatch", err)
+	}
+	if err := active.Initialize(ctx); err == nil {
+		t.Fatal("selected device worker initialized before native disposal migration")
+	}
+	worker, err := active.UserAnonymizationTrustedDeviceOutputs()
+	if err != nil || worker == nil {
+		t.Fatal("selected Reference device handle unavailable before guarded initialization", err)
+	}
+	if page, err := worker.Sweep(ctx, scope, mfapg.UserAnonymizeTrustedDevicePage{Limit: 1}); page != (mfapg.UserAnonymizeTrustedDevicePageResult{}) || !errors.As(err, &unavailable) {
+		t.Fatal("cold Reference worker dispatched before native storage readiness", err)
+	}
+	modules := []reference.ModuleID{"identity/mfa/postgres"}
+	request := applyRequest(t, ctx, stores, modules)
+	wantSteps := map[string]bool{
+		"2_identity_mfa_trusted_device_erasure_expand":   true,
+		"3_identity_mfa_trusted_device_erasure_validate": true,
+	}
+	if len(request.Plan.Steps) != len(wantSteps) {
+		t.Fatal("managed Reference plan did not isolate expansion and separately committed validation")
+	}
+	for _, step := range request.Plan.Steps {
+		if !wantSteps[step.ID] || step.Owner != "identity/mfa/postgres" {
+			t.Fatal("Reference device plan changed an existing history or included its concurrent index", step.ID)
+		}
+		delete(wantSteps, step.ID)
+	}
+	if len(wantSteps) != 0 {
+		t.Fatal("Reference device plan duplicated one native phase and omitted another")
+	}
+	retainedPlan, err := retainedStores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
+	if err != nil || !reflect.DeepEqual(retainedPlan.Plan, request.Plan) {
+		t.Fatal("disabling device dispatch changed the selected native rollout history", err)
+	}
+	request.CommandID = "migration_trusted_device_output_01"
+	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("trusted-device-output-reference-rollout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCustody(before, true)
+	if result, err := stores.ReferenceMigrationApply(ctx, request); err != nil || result.Result.State() != reference.MigrationApplied {
+		t.Fatal("apply the managed native device expansion and validation", err)
+	}
+	assertCustody(before, true)
+	// This shared rollout helper checks that initialization still fails, then
+	// applies only the actual nontransactional source through go-migrations.
+	installReferencePasswordAnonymizationOriginIndex(t, ctx, active, f.pool,
+		stores.UserAnonymizationTrustedDeviceOutputIndexMigrationSource, reference.TrustedDeviceOutputIndexNamespace)
+	const indexLedger = "public.golib_migrations_" + reference.TrustedDeviceOutputIndexNamespace
+	var indexChecksum string
+	if err := f.pool.Raw().QueryRow(ctx, "SELECT checksum FROM "+indexLedger+" WHERE version=4").Scan(&indexChecksum); err != nil {
+		t.Fatal("read the real native index migration receipt", err)
+	}
+	if tag, err := f.pool.Raw().Exec(ctx, "UPDATE "+indexLedger+" SET checksum='sha256:'||repeat('1',64) WHERE version=4"); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("simulate a changed index receipt without changing its physical index", err)
+	}
+	_, incompatible := f.recomposeTrustedDeviceOutputs(reference.TrustedDeviceOutputCleanupConfiguration{Enable: true})
+	if err := incompatible.Initialize(ctx); err == nil {
+		t.Fatal("physical index alone accepted incompatible managed migration history")
+	}
+	if tag, err := f.pool.Raw().Exec(ctx, "UPDATE "+indexLedger+" SET checksum=$1 WHERE version=4", indexChecksum); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("restore the exact native index migration receipt in the fixture", err)
+	}
+	if err := active.Initialize(ctx); err != nil {
+		t.Fatal("initialize Reference device pages after the actual concurrent index", err)
+	}
+	worker, err = active.UserAnonymizationTrustedDeviceOutputs()
+	if err != nil || worker == nil {
+		t.Fatal("initialized Reference graph did not expose selected device pages", err)
+	}
+	assertCustody(before, true)
+	for range 2 {
+		if page, err := worker.Sweep(ctx, scope, mfapg.UserAnonymizeTrustedDevicePage{Limit: 1}); err != nil || page != (mfapg.UserAnonymizeTrustedDevicePageResult{Held: true}) {
+			t.Fatal("Reference held page made progress or lost the original legal hold", err)
+		}
+		assertCustody(before, true)
+	}
+	if tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
+ WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID)); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("release only the genuinely admitted target's current hold through fixture authority", err)
+	}
+	pending.holdVersion++
+	want := before
+	want.state, want.version = "revoked", before.version+1
+	want.material, want.empty, want.marked, want.exactMarker = false, true, true, true
+	want.materialDigest = before.emptyMaterialDigest
+	page, err := worker.Sweep(ctx, scope, mfapg.UserAnonymizeTrustedDevicePage{Limit: 1})
+	if err != nil || page != (mfapg.UserAnonymizeTrustedDevicePageResult{NextAfter: before.id, Erased: 1}) {
+		t.Fatal("Reference worker did not return its exact committed device disposal", err)
+	}
+	assertCustody(want, false)
+	for _, after := range []mfa.TrustedDeviceID{"", before.id} {
+		retry, err := worker.Sweep(ctx, scope, mfapg.UserAnonymizeTrustedDevicePage{After: after, Limit: 1})
+		if err != nil || retry != (mfapg.UserAnonymizeTrustedDevicePageResult{}) ||
+			fmt.Sprint(retry) != "mfapostgres.UserAnonymizeTrustedDevicePageResult(redacted)" {
+			t.Fatal("Reference no-progress retry reopened credentials or exposed cursor diagnostics", err)
+		}
+		assertCustody(want, false)
+	}
 }
 
 // The shared HTTPS producer must request genuine password/TOTP device issuance

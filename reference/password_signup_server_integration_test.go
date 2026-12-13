@@ -393,6 +393,8 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPEnrollmentOutput       bool
 	anonymizeNativeTOTPURIOutput              bool
 	anonymizeNativeTrustedDeviceOutput        bool
+	anonymizeReferenceTOTPURIOutputs          bool
+	anonymizeReferenceTrustedDeviceOutputs    bool
 	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
 	anonymizeNativeRecoveryCodeErasure        bool
 	anonymizeNativeOTPFactorErasure           bool
@@ -5565,6 +5567,26 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
+		if extensions.anonymizeReferenceTOTPURIOutputs {
+			f.recomposeTOTPProvisioningOutputs = func(selected reference.TOTPProvisioningOutputCleanupConfiguration, lateSignupOutput bool) (reference.StoreSet, reference.FeatureSet) {
+				configured := c
+				if lateSignupOutput {
+					anonymization := *c.UserAnonymization
+					anonymization.EnableSignupOutputErasure = true
+					configured.UserAnonymization = &anonymization
+				}
+				return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+					return reference.ComposeStoresWithTOTPProvisioningOutputCleanup(configured, deps, selected)
+				})
+			}
+		}
+		if extensions.anonymizeReferenceTrustedDeviceOutputs {
+			f.recomposeTrustedDeviceOutputs = func(selected reference.TrustedDeviceOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
+				return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+					return reference.ComposeStoresWithTrustedDeviceOutputCleanup(c, deps, selected)
+				})
+			}
+		}
 		if replacementCleanup {
 			f.mfaReplacementOutputCleanupWorker = prepareReferenceMFAReplacementOutputCleanup(t, ctx, c, deps, workerConfigs, otpReplacementPrivacy)
 		}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select and run bounded native TOTP provisioning output or trusted-device
+  payload cleanup through independent opt-in Reference workers. Retain the
+  native migration history when disabling dispatch; neither worker completes
+  the MFA cascade.
+
 - Prove opt-in native trusted-device disposal after genuine password/TOTP
   issuance, preserving the original session and issuance history under hold,
   rollback, completion and retry. This does not acknowledge the MFA cascade.

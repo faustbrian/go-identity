@@ -152,21 +152,34 @@ func runMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMa
 func runSelectedMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMaterialWorker, scope kernel.UserAnonymizeCascadeScope,
 	selected func(*mfaMaterialCleanupState) bool,
 	stage func(context.Context, pgx.Tx, *mfaMaterialCleanupState) (R, error)) (R, error) {
-	var zero R
 	if w == nil {
+		var zero R
 		return zero, identity.UnavailableError{}
 	}
-	call, release, state, err := w.service.enter(ctx, scope.TenantID)
+	return runSelectedUserAnonymizationCleanup(ctx, w.service, scope,
+		func(state *userAnonymizationState) bool {
+			return state.mfaMaterialCleanup != nil && (selected == nil || selected(state.mfaMaterialCleanup))
+		},
+		func(ctx context.Context, tx pgx.Tx, state *userAnonymizationState) (R, error) {
+			return stage(ctx, tx, state.mfaMaterialCleanup)
+		})
+}
+
+func runSelectedUserAnonymizationCleanup[R any](ctx context.Context, service UserAnonymizationService, scope kernel.UserAnonymizeCascadeScope,
+	selected func(*userAnonymizationState) bool,
+	stage func(context.Context, pgx.Tx, *userAnonymizationState) (R, error)) (R, error) {
+	var zero R
+	call, release, state, err := service.enter(ctx, scope.TenantID)
 	if err != nil {
 		return zero, err
 	}
 	defer release()
-	if state.mfaMaterialCleanup == nil || (selected != nil && !selected(state.mfaMaterialCleanup)) {
+	if !selected(state) {
 		return zero, identity.UnavailableError{}
 	}
 	call, cancel := context.WithTimeout(call, 5*time.Second)
 	defer cancel()
-	tx, err := w.service.state.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	tx, err := service.state.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return zero, checkFailure(call, err)
 	}
@@ -175,7 +188,7 @@ func runSelectedMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizat
 		defer finish()
 		_ = tx.Rollback(cleanup)
 	}()
-	result, err := stage(call, tx, state.mfaMaterialCleanup)
+	result, err := stage(call, tx, state)
 	if err != nil {
 		switch err.(type) {
 		case identity.InvalidInputError, identity.ConflictError, identity.ForbiddenError, identity.UnavailableError,

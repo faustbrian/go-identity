@@ -1356,6 +1356,33 @@ the replacement-output methods. Neither profile adds a route, scheduler, or
 MFA acknowledgement; an empty page or absent output does not complete
 anonymization.
 
+TOTP provisioning URI output and trusted-device payloads are separate
+optional partitions. Use `ComposeStoresWithTOTPProvisioningOutputCleanup`
+with native TOTP enrollment, or `ComposeStoresWithTrustedDeviceOutputCleanup`
+with native password/TOTP device issuance. Neither requires mixed TOTP/OTP
+cleanup. Apply the Reference migration plan before initialization; for
+trusted devices also obtain `StoreSet.UserAnonymizationTrustedDeviceOutputIndexMigrationSource()`
+and apply it with the native runner in `TrustedDeviceOutputIndexNamespace`.
+Choose the device disposal history that matches the installed issuance-only
+or optional revocation history from the start. Don't switch these histories
+after installation. If you already manage the complete native history,
+select `UseInstalledHistory` from the start; initialization checks physical
+readiness even when the migrations are managed externally. If you also use
+signup, password-change, or password-reset output erasure, install those
+older preparation-guard steps before the TOTP URI history. Reference rejects
+applying them out of order against installed URI history, and refuses to
+initialize if an externally managed step replaced the live URI predicate.
+
+Select `Enable`, initialize, and obtain the corresponding
+`UserAnonymizationTOTPProvisioningOutputs` or
+`UserAnonymizationTrustedDeviceOutputs` worker. Call `Sweep` with the original
+admitted scope, an empty starting cursor, and a limit of 1–64. Advance the
+cursor only after success; after an uncertain commit retry from the last
+confirmed cursor. Holds return no progress. Legacy consumed TOTP reveals
+without an attributable original fail closed. Keep the chosen history
+selected when disabling dispatch. Neither operation acknowledges MFA or
+completes account anonymization.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate
