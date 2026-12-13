@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to the existing organization read and member-list routes with a
+  current password/MFA cookie. The native reader checks factor, membership
+  and operation policy without enabling writes or bearer fallback.
+
 - Opt in to one-use CAPTCHA on the existing username signup route. Keep
   verification-only registration and the original pre-auth and retry inputs;
   ordinary email signup remains unchanged.

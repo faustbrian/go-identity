@@ -7,6 +7,18 @@ Optional local archive/restore, teams and custom roles are described below.
 This is not an administrative UI or full organization/external lifecycle,
 domain ownership or another login profile.
 
+## Read with a completed password/MFA session
+
+Use `ComposeStoresWithOrganizationMFAReads` with `OrganizationMFAReadConfiguration`
+to select `Get` (`GET /v1/organization/get`) and/or `MemberList`
+(`GET /v1/organization/member/list`). Configure the existing password-cookie
+MFA graph, HTTP rate backend, and organization policy. The selector uses the
+graph's actual cookie, PostgreSQL session/factor authority and organization
+membership. Apply the existing organization migration prefix before serving.
+This profile does not mount mutations or active selection, and cannot be
+combined with the bearer organization configuration. Omit the selector to
+leave the routes and their cookie security scheme unselected.
+
 ## Custom roles and effective permissions
 
 Select a bounded immutable `Organization.Core.DynamicRoles` catalog explicitly:

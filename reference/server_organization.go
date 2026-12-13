@@ -134,7 +134,13 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 
 func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
 	f := s.state.features
-	if f == nil || f.httpOrganization == nil {
+	if f == nil {
+		return nil, nil
+	}
+	if f.httpOrganizationMFAReads != nil {
+		return s.organizationMFAReadFeature(network, f.httpOrganizationMFAReads)
+	}
+	if f.httpOrganization == nil {
 		return nil, nil
 	}
 	h, n := f.httpOrganization, f.organization
@@ -151,6 +157,10 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 	if err != nil {
 		return nil, err
 	}
+	return s.guardOrganizationFeature(feature)
+}
+
+func (s *Server) guardOrganizationFeature(feature identityhttp.Feature) (*identityhttp.Feature, error) {
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 	if err != nil {
 		return nil, err

@@ -226,14 +226,19 @@ func installOrganizationMFAReadFixture(t *testing.T, ctx context.Context, f live
 	if err != nil || len(history) != 1 {
 		t.Fatal("load native organization history", err)
 	}
+	if _, err := f.pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
+		t.Fatal("install exact native organization schema in the OTP-only graph", err)
+	}
+	seedOrganizationMFAReadFixture(t, ctx, f, org, actor, owner)
+}
+
+func seedOrganizationMFAReadFixture(t *testing.T, ctx context.Context, f liveStores, org organization.ID, actor, owner identity.UserID) {
+	t.Helper()
 	tx, err := f.pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal("begin disposable organization read fixture", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, history[0].UpSQL()); err != nil {
-		t.Fatal("install exact native organization schema in the OTP-only graph", err)
-	}
 	// This finite storage fixture does not claim public owner enrollment or
 	// organization mutation: the OTP graph deliberately leaves both unselected.
 	if _, err := tx.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, otpTenant, string(owner)); err != nil {

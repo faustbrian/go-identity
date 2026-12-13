@@ -654,6 +654,7 @@ type signupGraphExtensions struct {
 	mfaOTPListing               bool
 	mfaOTPListingHTTP           bool
 	organizationMFARead         func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
+	organizationMFAReadHTTP     organizationMFAReadHTTPWitness
 	phoneEnrollment             bool
 	phonePassword               bool
 	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
@@ -736,6 +737,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
+	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP
 	f.mfaOTPActiveCase = extensions.mfaOTPActiveCase
 	f.anonymizeMFAContinuationScopes = extensions.anonymizeMFAContinuationScopes
 	f.anonymizeNativeRecoveryRegenerationOutput = extensions.anonymizeNativeRecoveryRegenerationOutput
@@ -1154,6 +1156,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// Signin and cookie refresh require independent authorization.
 		// Preserve the genuine signin policy when adding refresh.
 		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
+	}
+	if witness := extensions.organizationMFAReadHTTP; witness != nil {
+		selectedAuthorization = witness.authorize(selectedAuthorization)
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -2689,6 +2694,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.usernameSigninCaptcha != nil {
 		captcha := extensions.usernameSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
+	} else if extensions.organizationMFAReadHTTP != nil {
+		stores, err = reference.ComposeStoresWithOrganizationMFAReads(c, deps, extensions.organizationMFAReadHTTP.selection())
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -2800,7 +2807,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || extensions.oauthSessionAccess {
 		modules = append(modules, "oauth-server/postgres")
 	}
-	if c.Organization != nil || extensions.enforcementActivation {
+	if c.Organization != nil || extensions.organizationMFAReadHTTP != nil || extensions.enforcementActivation {
 		modules = append(modules, "organization/postgres")
 	}
 	if c.Impersonation != nil {
@@ -3828,6 +3835,19 @@ END $$`); err != nil {
 	}
 	if seen["identity.apikey.delete-expired"] != extensions.apiKeyDeleteExpiredHTTPS {
 		t.Fatal("API-key expiry selection differs from the Reference document")
+	}
+	if witness := extensions.organizationMFAReadHTTP; witness != nil {
+		selected := witness.selection()
+		for operation, enabled := range map[string]bool{
+			"identity.organization.get": selected.Get, "identity.organization.member.list": selected.MemberList,
+		} {
+			if seen[operation] != enabled {
+				t.Fatal("MFA organization read selection differs from the Reference document", operation)
+			}
+			if enabled {
+				wantOperations++
+			}
+		}
 	}
 	if !seen["identity.password.signup"] || !seen["identity.email.verification-confirm"] || !seen["identity.password.signin"] || (c.HTTPSession != nil && (!seen["identity.session.get"] || !seen["identity.session.signout"])) || len(seen) != wantOperations {
 		t.Fatal("selected public registration routes missing")

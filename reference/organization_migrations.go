@@ -39,8 +39,18 @@ func organizationBaseMigrationHistory(ctx context.Context) (migrationHistory, er
 // and session prefixes are unchanged. Invitation suffixes follow membership's
 // repeat-removal index so enabling invitations later cannot insert old steps.
 func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.organization == nil {
+	if s.state.features == nil {
 		return catalog, nil
+	}
+	if s.state.features.organization == nil {
+		if s.state.features.httpOrganizationMFAReads == nil {
+			return catalog, nil
+		}
+		history, err := organizationBaseMigrationHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return append(catalog, history), nil
 	}
 	var err error
 	catalog, err = s.organizationActionMigrationCatalog(ctx, catalog)

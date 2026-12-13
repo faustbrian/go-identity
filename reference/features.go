@@ -132,6 +132,7 @@ type featureState struct {
 	httpAPIKey                            *apiKeyHTTPState
 	organization                          *organizationState
 	httpOrganization                      *organizationHTTPState
+	httpOrganizationMFAReads              *organizationMFAReadHTTPState
 	impersonation                         *impersonationState
 	userStatusAdministration              *userStatusAdministrationState
 	auditRetentionPolicyAdmin             *sessionpg.AuditRetentionPolicyAdministrator
@@ -894,9 +895,14 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	httpOrganizationMFAReads, err := composeOrganizationMFAReadHTTP(c, d, profiles.organizationMFAReads, sessionOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
 	defer func() {
 		if !retainedResetHTTP {
 			httpOrganization.close()
+			httpOrganizationMFAReads.close()
 		}
 	}()
 	directorySync, err := composeDirectorySync(c, d, crypto, sessionOwner, organizationOwner, httpOrganization, s.httpRate)
@@ -1665,6 +1671,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpAPIKey = httpAPIKey
 	s.features.organization = organizationOwner
 	s.features.httpOrganization = httpOrganization
+	s.features.httpOrganizationMFAReads = httpOrganizationMFAReads
 	s.features.impersonation = impersonationOwner
 	s.features.userStatusAdministration = userStatusOwner
 	s.features.auditRetentionPolicyAdmin = auditRetentionPolicyAdmin

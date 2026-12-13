@@ -613,6 +613,7 @@ type referenceWorkflowProfiles struct {
 	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
 	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
 	usernameSignupCaptcha        *PasswordSignupCaptchaConfiguration
+	organizationMFAReads         *OrganizationMFAReadConfiguration
 	oidcLogout                   *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise                 *oidc.SubjectPolicyConfig
 	oidcEmail                    bool
@@ -997,6 +998,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.ssoEnforcementUpdate.close()
 		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
+		state.features.httpOrganizationMFAReads.close()
 		state.features.httpManagedSCIMRead.close()
 		state.features.httpManagedSCIMCreate.close()
 		state.features.impersonation.close()

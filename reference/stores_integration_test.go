@@ -21,6 +21,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
@@ -37,6 +38,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+type organizationMFAReadHTTPWitness interface {
+	authorize(authorization.Service) authorization.Service
+	selection() reference.OrganizationMFAReadConfiguration
+	prove(*testing.T, context.Context, liveStores, *http.Client, string, session.Credential, identity.UserID, *http.Cookie)
+}
 
 type liveStores struct {
 	recomposeMFAMaterialCleanup func(retain bool) (reference.StoreSet, reference.FeatureSet)
@@ -63,6 +70,7 @@ type liveStores struct {
 	mfaOTPEnrollmentOnly               bool
 	mfaOTPEnrollmentLocale             *referenceMFAOTPEnrollmentLocaleFixture
 	organizationMFARead                func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
+	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
 	phoneTOTP                          bool
 	phoneTOTPOnly                      bool
 	phoneTOTPRollback                  bool
