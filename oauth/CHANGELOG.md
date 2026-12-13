@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add a separate native Apple ID-token verifier with fixed Apple issuer and
+  RS256, strict configured client/authorized-party, nonce and time verification,
+  borrowed-token clearing and opaque client-bound identity evidence capped by
+  the original signed expiry. No code exchange, scopes, account/session trust,
+  browser profile, catalog or HTTP selection is added.
+
 - Allow explicit refresh selection for the closed Discord OAuth2 application
   profile. Require reported identify scope, positive bounded bearer expiry and
   a valid distinct refresh successor; incomplete responses remain unknown with

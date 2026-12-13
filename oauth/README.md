@@ -4,6 +4,8 @@
 authorization-code client: query response mode, S256 PKCE, a required nonce,
 and configured ES256/RS256 signing keys. The explicitly selected Google provider
 also verifies a borrowed Google ID-token credential without a code exchange.
+`NewAppleCredentialVerifier` separately verifies direct native Apple ID tokens
+without constructing or advertising a browser provider.
 Go 1.27.0 or newer is required.
 
 This is a protocol boundary, **not a complete social signin or linking workflow**.
@@ -198,6 +200,24 @@ return result.Tokens.Use(ctx, func(ctx context.Context, tokens oauth.TokenBytes)
 The names above represent native-owned inputs and encryption, not missing
 pluggable domain stores consumers must invent. The composed native workflow is
 not yet provided by this module.
+
+## Direct native Apple credential verification
+
+Construct `NewAppleCredentialVerifier(AppleCredentialConfig{...})` with the exact
+trusted native `ClientID`, Apple `KeySet` and optional clock, timeout, skew and
+token-size bounds. Call `Verify` with borrowed `AppleCredential{IDToken: bytes}`
+and `AppleCredentialNonce{OriginalNonce: boundNonce}` from the trusted initiating
+transaction. The fixed issuer is `https://appleid.apple.com` and the only accepted
+signing algorithm is RS256. The opaque `AppleCredentialIdentity` exposes the
+exact verified `ClientID`, stable subject and original signed proof times; it
+cannot be used as authorization-code exchange evidence.
+
+This boundary does not exchange or retain tokens, grant scopes, trust email,
+link accounts, issue sessions, consume a nonce or prevent replay. It adds no
+browser, catalog, HTTP or runtime selection. Apple's separate hybrid browser
+profile is unchanged and is not qualified by this direct-token implementation.
+See [the native credential contract](docs/apple-native-credential.md) for proof,
+ownership, expiry, failure and source-authority details.
 
 ## Explicit OAuth2/UserInfo variant
 
