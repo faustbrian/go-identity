@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Discover retained native TOTP provisioning output in bounded admitted
+  factor pages without original command IDs. Dispatch only exact native
+  URI reveals, preserve rollback and receipt recovery, and refuse legacy
+  consumed rows whose original reveal cannot be attributed.
+
 - Dispose retained native trusted-device credentials in bounded pages after
   admitted anonymization and hold release. Preserve original issuance and
   explicit revocation history. Install the optional irreversible schema under
