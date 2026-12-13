@@ -31,6 +31,21 @@ compose `identityhttp.NewRouter` using the same network configuration. Empty
 selection should omit this feature entirely; disabled routes and schemas are
 absent. Construction performs no database, policy, credential or provider IO.
 
+## Direct-only API-key request authentication
+
+Separately compose `NewRequestAuthenticator` with the native atomic verifier
+and one configured header. The host chooses each allowed target and supplies
+the trusted tenant, candidate, required permissions, and original attempt ID
+in `RequestAuthenticationSelection`. Call `Authenticate` once from the
+bounded request context, before session lookup. A disabled or absent configured
+header declines; a selected but malformed, competing, denied, or ambiguous
+credential must not fall through to a session or start a replacement attempt.
+
+Keep the returned opaque `RequestPrincipal` with that request and call its
+`Authorize` for each downstream operation. It retains the original tenant,
+narrowed permissions, and deadline without another quota debit. This direct
+adapter installs no route and emits no cookie, session or generic user token.
+
 ## Input and output custody
 
 - Exact HTTPS tenant hosts and trusted full IP come from `NetworkConfig`, not

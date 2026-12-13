@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer explicit API-key authentication for selected HTTP requests without
+  adding a route, issuing a session, or changing API-key management.
+
 - Match selected API-key routes to Authentication v3 session assurance. Request
   bearer parsing, proof freshness and route selection are unchanged.
 
