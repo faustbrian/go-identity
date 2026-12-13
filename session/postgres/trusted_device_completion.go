@@ -34,12 +34,34 @@ type TrustedDevicePasswordPrimary interface {
 // Password, device, risk, continuation and capability owners retain their real
 // authority. It owns no pool, transaction, goroutine or alternate journal.
 type TrustedDeviceCompletionEffect struct {
-	native     Repository
-	config     Config
-	profile    IdentifierAdmissionConfig
-	primary    TrustedDevicePasswordPrimary
-	devices    *mfapg.TrustedDeviceCompletion
-	cookieKeys map[uint32]session.DigestKey
+	native                    Repository
+	config                    Config
+	profile                   IdentifierAdmissionConfig
+	primary                   TrustedDevicePasswordPrimary
+	devices                   *mfapg.TrustedDeviceCompletion
+	cookieKeys                map[uint32]session.DigestKey
+	phoneNormalizationProfile string
+	phoneNormalizationVersion uint32
+}
+
+// TrustedDevicePhonePasswordAdmissionConfig selects the exact persisted phone
+// comparison used by the native password owner. Both normalization fields are
+// mandatory; byte-equal identifiers under an absent or different profile deny.
+// This trusted startup configuration cannot select another action or factor.
+type TrustedDevicePhonePasswordAdmissionConfig struct {
+	Profile              IdentifierAdmissionConfig
+	NormalizationProfile string
+	NormalizationVersion uint32
+}
+
+func (TrustedDevicePhonePasswordAdmissionConfig) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.TrustedDevicePhonePasswordAdmissionConfig(redacted)"))
+}
+func (TrustedDevicePhonePasswordAdmissionConfig) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (TrustedDevicePhonePasswordAdmissionConfig) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
 }
 
 // TrustedDeviceCompletionReceipt is serial same-Work completion custody, not
@@ -116,6 +138,40 @@ func NewTrustedDeviceCompletionEffect(c Config, p IdentifierAdmissionConfig, pri
 	c.Schema = strings.Clone(c.Schema)
 	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience)
 	return &TrustedDeviceCompletionEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: p, primary: primary, devices: devices, cookieKeys: keys}, nil
+}
+
+// NewTrustedDevicePhonePasswordCompletionEffect separately selects genuine
+// verified-phone/password continuation completion using an already issued
+// remembered device. Normalization must name the configured native phone
+// policy's persisted profile. The native password owner must authenticate the original
+// signed phone primary and its identifier-bound browser. Email, username and
+// fresh-factor profiles cannot substitute. Ownership and atomic completion
+// requirements are unchanged from NewTrustedDeviceCompletionEffect.
+func NewTrustedDevicePhonePasswordCompletionEffect(c Config, p TrustedDevicePhonePasswordAdmissionConfig, primary TrustedDevicePasswordPrimary, devices *mfapg.TrustedDeviceCompletion, cookieKeys map[uint32]session.DigestKey) (*TrustedDeviceCompletionEffect, error) {
+	query := kernel.RecipientQuery{TenantID: "tenant", Kind: identity.IdentifierPhone, CanonicalValue: "phone", Eligibility: kernel.RecipientVerified, NormalizationProfile: p.NormalizationProfile, NormalizationVersion: p.NormalizationVersion}
+	if p.NormalizationProfile == "" || query.Validate() != nil {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	e, err := NewTrustedDeviceCompletionEffect(c, p.Profile, primary, devices, cookieKeys)
+	if err != nil {
+		return nil, err
+	}
+	e.phoneNormalizationProfile = strings.Clone(p.NormalizationProfile)
+	e.phoneNormalizationVersion = p.NormalizationVersion
+	return e, nil
+}
+
+func (e *TrustedDeviceCompletionEffect) requirePrimaryProfile(intent session.PreAuthIntent, recipient kernel.RecipientQuery) error {
+	if e.phoneNormalizationProfile != "" {
+		if intent.Action != "identity.phone.password-signin" || intent.IdentifierBinding == ([32]byte{}) || recipient.Kind != identity.IdentifierPhone || recipient.Eligibility != kernel.RecipientVerified || recipient.NormalizationProfile != e.phoneNormalizationProfile || recipient.NormalizationVersion != e.phoneNormalizationVersion {
+			return identity.ForbiddenError{}
+		}
+		return nil
+	}
+	if intent.Action != "identity.password.signin" && intent.Action != "identity.username.signin" || recipient.Kind != identity.IdentifierEmail || recipient.Eligibility != kernel.RecipientVerified {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 // Apply admits the unchanged password/browser continuation, authenticates the
@@ -210,7 +266,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 	}
 	f, _ := flow.Bindings()
 	cookie, ok := command.PreAuthCookie()
-	if !ok || f.Binding.Intent.Action != "identity.password.signin" && f.Binding.Intent.Action != "identity.username.signin" || f.Binding.Intent.Origin != scope.Origin {
+	if !ok || e.requirePrimaryProfile(f.Binding.Intent, recipient.Query) != nil || f.Binding.Intent.Origin != scope.Origin {
 		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(cookie.Token())
@@ -226,7 +282,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 	}
 	selected := identity.CommandBinding{TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser}
 	directory, credential, policy, err := trustedDevicePasswordSessionAdmission(e.profile, record, selected)
-	if err != nil || recipient.Validate() != nil || recipient.Suppressed || recipient.Query.Kind != identity.IdentifierEmail || recipient.Query.Eligibility != kernel.RecipientVerified || recipient.Query.TenantID != s.TenantID || recipient.Query.UserID != "" || recipient.User.ID != s.UserID || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
+	if err != nil || recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != s.TenantID || recipient.Query.UserID != "" || recipient.User.ID != s.UserID || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
 		return identity.ForbiddenError{}
 	}
 	if err := w.RequireActiveDirectoryAuthority(ctx, owner, directory); err != nil {
