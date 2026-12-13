@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Discover attached-denied native TOTP enrollment output in bounded,
+  authenticated same-account pages without reading generated output or
+  changing custody. Honor current holds and refuse foreign cursors; exact
+  erasure remains a separate transaction, not MFA acknowledgement.
+
 - Dispose the generated output of one known native TOTP enrollment with
   an attached, audited denial under its exact MFA anonymization admission.
   Authenticate the sealed original input without requiring the session
