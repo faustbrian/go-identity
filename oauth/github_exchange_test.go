@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,12 +28,17 @@ import (
 // or independent OAuth authorization-server interoperability claim.
 func githubTLSClient(t *testing.T, handler http.Handler) *http.Client {
 	t.Helper()
+	return providerFixtureTLSClient(t, handler, "github.com", "api.github.com")
+}
+
+func providerFixtureTLSClient(t *testing.T, handler http.Handler, hosts ...string) *http.Client {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"github.com", "api.github.com"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: hosts, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +54,8 @@ func githubTLSClient(t *testing.T, handler http.Handler) *http.Client {
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != "github.com:443" && address != "api.github.com:443" {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil || port != "443" || !slices.Contains(hosts, host) {
 			return nil, errors.New("unexpected test origin")
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())

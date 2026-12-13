@@ -222,6 +222,15 @@ trusted distinct route. `TokenSet.ExpiresAt()` is zero only when that selected
 provider omits expiry; identity evidence remains bounded to the original read's
 twenty seconds. No public config/profile struct shape or existing default changes.
 
+`OAuth2DiscordOAuthAppPolicy` instead keeps the positive-expiry token contract
+and requires `iss=https://discord.com` on the exact distinct registered route.
+It selects the fixed HTTPS Discord endpoints, `identify` scope, and the
+canonical decimal string `id` from `/api/v10/users/@me`. The subject is retained
+without normalization. It is not an OIDC profile and does not establish an
+email, ID token, authentication time, or session by itself. See Discord's
+[authorization-server metadata](https://discord.com/.well-known/oauth-authorization-server)
+and [API reference](https://docs.discord.com/developers/reference#snowflakes).
+
 ### Shared-redirect OAuth2 identity resource
 
 `NewSharedOAuth2UserInfoProvider(config, claimNames)` selects a separate

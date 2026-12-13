@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a closed Discord OAuth2 profile policy for identify-only sign-in with
+  an exact issuer-tagged callback and canonical string Snowflake subject.
+  Other OAuth2 callback and subject rules remain unchanged.
+
 - Authenticate the live provider epoch in a separate v2 proxy evidence context
   without changing legacy zero-epoch handoffs.
 

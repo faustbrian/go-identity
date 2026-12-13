@@ -68,7 +68,7 @@ const (
 // 1024-byte description and 4096-byte ignored extension. Limits reject, never
 // truncate. Nil/malformed profiles/contexts deny; cancellation is Unavailable.
 func ParseQueryCallback(ctx context.Context, rawQuery string, profile ProviderProfile) (QueryCallback, error) {
-	return parseQueryCallback(ctx, rawQuery, profile, nil, "", queryCallbackOIDC)
+	return parseQueryCallback(ctx, rawQuery, profile, nil, "", queryCallbackOIDC, "")
 }
 
 // ParseSharedOAuth2QueryCallback selects a nonce-free OAuth2 code/query/S256
@@ -88,7 +88,7 @@ func ParseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 // checks the exact originating profile before exchange. Native enterprise
 // composition must independently bind and reserve the transaction first.
 func ParseSharedOAuth2QueryCallback(ctx context.Context, rawQuery, receivedRedirect string, profile ProviderProfile) (QueryCallback, error) {
-	return parseQueryCallback(ctx, rawQuery, profile, nil, receivedRedirect, queryCallbackSharedOAuth2)
+	return parseQueryCallback(ctx, rawQuery, profile, nil, receivedRedirect, queryCallbackSharedOAuth2, "")
 }
 
 // ParseOAuth2QueryCallback selects RFC9700 distinct-redirect mix-up defense.
@@ -104,12 +104,14 @@ func ParseOAuth2QueryCallback(ctx context.Context, rawQuery, receivedRedirect st
 // ParseOAuth2QueryCallbackWithPolicy binds the explicit complete token/resource
 // policy to the same distinct-route callback custody. The policy and profile
 // come from trusted native configuration, never from callback parameters.
+// Discord also requires its exact RFC9207 issuer on success and denial; the
+// original distinct-route policies continue to reject an issuer parameter.
 func ParseOAuth2QueryCallbackWithPolicy(ctx context.Context, rawQuery, receivedRedirect string, profile OAuth2UserInfoProfile, policy OAuth2TokenPolicy) (QueryCallback, error) {
 	if profile.ValidateForTokenPolicy(policy) != nil || receivedRedirect != profile.Profile.RedirectURI {
 		return QueryCallback{}, failure(InvalidInput, ctx)
 	}
 	details := profile.Details
-	out, err := parseQueryCallback(ctx, rawQuery, profile.Profile, &details, receivedRedirect, queryCallbackDistinctOAuth2)
+	out, err := parseQueryCallback(ctx, rawQuery, profile.Profile, &details, receivedRedirect, queryCallbackDistinctOAuth2, policy)
 	if err == nil {
 		out.tokenPolicy = policy
 	}
@@ -128,7 +130,7 @@ func (q QueryCallback) OAuth2Details() (OAuth2UserInfoDetails, bool) {
 	return *q.oauth2, true
 }
 
-func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderProfile, details *OAuth2UserInfoDetails, receivedRedirect string, protocol queryCallbackProtocol) (QueryCallback, error) {
+func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderProfile, details *OAuth2UserInfoDetails, receivedRedirect string, protocol queryCallbackProtocol, policy OAuth2TokenPolicy) (QueryCallback, error) {
 	profileValid := false
 	switch protocol {
 	case queryCallbackOIDC:
@@ -199,7 +201,7 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 	// RFC9207 section2.4 requires exact decoded string comparison, including
 	// error responses. The issuer is not normalized or used to select a provider.
 	issuerInvalid := string(values["iss"]) != profile.Issuer
-	if protocol == queryCallbackDistinctOAuth2 {
+	if protocol == queryCallbackDistinctOAuth2 && policy != OAuth2DiscordOAuthAppPolicy {
 		issuerInvalid = seen["iss"]
 	}
 	if issuerInvalid || !canonical32(string(values["state"])) || seen["code"] == seen["error"] {

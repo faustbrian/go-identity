@@ -29,7 +29,7 @@ func parseTokenResponse(status int, contentType string, body []byte, c OIDCConfi
 }
 
 func parseTokenResponseWithPolicy(status int, contentType string, body []byte, c OIDCConfig, googleAccounts, requireIDToken bool, policy OAuth2TokenPolicy) (tokenResponse, ErrorKind) {
-	if policy != "" && (policy != OAuth2GitHubOAuthAppPolicy || requireIDToken || googleAccounts) {
+	if policy != "" && (requireIDToken || googleAccounts || policy != OAuth2GitHubOAuthAppPolicy && policy != OAuth2DiscordOAuthAppPolicy) {
 		return tokenResponse{}, Unknown
 	}
 	fields, ok := decodeTokenResponse(contentType, body, c)

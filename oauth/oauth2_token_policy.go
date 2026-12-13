@@ -16,6 +16,12 @@ type OAuth2TokenPolicy string
 // not select refresh, email-based linking or a provider authentication age.
 const OAuth2GitHubOAuthAppPolicy OAuth2TokenPolicy = "github-oauth-app-v1"
 
+// OAuth2DiscordOAuthAppPolicy selects Discord's identify-only confidential
+// OAuth2 application profile with exact response issuer and a string Snowflake.
+// It retains ordinary positive token expiry and does not select OIDC, email
+// linking, refresh, revocation or native-token operations.
+const OAuth2DiscordOAuthAppPolicy OAuth2TokenPolicy = "discord-oauth-app-v1"
+
 // OAuth2TokenPolicyFacts is an optional immutable provider capability. Native
 // owners must authenticate this selection together with the full UserInfo and
 // base profile before releasing state/code custody. Absence means strict zero.
@@ -37,8 +43,24 @@ func (p OAuth2UserInfoProfile) ValidateForTokenPolicy(policy OAuth2TokenPolicy) 
 		return p.Validate()
 	}
 	b, d := p.Profile, p.Details
-	if policy != OAuth2GitHubOAuthAppPolicy || !oauth2QueryProfileValid(b) || b.ID != "github" || b.Issuer != "https://github.com" || b.AuthorizationEndpoint != "https://github.com/login/oauth/authorize" || b.TokenEndpoint != "https://github.com/login/oauth/access_token" || d.UserInfoEndpoint != "https://api.github.com/user" || d.SubjectClaim != "id" || d.SubjectEncoding != OAuth2PositiveIntegerSubject || d.ProofLifetime < time.Second || d.ProofLifetime > 20*time.Second || len(b.Scopes) != 2 || !slices.Contains(b.Scopes, "read:user") || !slices.Contains(b.Scopes, "user:email") {
+	if !oauth2QueryProfileValid(b) || d.SubjectClaim != "id" || d.ProofLifetime < time.Second || d.ProofLifetime > 20*time.Second {
 		return failure(InvalidInput, nil)
 	}
-	return nil
+	switch policy {
+	case OAuth2GitHubOAuthAppPolicy:
+		if b.ID == "github" && b.Issuer == "https://github.com" &&
+			b.AuthorizationEndpoint == "https://github.com/login/oauth/authorize" && b.TokenEndpoint == "https://github.com/login/oauth/access_token" &&
+			d.UserInfoEndpoint == "https://api.github.com/user" && d.SubjectEncoding == OAuth2PositiveIntegerSubject &&
+			len(b.Scopes) == 2 && slices.Contains(b.Scopes, "read:user") && slices.Contains(b.Scopes, "user:email") {
+			return nil
+		}
+	case OAuth2DiscordOAuthAppPolicy:
+		if b.ID == "discord" && b.Issuer == "https://discord.com" &&
+			b.AuthorizationEndpoint == "https://discord.com/api/oauth2/authorize" && b.TokenEndpoint == "https://discord.com/api/oauth2/token" &&
+			d.UserInfoEndpoint == "https://discord.com/api/v10/users/@me" && d.SubjectEncoding == OAuth2DiscordSnowflakeSubject &&
+			len(b.Scopes) == 1 && b.Scopes[0] == "identify" {
+			return nil
+		}
+	}
+	return failure(InvalidInput, nil)
 }

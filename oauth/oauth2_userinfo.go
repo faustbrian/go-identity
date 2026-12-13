@@ -32,6 +32,13 @@ const OAuth2PositiveIntegerSubject OAuth2SubjectEncoding = "positive_integer"
 // replacement rune are rejected. Strings are not normalized or coerced.
 const OAuth2StringSubject OAuth2SubjectEncoding = "string"
 
+// OAuth2DiscordSnowflakeSubject accepts a canonical positive uint64 decimal
+// JSON string exactly as returned by Discord. Neither JSON numbers nor other
+// strings are coerced or normalized. Only the closed Discord policy selects it.
+const OAuth2DiscordSnowflakeSubject OAuth2SubjectEncoding = "discord_snowflake"
+
+const discordOAuthUserAgent = "DiscordBot (https://github.com/faustbrian/go-identity, 1)"
+
 // OAuth2UserInfoDetails are immutable additional protocol facts. They are kept
 // outside ProviderProfile so existing public struct literals remain compatible.
 // ProofLifetime bounds original UserInfo observation validity, not authentication
@@ -357,6 +364,9 @@ func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, ver
 	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Accept", "application/json")
+	if p.policy == OAuth2DiscordOAuthAppPolicy {
+		r.Header.Set("User-Agent", discordOAuthUserAgent)
+	}
 	if ctx.Err() != nil {
 		return ExchangeResult{}, failure(Unavailable, ctx)
 	}
@@ -394,6 +404,9 @@ func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, ver
 	}
 	r.Header.Set("Authorization", "Bearer "+string(parsed.access))
 	r.Header.Set("Accept", "application/json")
+	if p.policy == OAuth2DiscordOAuthAppPolicy {
+		r.Header.Set("User-Agent", discordOAuthUserAgent)
+	}
 	user, err := p.client.Do(r)
 	if err != nil {
 		return ExchangeResult{}, failure(Unknown, ctx)
@@ -461,6 +474,16 @@ func oauth2UserInfoSubject(value any, encoding OAuth2SubjectEncoding) (string, b
 			return "", false
 		}
 		return number.String(), true
+	case OAuth2DiscordSnowflakeSubject:
+		text, ok := value.(string)
+		if !ok || len(text) == 0 || len(text) > 20 {
+			return "", false
+		}
+		id, err := strconv.ParseUint(text, 10, 64)
+		if err != nil || id == 0 || text != strconv.FormatUint(id, 10) {
+			return "", false
+		}
+		return text, true
 	case OAuth2StringSubject:
 		text, ok := value.(string)
 		if !ok || len(text) == 0 || len(text) > 512 || !utf8.ValidString(text) {
