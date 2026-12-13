@@ -3045,6 +3045,18 @@ separately from Apply. A report compares the exact source revision with the
 organization contribution; it does not grant repair authority, modify
 membership, or advance the checkpoint.
 
+`ObserveInventoryDrift` on that direct handle forwards the native bounded User
+inventory request and result through the same initialized graph, tenant and
+lifecycle gate. Supply the actual running Apply or dry-run generation and
+current checkpoint, provider, mapping version and `scim.SnapshotBudget`; no
+User IDs or proposed deltas are supplied. The native policy must separately
+permit `identity.sso.directory-sync-inspect-user-inventory-drift`.
+Target-known inspection permission does not permit the connection-wide read.
+Native source identities, revisions, classifications, original deadlines and
+no-prefix budget/error behavior are preserved. Formatting stays redacted and
+JSON serialization fails closed. No configuration, HTTP route, migration,
+repair or generation advancement is added.
+
 For directory-backed custom team roles, enable native team-role bindings and
 select `DirectorySync.GroupSource.Roles`. Leave `Roles.Apply` unset on the
 initial graph to select the existing native directory-role migration without

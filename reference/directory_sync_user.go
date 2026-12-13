@@ -141,6 +141,24 @@ func (s *DirectoryUserApplyService) ObserveDrift(ctx context.Context, request ss
 	return s.executor.ObserveDrift(bounded, request)
 }
 
+// ObserveInventoryDrift forwards a complete bounded retained-User inspection
+// through the initialized graph's current tenant and lifecycle gate. The native
+// owner separately requires its connection-wide inventory inspection action;
+// target-known inspection or Apply permission is not enough. Request, result,
+// original deadlines and no-prefix failure semantics remain native-owned.
+// This adds no route, repair, configuration or generation advancement.
+func (s *DirectoryUserApplyService) ObserveInventoryDrift(ctx context.Context, request ssopg.DirectoryUserInventoryDriftRequest) (ssopg.DirectoryUserInventoryDrift, error) {
+	if s == nil || s.executor == nil {
+		return ssopg.DirectoryUserInventoryDrift{}, identity.InvalidInputError{Field: "reference_directory_user_inventory_drift"}
+	}
+	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	if err != nil {
+		return ssopg.DirectoryUserInventoryDrift{}, err
+	}
+	defer done()
+	return s.executor.ObserveInventoryDrift(bounded, request)
+}
+
 func (DirectoryUserSourceConfiguration) Format(s fmt.State, _ rune) {
 	_, _ = fmt.Fprint(s, "reference.DirectoryUserSourceConfiguration(redacted)")
 }

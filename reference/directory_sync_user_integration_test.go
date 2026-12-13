@@ -31,6 +31,24 @@ func TestReferencePostgresDirectoryUserApplyHTTPS(t *testing.T) {
 	})
 }
 
+type referenceDirectoryUserInventoryPolicy struct{ referenceDirectoryPolicy }
+
+func (p referenceDirectoryUserInventoryPolicy) ObserveDirectoryUserAuthorization(ctx context.Context, d authorization.DecisionContext, version uint64) (ssopg.ProviderUpdateAuthorizationEvidence, error) {
+	if d.Request.Action != "identity.sso.directory-sync-inspect-user-inventory-drift" {
+		return p.referenceDirectoryPolicy.ObserveDirectoryUserAuthorization(ctx, d, version)
+	}
+	if ctx.Err() != nil || d.Validate() != nil {
+		return ssopg.ProviderUpdateAuthorizationEvidence{}, authorization.ErrDecisionUnavailable
+	}
+	outcome := authorization.Deny
+	if d.PolicyRevision == 9 && d.Request.Tenant == otpTenant && d.Request.Subject.Kind == authorization.SubjectServiceAccount &&
+		d.Request.Subject.ID == referenceDirectorySCIMActor && d.Request.Resource.Type == "sso.directory-generation" {
+		outcome = authorization.Allow
+	}
+	return ssopg.ProviderUpdateAuthorizationEvidence{Context: d.Clone(), Decision: authorization.Decision{Outcome: outcome, Revision: d.PolicyRevision},
+		ActorAuthorizationVersion: version, ValidUntil: d.Request.Environment.Time.Add(15 * time.Second)}, nil
+}
+
 func configureReferenceDirectoryUserApply(t *testing.T, c *reference.StoreConfiguration, deps reference.ReferenceDependencies) referenceDirectorySCIMSource {
 	t.Helper()
 	keys := deps.EnvelopeKeys.(*keyring.Provider)
@@ -45,6 +63,13 @@ func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStor
 	t.Helper()
 	user := source.createUser(t, ctx, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceDirectoryMember","displayName":"Reference directory member","active":true}`)
 	resourceID := referenceDirectorySCIMResourceID(t, user, http.StatusCreated)
+	unmapped, err := source.native.Execute(ctx, scim.Request{Operation: scim.UserCreate, Credential: source.bearer, ContentType: "application/scim+json",
+		IdempotencyKey: "reference-directory-inventory-unmapped-user",
+		Body:           []byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceInventoryUnmapped","active":true}`)})
+	if err != nil {
+		t.Fatal("create a native User outside the configured target mapping", err)
+	}
+	unmappedID := referenceDirectorySCIMResourceID(t, unmapped, http.StatusCreated)
 	target := identity.UserID(resourceID)
 	owner, err := organizationpg.NewRepository(f.pool, organizationpg.Config{MaximumDuration: time.Second})
 	if err != nil {
@@ -122,7 +147,52 @@ func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStor
 			t.Fatal("User inspection changed browser Status, organization authority, source attribution, or protected effects")
 		}
 	}
+	inventoryApply := apply
+	inventoryApply.ApplyAuthorization = referenceDirectoryUserInventoryPolicy{}
+	inventoryWorker := bind(ctx, inventoryApply)
 	beforeAdmission := observeState()
+	inventoryRequest := ssopg.DirectoryUserInventoryDriftRequest{
+		GenerationID: generation.GenerationID, ProviderID: sso.ProviderID(generation.ProviderID), MappingVersion: generation.MappingVersion,
+		PredecessorCheckpoint: predecessor, Budget: scim.SnapshotBudget{Resources: 2, Bytes: source.config.Limits.SnapshotBytes},
+	}
+	if report, err := worker.ObserveInventoryDrift(ctx, inventoryRequest); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(report, ssopg.DirectoryUserInventoryDrift{}) {
+		t.Fatal("target-known User inspection permission disclosed the connection inventory", err)
+	}
+	assertUnchanged(beforeAdmission)
+	originalSource, err := source.groups.ObserveDirectorySource(ctx, source.config.Scope)
+	if err != nil {
+		t.Fatal("observe the genuine configured source for exact forwarding assertions", err)
+	}
+	nativeInventory, err := source.groups.ReadDirectoryUserInventory(ctx, originalSource, inventoryRequest.Budget)
+	if err != nil || !nativeInventory.Complete || len(nativeInventory.Users) != 2 {
+		t.Fatal("the native source did not retain both public-created Users", err)
+	}
+	assertInventory := func(report ssopg.DirectoryUserInventoryDrift, targetKind scimorganization.DirectoryMembershipDriftKind) {
+		t.Helper()
+		if !report.Complete || len(report.Users) != len(nativeInventory.Users) {
+			t.Fatal("Reference did not forward a complete native User inventory")
+		}
+		for i, entry := range report.Users {
+			if entry.Source != nativeInventory.Users[i] {
+				t.Fatal("Reference changed a native resource, persisted identity, state or revision")
+			}
+			kind, revision := targetKind, user.ETag
+			if entry.Source.ResourceID == unmappedID {
+				kind, revision = scimorganization.DirectoryMembershipDriftMissingSourceGrant, unmapped.ETag
+			} else if entry.Source.ResourceID != resourceID {
+				t.Fatal("Reference inventory disclosed an unrelated source")
+			}
+			if entry.Drift != (ssopg.DirectoryUserDrift{Kind: kind, Source: scimpostgres.DirectoryUserObservation{State: scimpostgres.DirectoryMembershipUserActive, Revision: revision}}) {
+				t.Fatal("Reference changed the native User drift or concealed an unmapped missing grant")
+			}
+		}
+	}
+	missingInventory, err := inventoryWorker.ObserveInventoryDrift(ctx, inventoryRequest)
+	if err != nil {
+		t.Fatal("separate inventory permission did not discover public-created Users without supplied IDs", err)
+	}
+	assertInventory(missingInventory, scimorganization.DirectoryMembershipDriftMissingSourceGrant)
+	assertUnchanged(beforeAdmission)
 	if missing, err := worker.ObserveDrift(ctx, request); err != nil || missing != (ssopg.DirectoryUserDrift{
 		Kind:   scimorganization.DirectoryMembershipDriftMissingSourceGrant,
 		Source: scimpostgres.DirectoryUserObservation{State: scimpostgres.DirectoryMembershipUserActive, Revision: user.ETag},
@@ -159,6 +229,17 @@ func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStor
 	if stale, err := worker.ObserveDrift(ctx, request); !errors.Is(err, sso.ErrDirectoryReconciliation) || stale != (ssopg.DirectoryUserDrift{}) {
 		t.Fatal("stale User checkpoint disclosed a drift report", err)
 	}
+	assertUnchanged(afterAdmission)
+	if stale, err := inventoryWorker.ObserveInventoryDrift(ctx, inventoryRequest); !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(stale, ssopg.DirectoryUserInventoryDrift{}) {
+		t.Fatal("stale inventory checkpoint disclosed a complete or partial report", err)
+	}
+	assertUnchanged(afterAdmission)
+	inventoryRequest.PredecessorCheckpoint = granted.Checkpoint
+	alignedInventory, err := inventoryWorker.ObserveInventoryDrift(ctx, inventoryRequest)
+	if err != nil {
+		t.Fatal("the current native User inventory was unavailable after ordinary Apply", err)
+	}
+	assertInventory(alignedInventory, scimorganization.DirectoryMembershipDriftInSync)
 	assertUnchanged(afterAdmission)
 	request.PredecessorCheckpoint = granted.Checkpoint
 	if aligned, err := worker.ObserveDrift(ctx, request); err != nil || aligned != (ssopg.DirectoryUserDrift{
