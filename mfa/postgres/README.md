@@ -1,5 +1,30 @@
 # PostgreSQL MFA authority (in development)
 
+## Erase native MFA continuation scope after account anonymization admission
+
+Install both steps of `UserAnonymizeContinuationScopeMigrationSource` after
+the selected continuation history. Expansion changes no existing rows. Build
+the subject index in the separate nontransactional step with a bounded
+operator deadline. If the build is interrupted, confirm the index is valid
+before enabling the eraser; remove an invalid build before retrying it.
+Upgrade all consumers that verify historical password continuations before
+enabling disposal, including password-primary cleanup and recovery. Keep the
+forward schema on rollback; erased scope cannot be restored.
+
+Call `EraseUserAnonymizeContinuationScopePage` in a bounded primary transaction
+with the exact cascade and its frozen `identity/mfa` consumer selection. A
+current hold returns no progress. The eraser checks canonical scope and the
+committed original command before removing the bytes; it does not change
+attempts, expiry, command lineage, or completion effects. Password origins
+retain only a digest binding the original signed primary, policy, and factor
+versions.
+The retained association cannot authorize a fresh continuation or session.
+
+Start with an empty `After` and a limit of 1–64. Roll back on any error and
+advance `NextAfter` only after commit; the same last confirmed cursor resumes
+at remaining material after an uncertain commit. Exhaustion completes only
+this traversal and does not acknowledge the MFA consumer.
+
 ## Erase native active-OTP signed verification material
 
 Install `UserAnonymizeOTPVerificationErasureMigrationSource` after the selected

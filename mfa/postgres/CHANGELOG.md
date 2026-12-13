@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose native MFA continuation scope in bounded admitted anonymization
+  pages. Preserve the committed original, attempts and completion history;
+  retain a binding digest only for historical password association.
+
 - Dispose native active-OTP signed verification material in bounded admitted
   anonymization pages, preserving original issuance/use/effect history and
   credential-free verify recovery. Install the optional irreversible schema

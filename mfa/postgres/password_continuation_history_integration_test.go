@@ -208,6 +208,102 @@ func TestHistoricalPasswordContinuationPostgres(t *testing.T) {
 			proveHistoricalPasswordPointPlan(t, ctx, tx, observed.sql, observed.args, selectedRows)
 		})
 	}
+
+	// This fixture-only expansion lets the historical verifier's compatibility
+	// contract run before the optional erasure migration is installed above.
+	// The native migrated-schema constraints are covered by the erasure owner.
+	if _, err := conn.Exec(ctx, `ALTER TABLE identity_mfa.continuations
+ ALTER COLUMN original_scope DROP NOT NULL,
+ ADD COLUMN scope_erased_cascade_id text,
+ ADD COLUMN scope_erased_generation identity.version,
+ ADD COLUMN scope_erased_primary_digest bytea`); err != nil {
+		t.Fatal("expand owned fixture for erased historical evidence", err)
+	}
+	for _, name := range []string{"erased-revoked", "erased-completed", "erased-expired", "erased-pending-attempt", "erased-challenged-attempt", "erased-missing-cascade", "erased-missing-generation", "erased-missing-primary-digest", "erased-zero-primary-digest", "erased-short-primary-digest", "erased-foreign-primary-digest", "erased-changed-factor-version", "erased-changed-policy-version", "erased-pending-journal", "erased-wrong-origin-generation", "erased-wrong-origin-fingerprint", "erased-other-child", "erased-other-user", "erased-other-source", "erased-other-scope-digest", "erased-other-issued", "erased-other-expires"} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := conn.Begin(ctx)
+			if err != nil {
+				t.Fatal("begin erased historical case", err)
+			}
+			defer tx.Rollback(context.Background())
+			witness := continuationPrimaryHistoryDigest(primaryDigest, plan.PolicyVersion, plan.FactorVersion)
+			if _, err := tx.Exec(ctx, `UPDATE identity_mfa.continuations
+ SET original_scope=NULL,state=5,version=2,attempts_remaining=0,
+ scope_erased_cascade_id='AQEBAQEBAQEBAQEBAQEBAQ',scope_erased_generation=1,scope_erased_primary_digest=$3
+ WHERE tenant_id=$1 AND continuation_id=$2`, string(binding.TenantID), string(plan.ID), witness[:]); err != nil {
+				t.Fatal("prepare disposed original historical association", err)
+			}
+			wantDenied := true
+			bound, declared := binding, plan
+			var change string
+			switch name {
+			case "erased-revoked":
+				wantDenied = false
+			case "erased-completed":
+				wantDenied, change = false, "state=3"
+			case "erased-expired":
+				wantDenied, change = false, "state=4"
+			case "erased-pending-attempt":
+				wantDenied, change = false, "state=1,version=1,attempts_remaining=max_attempts"
+			case "erased-challenged-attempt":
+				wantDenied, change = false, "state=2,version=2,attempts_remaining=max_attempts-1"
+			case "erased-missing-cascade":
+				change = "scope_erased_cascade_id=NULL"
+			case "erased-missing-generation":
+				change = "scope_erased_generation=NULL"
+			case "erased-missing-primary-digest":
+				change = "scope_erased_primary_digest=NULL"
+			case "erased-zero-primary-digest":
+				change = "scope_erased_primary_digest=decode(repeat('00',32),'hex')"
+			case "erased-short-primary-digest":
+				change = "scope_erased_primary_digest=decode('01','hex')"
+			case "erased-foreign-primary-digest":
+				change = "scope_erased_primary_digest=decode(repeat('fe',32),'hex')"
+			case "erased-changed-factor-version":
+				declared.FactorVersion++
+			case "erased-changed-policy-version":
+				declared.PolicyVersion++
+				bound.PolicyVersion++
+			case "erased-pending-journal":
+				if _, err := tx.Exec(ctx, `UPDATE identity.commands SET state='pending',result_version=NULL,terminal_class=NULL,result=NULL,terminal_at=NULL WHERE tenant_id=$1 AND purpose=$2 AND command_id=$3`, string(binding.TenantID), binding.OperationID, mustContinuationCommandBytes(string(binding.CommandID))); err != nil {
+					t.Fatal("prepare uncommitted erased history", err)
+				}
+			case "erased-wrong-origin-generation":
+				change = "origin_generation=2"
+			case "erased-wrong-origin-fingerprint":
+				change = "origin_fingerprint=decode(repeat('fe',32),'hex')"
+			case "erased-other-child":
+				declared.ID = "AgICAgICAgICAgICAgICAg"
+			case "erased-other-user":
+				declared.UserID = "other-user"
+			case "erased-other-source":
+				bound.AnonymousFlowID = "AgICAgICAgICAgICAgICAg"
+			case "erased-other-scope-digest":
+				declared.ScopeDigest[0] ^= 1
+			case "erased-other-issued":
+				declared.IssuedAt = declared.IssuedAt.Add(time.Second)
+			case "erased-other-expires":
+				declared.ExpiresAt = declared.ExpiresAt.Add(time.Second)
+			}
+			if change != "" {
+				if _, err := tx.Exec(ctx, "UPDATE identity_mfa.continuations SET "+change+" WHERE tenant_id=$1 AND continuation_id=$2", string(binding.TenantID), string(plan.ID)); err != nil {
+					t.Fatal("prepare changed erased history", err)
+				}
+			}
+			before := snapshotHistoricalPasswordAssociation(t, ctx, tx, binding)
+			err = VerifyHistoricalPasswordContinuation(ctx, tx, bound, declared, primaryDigest)
+			if wantDenied {
+				if !errors.Is(err, identity.ForbiddenError{}) {
+					t.Fatal("inconsistent erased historical association was not denied", err)
+				}
+			} else if err != nil {
+				t.Fatal("original committed erased historical association was refused", err)
+			}
+			if after := snapshotHistoricalPasswordAssociation(t, ctx, tx, binding); after != before {
+				t.Fatal("historical validation changed disposed continuation evidence")
+			}
+		})
+	}
 }
 
 // Forward the production call unchanged, retaining its exact statement and Go

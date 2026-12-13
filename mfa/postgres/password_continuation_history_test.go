@@ -20,6 +20,9 @@ type historicalPasswordRow struct {
 	maximum             int32
 	issued, expires     time.Time
 	original            bool
+	erasedCascade       string
+	erasedGeneration    string
+	erasedPrimaryDigest []byte
 	err                 error
 }
 
@@ -32,6 +35,9 @@ func (r historicalPasswordRow) Scan(dest ...any) error {
 	*dest[5].(*int32) = r.maximum
 	*dest[6].(*time.Time), *dest[7].(*time.Time) = r.issued, r.expires
 	*dest[8].(*bool) = r.original
+	if len(dest) > 9 {
+		*dest[9].(*string), *dest[10].(*string), *dest[11].(*[]byte) = r.erasedCascade, r.erasedGeneration, bytes.Clone(r.erasedPrimaryDigest)
+	}
 	return nil
 }
 
@@ -97,6 +103,74 @@ func TestVerifyHistoricalPasswordContinuationRetainsOriginalEvidence(t *testing.
 			}
 			if tx.queries != 1 || len(tx.args) != 4 || tx.args[0] != string(binding.TenantID) || tx.args[1] != operation || !bytes.Equal(tx.args[2].([]byte), bytes.Repeat([]byte{3}, 16)) || tx.args[3] != maximumContinuationScope {
 				t.Fatal("read was not bounded to the original tenant, purpose and command")
+			}
+		})
+	}
+}
+
+func TestVerifyHistoricalPasswordContinuationRetainsErasedOriginalEvidence(t *testing.T) {
+	for _, operation := range []string{"identity.password.signin", "identity.username.signin", "identity.phone.password-signin"} {
+		t.Run(operation, func(t *testing.T) {
+			binding, plan, primaryDigest, row := historicalPasswordFixture(t)
+			binding.OperationID = operation
+			row.wire = nil
+			row.erasedCascade, row.erasedGeneration = "AQEBAQEBAQEBAQEBAQEBAQ", "1"
+			witness := continuationPrimaryHistoryDigest(primaryDigest, plan.PolicyVersion, plan.FactorVersion)
+			row.erasedPrimaryDigest = bytes.Clone(witness[:])
+			if err := VerifyHistoricalPasswordContinuation(context.Background(), &historicalPasswordTx{row: row}, binding, plan, primaryDigest); err != nil {
+				t.Fatal("original erased historical association refused", err)
+			}
+		})
+	}
+}
+
+func TestVerifyHistoricalPasswordContinuationRejectsInconsistentErasedEvidence(t *testing.T) {
+	for _, name := range []string{"missing-cascade", "invalid-cascade", "zero-cascade", "missing-generation", "zero-generation", "negative-generation", "noncanonical-generation", "overflow-generation", "missing-primary-digest", "zero-primary-digest", "short-primary-digest", "invalid-primary-digest", "foreign-primary-digest", "changed-factor-version", "changed-policy-version", "uncommitted-origin", "present-corrupt-scope"} {
+		t.Run(name, func(t *testing.T) {
+			binding, plan, primaryDigest, row := historicalPasswordFixture(t)
+			row.wire = nil
+			row.erasedCascade, row.erasedGeneration = "AQEBAQEBAQEBAQEBAQEBAQ", "1"
+			witness := continuationPrimaryHistoryDigest(primaryDigest, plan.PolicyVersion, plan.FactorVersion)
+			row.erasedPrimaryDigest = bytes.Clone(witness[:])
+			switch name {
+			case "missing-cascade":
+				row.erasedCascade = ""
+			case "invalid-cascade":
+				row.erasedCascade = "invalid"
+			case "zero-cascade":
+				row.erasedCascade = "AAAAAAAAAAAAAAAAAAAAAA"
+			case "missing-generation":
+				row.erasedGeneration = ""
+			case "zero-generation":
+				row.erasedGeneration = "0"
+			case "negative-generation":
+				row.erasedGeneration = "-1"
+			case "noncanonical-generation":
+				row.erasedGeneration = "01"
+			case "overflow-generation":
+				row.erasedGeneration = "18446744073709551616"
+			case "missing-primary-digest":
+				row.erasedPrimaryDigest = nil
+			case "zero-primary-digest":
+				row.erasedPrimaryDigest = make([]byte, 32)
+			case "short-primary-digest":
+				row.erasedPrimaryDigest = []byte{1}
+			case "invalid-primary-digest":
+				row.erasedPrimaryDigest = bytes.Repeat([]byte{1}, 33)
+			case "foreign-primary-digest":
+				primaryDigest[0] ^= 1
+			case "changed-factor-version":
+				plan.FactorVersion++
+			case "changed-policy-version":
+				plan.PolicyVersion++
+				binding.PolicyVersion++
+			case "uncommitted-origin":
+				row.original = false
+			case "present-corrupt-scope":
+				row.wire = []byte("{}")
+			}
+			if err := VerifyHistoricalPasswordContinuation(context.Background(), &historicalPasswordTx{row: row}, binding, plan, primaryDigest); !errors.Is(err, identity.ForbiddenError{}) {
+				t.Fatal("inconsistent erased historical association did not deny", err)
 			}
 		})
 	}

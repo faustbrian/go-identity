@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -67,8 +68,8 @@ func VerifyHistoricalPasswordContinuation(ctx context.Context, tx pgx.Tx, bindin
 	}
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var child, user, source string
-	var digest, wire []byte
+	var child, user, source, erasedCascade, erasedGeneration string
+	var digest, wire, erasedPrimaryDigest []byte
 	var maximum int32
 	var issued, expires time.Time
 	var original bool
@@ -78,12 +79,16 @@ func VerifyHistoricalPasswordContinuation(ctx context.Context, tx pgx.Tx, bindin
 	err = tx.QueryRow(bounded, `SELECT c.continuation_id,c.user_id,c.source_preauth_id,c.scope_digest,
 CASE WHEN octet_length(c.original_scope)<=$4 THEN c.original_scope ELSE ''::bytea END,
 c.max_attempts,c.issued_at,c.expires_at,
-COALESCE(c.origin_fingerprint=k.fingerprint AND c.origin_generation=j.generation AND j.state='committed',false)
+COALESCE(c.origin_fingerprint=k.fingerprint AND c.origin_generation=j.generation AND j.state='committed',false),
+CASE WHEN c.original_scope IS NULL THEN COALESCE(to_jsonb(c)->>'scope_erased_cascade_id','') ELSE '' END,
+CASE WHEN c.original_scope IS NULL THEN COALESCE(to_jsonb(c)->>'scope_erased_generation','') ELSE '' END,
+CASE WHEN c.original_scope IS NULL THEN (to_jsonb(c)->>'scope_erased_primary_digest')::bytea ELSE NULL::bytea END
 FROM identity_mfa.continuations c
 LEFT JOIN identity.identity_command_id_claims k ON k.command_id=c.origin_command_id AND k.tenant_id=c.tenant_id AND k.purpose=c.origin_purpose
 LEFT JOIN identity.commands j ON j.command_id=c.origin_command_id AND j.tenant_id=c.tenant_id AND j.purpose=c.origin_purpose
-WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string(binding.TenantID), binding.OperationID, commandID, maximumContinuationScope).Scan(&child, &user, &source, &digest, &wire, &maximum, &issued, &expires, &original)
+WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string(binding.TenantID), binding.OperationID, commandID, maximumContinuationScope).Scan(&child, &user, &source, &digest, &wire, &maximum, &issued, &expires, &original, &erasedCascade, &erasedGeneration, &erasedPrimaryDigest)
 	defer clear(wire)
+	defer clear(erasedPrimaryDigest)
 	if err != nil {
 		if bounded.Err() != nil {
 			return bounded.Err()
@@ -101,6 +106,20 @@ WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string
 	}
 	if maximum <= 0 || maximum > 100 || !issued.Equal(plan.IssuedAt) || !expires.Equal(plan.ExpiresAt) {
 		return identity.ForbiddenError{}
+	}
+	if len(wire) == 0 {
+		// Scope disposal retains only the original signed-primary association.
+		// JSON projection avoids requiring the optional erasure columns before
+		// their migration, and cannot supply a fallback for a present scope.
+		if _, err := identity.ParseCascadeID(erasedCascade); err != nil {
+			return identity.ForbiddenError{}
+		}
+		generation, err := strconv.ParseUint(erasedGeneration, 10, 64)
+		expectedPrimaryHistory := continuationPrimaryHistoryDigest(primaryDigest, plan.PolicyVersion, plan.FactorVersion)
+		if err != nil || generation == 0 || strconv.FormatUint(generation, 10) != erasedGeneration || !bytes.Equal(erasedPrimaryDigest, expectedPrimaryHistory[:]) {
+			return identity.ForbiddenError{}
+		}
+		return bounded.Err()
 	}
 	// original_scope is always the canonical initial pending projection. Restore
 	// that projection only; current state and remaining attempts cannot change
