@@ -258,6 +258,54 @@ func TestProviderListEmptyCatalogAndInvalidConstruction(t *testing.T) {
 // An arbitrary implementation cannot advertise modes through a catalog label.
 type unselectedProvider struct{ oauth.Provider }
 
+func TestProviderListDiscordOnlyAdvertisesSelectedBrowserMode(t *testing.T) {
+	discord, err := providers.NewDiscord(discordConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(discord.Close)
+	catalog, err := providers.NewCatalog(providerListConfig(discord))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := catalog.ProviderList(t.Context(), providers.ProviderListRequest{Limit: providerListLimit(t, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := result.Page.Providers()
+	if len(items) != 1 || items[0].ID() != "discord" || items[0].DisplayName() != "Discord" || !slices.Equal(items[0].SupportedModes(), []providers.ProviderMode{providers.AuthorizationCodeMode}) || result.NextCursor.String() != "" {
+		t.Fatal("Discord catalog projection advertised unselected provider facts or modes")
+	}
+	wire, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"https://", "registered-discord-client", "test-only-discord-secret", "identify", "SubjectClaim", "TokenEndpoint"} {
+		if strings.Contains(string(wire), private) {
+			t.Fatal("Discord catalog disclosed startup or identity details")
+		}
+	}
+	if catalog, err := providers.NewCatalog(providerListConfig(unselectedProvider{discord})); catalog != nil || err == nil {
+		t.Fatal("wrapped arbitrary provider inherited Discord catalog admission")
+	}
+}
+
+func TestProviderListRejectsDiscordLabelWithoutClosedPolicy(t *testing.T) {
+	owner, err := oauth.NewOAuth2UserInfoProvider(oauth.OAuth2UserInfoConfig{
+		ID: "discord", Version: 1, Issuer: "https://issuer.example", ClientID: "registered-client",
+		AuthorizationEndpoint: "https://issuer.example/authorize", TokenEndpoint: "https://issuer.example/token", UserInfoEndpoint: "https://issuer.example/user",
+		RedirectURI: "https://application.example/discord/callback", ClientAuthentication: oauth.ClientSecretPost,
+		ClientSecret: []byte("test-only-generic-secret"), Scopes: []string{"identify"}, SubjectClaim: "id", SubjectEncoding: oauth.OAuth2PositiveIntegerSubject,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	if catalog, err := providers.NewCatalog(providerListConfig(owner)); catalog != nil || err == nil {
+		t.Fatal("generic OAuth2 owner advertised Discord support through its label alone")
+	}
+}
+
 func TestProviderListRejectsUnselectedOIDCVariants(t *testing.T) {
 	keys := keycloakConfig(t).KeySet
 	for _, id := range []string{"google", "apple", "unselected-provider"} {

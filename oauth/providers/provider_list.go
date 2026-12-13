@@ -181,7 +181,7 @@ func (CatalogImpl) MarshalJSON() ([]byte, error) { return nil, ProviderListInval
 func (CatalogImpl) MarshalText() ([]byte, error) { return nil, ProviderListInvalidRequestError{} }
 
 // NewCatalog snapshots the currently implemented Google/Keycloak OIDC and
-// GitHub/GitLab OAuth2 browser owners. Unknown IDs, duplicate IDs, nil owners,
+// Discord/GitHub/GitLab OAuth2 browser owners. Unknown IDs, duplicate IDs, nil owners,
 // unselected variants and more than the required 43 catalog entries deny.
 // This is startup projection, not provider authentication: trusted composition
 // must supply the actual built-in builders and the exact native-selected set.
@@ -215,7 +215,11 @@ func NewCatalog(config CatalogConfig) (*CatalogImpl, error) {
 		case *oauth.OAuth2UserInfoProvider:
 			profile := p.OAuth2Profile()
 			fact.Profile, fact.Details, fact.Policy = profile.Profile, profile.Details, p.OAuth2TokenPolicy()
-			if fact.Profile.ID != "github" && fact.Profile.ID != "gitlab" {
+			if fact.Profile.ID == "discord" {
+				if fact.Policy != oauth.OAuth2DiscordOAuthAppPolicy || profile.ValidateForTokenPolicy(fact.Policy) != nil {
+					return nil, ProviderListInvalidRequestError{}
+				}
+			} else if fact.Profile.ID != "github" && fact.Profile.ID != "gitlab" {
 				return nil, ProviderListInvalidRequestError{}
 			}
 		default:
@@ -227,7 +231,7 @@ func NewCatalog(config CatalogConfig) (*CatalogImpl, error) {
 		}
 		seen[profile.ID] = true
 		facts = append(facts, fact)
-		name := map[string]string{"google": "Google", "keycloak": "Keycloak", "github": "GitHub", "gitlab": "GitLab"}[profile.ID]
+		name := map[string]string{"discord": "Discord", "google": "Google", "keycloak": "Keycloak", "github": "GitHub", "gitlab": "GitLab"}[profile.ID]
 		c.providers = append(c.providers, SafeProvider{id: profile.ID, displayName: name, modes: []ProviderMode{AuthorizationCodeMode}})
 	}
 	slices.SortFunc(c.providers, func(a, b SafeProvider) int { return strings.Compare(a.id, b.id) })

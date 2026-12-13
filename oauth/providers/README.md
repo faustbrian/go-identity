@@ -1,6 +1,6 @@
 # Built-in OAuth profiles and direct operations
 
-This experimental module supplies explicitly configured Google, Keycloak,
+This experimental module supplies explicitly configured Discord, Google, Keycloak,
 GitLab and GitHub code/query/S256 providers through the existing OAuth owners and
 `identity.oauth.provider-apple-client-secret-sign`, which signs an Apple
 client-secret JWT using an explicitly configured, preprovisioned encrypted
@@ -92,15 +92,33 @@ policy-bound callback parser at a distinct registered route. See
 [adoption, rollout and unsupported operations](docs/github.md) and
 [official source pins and oracle boundary](docs/github-sources.md).
 
+## Discord existing-account browser flow
+
+`NewDiscord(DiscordConfig{Version: 1, ClientID: clientID, ClientSecret: secret,
+RedirectURI: "https://application.example/discord/callback"})` fixes the metadata
+authorization/token endpoints, `client_secret_post`, code/query/S256, only
+`identify`, and bearer HTTPS `https://discord.com/api/v10/users/@me`.
+Its stable subject is the exact canonical positive uint64 decimal JSON string
+`id`, not a JSON number, username or email. Both success and denial require
+`iss=https://discord.com` through the policy-bound callback parser at the exact
+registered distinct route. Positive token expiry and twenty-second original
+UserInfo evidence remain separate. See [the profile and native adoption](docs/discord.md)
+and [official source pins and evidence limits](docs/discord-sources.md).
+This adds no email/claim projection, signup, native-token, refresh/revocation,
+enterprise or HTTP/Reference operation and does not claim live interoperability.
+
 ## Safe configured-provider enumeration
 
 `NewCatalog(CatalogConfig{Providers: selectedOwners, CursorKey: deploymentKey})`
 snapshots the same configured `oauth.Provider` owners used by native composition.
-The finite current selection is `NewGoogle`, `NewGitHub`, `NewGitLab` and
-`NewKeycloak`; nil, duplicate, unknown and unsupported variants reject rather
+The finite current selection is `NewDiscord`, `NewGoogle`, `NewGitHub`,
+`NewGitLab` and `NewKeycloak`; nil, duplicate, unknown and unsupported variants reject rather
 than inheriting support from the planned 43-provider matrix. Supply only the
 actual enabled built-in owners, not a synthetic provider or a caller-provided
 profile. The catalog neither authenticates providers nor selects native services.
+Discord additionally requires the concrete native OAuth2 owner with the exact
+closed Discord policy and full profile; a generic owner labeled `discord` or a
+wrapper does not acquire catalog support.
 
 ```go
 limit, err := providers.NewPageLimit(2) // 1..100; zero is invalid.

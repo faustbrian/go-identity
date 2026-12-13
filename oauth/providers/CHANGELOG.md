@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewDiscord` for identify-only existing-account OAuth2 browser linking
+  and signin with closed metadata endpoints, code/query/S256, POST client
+  credentials, issuer-bound callbacks and exact string Snowflake user ID.
+  Add safe configured enumeration of this native owner as authorization-code
+  only. No email/claim projection, signup, native-token, refresh/revocation,
+  enterprise, HTTP/Reference or live-interoperability claim is added.
+
 - Add direct `Catalog.ProviderList` safe enumeration of configured Google,
   GitHub, GitLab and Keycloak browser owners with immutable ID/name/mode-only
   pages and deterministic deployment-key/snapshot/limit-bound opaque cursors.
