@@ -165,6 +165,19 @@ The authenticated user, not a query field, determines ownership. An empty page
 can have `nextCursor` when the primary scanned only filtered records. The
 response is display metadata only: it never refreshes or writes a cookie.
 
+## Opt-in browser session-set revocation
+
+Select `NewSelfRevokeOtherOperation` and `NewSelfRevokeAllOperation`
+independently. Both require the original cookie, a trusted HTTPS `Origin`,
+and the stored `X-CSRF-Token`. Revoke-other accepts `{"currentSessionID":"…"}`.
+Revoke-all also requires `includeCurrent` and `expectedSubjectVersion` as a
+positive decimal string for the current authenticated subject version.
+
+Use the strict native session-set owner with the existing shared secret-rate
+budgets. The surviving original cookie is not renewed. Only a confirmed
+commit with `includeCurrent=true` clears the configured cookie tuple. On an
+unknown outcome, recover the original command rather than retrying the mutation.
+
 ## Opt-in browser label updates
 
 Select `NewCookieLabelUpdateOperation` with the native keyed label owner and

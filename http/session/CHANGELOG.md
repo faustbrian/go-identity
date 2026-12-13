@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add separately selected browser revoke-other and revoke-all operations.
+  Preserve the native command outcome and clear the original cookie only
+  after a committed revoke-all that explicitly includes the current session.
+
 - Opt into versioned sibling-session discovery and exact revoke-one for the
   original password cookie and stored synchronizer. Keep the ordinary list
   projection and cookies unchanged.
