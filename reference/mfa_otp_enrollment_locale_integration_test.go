@@ -18,9 +18,11 @@ import (
 )
 
 const finnishMFAOTPEnrollmentCodePrefix = "MFA-käyttöönottokoodi: "
+const finnishMFAOTPSMSEnrollmentCodePrefix = "MFA-tekstiviestikoodi: "
 
 type referenceMFAOTPEnrollmentLocaleFixture struct {
 	useStoredLocale bool
+	sms             bool
 }
 
 func TestReferencePostgresOTPEnrollmentStoredLocale(t *testing.T) {
@@ -41,6 +43,14 @@ func TestReferencePostgresOTPEnrollmentStoredLocale(t *testing.T) {
 	}
 }
 
+func TestReferencePostgresOTPEnrollmentSMSStoredLocale(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, localePreferences: true, phoneEnrollment: true,
+		mfaOTPEnrollment: true, mfaOTPEnrollmentOnly: true,
+		mfaOTPEnrollmentLocale: &referenceMFAOTPEnrollmentLocaleFixture{useStoredLocale: true, sms: true},
+	}, true)
+}
+
 func (f *referenceMFAOTPEnrollmentLocaleFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
 	if c.MFAOTPEnrollment == nil {
@@ -49,12 +59,44 @@ func (f *referenceMFAOTPEnrollmentLocaleFixture) configure(t *testing.T, c *refe
 	enrollment := c.MFAOTPEnrollment
 	enrollment.UseStoredLocale = f.useStoredLocale
 	enrollment.LocaleChain = []string{"en", "fi"}
-	c.Delivery.Templates = append(c.Delivery.Templates, delivery.Template{
+	template := delivery.Template{
 		ID: enrollment.TemplateID, Version: uint64(enrollment.TemplateVersion), Channel: delivery.ChannelEmail,
 		Locale: "fi", Subject: "Vahvista MFA-käyttöönotto", Body: finnishMFAOTPEnrollmentCodePrefix + "{{.code}}",
 		ContentType: "text/plain", MaxRenderedBytes: 128,
 		RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}},
-	})
+	}
+	if f.sms {
+		template.Channel, template.Subject = delivery.ChannelSMS, ""
+		template.Body = finnishMFAOTPSMSEnrollmentCodePrefix + "{{.code}}"
+		fallback := template
+		fallback.Locale, fallback.Body = "en", "{{.code}}"
+		c.Delivery.Templates = append(c.Delivery.Templates, fallback)
+	}
+	c.Delivery.Templates = append(c.Delivery.Templates, template)
+}
+
+type mfaOTPEnrollmentSMSSender struct{ delivery.Sender }
+
+func (s mfaOTPEnrollmentSMSSender) Send(ctx context.Context, attempt delivery.Attempt) (delivery.DeliveryResult, error) {
+	if strings.HasPrefix(attempt.Body, finnishMFAOTPSMSEnrollmentCodePrefix) &&
+		(attempt.Channel != delivery.ChannelSMS || attempt.Recipient != "+12025550123" || attempt.Subject != "") {
+		return delivery.DeliveryResult{}, delivery.ErrInvalidInput
+	}
+	return s.Sender.Send(ctx, attempt)
+}
+
+func (f *referenceMFAOTPEnrollmentLocaleFixture) proveVerifiedPhone(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), messages <-chan string) {
+	t.Helper()
+	var id identity.IdentifierID
+	err := stores.pool.Raw().QueryRow(ctx, `SELECT identifier_id FROM identity.identifiers
+WHERE tenant_id=$1 AND user_id=$2 AND kind='phone' AND verified`, otpTenant, string(user)).Scan(&id)
+	if err != nil || id == "" {
+		t.Fatal("phone verification did not provide the existing verified recipient", err)
+	}
+	// Attaching the phone invalidates the prior password session. Only a new
+	// genuine password session may authorize enrollment for the verified phone.
+	cookies, csrf := fresh()
+	proveReferenceMFAOTPEnrollment(t, ctx, stores, features, workers, client, base, origin, cookies, csrf, messages, delivery.ChannelSMS, id, nil)
 }
 
 func (f *referenceMFAOTPEnrollmentLocaleFixture) beforeSend(t *testing.T, ctx context.Context, features reference.FeatureSet, user identity.UserID, cookies []*http.Cookie, csrf string) {
@@ -107,18 +149,22 @@ func (f *referenceMFAOTPEnrollmentLocaleFixture) code(t *testing.T, body string)
 	t.Helper()
 	code := body
 	if f.useStoredLocale {
+		prefix := finnishMFAOTPEnrollmentCodePrefix
+		if f.sms {
+			prefix = finnishMFAOTPSMSEnrollmentCodePrefix
+		}
 		var localized bool
-		code, localized = strings.CutPrefix(body, finnishMFAOTPEnrollmentCodePrefix)
+		code, localized = strings.CutPrefix(body, prefix)
 		if !localized {
-			t.Fatal("queued enrollment email did not retain the original Finnish template")
+			t.Fatal("queued enrollment delivery did not retain the original Finnish template")
 		}
 	}
 	if len(code) != 6 {
-		t.Fatal("queued enrollment email did not match its selected template")
+		t.Fatal("queued enrollment delivery did not match its selected template")
 	}
 	for _, digit := range code {
 		if digit < '0' || digit > '9' {
-			t.Fatal("localized enrollment email did not contain its numeric OTP")
+			t.Fatal("localized enrollment delivery did not contain its numeric OTP")
 		}
 	}
 	return code

@@ -82,7 +82,7 @@ func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfigur
 
 // All identity, session, primary proof and factor state comes from public
 // workflows. Only delivery provider IO is captured, at the supported sender seam.
-func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, messages <-chan string, recipient identity.IdentifierID, replacement func(mfa.FactorUpdateRequest, [][]*http.Cookie)) {
+func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, messages <-chan string, channel delivery.Channel, recipient identity.IdentifierID, replacement func(mfa.FactorUpdateRequest, [][]*http.Cookie)) {
 	t.Helper()
 	if len(cookies) != 1 {
 		t.Fatal("original primary cookie missing")
@@ -136,7 +136,7 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	key, _ := identity.NewIdempotencyKey([]byte("reference-otp-enable"))
 	caller.Request.Action = "identity.mfa.enable"
 	enable := mfa.EnableRequest{TenantID: otpTenant, PrimaryProof: bindings.Authentication.Proof, Reauthentication: proof.Proof, Session: auth.NewBearerCredential(cookies[0].Value), Caller: caller, IdempotencyKey: key, Network: "127.0.0.1", FactorPolicy: mfa.FactorPolicy{Method: "otp", RecoveryCodes: 10}, CSRFToken: csrf}
-	enable.OTP = &mfa.OTPEnrollmentSelection{Channel: delivery.ChannelEmail, IdentifierID: recipient}
+	enable.OTP = &mfa.OTPEnrollmentSelection{Channel: channel, IdentifierID: recipient}
 	locale := f.mfaOTPEnrollmentLocale
 	if locale != nil {
 		locale.beforeSend(t, ctx, features, bindings.UserID, cookies, csrfWire)
@@ -186,7 +186,7 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	}
 	caller.Request.Action = "identity.mfa.otp-send"
 	key, _ = identity.NewIdempotencyKey([]byte("reference-otp-enrollment-send"))
-	send := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: mfa.FactorID(pending.Enrollment.ID), Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, Enrollment: &mfa.OTPEnrollmentContext{Session: enable.Session, CSRFToken: csrf}}
+	send := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: mfa.FactorID(pending.Enrollment.ID), Channel: channel, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, Enrollment: &mfa.OTPEnrollmentContext{Session: enable.Session, CSRFToken: csrf}}
 	sent, err := confirmation.OtpSend(ctx, send)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.DeliveryState != delivery.StateQueued {
 		t.Fatal("public graph enrollment delivery", err)

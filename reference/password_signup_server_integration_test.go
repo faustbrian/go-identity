@@ -1955,6 +1955,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
+		deps.DeliverySender = mfaOTPEnrollmentSMSSender{Sender: deps.DeliverySender}
+	}
 	if toolkit := extensions.magicLinkToolkit; toolkit != nil {
 		toolkit.origin, toolkit.fallback = origin, deps.DeliverySender
 		deps.DeliverySender = toolkit
@@ -4865,6 +4868,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 			}
 			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
+			if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
+				fixture.proveVerifiedPhone(t, ctx, f, features, workers, client, network.URL, origin, user, fresh, messages)
+			}
 			if extensions.phoneTOTP {
 				// Phone verification correctly invalidates its initiating session.
 				// Obtain a real new email/password session before TOTP enrollment;
@@ -5891,7 +5897,7 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 				replaced = true
 			}
 		}
-		proveReferenceMFAOTPEnrollment(t, ctx, f, features, workers, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), messages, identity.IdentifierID(correlation.RecordID), replace)
+		proveReferenceMFAOTPEnrollment(t, ctx, f, features, workers, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), messages, delivery.ChannelEmail, identity.IdentifierID(correlation.RecordID), replace)
 		if replacement != nil && !replaced {
 			t.Fatal("OTP replacement handoff never reached the genuine pre-rename action proof")
 		}
