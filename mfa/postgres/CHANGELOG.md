@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Discover retained native TOTP and OTP replacement output origins in bounded,
+  admitted subject/factor pages and stage exact method-owned kernel disposal in
+  the caller's transaction. Holds disclose no progress; counts and cursors do
+  not acknowledge MFA cleanup. Install method-specific disposal migrations and
+  upgrade original replay readers before activation.
+
 - Let selected active OTP sends freeze code-free delivery preparation after
   native admission and before generation, without changing proof verification
   or retained checkpoint recovery.
