@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare the original password/TOTP administrator cookie and stored CSRF
+  for the selected API-key expiry operation without renewing its deadline.
+
 - Add explicit cookie and stored-synchronizer custody for revoke-other
   and revoke-all while retaining the existing set receipt and legacy paths.
 

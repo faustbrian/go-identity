@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit API-key expiry through the existing shared administrator rate limits
+  and preserve the original operation in denial audits.
+
 - Admit exact static SAML provider registration through the existing shared
   administrative budgets, retaining its exact operation in denial audits.
 

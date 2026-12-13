@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fence the exact original administrator TOTP factor in API-key expiry Work.
+
 - Erase native OTP-factor recipient references and labels in bounded pages
   for an admitted user anonymization command. Preserve original enrollment
   attribution and leave cascade acknowledgement to its owner.
