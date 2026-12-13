@@ -115,7 +115,7 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
-	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.session.revoke-one" || c.Request.Action == "identity.session.revoke-one.recover" || c.Request.Action == "identity.password.verify" || c.Request.Action == "identity.password.verify.recover" || c.Request.Action == "identity.password.change" || c.Request.Action == "identity.password.change.recover") {
+	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.session.revoke-one" || c.Request.Action == "identity.session.revoke-one.recover" || c.Request.Action == "identity.session.revoke-other" || c.Request.Action == "identity.session.revoke-all" || c.Request.Action == "identity.password.verify" || c.Request.Action == "identity.password.verify.recover" || c.Request.Action == "identity.password.change" || c.Request.Action == "identity.password.change.recover") {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Resource.Type == "identity.user" && string(c.Request.Resource.ID) == string(c.Request.Subject.ID) {
@@ -465,6 +465,7 @@ type signupGraphExtensions struct {
 	passwordTOTPPersistent      bool
 	sessionSelfDeviceList       bool
 	sessionSelfRevoke           bool
+	sessionSelfRevokeSet        bool
 	sessionCookieLabel          bool
 	sessionCookieCompanion      *referenceCookieCompanionProof
 	deploymentAuthority         bool
@@ -1288,6 +1289,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionSelfRevoke {
 		c.HTTPSession.SelfRevoke = true
+		c.HTTPRate.AtomicAdmission = true
+	}
+	if extensions.sessionSelfRevokeSet {
+		c.Session.RevokeSetHistory = true
+		c.HTTPSession.SelfRevokeSet = &reference.HTTPSessionRevokeSetConfiguration{RevokeOther: true, RevokeAll: true, MaximumSessions: 64}
 		c.HTTPRate.AtomicAdmission = true
 	}
 	if extensions.sessionCookieLabel {
@@ -3032,6 +3038,14 @@ END $$`); err != nil {
 	}
 	if extensions.sessionSelfRevoke {
 		wantOperations++
+	}
+	for _, operation := range []string{"identity.session.revoke-other", "identity.session.revoke-all"} {
+		if seen[operation] != extensions.sessionSelfRevokeSet {
+			t.Fatal("self revoke-set operation does not match opt-in selection", operation)
+		}
+		if extensions.sessionSelfRevokeSet {
+			wantOperations++
+		}
 	}
 	if seen["identity.session.update"] != extensions.sessionCookieLabel {
 		t.Fatal("cookie label OpenAPI selection differs from configured HTTP")
@@ -4959,6 +4973,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSelfSessionRevoke(t, ctx, features, client, network.URL, origin, cookies, proof, fresh)
 		}
 	}
+	if extensions.sessionSelfRevokeSet {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			cookies, proof := fresh()
+			proveReferenceSelfSessionRevokeSet(t, ctx, c, features, client, network.URL, origin, cookies, proof, fresh)
+		}
+	}
 	if extensions.sessionCookieLabel {
 		f.config = c
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
@@ -5349,6 +5369,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.sessionSelfRevoke {
 			c.HTTPSession.SelfRevoke = false
+		}
+		if extensions.sessionSelfRevokeSet {
+			c.HTTPSession.SelfRevokeSet = nil
 		}
 		proveReferenceSelfDeviceInventoryDisabled(t, ctx, c, deps, config, workerConfigs)
 	}

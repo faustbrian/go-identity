@@ -4535,6 +4535,19 @@ activity, issue cookies, or select an account slot. It cannot coexist with
 and retain that selection after disabling the HTTP route. It reuses the same
 installed device history as the administrative session-list profile.
 
+Set `Session.RevokeSetHistory` and apply the native session migration before
+enabling `HTTPSession.SelfRevokeSet`. Choose `RevokeOther`, `RevokeAll`, or
+both, and set `MaximumSessions` to the all-or-nothing transaction bound. Keep
+the history selected if the HTTP routes are later disabled. These routes use
+the ordinary password cookie, the original stored synchronizer, exact trusted
+origin, and shared atomic HTTP admission. They do not consume cached authority
+or switch to a retained account cookie.
+
+Revoke-other keeps the original session. Revoke-all additionally requires the
+current subject version and an explicit choice of whether to revoke the source.
+Only an explicit, committed include-current operation clears the current cookie
+tuple. Preserve the original recovery identity if the response is ambiguous.
+
 `HTTPSession.CompanionCache` opts ordinary password-cookie sessions into a
 bounded encrypted companion on `GET /v1/session/get`. Set the native `Codec`,
 distinct host-only `Cookie` policy with the same `SameSite` as the original,

@@ -1847,6 +1847,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if err := (StoreSet{state: s}).requireDirectoryInventoryMigrations(w); err != nil {
 		return err
 	}
+	if s.features.session != nil && s.features.session.selfRevokeSet != nil {
+		if err := (StoreSet{state: s}).requireSessionRevokeSetMigration(w); err != nil {
+			return err
+		}
+	}
 	if owner := s.features.mfaEnrollment; owner != nil && owner.revoke != nil {
 		if err := (StoreSet{state: s}).requireMFATrustedDeviceRevocationMigrations(w); err != nil {
 			return err

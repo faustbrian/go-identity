@@ -67,6 +67,9 @@ type SessionConfiguration struct {
 	// DeviceHistory selects the shared session label and inventory history.
 	// Keep it selected after installation even when inventory routes are off.
 	DeviceHistory bool
+	// RevokeSetHistory retains the native bounded set receipt and selection
+	// index. Installing it alone enables no mutation or HTTP operation.
+	RevokeSetHistory bool
 	// UpdateSnapshotAnonymizationHistory retains the paired disposition and
 	// native subject index. It requires DeviceHistory and enables neither the
 	// worker nor HTTP. Retain the history after installation.
@@ -127,6 +130,8 @@ type sessionState struct {
 	organizationSelectionSchema string
 	selfDevices                 *session.ListService
 	selfRevoke                  *sessionSelfRevokeState
+	selfRevokeSet               *sessionSelfRevokeSetState
+	revokeSetHistorySchema      string
 	selfDevicesClock            func() time.Time
 	labelUpdate                 *sessionLabelUpdateState
 	lastLoginHistorySchema      string
@@ -332,6 +337,13 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	if c.Session.RevokeSetHistory {
+		state.revokeSetHistorySchema = e.Repository.Schema
+	}
+	state.selfRevokeSet, err = composeSessionSelfRevokeSet(c, d, reader)
+	if err != nil {
+		return nil, err
+	}
 	if c.Session.RotationSnapshotAnonymizationHistory {
 		state.rotationSnapshotSchema = e.Repository.Schema
 	}

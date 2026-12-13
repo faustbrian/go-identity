@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into strict browser revoke-other and revoke-all for ordinary password
+  sessions. Keep the native set migration selected independently of the
+  routes and clear the exact current cookie only after a committed revoke.
+
 - Opt into browser sibling-session revocation with versioned inventory, the
   original password cookie and stored synchronizer. Keep the current session
   and default inventory response unchanged.

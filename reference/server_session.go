@@ -62,6 +62,9 @@ type HTTPSessionConfiguration struct {
 	// ordinary credentials alongside AccountSessions.
 	SelfDeviceInventory bool
 	SelfRevoke          bool
+	// SelfRevokeSet independently enables one or both strict browser set
+	// operations. Nil leaves both off; it does not change revoke-one.
+	SelfRevokeSet *HTTPSessionRevokeSetConfiguration
 	// LabelUpdate selects keyed label edits on the ordinary password cookie
 	// profile, using the same retained DeviceHistory as inventory.
 	LabelUpdate *HTTPSessionLabelUpdateConfiguration
@@ -100,6 +103,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if h.SelfRevoke != (owner.selfRevoke != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_session_self_revoke"}
 	}
+	if (h.SelfRevokeSet != nil) != (owner.selfRevokeSet != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_session_self_revoke_set"}
+	}
 	if owner.selfRevoke != nil {
 		if err := owner.selfRevoke.configureRate(c, rate); err != nil {
 			return nil, err
@@ -132,6 +138,7 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	h.Refresh = nil  // The native owner holds the validated immutable selection.
 	h.Transfer = nil // Native transfer owners retain their frozen selection.
 	h.LabelUpdate = nil
+	h.SelfRevokeSet = nil          // The native owner retains the validated selection.
 	h.DurableLastLoginMethod = nil // The native owner holds the validated selection and key configuration.
 	h.CompanionCache = nil
 	switch h.Transport {
@@ -175,6 +182,12 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	state := &sessionHTTPState{config: h, rate: limiter, lastMethodKeys: lastMethodKeys, accountSelection: selection}
 	if owner.selfRevoke != nil {
 		state.selfRevokeRate = owner.selfRevoke.rate
+	} else if owner.selfRevokeSet != nil {
+		state.selfRevokeRate, err = newSessionSelfRevokeRate(c, rate, owner.selfRevokeSet.now)
+		if err != nil {
+			state.close()
+			return nil, err
+		}
 	}
 	return state, nil
 }
@@ -337,6 +350,13 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 			return nil, err
 		}
 		ops = append(ops, revoke)
+	}
+	if selected := owner.selfRevokeSet; selected != nil {
+		revoke, err := selected.operations(network, owner.config.Cookie, c.CSRFCookie, h.config.TrustedOrigins, h.selfRevokeRate)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, revoke...)
 	}
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig

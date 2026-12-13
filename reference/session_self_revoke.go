@@ -49,15 +49,22 @@ func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, rea
 // Compose this once before publishing the graph, from its existing shared
 // native backend. It introduces no second rate store or counter algorithm.
 func (s *sessionSelfRevokeState) configureRate(c StoreConfiguration, rate *httpRateState) error {
-	if s == nil || rate == nil || !rate.atomicAdmission || c.HTTPRate == nil {
+	if s == nil {
 		return identity.InvalidInputError{Field: "reference_session_self_revoke"}
 	}
-	selected, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: s.now, MaximumDuration: c.HTTPRate.MaximumDuration})
+	selected, err := newSessionSelfRevokeRate(c, rate, s.now)
 	if err != nil {
 		return err
 	}
 	s.rate = selected
 	return nil
+}
+
+func newSessionSelfRevokeRate(c StoreConfiguration, rate *httpRateState, now func() time.Time) (*identityhttp.KeyedSecretRateLimiter, error) {
+	if rate == nil || !rate.atomicAdmission || c.HTTPRate == nil {
+		return nil, identity.InvalidInputError{Field: "reference_session_self_revoke"}
+	}
+	return identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: now, MaximumDuration: c.HTTPRate.MaximumDuration})
 }
 
 func (s *sessionSelfRevokeState) operation(network identityhttp.NetworkConfig, cookie session.CookiePolicy, origins []identityhttp.Origin, duration time.Duration) (identityhttp.OperationDescriptor, error) {
