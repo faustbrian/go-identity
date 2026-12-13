@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage bounded OTP completion input erasure through retained native session
+  issuance receipts. Reuse the full subject-order index, honor the current
+  legal hold, and refuse a selected receipt without an exact native original.
+
 - Add strict native cookie revoke-other and revoke-all with stored CSRF
   checked in the original bounded revocation Work. Preserve the surviving
   session's original synchronizer through its required version advance.

@@ -2051,6 +2051,20 @@ Retry the same scope on an uncertain return or when payloads remain. Even
 rotation/update records, account memberships, cache invalidation, and final
 cascade acknowledgement are separate.
 
+For native MFA OTP completion input, install the ordinary issuance history,
+the subject/session index from `UserAnonymizeCacheTargetMigrationSource`, and
+the validated kernel `UserAnonymizeMFAOTPInputMigrationSource`. The index does
+not require a cache. `CheckUserAnonymizeMFAOTPInputStorage` checks the physical
+index without installing it. Upgrade terminal replay readers before disposal.
+
+`EraseUserAnonymizeMFAOTPInputPage` borrows the caller's primary transaction
+and checks the exact admitted `identity/mfa` contract and live hold before
+reading receipts. Start with an empty cursor and retain the next cursor only
+after commit. Roll back on any page error and retry from the last confirmed
+cursor after an uncertain commit. The page traverses retained native issuance
+history, preserves non-OTP receipts, and does not acknowledge the MFA owner
+or finalize the user. It cannot discover originals missing from that history.
+
 `NewRepositoryWithPrivacyExportAdmission(pool, config, profile)` explicitly
 opts the same store into `identitypostgres.PrivacyExportAdmissionContributor`.
 Use trusted deployment, policy namespace, audience and method/kind/owner fields
