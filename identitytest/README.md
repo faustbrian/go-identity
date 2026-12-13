@@ -188,6 +188,16 @@ and closes cloned idle connections without clearing your jar or assertion.
 
 ## Drive a verified-phone password sign-in
 
+Use `IdentitytestPhoneOTPLogin` with `PhoneOTPLoginRequest` for the distinct
+verified-number SMS sign-in profile. Configure the original loopback HTTPS
+client and isolated browser jar, a verified fixture number, an explicit send
+key and the desired `Remember` value. The callback receives the original
+committed send command ID and must return the code from that fixture's private
+SMS capture under the supplied context. Transfer ownership of the returned
+bytes; the helper clears them. There is no resend, retry, fallback or redirect.
+The final response remains unread; inspect the native outcome before adopting
+its session. Never print the fixture, code, request or response.
+
 Use `IdentitytestPhonePasswordLogin` with `PhonePasswordLoginRequest` for the
 separate native phone/password profile. First provision and verify the phone
 through the public disposable Reference flow. Supply the verified loopback

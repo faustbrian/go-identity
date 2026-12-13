@@ -697,6 +697,7 @@ type signupGraphExtensions struct {
 	phoneResetRollback          bool
 	phoneTOTPRollback           bool
 	phoneOTP                    string
+	phoneOTPToolkit             string
 	phoneRemoval                string
 	phoneChange                 bool
 
@@ -5048,6 +5049,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						prior()
 					}
 					remember := extensions.phoneOTP == "persistent"
+					if binary := extensions.phoneOTPToolkit; binary != "" {
+						policy, err := c.Session.Native.Cookie.DeletionAttributes()
+						if err != nil {
+							t.Fatal("phone OTP toolkit requires the native session cookie policy")
+						}
+						proveReferencePhoneOTPToolkit(t, ctx, binary, network, f, workers, messages, policy, user, remember)
+						return
+					}
 					var afterSignin func([]*http.Cookie, string, string)
 					if extensions.phoneOTPRefreshCheck {
 						afterSignin = func(cookies []*http.Cookie, csrf, sessionID string) {

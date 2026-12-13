@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive the native verified-phone OTP sign-in dialog over Reference HTTPS.
+  Preserve the caller's original browser, keyed send, remember choice and
+  unread response while borrowing one bounded private SMS capture.
+
 - Add an identified single-factor passkey HTTPS signin driver using the native
   original preauth, keyed options and caller-supplied assertion for the exact
   challenge/RP. Preserve the browser jar and unread final response without
