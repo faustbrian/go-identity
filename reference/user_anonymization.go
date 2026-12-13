@@ -406,6 +406,8 @@ type userAnonymizationState struct {
 	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup         *TOTPProvisioningOutputCleanupConfiguration
 	totpProvisioningOutputSelection       kernel.UserAnonymizeConsumerSelection
+	totpStepUpOutputCleanup               *TOTPStepUpOutputCleanupConfiguration
+	totpStepUpOutputSelection             kernel.UserAnonymizeConsumerSelection
 	trustedDeviceOutputCleanup            *TrustedDeviceOutputCleanupConfiguration
 	trustedDeviceOutputSelection          kernel.UserAnonymizeConsumerSelection
 	trustedDeviceOutputRevocationHistory  bool

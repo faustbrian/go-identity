@@ -862,6 +862,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			userAnonymization.totpProvisioningOutputCleanup = &choice
 			userAnonymization.totpProvisioningOutputSelection = selection
 		}
+		if profiles.totpStepUpOutputCleanup != nil {
+			choice := *profiles.totpStepUpOutputCleanup
+			userAnonymization.totpStepUpOutputCleanup = &choice
+			userAnonymization.totpStepUpOutputSelection = selection
+		}
 		if profiles.trustedDeviceOutputCleanup != nil {
 			choice := *profiles.trustedDeviceOutputCleanup
 			userAnonymization.trustedDeviceOutputCleanup = &choice

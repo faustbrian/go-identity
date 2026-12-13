@@ -395,6 +395,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPStepUpOutput           bool
 	anonymizeNativeTrustedDeviceOutput        bool
 	anonymizeReferenceTOTPURIOutputs          bool
+	anonymizeReferenceTOTPStepUpOutputs       bool
 	anonymizeReferenceTrustedDeviceOutputs    bool
 	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
 	anonymizeNativeRecoveryCodeErasure        bool
@@ -5587,6 +5588,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userAnonymization && !extensions.anonymizePhoneResetCompletionOutputs {
+		if extensions.anonymizeReferenceTOTPStepUpOutputs {
+			f.recomposeTOTPStepUpOutputs = func(selected reference.TOTPStepUpOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
+				return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+					return reference.ComposeStoresWithTOTPStepUpOutputCleanup(c, deps, selected)
+				})
+			}
+		}
 		if extensions.anonymizeNativeTOTPStepUpOutput {
 			f.recomposeLegacySignupOutputMigration = func() reference.StoreSet {
 				configured := c

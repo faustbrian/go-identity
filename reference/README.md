@@ -1383,6 +1383,23 @@ without an attributable original fail closed. Keep the chosen history
 selected when disabling dispatch. Neither operation acknowledges MFA or
 completes account anonymization.
 
+For authenticated TOTP step-up preparation, select
+`ComposeStoresWithTOTPStepUpOutputCleanup` with native active step-up and user
+anonymization configured. Apply the planned native expansion and validation
+before initialization. Install any selected signup, password-change or
+password-reset preparation guards first. If you already manage the complete
+native history, select `UseInstalledHistory` from the start; initialization
+still checks the physical guards. Retain the same history when disabling
+`Enable`.
+
+With `Enable` selected and initialization complete, obtain
+`UserAnonymizationTOTPStepUpOutputs`. Call `Sweep` with the admitted scope,
+an empty starting proof cursor and a limit of 1–64. No original command IDs
+are needed. Advance only after a committed result; on an uncertain commit
+retry from the last confirmed cursor. A hold returns no progress. The worker
+clears retained preparation, not signed proofs, and does not acknowledge the
+MFA owner or complete anonymization.
+
 For committed password-origin MFA OTP input, use
 `ComposeStoresWithMFAOTPInputCleanup` with native password OTP and the same
 ordinary session schema. Apply the Reference migration plan, then obtain

@@ -595,7 +595,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if nativeTOTPErasure {
 		proveReferenceNativeTOTPFactorErasure(t, ctx, f, c, result)
 	}
-	if f.anonymizeNativeTOTPStepUpOutput {
+	if f.recomposeTOTPStepUpOutputs != nil {
+		proveReferenceTOTPStepUpOutputPages(t, ctx, f, features, c, result, proofOrigin)
+	} else if f.anonymizeNativeTOTPStepUpOutput {
 		proveReferenceNativeTOTPStepUpOutputErasure(t, ctx, f, features, c, result, proofOrigin)
 	} else if nativeTOTPProofOrigin {
 		proofOrigin.proveDisposal(t, ctx, f, features, c, result)

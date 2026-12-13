@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sweep retained authenticated TOTP step-up preparation from the opt-in
+  Reference worker without collecting original command IDs. Keep credential-free
+  recovery and native migration history intact.
+
 - Reject late legacy preparation-trigger replacements that would remove an
   installed native TOTP step-up cleanup guard.
 

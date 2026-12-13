@@ -13,6 +13,7 @@ import (
 const (
 	totpProvisioningOutputNamespace = "identity_mfa_totp_provisioning_disposition"
 	trustedDeviceOutputNamespace    = "identity_mfa_trusted_device_payload_erasure"
+	totpStepUpOutputNamespace       = "identity_totp_stepup_output_disposition"
 
 	// TrustedDeviceOutputIndexNamespace is the separate native runner ledger
 	// for the concurrent index, after Reference applies expansion and validation.
@@ -51,6 +52,21 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 				columns:     []string{"commands.totp_uri_output_erased_cascade_id", "commands.totp_uri_output_erased_generation"},
 				functions:   []string{"guard_totp_uri_output_disposition"},
 				constraints: []string{"commands.identity_totp_uri_output_disposition_shape"},
+			}},
+		})
+	}
+	if selected := n.totpStepUpOutputCleanup; selected != nil && !selected.UseInstalledHistory {
+		history, err := (kernel.UserAnonymizeTOTPStepUpOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: totpStepUpOutputNamespace, history: history,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"commands.totp_stepup_output_erased_cascade_id", "commands.totp_stepup_output_erased_generation"},
+				functions:   []string{"guard_totp_stepup_output_disposition"},
+				constraints: []string{"commands.identity_totp_stepup_output_disposition_shape"},
 			}},
 		})
 	}
@@ -122,12 +138,12 @@ func (s StoreSet) UserAnonymizationTrustedDeviceOutputIndexMigrationSource() (mi
 }
 
 func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, n *userAnonymizationState) error {
-	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil {
+	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil && n.totpStepUpOutputCleanup == nil {
 		return nil
 	}
 	var ready bool
 	if err := s.state.pool.Raw().QueryRow(ctx, mfaOutputStorageReadySQL,
-		n.totpProvisioningOutputCleanup != nil, n.trustedDeviceOutputCleanup != nil, n.trustedDeviceOutputRevocationHistory,
+		n.totpProvisioningOutputCleanup != nil, n.trustedDeviceOutputCleanup != nil, n.trustedDeviceOutputRevocationHistory, n.totpStepUpOutputCleanup != nil,
 	).Scan(&ready); err != nil {
 		return checkFailure(ctx, err)
 	}
@@ -167,11 +183,14 @@ func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progr
 const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kind) AS (VALUES
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_insert','identity.guard_totp_uri_output_disposition()',7),
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_update','identity.guard_totp_uri_output_disposition()',19),
- ($1::boolean,'identity.commands','identity_command_preparation_immutable','identity.guard_command_preparation()',19),
+ ($1::boolean OR $4::boolean,'identity.commands','identity_command_preparation_immutable','identity.guard_command_preparation()',19),
+ ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_insert','identity.guard_totp_stepup_output_disposition()',7),
+ ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_update','identity.guard_totp_stepup_output_disposition()',19),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_guard','identity_mfa.trusted_device_payload_erasure_guard_v1()',31),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_erasure_no_truncate','identity_mfa.trusted_device_payload_erasure_guard_v1()',34)),
  shapes(selected,relation,name) AS (VALUES
  ($1::boolean,'identity.commands','identity_totp_uri_output_disposition_shape'),
+ ($4::boolean,'identity.commands','identity_totp_stepup_output_disposition_shape'),
  ($2::boolean,'identity_mfa.trusted_devices','mfa_trusted_device_payload_shape'))
  SELECT NOT EXISTS (SELECT 1 FROM guards g WHERE g.selected AND NOT EXISTS (
    SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass(g.relation) AND t.tgname=g.name
@@ -184,6 +203,18 @@ const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kin
     AND t.tgname='identity_command_preparation_immutable' AND t.tgqual IS NOT NULL
     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'totp_uri_output_erased_cascade_id')>0
     AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'identity.mfa.totp-uri')>0))
+ AND (NOT $4::boolean OR (
+   EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass('identity.commands')
+    AND t.tgname='identity_command_preparation_immutable' AND t.tgqual IS NOT NULL
+    AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'totp_stepup_output_erased_cascade_id')>0
+    AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'identity.mfa.totp-verify')>0)
+   AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+    WHERE i.indexrelid=pg_catalog.to_regclass('identity_mfa.mfa_factor_verification_subject')
+     AND i.indrelid=pg_catalog.to_regclass('identity_mfa.factor_verifications')
+     AND i.indisvalid AND i.indisready AND i.indislive AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts=3
+     AND ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY n(attnum,ordinality)
+      JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=n.attnum
+      WHERE n.ordinality<=i.indnkeyatts ORDER BY n.ordinality)=ARRAY['tenant_id','user_id','proof_id'])))
  AND (NOT $2::boolean OR (
    (pg_catalog.to_regclass('identity_mfa.trusted_device_revocation_authorities') IS NOT NULL)=$3::boolean
    AND EXISTS(SELECT 1 FROM pg_catalog.pg_index

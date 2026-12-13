@@ -49,6 +49,7 @@ type liveStores struct {
 	recomposeLegacySignupOutputMigration func() reference.StoreSet
 	recomposeMFAOTPInputCleanup          func(reference.MFAOTPInputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 	recomposeTOTPProvisioningOutputs     func(reference.TOTPProvisioningOutputCleanupConfiguration, bool) (reference.StoreSet, reference.FeatureSet)
+	recomposeTOTPStepUpOutputs           func(reference.TOTPStepUpOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 	recomposeTrustedDeviceOutputs        func(reference.TrustedDeviceOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 
 	recomposeMFAMaterialCleanup       func(retain bool) (reference.StoreSet, reference.FeatureSet)
