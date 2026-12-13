@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reconcile one positively attributed TOTP enrollment interrupted before
+  final attachment. Keep original input and generated output sealed; settle only
+  expired native work under the exact admitted MFA cascade.
+
 - List bounded, positively attributed native TOTP enrollment denials for
   an exact pending MFA admission without collecting original command IDs
   or opening enrollment authority. Keep discovery separate from erasure.
