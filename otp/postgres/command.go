@@ -197,6 +197,10 @@ func (c *AttemptCodec) Map(ctx context.Context, a otp.AttemptCommand, digestKeyV
 }
 
 func (c *AttemptCodec) mapAttempt(ctx context.Context, a otp.AttemptCommand, digestKeyVersion uint32, spec identity.FeatureCommandSpec, authority *AttemptAuthority) (identity.Command, identitypostgres.OTPAttemptPlan, error) {
+	return c.mapAttemptProfile(ctx, a, digestKeyVersion, spec, authority, false)
+}
+
+func (c *AttemptCodec) mapAttemptProfile(ctx context.Context, a otp.AttemptCommand, digestKeyVersion uint32, spec identity.FeatureCommandSpec, authority *AttemptAuthority, firstPassword bool) (identity.Command, identitypostgres.OTPAttemptPlan, error) {
 	fail := func(err error) (identity.Command, identitypostgres.OTPAttemptPlan, error) {
 		return identity.Command{}, identitypostgres.OTPAttemptPlan{}, err
 	}
@@ -220,6 +224,10 @@ func (c *AttemptCodec) mapAttempt(ctx context.Context, a otp.AttemptCommand, dig
 	if err != nil || record.Binding != spec.Binding || record.Operation != spec.Operation {
 		return fail(ErrInvalidCommand)
 	}
+	_, _, selected := firstPasswordAuthorization(record.Attempt.Continuation)
+	if selected != firstPassword || firstPassword && (authority == nil || !firstPasswordAttemptRecord(record)) {
+		return fail(ErrInvalidCommand)
+	}
 	plan, err := c.recordPlan(record, digestKeyVersion)
 	if err != nil {
 		return fail(ErrInvalidCommand)
@@ -236,6 +244,9 @@ func (c *AttemptCodec) mapAttempt(ctx context.Context, a otp.AttemptCommand, dig
 		return fail(ErrInvalidCommand)
 	}
 	plaintext := encodeAttemptRecord(record)
+	if len(plaintext) == 0 {
+		return fail(ErrInvalidCommand)
+	}
 	if authority != nil {
 		if authority.validate(spec.Binding) != nil {
 			clear(plaintext)
@@ -360,6 +371,9 @@ func (c *AttemptCodec) restoreCustody(spec identity.FeatureCommandSpec) (nativeC
 	}
 	defer clear(plain)
 	data, authority, err := decodeAuthorityRecord(plain, spec.Binding)
+	if spec.Operation == firstPasswordConfirmationOperation() {
+		data, authority, err = decodeAuthorityProfile(plain, spec.Binding, firstPasswordAttemptPrefix)
+	}
 	if err != nil {
 		return nativeCustody{}, ErrInvalidCommand
 	}
@@ -381,15 +395,21 @@ func (c *AttemptCodec) restoreAttempt(command identity.Command, plan identitypos
 	s, ok := command.Feature()
 	code, custody := command.OneTimeCode()
 	phoneRecovery := false
+	firstPassword := false
 	if !ok {
 		s, code, _, ok = phoneRecoveryAttemptCustody(command)
 		custody, phoneRecovery = ok, ok
+	}
+	if !ok {
+		s, ok = command.PasswordFirstSetFeature()
+		_, code, _, custody = command.PasswordFirstSetCustody()
+		firstPassword = ok && custody
 	}
 	if !ok || !custody {
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}
 	r, err := c.restoreRecord(s)
-	if err != nil || phoneRecovery && !phoneRecoveryAttemptRecord(r) {
+	if err != nil || phoneRecovery && !phoneRecoveryAttemptRecord(r) || firstPassword && !firstPasswordAttemptRecord(r) {
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}
 	// restoreRecord authenticated the unique named version in this exact spec.

@@ -269,6 +269,12 @@ func (p *phoneEnrollmentConfirmation) executionAuthority(spec identity.FeatureCo
 }
 
 func (p *Contributor) executionAuthority(spec identity.FeatureCommandSpec, original AttemptAuthority) (AttemptAuthority, error) {
+	if p != nil && p.firstPasswordConfirmation != nil {
+		if p.firstPasswordConfirmation.matches(spec) != nil || original != p.firstPasswordConfirmation.original {
+			return AttemptAuthority{}, ErrInvalidCommand
+		}
+		return original, nil
+	}
 	if spec.Operation == phoneConfirmationOperation() || spec.Operation == phoneChangeConfirmationOperation() {
 		if p == nil || p.phoneConfirmation == nil {
 			return AttemptAuthority{}, ErrInvalidCommand

@@ -26,6 +26,14 @@ type nativeFlow struct {
 }
 
 func (p *Contributor) authenticateFlow(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (nativeFlow, error) {
+	if p != nil && p.firstPasswordConfirmation != nil {
+		spec, selected := command.PasswordFirstSetFeature()
+		_, _, bearer, custody := command.PasswordFirstSetCustody()
+		if !selected || !custody {
+			return nativeFlow{}, ErrInvalidCommand
+		}
+		return p.authenticateFlowSpec(ctx, spec, plan, bearer)
+	}
 	spec, ok := command.Feature()
 	if !ok {
 		return nativeFlow{}, ErrInvalidCommand
@@ -51,6 +59,16 @@ func (p *Contributor) authenticateFlowSpec(ctx context.Context, spec identity.Fe
 	f, err := retainedNativeFlow(c)
 	if err != nil {
 		return nativeFlow{}, err
+	}
+	if f.firstPassword != (otp.OTPFirstPasswordBinding{}) {
+		if p.firstPasswordConfirmation == nil || p.firstPasswordConfirmation.matches(spec) != nil || !sameFirstPasswordContinuation(c.record.Attempt.Continuation, p.firstPasswordConfirmation.issued.Continuation) {
+			return nativeFlow{}, ErrInvalidCommand
+		}
+		want, err := p.codec.recordPlan(c.record, plan.DigestKeyVersion)
+		if err != nil || want != plan {
+			return nativeFlow{}, ErrInvalidCommand
+		}
+		return p.authenticateFirstPasswordSpec(ctx, spec, f.session, f.firstPassword, *c.authority, submitted)
 	}
 	if f.session != (session.Session{}) {
 		if p.session == nil {
@@ -84,6 +102,12 @@ func retainedNativeFlow(c nativeCustody) (nativeFlow, error) {
 	b, err := c.record.Attempt.Continuation.Bindings()
 	if err != nil {
 		return nativeFlow{}, ErrInvalidCommand
+	}
+	if original, action, selected := b.Authorization.OTPFirstPasswordSession(); selected {
+		if !firstPasswordAttemptRecord(c.record) {
+			return nativeFlow{}, ErrInvalidCommand
+		}
+		return nativeFlow{session: original, firstPassword: action}, nil
 	}
 	if original, ok := b.Authorization.AuthenticatedSession(); ok {
 		return nativeFlow{session: original}, nil

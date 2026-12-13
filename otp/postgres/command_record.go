@@ -20,6 +20,9 @@ const mfaRecordPrefix = "identity-otp-attempt-custody-v6\x00"
 // scope is supplied by the exact authenticated AAD and verified core MAC, not
 // duplicated as an unauthenticated parser choice. No raw code is encoded.
 func encodeAttemptRecord(r otp.CommandAttemptRecord) []byte {
+	if _, _, selected := firstPasswordAuthorization(r.Attempt.Continuation); selected {
+		return encodeFirstPasswordAttemptRecord(r)
+	}
 	a := r.Attempt
 	b, _ := a.Continuation.Bindings()
 	flow, _ := b.Authorization.Bindings()
@@ -72,6 +75,9 @@ func encodeAttemptRecord(r otp.CommandAttemptRecord) []byte {
 }
 
 func decodeAttemptRecord(data []byte, binding identity.CommandBinding, operation identity.FeatureOperation) (otp.CommandAttemptRecord, error) {
+	if bytes.HasPrefix(data, []byte(firstPasswordAttemptPrefix)) {
+		return decodeFirstPasswordAttemptRecord(data, binding, operation)
+	}
 	bad := func() (otp.CommandAttemptRecord, error) { return otp.CommandAttemptRecord{}, ErrInvalidCommand }
 	bound := bytes.HasPrefix(data, []byte(boundRecordPrefix))
 	csrfBound := bytes.HasPrefix(data, []byte(csrfSessionRecordPrefix))

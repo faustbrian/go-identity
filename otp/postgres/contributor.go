@@ -67,6 +67,7 @@ type Contributor struct {
 	phoneSignin               *phoneSigninProfile
 	phoneRecovery             *phoneRecoveryProfile
 	firstPassword             *firstPasswordProfile
+	firstPasswordConfirmation *firstPasswordConfirmation
 }
 
 var _ kernel.OTPAttemptContributor = (*Contributor)(nil)
@@ -135,6 +136,9 @@ func (p *Contributor) ValidateOTPAttemptCommand(command identity.Command, plan k
 }
 
 func (p *Contributor) original(command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
+	if p != nil && p.firstPasswordConfirmation != nil {
+		return p.firstPasswordOriginal(command, plan)
+	}
 	bad := func() (otp.AttemptCommand, AttemptAuthority, error) {
 		return otp.AttemptCommand{}, AttemptAuthority{}, ErrInvalidCommand
 	}

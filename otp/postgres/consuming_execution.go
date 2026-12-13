@@ -231,7 +231,7 @@ func (p *Contributor) ReleaseOTP(ctx context.Context, w kernel.OTPReleaseWork) e
 		if err = sessionpg.ReleasePreAuth(ctx, w, p, p.preauth.config, flow.preauth); err != nil {
 			return err
 		}
-	} else if flow.session != (session.Session{}) && p.sessionAuthority(flow.session, b.Command, *c.authority) != nil {
+	} else if flow.session != (session.Session{}) && p.retainedFlowAuthority(flow, b.Command, *c.authority) != nil {
 		return ErrInvalidCommand
 	}
 	// MFA's already-consumed primary is neither an OTP-owned preauth reservation
@@ -266,7 +266,7 @@ func (p *Contributor) recoverConsuming(ctx context.Context, w kernel.RecoveryWor
 	}
 	scope, _ := c.record.Attempt.Continuation.Bindings()
 	if flow.session != (session.Session{}) || flow.mfaOriginal != (session.PreAuthTransaction{}) {
-		if flow.session != (session.Session{}) && p.sessionAuthority(flow.session, b.Command, *c.authority) != nil {
+		if flow.session != (session.Session{}) && p.retainedFlowAuthority(flow, b.Command, *c.authority) != nil {
 			return kernel.RecoveryUnknown, ErrInvalidCommand
 		}
 		_, err := loadReservation(ctx, query, p.schema, b, b.PreviousGeneration, scope.Scope.SubjectID)

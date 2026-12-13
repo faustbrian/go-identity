@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the native consuming attachment for first-password email OTP. Restore
+  only the original committed Send under its existing session, action and
+  lifetime, and preserve secret-free recovery. Generic Check stays closed.
+
 - Opt into issuing a first-password email OTP for a verified native email
   OTP session. Retain the original session, identifier, and authorized
   password-setting action through commit and exact retry. This does not
