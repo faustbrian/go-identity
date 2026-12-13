@@ -12,8 +12,9 @@ import (
 )
 
 // PasswordSigninCaptchaConfiguration selects one native CAPTCHA verifier for
-// verified-email browser signin. The caller owns the bounded, concurrency-safe
-// provider callback and clock; the native owner freezes retained configuration.
+// a selected password-cookie signin profile. The caller owns the bounded,
+// concurrency-safe provider callback and clock. The native owner freezes
+// retained configuration.
 // Leave Replay.Policy and Issuer.Replay/Executor unset: the graph supplies its
 // exact selected admission policy and the native service owns execution.
 // Co-selected signup CAPTCHA must share the schema, envelope keys and replay
@@ -90,12 +91,19 @@ func selectPasswordSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 }
 
 func (c PasswordSigninCaptchaConfiguration) compose(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (passwordpg.SigninCaptchaConfig, error) {
-	var zero passwordpg.SigninCaptchaConfig
 	selected, err := policy.WithPasswordSigninCaptcha()
-	if err != nil || selected != policy || c.Issuer.Verify == nil || c.Issuer.Clock == nil {
+	if err != nil || selected != policy {
+		return passwordpg.SigninCaptchaConfig{}, invalidPasswordSigninCaptcha()
+	}
+	return c.composeForAction(policy, signup, "identity.password.signin")
+}
+
+func (c PasswordSigninCaptchaConfiguration) composeForAction(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration, action risk.Action) (passwordpg.SigninCaptchaConfig, error) {
+	var zero passwordpg.SigninCaptchaConfig
+	if c.Issuer.Verify == nil || c.Issuer.Clock == nil {
 		return zero, invalidPasswordSigninCaptcha()
 	}
-	admission, err := policy.Admit("identity.password.signin")
+	admission, err := policy.Admit(action)
 	if err != nil {
 		return zero, invalidPasswordSigninCaptcha()
 	}

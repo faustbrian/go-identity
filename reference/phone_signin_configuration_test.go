@@ -16,7 +16,7 @@ import (
 )
 
 func TestPhoneSigninSelectionRequiresRealLiveOwners(t *testing.T) {
-	if selected, err := composePhoneSignin(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}); err != nil || selected != nil {
+	if selected, err := composePhoneSigninSelected(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil); err != nil || selected != nil {
 		t.Fatal("unselected phone signin acquired authority", err)
 	}
 	p, err := phone.NewNumberPolicy(phone.NumberPolicySpec{Profile: phone.CurrentNumberProfile(), MaximumInputBytes: 64})
@@ -24,7 +24,7 @@ func TestPhoneSigninSelectionRequiresRealLiveOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, selected := range []*PhoneSigninConfiguration{{}, {Policy: p}} {
-		if owner, err := composePhoneSignin(StoreConfiguration{PhoneSignin: selected}, ReferenceDependencies{}, risk.Evaluator{}); err == nil || owner != nil {
+		if owner, err := composePhoneSigninSelected(StoreConfiguration{PhoneSignin: selected}, ReferenceDependencies{}, risk.Evaluator{}, nil); err == nil || owner != nil {
 			t.Fatal("selected phone signin accepted missing real upstream owners")
 		}
 	}

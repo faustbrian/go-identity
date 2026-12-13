@@ -114,6 +114,19 @@ histories using the graph migration APIs; do not copy or replay older SQL.
 This checkpoint qualifies adding phone signin after those selected histories;
 enabling additional predecessor profiles afterwards is not yet qualified.
 
+### Opt-in CAPTCHA for phone/password over HTTPS
+
+Use `ComposeStoresWithPhoneSigninCaptcha` with the same phone/password
+configuration and a selected `PasswordSigninCaptchaConfiguration`. Apply its
+CAPTCHA migrations and authorize the anonymous CAPTCHA issue action for
+`identity.phone.password-signin`. `HTTPPhoneSignin` still mounts the existing
+route separately. Only this selection requires a write-only `captchaToken`
+on the phone sign-in request; pre-authentication is unchanged. The selected
+Go handle also exposes `SigninWithCaptcha`, and its ordinary `Signin` denies.
+Provider evidence is consumed with the new session, and native recovery
+does not call the provider or redeliver credentials. This profile does not
+combine phone TOTP or remembered-device continuation.
+
 ### Explicit phone/password followed by confirmed TOTP
 
 Set `PhoneSignin.TOTP` to a `PhoneTOTPConfiguration` containing the actual native

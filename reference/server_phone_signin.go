@@ -35,9 +35,17 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 	if err != nil {
 		return nil, err
 	}
-	// Only FeatureSet constructs this guarded handle; its native instance owns
-	// the phone profile, despite sharing the transport-neutral forwarding type.
-	feature, err := passwordhttp.NewPhoneSigninFeature(passwordhttp.SigninConfig{Network: network, Service: owner.(composedIdentifierSignin), Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout})
+	// Both guarded handles expose the native phone rate source. Only an
+	// explicitly selected handle also carries the CAPTCHA-consuming port.
+	service, ok := owner.(passwordhttp.SigninService)
+	if !ok {
+		return nil, identity.InvalidInputError{Field: "reference_http_phone_signin"}
+	}
+	selectFeature := passwordhttp.NewPhoneSigninFeature
+	if _, selected := owner.(composedPhoneSigninCaptcha); selected {
+		selectFeature = passwordhttp.NewPhoneSigninFeatureWithCaptcha
+	}
+	feature, err := selectFeature(passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout})
 	if err != nil {
 		return nil, err
 	}

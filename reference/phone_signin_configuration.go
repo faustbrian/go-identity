@@ -77,13 +77,14 @@ func (PhoneSigninConfiguration) MarshalText() ([]byte, error) {
 
 type phoneSigninState struct {
 	owner            *passwordpg.SigninService
+	captcha          bool
 	totp             *magicLinkTOTPService
 	trustedDeviceUse *passwordTrustedDeviceUseService
 	preauth          *session.PreAuthIssuer
 	bind             func(context.Context, identity.TenantID, string) ([32]byte, error)
 }
 
-func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator) (*phoneSigninState, error) {
+func composePhoneSigninSelected(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator, captcha *passwordpg.SigninCaptchaConfig) (*phoneSigninState, error) {
 	if c.PhoneSignin == nil {
 		return nil, nil
 	}
@@ -106,7 +107,7 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 		profile.TrustedDevice = c.PasswordSignin.TrustedDevice
 	}
 	selected.PasswordSignin = &profile
-	owner, err := composePasswordSignin(selected, d, evaluator)
+	owner, err := composePasswordSigninOwner(selected, d, evaluator, false, captcha)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 		return nil, err
 	}
 	key := slices.Clone(profile.Native.IdentifierKey)
-	return &phoneSigninState{owner: owner, totp: totp, trustedDeviceUse: deviceUse, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phoneSigninState{owner: owner, captcha: captcha != nil, totp: totp, trustedDeviceUse: deviceUse, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, invalid
@@ -153,12 +154,17 @@ func (f FeatureSet) PhoneTrustedDeviceUse() (MFATrustedDeviceUseService, error) 
 // PhoneSignin returns the selected verified-phone native owner. It performs no
 // implicit initialization or IO; calls retain graph startup, tenant, bounded
 // lifetime and shutdown guards. It cannot substitute email/username authority.
+// Only an explicitly CAPTCHA-selected handle also exposes SigninWithCaptcha.
 func (f FeatureSet) PhoneSignin() (password.SigninService, error) {
 	s, err := f.selectedPhoneSignin()
 	if err != nil {
 		return nil, err
 	}
-	return composedIdentifierSignin{state: f.state, owner: s.owner}, nil
+	owner := composedIdentifierSignin{state: f.state, owner: s.owner}
+	if s.captcha {
+		return composedPhoneSigninCaptcha{owner}, nil
+	}
+	return owner, nil
 }
 
 // IdentifierBoundPreAuthService adds trusted, lookup-free canonical target

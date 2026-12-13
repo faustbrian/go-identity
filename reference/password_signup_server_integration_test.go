@@ -646,6 +646,7 @@ type signupGraphExtensions struct {
 	mfaOTPListingHTTP           bool
 	phoneEnrollment             bool
 	phonePassword               bool
+	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
 	phoneTOTP                   bool
 	phoneTOTPOnly               bool
 	phoneTrustedDeviceIssuance  *referencePhoneTrustedDeviceIssuanceFixture
@@ -1049,6 +1050,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phonePassword || extensions.phoneOTP != "" {
 		selectedAuthorization = referencePhoneSigninPolicy{}
+	}
+	if extensions.phoneSigninCaptcha != nil {
+		selectedAuthorization = referencePhoneSigninCaptchaPolicy{checks: &extensions.phoneSigninCaptcha.checks}
 	}
 	if extensions.phonePasswordReset {
 		policy := referencePhonePasswordResetPolicy{}
@@ -2654,6 +2658,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
 	} else if extensions.passwordTOTPSessionRefresh {
 		stores, err = reference.ComposeStoresWithPasswordTOTPSessionRefresh(c, deps)
+	} else if extensions.phoneSigninCaptcha != nil {
+		captcha := extensions.phoneSigninCaptcha.configure(t, &c)
+		stores, err = reference.ComposeStoresWithPhoneSigninCaptcha(c, deps, captcha)
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -4867,6 +4874,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			var afterVerified func()
 			if extensions.phonePassword && extensions.phoneTrustedDeviceIssuance == nil && extensions.phoneRemoval == "" && !extensions.phoneChange {
 				afterVerified = func() {
+					if captcha := extensions.phoneSigninCaptcha; captcha != nil {
+						assertReferencePhoneSigninCaptchaWire(t, server)
+						captcha.prove(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, readSession)
+						return
+					}
 					proveReferencePhonePasswordHTTPS(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, *c.HTTPPreAuth.Device, user, readSession)
 				}
 			}

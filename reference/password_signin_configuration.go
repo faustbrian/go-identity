@@ -72,8 +72,17 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 	}
 	n.Risk.Evaluation = evaluator
 	if captcha != nil {
-		if username || validatePasswordSigninCaptchaSelection(c) != nil {
+		if username {
 			return nil, invalidPasswordSigninCaptcha()
+		}
+		if n.Phone != nil {
+			if c.PhoneSignin == nil || c.PhoneSignin.TOTP != nil || c.PhoneSignin.TrustedDeviceUse != nil {
+				return nil, invalidPhoneSigninCaptcha()
+			}
+			return passwordpg.NewPhoneSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
+		}
+		if err := validatePasswordSigninCaptchaSelection(c); err != nil {
+			return nil, err
 		}
 		return passwordpg.NewSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 	}

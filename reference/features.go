@@ -242,6 +242,7 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, profiles referenceWorkflowProfiles) error {
 	resetCaptcha := profiles.resetCaptcha
 	signinCaptcha := profiles.signinCaptcha
+	phoneSigninCaptcha := profiles.phoneSigninCaptcha
 	oauthUserAPIKeySchema, err := selectedOAuthUserAPIKeyExchangeSchema(c)
 	if err != nil {
 		return err
@@ -544,6 +545,19 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 		signinCaptchaNative = &selected
 		migrationConfig.captchaSchema = signinCaptcha.Schema
+	}
+	var phoneSigninCaptchaNative *passwordpg.SigninCaptchaConfig
+	if phoneSigninCaptcha != nil {
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := phoneSigninCaptcha.composePhone(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		phoneSigninCaptchaNative = &selected
+		migrationConfig.captchaSchema = phoneSigninCaptcha.Schema
 	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
@@ -1215,7 +1229,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	phoneSigninOwner, err := composePhoneSignin(c, d, evaluator)
+	phoneSigninOwner, err := composePhoneSigninSelected(c, d, evaluator, phoneSigninCaptchaNative)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to phone/password CAPTCHA over the existing phone sign-in route.
+  Bind provider evidence to the original phone flow and deliver credentials
+  only for a fresh committed session. Leave ordinary phone and email unchanged.
+
 - Verify native Discord stored-grant refresh with published dependencies,
   including successive durable rotation and exact retry. No new HTTP route.
 
