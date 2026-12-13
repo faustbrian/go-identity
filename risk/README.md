@@ -322,6 +322,14 @@ remain unfinished; this contract alone is not a usable counter store.
 
 ### CAPTCHA evidence admission and custody
 
+`Policy.WithUsernameSignupCaptcha()` opts in to authenticated one-use evidence
+for exactly `identity.username.signup`. Use the same policy for counters and
+evaluation, and call `EvaluateUsernameSignupWithCaptcha` with the exact native
+pre-auth command's trusted evidence reader before password screening or
+hashing. Ordinary evaluation and unselected or unrelated evidence cannot
+authorize the selected operation. Email signup and username signin remain
+separate; risk admission neither finalizes evidence nor creates an account.
+
 `Policy.WithPasswordSigninCaptcha()` separately opts in to authenticated
 CAPTCHA use for exactly `identity.password.signin`. Construct the evaluator and
 counter coordinator with that same returned policy. Call

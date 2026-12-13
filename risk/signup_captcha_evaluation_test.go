@@ -110,6 +110,66 @@ func TestScopedPasswordSignupCaptchaCannotFallBackToLegacyReader(t *testing.T) {
 	}
 }
 
+func TestScopedUsernameSignupCaptchaSelectsExactAnonymousUse(t *testing.T) {
+	now := testContext().Now.Add(time.Second)
+	config := testPolicyConfig()
+	for i := range config.Profiles {
+		config.Profiles[i].RequiredSignals = []string{"status"}
+	}
+	base, err := NewPolicy(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := base.WithUsernameSignupCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated, err := selected.WithUsernameSignupCaptcha(); err != nil || repeated != selected {
+		t.Fatal("username CAPTCHA selection did not preserve the exact selected policy", err)
+	}
+	request := signupCaptchaRequest()
+	request.Context.Operation = "identity.username.signup"
+	admission, err := selected.Admit(request.Context.Operation)
+	original, originalErr := base.Admit(request.Context.Operation)
+	if err != nil || originalErr != nil || !slices.Equal(admission.Profile.RequiredSignals, []string{"status", "captcha"}) ||
+		!slices.Equal(admission.Profile.Dimensions, original.Profile.Dimensions) || admission.Profile.Phase != original.Profile.Phase ||
+		admission.PolicyVersion != original.PolicyVersion || slices.Contains(original.Profile.RequiredSignals, "captcha") {
+		t.Fatal("username CAPTCHA changed original policy or counter identity")
+	}
+	evaluator, err := NewEvaluator(EvaluatorConfig{Policy: selected, Clock: func() time.Time { return now }, Timeout: time.Second, Sources: []Source{cleanSource("status")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := evaluator.Evaluate(t.Context(), request); err != nil || result.Decision.Action != Deny {
+		t.Fatal("ordinary username signup bypassed the selected evidence requirement", err)
+	}
+	flow := signupCaptchaFlow()
+	flow.Operation = request.Context.Operation
+	use := signupCaptchaUse(t, flow, signupCaptchaConsumer, now)
+	reader := func(call context.Context, c Context) (CaptchaEvidenceUse, error) {
+		if _, bounded := call.Deadline(); !bounded || c.Operation != request.Context.Operation || c.Attempt != signupCaptchaConsumer {
+			t.Fatal("scoped use lost original username signup command or bound")
+		}
+		return use, nil
+	}
+	if result, err := evaluator.EvaluateUsernameSignupWithCaptcha(t.Context(), request, reader); err != nil || result.Decision.Action != Allow {
+		t.Fatal("selected username signup rejected authenticated use", err)
+	}
+	emailUse := signupCaptchaUse(t, signupCaptchaFlow(), signupCaptchaConsumer, now)
+	if result, err := evaluator.EvaluateUsernameSignupWithCaptcha(t.Context(), request, func(context.Context, Context) (CaptchaEvidenceUse, error) {
+		return emailUse, nil
+	}); !errors.Is(err, ErrInvalidSignal) || result.Decision.Action == Allow {
+		t.Fatal("email CAPTCHA evidence did not fail as foreign username signup scope", err)
+	}
+	if _, err := evaluator.EvaluateSignupWithCaptcha(t.Context(), request, reader); !errors.Is(err, ErrInvalidAction) {
+		t.Fatal("ordinary email entry accepted the username action", err)
+	}
+	request.Context.Operation = "identity.password.signup"
+	if result, err := evaluator.Evaluate(t.Context(), request); err != nil || result.Decision.Action != Allow {
+		t.Fatal("selecting username CAPTCHA changed ordinary email signup", err)
+	}
+}
+
 func signupCaptchaFlow() FlowContextInput {
 	f := captchaFlowInput()
 	f.Operation = "identity.password.signup"

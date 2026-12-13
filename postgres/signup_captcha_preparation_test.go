@@ -113,3 +113,64 @@ func TestSignupCaptchaPreparationBindsExactIssuanceAndForbidsOrdinaryReservation
 		}
 	}
 }
+
+func TestUsernameSignupCaptchaPreparationRequiresItsExactOriginal(t *testing.T) {
+	binding, original, final := signupPreparationPlanFixture(t)
+	operation := identity.FeatureOperation{Owner: "identity/username", OperationID: "identity.username.signup",
+		SchemaID: "username-signup", SchemaVersion: 1, SubjectRequirement: identity.FeatureSubjectAnonymousFlow,
+		RecordRequirement: identity.FeatureRecordOmitted}
+	feature := *original.Feature
+	feature.Operation = operation
+	original.Feature, final.Feature = &feature, &feature
+	binding.OperationID, binding.SchemaID = operation.OperationID, operation.SchemaID
+	original.SignupAcceptance, final.SignupAcceptance = true, true
+	original.SignupCaptchaRequired, final.SignupCaptchaRequired = true, true
+	original.Audits[0].RetentionClass = "protected"
+	_, use := captchaUsePlanFixture(t)
+	final.CaptchaEvidence = use.CaptchaEvidence
+	final.Contributors = append(append([]ContributorDescriptor(nil), original.Contributors...),
+		ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1},
+		final.CapabilityIssuance.Contributor)
+	if !signupCaptchaProfile(binding, original) || !preparationFinalDeclaration(binding, original, final) {
+		t.Fatal("username signup declaration lost the exact consuming CAPTCHA participant")
+	}
+	fingerprint := [32]byte{1}
+	wire, err := encodeFeaturePlan(binding, fingerprint, final)
+	if err != nil {
+		t.Fatal("encode selected username signup declaration", err)
+	}
+	restored, err := decodeFeaturePlan(binding, fingerprint, wire)
+	if err != nil || restored.Feature == nil || restored.Feature.Operation != operation || !restored.SignupCaptchaRequired ||
+		restored.CaptchaEvidence == nil || *restored.CaptchaEvidence != *final.CaptchaEvidence {
+		t.Fatal("username signup plan did not restore its distinct operation and original consuming custody", err)
+	}
+	foreignSpec := passwordSignupCodecSpec(true)
+	usernameSpec := foreignSpec
+	usernameSpec.Operation = operation
+	usernameSpec.Binding.OperationID, usernameSpec.Binding.SchemaID = operation.OperationID, operation.SchemaID
+	issuance := identity.FeatureField{Name: signupCaptchaIssuanceField,
+		Value: identity.FeatureValue{Kind: identity.FeatureText, Text: use.CaptchaEvidence.IssuanceCommandID}}
+	usernameSpec.Fields = append(append([]identity.FeatureField(nil), usernameSpec.Fields...), issuance)
+	foreignSpec.Fields = append(append([]identity.FeatureField(nil), foreignSpec.Fields...), issuance)
+	secret, err := primitive.NewSecret([]byte("synthetic original username registration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secret.Destroy()
+	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	input, err := identity.NewFeaturePasswordSignupInputCommand(usernameSpec, secret, cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated, err := identity.NewFeaturePasswordSignupCommand(usernameSpec, "$synthetic$username-signup-verifier", cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := identity.NewFeaturePasswordSignupCommand(foreignSpec, "$synthetic$other-signup-verifier", cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameSignupCaptchaIssuance(input, generated, use) || sameSignupCaptchaIssuance(input, foreign, use) {
+		t.Fatal("username preparation accepted a relabeled operation or lost original issuance")
+	}
+}

@@ -15,11 +15,24 @@ import (
 )
 
 func TestCaptchaUseNativeSignupPreservesOpaqueCustody(t *testing.T) {
+	testCaptchaUseNativeSignupPreservesOpaqueCustody(t, "identity.password.signup", "identity/password", "password-signup",
+		MapCaptchaUsePasswordSignup, MapCaptchaUseUsernameSignup)
+}
+
+func TestCaptchaUseNativeUsernameSignupPreservesOpaqueCustody(t *testing.T) {
+	testCaptchaUseNativeSignupPreservesOpaqueCustody(t, "identity.username.signup", "identity/username", "username-signup",
+		MapCaptchaUseUsernameSignup, MapCaptchaUsePasswordSignup)
+}
+
+type signupCaptchaUseMapper func(risk.CaptchaEvidenceUse, identity.Command) (identity.Command, identitypostgres.CaptchaEvidencePlan, error)
+
+func testCaptchaUseNativeSignupPreservesOpaqueCustody(t *testing.T, operation risk.Action, owner, schema string, mapUse, otherProfile signupCaptchaUseMapper) {
+	t.Helper()
 	flow := captchaFlowFixture()
-	flow.Operation = "identity.password.signup"
+	flow.Operation = operation
 	use, key, _, spec := captchaUseCommandFixture(t, flow)
-	spec.Binding.RecordID, spec.Binding.SchemaID = "", "password-signup"
-	spec.Operation.RecordRequirement, spec.Operation.SchemaID = identity.FeatureRecordOmitted, spec.Binding.SchemaID
+	spec.Binding.RecordID, spec.Binding.SchemaID = "", schema
+	spec.Operation.Owner, spec.Operation.RecordRequirement, spec.Operation.SchemaID = owner, identity.FeatureRecordOmitted, schema
 	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	const originalPassword = "synthetic-original-password"
 	secret, err := primitive.NewSecret([]byte(originalPassword))
@@ -45,9 +58,12 @@ func TestCaptchaUseNativeSignupPreservesOpaqueCustody(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mapped, plan, err := MapCaptchaUsePasswordSignup(use, original)
+			mapped, plan, err := mapUse(use, original)
 			if err != nil || plan != captchaUsePlan(use.Prepared()) {
 				t.Fatal("signup did not retain its exact signed CAPTCHA plan", err)
+			}
+			if out, got, err := otherProfile(use, original); !errors.Is(err, risk.ErrInvalidEvidenceExecution) || out != (identity.Command{}) || got != (identitypostgres.CaptchaEvidencePlan{}) {
+				t.Fatal("the other signup profile accepted exact matching foreign custody", err)
 			}
 			projection, ok := tc.read(mapped)
 			if !ok || projection.Binding != spec.Binding || projection.Operation != spec.Operation || len(projection.Fields) <= len(spec.Fields) {
@@ -86,10 +102,54 @@ func TestCaptchaUseNativeSignupPreservesOpaqueCustody(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, reject := range []identity.Command{foreign, mapped, {}} {
-				out, got, err := MapCaptchaUsePasswordSignup(use, reject)
+				out, got, err := mapUse(use, reject)
 				if !errors.Is(err, risk.ErrInvalidEvidenceExecution) || out != (identity.Command{}) || got != (identitypostgres.CaptchaEvidencePlan{}) {
 					t.Fatal("CAPTCHA mapping admitted a changed command, duplicate fields or empty custody", err)
 				}
+			}
+		})
+	}
+}
+
+func TestCaptchaUseNativeUsernameSignupRejectsNonPreAuthCustody(t *testing.T) {
+	flow := captchaFlowFixture()
+	flow.Operation, flow.Kind = "identity.username.signup", risk.FlowAdministrator
+	flow.PreAuthTransaction, flow.Actor = "", "administrator"
+	use, key, _, spec := captchaUseCommandFixture(t, flow)
+	spec.Binding.RecordID, spec.Binding.SchemaID = "", "username-signup"
+	spec.Operation.Owner, spec.Operation.RecordRequirement, spec.Operation.SchemaID = "identity/username", identity.FeatureRecordOmitted, spec.Binding.SchemaID
+	cookie := auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	secret, err := primitive.NewSecret([]byte("synthetic-original-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secret.Destroy()
+	for _, variant := range []struct {
+		name  string
+		build func(identity.FeatureCommandSpec) (identity.Command, error)
+	}{
+		{"original", func(s identity.FeatureCommandSpec) (identity.Command, error) {
+			return identity.NewFeaturePasswordSignupInputCommand(s, secret, cookie)
+		}},
+		{"generated", func(s identity.FeatureCommandSpec) (identity.Command, error) {
+			return identity.NewFeaturePasswordSignupCommand(s, "synthetic-encoded-verifier", cookie)
+		}},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			original, err := variant.build(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mapped, plan, err := MapCaptchaUseUsernameSignup(use, original)
+			if !errors.Is(err, risk.ErrInvalidEvidenceExecution) || mapped != (identity.Command{}) || plan != (identitypostgres.CaptchaEvidencePlan{}) {
+				t.Fatal("username registration admitted evidence without original pre-auth custody", err)
+			}
+			wrapped, _, err := mapCaptchaUseCommand(use, spec, variant.build)
+			if err != nil {
+				t.Fatal("fixture did not attach matching non-pre-auth custody", err)
+			}
+			if _, err := restoreCaptchaUseCommand(wrapped, []risk.EvidenceKey{key}, 3); !errors.Is(err, risk.ErrInvalidEvidenceExecution) {
+				t.Fatal("restoration admitted username registration evidence without original pre-auth custody", err)
 			}
 		})
 	}

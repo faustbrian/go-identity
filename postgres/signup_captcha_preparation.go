@@ -5,9 +5,18 @@ import identity "github.com/faustbrian/go-identity"
 const signupCaptchaIssuanceField = "signup.captcha.issuance-command"
 
 func captchaSignupOperation(op identity.FeatureOperation) bool {
-	return op == (identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.signup",
-		SchemaID: "password-signup", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted,
-		SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+	if op.SchemaVersion != 1 || op.RecordRequirement != identity.FeatureRecordOmitted ||
+		op.SubjectRequirement != identity.FeatureSubjectAnonymousFlow {
+		return false
+	}
+	switch op.OperationID {
+	case "identity.password.signup":
+		return op.Owner == "identity/password" && op.SchemaID == "password-signup"
+	case "identity.username.signup":
+		return op.Owner == "identity/username" && op.SchemaID == "username-signup"
+	default:
+		return false
+	}
 }
 
 func signupCaptchaProfile(b identity.CommandBinding, p CommandPlan) bool {

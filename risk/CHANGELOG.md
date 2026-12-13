@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select authenticated one-use CAPTCHA for username registration without
+  changing email signup, username signin or counter identity.
+
 - Independently select authenticated, exact-pre-auth CAPTCHA admission for
   username/password signin without changing canonical username policy, phone
   or email selection, default admission, evidence expiry or counter scopes.

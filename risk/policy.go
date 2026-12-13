@@ -154,6 +154,7 @@ type policyState struct {
 	ssoDiscovery                  bool
 	oauthProxyForward             bool
 	passwordSignupCaptcha         bool
+	usernameSignupCaptcha         bool
 	passwordResetRequestCaptcha   bool
 	passwordSigninCaptcha         bool
 	phonePasswordSigninCaptcha    bool
@@ -185,6 +186,7 @@ func NewSSODiscoveryPolicy(c PolicyConfig) (Policy, error) {
 const (
 	oauthProxyForwardAction             Action = "identity.oauth.proxy-forward"
 	passwordSignupCaptchaAction         Action = "identity.password.signup"
+	usernameSignupCaptchaAction         Action = "identity.username.signup"
 	passwordResetRequestCaptchaAction   Action = "identity.password.reset-request"
 	passwordSigninCaptchaAction         Action = "identity.password.signin"
 	phonePasswordSigninCaptchaAction    Action = "identity.phone.password-signin"
@@ -215,6 +217,14 @@ func (p Policy) WithOAuthProxyForward() (Policy, error) {
 // substitute a configured source for authenticated use on this action.
 func (p Policy) WithPasswordSignupCaptcha() (Policy, error) {
 	return p.withAnonymousCaptcha(passwordSignupCaptchaAction)
+}
+
+// WithUsernameSignupCaptcha selects authenticated one-use CAPTCHA for
+// username registration only. Use this same immutable policy for counters
+// and evaluation. The original email signup and username signin selections
+// are unchanged; ordinary evaluation cannot supply the selected evidence.
+func (p Policy) WithUsernameSignupCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(usernameSignupCaptchaAction)
 }
 
 // WithPasswordResetRequestCaptcha requires authenticated one-use CAPTCHA for
@@ -271,6 +281,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 	switch action {
 	case passwordSignupCaptchaAction:
 		selected.passwordSignupCaptcha = true
+	case usernameSignupCaptchaAction:
+		selected.usernameSignupCaptcha = true
 	case passwordResetRequestCaptchaAction:
 		selected.passwordResetRequestCaptcha = true
 	case passwordSigninCaptchaAction:
@@ -287,6 +299,7 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 
 func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
 	return action == passwordSignupCaptchaAction && p.passwordSignupCaptcha ||
+		action == usernameSignupCaptchaAction && p.usernameSignupCaptcha ||
 		action == passwordResetRequestCaptchaAction && p.passwordResetRequestCaptcha ||
 		action == passwordSigninCaptchaAction && p.passwordSigninCaptcha ||
 		action == phonePasswordSigninCaptchaAction && p.phonePasswordSigninCaptcha ||

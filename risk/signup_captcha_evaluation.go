@@ -19,6 +19,15 @@ func (e Evaluator) EvaluateSignupWithCaptcha(ctx context.Context, request Evalua
 	return e.evaluateAnonymousCaptcha(ctx, request, passwordSignupCaptchaAction, read)
 }
 
+// EvaluateUsernameSignupWithCaptcha evaluates the explicitly selected
+// non-issuing username signup. The trusted reader must supply authenticated
+// use for the exact original pre-auth flow and consuming command. Unavailable
+// evidence does not fall back or permit effectful registration. Durable use
+// reservation and finalization remain with the native command.
+func (e Evaluator) EvaluateUsernameSignupWithCaptcha(ctx context.Context, request EvaluateRequest, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateAnonymousCaptcha(ctx, request, usernameSignupCaptchaAction, read)
+}
+
 // EvaluateResetRequestWithCaptcha evaluates the explicitly selected non-issuing
 // email reset initiation using the exact command's bounded anonymous CAPTCHA
 // use. Unavailable, stale or unrelated use never falls back to a generic source.
@@ -41,7 +50,7 @@ func (e Evaluator) evaluateAnonymousCaptcha(ctx context.Context, request Evaluat
 	if request.Phase != NonIssuing {
 		return evaluationFailure(ErrUnsupportedIssuance)
 	}
-	if request.Context.Operation != operation || operation == passwordResetRequestCaptchaAction && !e.state.policy.state.ownsAnonymousCaptcha(operation) {
+	if request.Context.Operation != operation || operation != passwordSignupCaptchaAction && !e.state.policy.state.ownsAnonymousCaptcha(operation) {
 		return evaluationFailure(ErrInvalidAction)
 	}
 	admission, err := e.state.policy.Admit(request.Context.Operation)

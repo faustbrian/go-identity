@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retain the exact selected username registration operation and original
+  CAPTCHA issuance in the protected signup preparation profile.
+
 - Dispose of one original committed recovery-code regeneration's encrypted
   output under its pending MFA admission. Preserve credential-free outcome
   recovery, original effects and current legal holds.

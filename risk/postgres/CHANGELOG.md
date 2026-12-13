@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Map and restore signed CAPTCHA custody for the original username
+  registration command while preserving the separately selected email owner.
+
 - Add a separate exact anonymous username/password sign-in CAPTCHA mapper and
   restoration, preserving original opaque password, pre-auth cookie, protected
   fields and signed one-use custody. Retain the explicit email/phone mappers,
