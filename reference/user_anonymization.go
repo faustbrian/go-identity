@@ -403,6 +403,7 @@ type userAnonymizationState struct {
 	mfaContinuationScopeSelection         *kernel.UserAnonymizeConsumerSelection
 	mfaMaterialCleanupHistory             bool
 	mfaMaterialCleanup                    *mfaMaterialCleanupState
+	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {

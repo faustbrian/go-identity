@@ -11,9 +11,14 @@ import (
 )
 
 type mfaMaterialCleanupState struct {
-	selection kernel.UserAnonymizeConsumerSelection
-	totp      *mfapg.TOTPActiveStepUpService
-	otp       *mfapg.OTPActiveStepUpService
+	selection          kernel.UserAnonymizeConsumerSelection
+	totp               *mfapg.TOTPActiveStepUpService
+	otp                *mfapg.OTPActiveStepUpService
+	replacementOutputs bool
+}
+
+func (s *mfaMaterialCleanupState) replacementOutputsEnabled() bool {
+	return s.replacementOutputs
 }
 
 func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState) error {
@@ -114,6 +119,12 @@ func (w *UserAnonymizationMFAMaterialWorker) DisposeRecoveryRegenerationOutput(c
 
 func runMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMaterialWorker, scope kernel.UserAnonymizeCascadeScope,
 	stage func(context.Context, pgx.Tx, *mfaMaterialCleanupState) (R, error)) (R, error) {
+	return runSelectedMFAMaterialCleanup(ctx, w, scope, nil, stage)
+}
+
+func runSelectedMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMaterialWorker, scope kernel.UserAnonymizeCascadeScope,
+	selected func(*mfaMaterialCleanupState) bool,
+	stage func(context.Context, pgx.Tx, *mfaMaterialCleanupState) (R, error)) (R, error) {
 	var zero R
 	if w == nil {
 		return zero, identity.UnavailableError{}
@@ -123,7 +134,7 @@ func runMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMa
 		return zero, err
 	}
 	defer release()
-	if state.mfaMaterialCleanup == nil {
+	if state.mfaMaterialCleanup == nil || (selected != nil && !selected(state.mfaMaterialCleanup)) {
 		return zero, identity.UnavailableError{}
 	}
 	call, cancel := context.WithTimeout(call, 5*time.Second)

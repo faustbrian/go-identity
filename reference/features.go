@@ -845,6 +845,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if userAnonymization != nil && profiles.mfaReplacementOutputCleanup != nil {
+		choice := *profiles.mfaReplacementOutputCleanup
+		userAnonymization.mfaReplacementOutputCleanup = &choice
+		if userAnonymization.mfaMaterialCleanup != nil {
+			userAnonymization.mfaMaterialCleanup.replacementOutputs = choice.Enable
+		}
+	}
 	if err := composeSocialOAuthUnlink(c.SocialOAuth, socialOAuthOwner, passwordVerificationOwner); err != nil {
 		return err
 	}

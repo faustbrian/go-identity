@@ -1326,8 +1326,27 @@ Set `EnableMFAMaterialCleanup` to obtain the trusted Go worker from
 Pass the original admitted scope. The worker respects the current legal hold
 and returns only committed results. After a commit error, retry the same
 original or last confirmed cursor. Keep history selected when disabling the
-worker. There is no automatic command discovery, route, scheduler, or MFA
-acknowledgement; an empty page or absent output does not complete anonymization.
+worker. This default material profile does not discover replacement output.
+
+To sweep replacement output without retaining original command IDs, select
+`ComposeStoresWithMFAReplacementOutputCleanup` in the mixed TOTP/OTP native
+replacement graph. First retain MFA material history and apply the separate
+replacement output expansion and validation steps. New Reference-managed
+installations use the non-rewriting TOTP marker migration. If you already
+manage both native output histories independently, keep them unchanged and
+select `UseInstalledOutputHistory`; startup still checks validated physical
+guards. Do not switch a Reference-managed replacement history to that mode.
+
+With material cleanup enabled, set `Enable` in the replacement-output
+configuration and initialize the graph. Use `SweepTOTPReplacementOutputs`
+and `SweepOTPReplacementOutputs` on the same trusted Go worker. Supply the
+original admitted scope, an empty initial factor cursor, and a limit of 1–64.
+Each page walks retained factor origins, not only matches. Advance only after
+a committed result; on error retry the last confirmed cursor. A legal hold
+returns no cursor or counts. Keep the chosen history selected when disabling
+the replacement-output methods. Neither profile adds a route, scheduler, or
+MFA acknowledgement; an empty page or absent output does not complete
+anonymization.
 
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the

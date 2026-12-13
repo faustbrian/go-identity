@@ -47,14 +47,21 @@ func (s StoreSet) userAnonymizationMFAMaterialMigrationCatalog(ctx context.Conte
 	}
 	first = mfaOutputHistoryFirst
 	output := migrationHistory{namespace: mfaOutputHistoryNamespace, owners: make(map[migrations.Version]ModuleID)}
-	for offset, step := range []struct {
+	type outputHistory struct {
 		source migrations.Source
 		marker string
-	}{
+	}
+	outputs := []outputHistory{
 		{kernel.UserAnonymizeTOTPEnrollmentOutputMigrationSource{Version: first, ValidationVersion: first + 1}, "totp_enrollment"},
 		{kernel.UserAnonymizeOTPEnrollmentOutputMigrationSource{Version: first + 2, ValidationVersion: first + 3}, "otp_enrollment"},
 		{kernel.UserAnonymizeRecoveryRegenerationOutputMigrationSource{Version: first + 4, ValidationVersion: first + 5}, "recovery_regeneration"},
-	} {
+	}
+	if replacement := n.mfaReplacementOutputCleanup; replacement != nil && !replacement.UseInstalledOutputHistory {
+		outputs = append(outputs,
+			outputHistory{kernel.UserAnonymizeTOTPReplacementOutputNumericMigrationSource{Version: first + 6, ValidationVersion: first + 7}, "totp_replacement"},
+			outputHistory{kernel.UserAnonymizeOTPReplacementOutputMigrationSource{Version: first + 8, ValidationVersion: first + 9}, "otp_replacement"})
+	}
+	for offset, step := range outputs {
 		history, err := step.source.Load(ctx)
 		if err != nil {
 			return nil, err
@@ -72,7 +79,8 @@ func (s StoreSet) userAnonymizationMFAMaterialMigrationCatalog(ctx context.Conte
 
 func (s StoreSet) requireUserAnonymizationMFAMaterialStorage(ctx context.Context) error {
 	var ready bool
-	if err := s.state.pool.Raw().QueryRow(ctx, mfaMaterialStorageReadySQL).Scan(&ready); err != nil {
+	replacement := s.state.features.userAnonymization.mfaReplacementOutputCleanup != nil
+	if err := s.state.pool.Raw().QueryRow(ctx, mfaMaterialStorageReadySQL, replacement).Scan(&ready); err != nil {
 		return checkFailure(ctx, err)
 	}
 	if !ready {
@@ -86,7 +94,9 @@ func (s StoreSet) requireUserAnonymizationMFAMaterialStorage(ctx context.Context
 const mfaMaterialStorageReadySQL = `WITH nullable(rel,col) AS (VALUES
  ('identity_mfa.factor_verifications','record'),('identity_mfa.otp_factor_verifications','record'),
  ('identity_mfa.recovery_codes','digest')),
- outputs(family) AS (VALUES ('totp_enrollment'),('otp_enrollment'),('recovery_regeneration')),
+ outputs(family) AS (
+ VALUES ('totp_enrollment'),('otp_enrollment'),('recovery_regeneration')
+ UNION ALL SELECT family FROM (VALUES ('totp_replacement'),('otp_replacement')) AS r(family) WHERE $1::boolean),
  guards(rel,name,fun,kind) AS (
  VALUES
  ('identity_mfa.factor_verifications','mfa_totp_verification_erasure_guard','identity_mfa.totp_verification_erasure_guard_v1()',31),

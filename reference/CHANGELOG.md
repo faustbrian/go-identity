@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bounded TOTP and OTP replacement-output discovery in the trusted
+  anonymization worker without supplying original command IDs. Existing
+  material cleanup and installed migration histories remain unchanged.
+
 - Opt into the existing current-user organization list over HTTPS with a
   completed password/MFA cookie.
 
