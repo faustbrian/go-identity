@@ -468,6 +468,24 @@ requires email plus username and returns neutral verification acknowledgement.
 Signin accepts `username` instead of `identifier`; the selected profile requires
 authoritative known-empty MFA. `MFAContinuation` is rejected, not downgraded.
 
+Select `NewUsernameFeatureWithSigninCaptcha(UsernameFeatureConfig{...})` to
+require CAPTCHA on the same `POST /v1/username/signin` route. `Signin` must be
+present and its same native username owner must implement
+`SigninWithCaptcha(context.Context, password.SigninRequest, []byte)
+(password.SigninResult, error)`. Closed JSON and OpenAPI additionally require
+write-only `captchaToken`: exactly 1 through 8192 UTF-8 bytes without trimming
+or normalization. HTTP borrows those bytes for the native call and clears its
+local custody after the request; it does not verify providers or fall back to
+ordinary signin after denial, failure, cancellation or ambiguity.
+
+The original username flow/cookie, signed device, mapped HTTPS tenant and exact
+Origin/callback remain mandatory. IP admission still precedes native source
+validation and canonical identifier admission. Only fresh known commitment
+delivers the original session cookie and synchronizer; continuation remains
+excluded. `Signup`, `Available` and `Rename` retain their independently selected
+profiles, and unselected username signin still rejects `captchaToken`. Email
+and phone signin selections are unchanged; no endpoint or config field is added.
+
 Availability accepts only one bounded query `username` and calls the native
 durable risk/audit/occupancy owner on every attempt. Its no-store boolean is
 advisory, not a reservation or account-status disclosure.

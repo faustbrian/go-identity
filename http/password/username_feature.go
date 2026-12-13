@@ -28,9 +28,33 @@ func NewUsernameFeature(c UsernameFeatureConfig) (identityhttp.Feature, error) {
 	return NewUsernameFeatureWithMiddleware(c, nil)
 }
 
+// NewUsernameFeatureWithSigninCaptcha selects CAPTCHA admission only for the
+// configured username signin. Signin is required and its same Service must
+// implement SigninWithCaptcha(context.Context, password.SigninRequest, []byte)
+// (password.SigninResult, error). Closed JSON additionally requires captchaToken,
+// an exact 1..8192-byte UTF-8 string borrowed for the native call and cleared
+// after the request. Provider verification and original-flow consumption remain
+// native-owned; no ordinary signin fallback is selected. MFAContinuation must
+// be false. Other configured username operations retain their original profiles.
+// Construction performs no IO; borrowed owners must outlive concurrent requests.
+func NewUsernameFeatureWithSigninCaptcha(c UsernameFeatureConfig) (identityhttp.Feature, error) {
+	if c.Signin == nil || nilOwner(c.Signin.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	signin, ok := c.Signin.Service.(captchaSigninService)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newUsernameFeature(c, nil, signin)
+}
+
 // NewUsernameFeatureWithMiddleware freezes the selected typed owner phases.
 // An invalid selected dependency returns no partial feature and performs no IO.
 func NewUsernameFeatureWithMiddleware(c UsernameFeatureConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	return newUsernameFeature(c, middleware, nil)
+}
+
+func newUsernameFeature(c UsernameFeatureConfig, middleware []identityhttp.MiddlewareDescriptor, signinCaptcha captchaSigninService) (identityhttp.Feature, error) {
 	if c.Signup == nil && c.Signin == nil && c.Available == nil && c.Rename == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -57,7 +81,7 @@ func NewUsernameFeatureWithMiddleware(c UsernameFeatureConfig, middleware []iden
 		operations = append(operations, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfile(*c.Signin, middleware, usernameSigninProfile)
+		op, err := signinOperationProfileSelected(*c.Signin, middleware, usernameSigninProfile, nil, nil, signinCaptcha)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

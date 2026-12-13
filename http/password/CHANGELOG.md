@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Select `NewUsernameFeatureWithSigninCaptcha` for bounded write-only CAPTCHA
+  admission on the existing username signin route through the same native
+  owner. Preserve original browser/rate admission and fresh-only cookie
+  delivery, without continuation or ordinary signin fallback. Other username
+  selections and default email/phone/username signin remain unchanged.
+
 - Select `NewPhoneSigninFeatureWithCaptcha` for bounded write-only CAPTCHA
   admission on the existing phone/password signin route through the same
   native owner. Preserve original browser admission, rate order and fresh-only
