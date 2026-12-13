@@ -37,6 +37,11 @@ type referenceNativeTOTPProofOrigin struct {
 
 func prepareReferenceNativeTOTPProofOrigin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, human organizationTestHuman, factor mfa.FactorID, wireCode, origin string) (referenceNativeTOTPProofOrigin, proofauth.ReauthenticationProof) {
 	t.Helper()
+	return prepareReferenceNativeTOTPProofOriginForPurpose(t, ctx, f, features, human, factor, wireCode, origin, "identity.mfa.recovery-regenerate")
+}
+
+func prepareReferenceNativeTOTPProofOriginForPurpose(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, human organizationTestHuman, factor mfa.FactorID, wireCode, origin string, purpose proofauth.Purpose) (referenceNativeTOTPProofOrigin, proofauth.ReauthenticationProof) {
+	t.Helper()
 	owner, err := features.MFAActiveStepUp()
 	if err != nil {
 		t.Fatal("selected native TOTP step-up owner unavailable", err)
@@ -55,7 +60,7 @@ func prepareReferenceNativeTOTPProofOrigin(t *testing.T, ctx context.Context, f 
 	}}
 	out, err := owner.TotpVerify(ctx, mfa.TotpVerifyRequest{
 		TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Origin: origin, Network: "127.0.0.1", Caller: caller,
-		StepUp: &mfa.TOTPAuthenticatedStepUp{Session: bearer.NewBearerCredential(human.cookies[0].Value), CSRFToken: csrf, Purpose: "identity.mfa.recovery-regenerate"},
+		StepUp: &mfa.TOTPAuthenticatedStepUp{Session: bearer.NewBearerCredential(human.cookies[0].Value), CSRFToken: csrf, Purpose: purpose},
 	})
 	bindings := out.StepUpProof.Bindings()
 	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || bindings.Proof.ID != proofauth.ProofID(command) ||

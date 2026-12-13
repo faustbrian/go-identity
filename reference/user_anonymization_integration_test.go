@@ -258,8 +258,14 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	regenerateTarget := f.anonymizeNativeRecoveryRegenerationOutput || selectedMaterial
 	var regenerate func()
+	var replacementOriginal identity.CommandID
+	var recoverReplacement func(context.Context) (mfa.FactorUpdateResult, error)
 	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
-	if nativeTOTPProofOrigin || regenerateTarget {
+	if f.anonymizeNativeTOTPReplacementOutput != nil {
+		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
+			replacementOriginal, recoverReplacement = prepareReferenceTOTPReplacementOutputOrigin(t, ctx, f, features, human, factor, code, origin)
+		}
+	} else if nativeTOTPProofOrigin || regenerateTarget {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
 			original, proof := prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
 			proofOrigin = original
@@ -586,6 +592,12 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if nativeTOTPEnrollmentOutput {
 		proveReferenceNativeTOTPEnrollmentOutputSelection(t, ctx, f, features, c, result, recoveryOrigin)
+	}
+	if witness := f.anonymizeNativeTOTPReplacementOutput; witness != nil {
+		if replacementOriginal == "" || recoverReplacement == nil {
+			t.Fatal("target's genuinely committed replacement was not captured before admission")
+		}
+		witness(t, ctx, f, c, result, replacementOriginal, recoverReplacement)
 	}
 	if f.anonymizeNativeRecoveryRegenerationOutput {
 		proveReferenceNativeRecoveryRegenerationOutputErasure(t, ctx, f, features, c, result, regenerationOrigin)
