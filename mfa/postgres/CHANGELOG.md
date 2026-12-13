@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover committed TOTP step-up preparation output in bounded admitted
+  proof pages. Dispatch exact originals without reading signed material or
+  acknowledging the MFA consumer.
+
 - Discover retained native TOTP provisioning output in bounded admitted
   factor pages without original command IDs. Dispatch only exact native
   URI reveals, preserve rollback and receipt recovery, and refuse legacy

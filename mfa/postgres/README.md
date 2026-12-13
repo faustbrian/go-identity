@@ -1,5 +1,20 @@
 # PostgreSQL MFA authority (in development)
 
+## Discover retained TOTP step-up preparation output
+
+Use `EraseUserAnonymizeTOTPStepUpOutputPage` inside a bounded primary
+transaction for the exact pending `identity/mfa` admission. Install the native
+factor verification subject index and both kernel
+`UserAnonymizeTOTPStepUpOutputMigrationSource` phases, and upgrade terminal
+replay readers before enabling cleanup.
+
+Start with an empty `AfterProofID` and a limit of 1–64. The page discovers
+originals from retained proof rows even when their signed records have
+already been disposed; it reads neither signed records nor ciphertext. A
+hold returns no progress. Roll back on any error and save the last proof
+cursor only after commit. The step-up preparation, proof record and factor
+are separate cleanup effects. Exhaustion does not acknowledge the MFA owner.
+
 ## Erase native MFA continuation scope after account anonymization admission
 
 Install both steps of `UserAnonymizeContinuationScopeMigrationSource` after
