@@ -1969,6 +1969,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.PhoneSignin = &reference.PhoneSigninConfiguration{Policy: c.Phone.Policy}
 		if extensions.phoneTOTP {
 			c.PhoneSignin.TOTP = &reference.PhoneTOTPConfiguration{Challenge: *c.PasswordSignin.MFA, Completion: *c.PasswordSignin.TOTP}
+			if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.phone {
+				c.PhoneSignin.TrustedDeviceUse = c.PasswordSignin.TrustedDeviceUse
+			}
 			if extensions.phoneTOTPOnly {
 				c.PasswordSignin.MFA, c.PasswordSignin.TOTP, c.HTTPMFA = nil, nil, nil
 			}
@@ -4827,7 +4830,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if err != nil {
 					t.Fatal(err)
 				}
-				proveReferenceMFAEnrollment(t, ctx, f, features, client, network.URL, origin, currentCookies, currentCSRF, bindings.SessionID, false)
+				enrollment, issuePasswordDevice := f, false
+				if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.phone {
+					// This profile needs the genuine existing password/TOTP device
+					// before the phone-use hook, not another fresh phone factor use.
+					enrollment.phoneTOTP, issuePasswordDevice = false, true
+				}
+				proveReferenceMFAEnrollment(t, ctx, enrollment, features, client, network.URL, origin, currentCookies, currentCSRF, bindings.SessionID, issuePasswordDevice)
 			}
 			if phoneChangeUpgrade != nil {
 				proveReferencePhoneChangeHTTPS(t, ctx, f, *phoneChangeUpgrade, config, deps, workers, workerConfigs, modules, migrationRequest, messages, user, fresh, readSession, client, network.URL, origin, func(h http.Handler) { phoneChangeHandler.Store(&h) })
@@ -5499,7 +5508,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if enforcementAdmission != nil && !enforcementAdmission.proven {
 		t.Fatal("selected external enforcement admission consumer was skipped")
 	}
-	if extensions.phoneTOTP && !*f.phoneTOTPCompleted {
+	phoneTOTPRequired := extensions.phoneTOTP
+	if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.phone {
+		phoneTOTPRequired = false
+	}
+	if phoneTOTPRequired && !*f.phoneTOTPCompleted {
 		t.Fatal("selected phone TOTP consumer was skipped")
 	}
 	if extensions.phonePasswordReset && !*f.phoneResetCompleted {

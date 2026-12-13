@@ -18,6 +18,7 @@ func deviceUseMigrationStores() StoreSet {
 func TestTrustedDeviceUseMigrationsPreserveCurrentSelectedPredecessors(t *testing.T) {
 	for _, profile := range []struct{ name, record, issuance string }{
 		{"password", "session_record_binding_v7", "session_issuances_purpose_v6"},
+		{"phone-password", "session_record_binding_v7", "session_issuances_purpose_phone_password_v1"},
 		{"recovery", "session_record_binding_v8", "session_issuances_purpose_v6"},
 		{"otp-and-verification", "session_record_binding_v9", "session_issuances_purpose_v8"},
 		{"passkey-mfa-and-sso", "session_record_binding_passkey_mfa_v1", "session_issuances_purpose_sso_saml_v1"},
@@ -28,7 +29,12 @@ func TestTrustedDeviceUseMigrationsPreserveCurrentSelectedPredecessors(t *testin
 				t.Fatal(err)
 			}
 			prefix = append(prefix, migrationHistory{namespace: "selected-session-successor", guards: []migrationGuard{{schema: "reference_sessions", constraints: []string{"sessions." + profile.record, "session_issuances." + profile.issuance}}}})
-			selected, err := deviceUseMigrationStores().trustedDeviceUseMigrationCatalog(t.Context(), prefix)
+			stores := deviceUseMigrationStores()
+			if profile.name == "phone-password" {
+				stores.state.features.phoneSignin = &phoneSigninState{trustedDeviceUse: stores.state.features.passwordTrustedDeviceUse}
+				stores.state.features.passwordTrustedDeviceUse = nil
+			}
+			selected, err := stores.trustedDeviceUseMigrationCatalog(t.Context(), prefix)
 			if err != nil {
 				t.Fatal(err)
 			}

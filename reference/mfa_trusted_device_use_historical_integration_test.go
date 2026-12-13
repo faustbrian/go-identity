@@ -43,17 +43,26 @@ func (p *referenceTrustedDeviceUseHistoricalFixture) prove(t *testing.T, ctx con
 		t.Fatal("historical fixture requires genuine delivered custody under the issuance-only predecessor")
 	}
 	owner, err := features.PasswordTrustedDeviceUse()
+	if fixture.phone {
+		owner, err = features.PhoneTrustedDeviceUse()
+	}
 	if err != nil {
 		t.Fatal("selected native trusted-device owner unavailable", err)
 	}
 	original := retainReferenceHistoricalDevice(t, ctx, stores)
 	unrelated := referenceHistoricalSessionCustody(t, ctx, stores)
+	primary := func(device session.Token) reference.MFATrustedDeviceUseRequest {
+		if fixture.phone {
+			return referencePhoneDeviceUsePrimary(t, ctx, stores, features, origin, device)
+		}
+		return referenceDeviceUsePasswordPrimary(t, ctx, client, base, origin, device)
+	}
 
 	requests := [2]reference.MFATrustedDeviceUseRequest{
-		referenceDeviceUsePasswordPrimary(t, ctx, client, base, origin, predecessor),
-		referenceDeviceUsePasswordPrimary(t, ctx, client, base, origin, predecessor),
+		primary(predecessor),
+		primary(predecessor),
 	}
-	held := referenceDeviceUsePasswordPrimary(t, ctx, client, base, origin, predecessor)
+	held := primary(predecessor)
 	before := [2]referenceDeviceUseSnapshot{
 		referenceDeviceUseState(t, ctx, stores, requests[0].ContinuationID, factor),
 		referenceDeviceUseState(t, ctx, stores, requests[1].ContinuationID, factor),
@@ -126,7 +135,7 @@ func (p *referenceTrustedDeviceUseHistoricalFixture) prove(t *testing.T, ctx con
 		t.Fatal("retry or recovery changed immutable predecessor/successor custody")
 	}
 
-	stale := referenceDeviceUsePasswordPrimary(t, ctx, client, base, origin, predecessor)
+	stale := primary(predecessor)
 	staleBefore := referenceDeviceUseState(t, ctx, stores, stale.ContinuationID, factor)
 	denied, denyErr := owner.TrustedDeviceUse(ctx, stale)
 	if denyErr == nil || denied.Outcome == identity.CommitOutcomeCommitted || referenceDeviceUseState(t, ctx, stores, stale.ContinuationID, factor) != staleBefore || referenceDeviceUseDeviceState(t, ctx, stores) != rotatedRows {

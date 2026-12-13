@@ -31,6 +31,17 @@ func TestTrustedDeviceUseReadinessRequiresCutoverSuccessors(t *testing.T) {
 	}
 }
 
+func TestPhoneTrustedDeviceUseReadinessRequiresCutoverSuccessors(t *testing.T) {
+	stores := deviceUseMigrationStores()
+	stores.state.features.phoneSignin = &phoneSigninState{trustedDeviceUse: stores.state.features.passwordTrustedDeviceUse}
+	stores.state.features.passwordTrustedDeviceUse = nil
+	history := migrationHistory{namespace: "identity_phone_signin_session", guards: []migrationGuard{{schema: "reference_sessions", constraints: []string{"session_issuances.session_issuances_purpose_phone_password_v1"}}}}
+	got := readinessCatalogGuards(stores.state, history)
+	if len(got) != 1 || !reflect.DeepEqual(got[0].constraints, []string{"session_issuances.session_issuances_purpose_device_use_v1"}) {
+		t.Fatal("phone-only device selection requires its removed issuance predecessor", got)
+	}
+}
+
 func TestTrustedDeviceUseReadinessPreservesUnselectedAndForeignHistories(t *testing.T) {
 	stores := deviceUseMigrationStores()
 	history := migrationHistory{namespace: "selected-session", guards: []migrationGuard{{version: 1, schema: "other_sessions", constraints: []string{"sessions.session_record_binding_v7", "sessions.session_credential_continuation_v4", "session_issuances.session_issuances_purpose_v6"}}}}

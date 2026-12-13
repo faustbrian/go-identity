@@ -45,11 +45,11 @@ func composePasswordTrustedDeviceUse(c StoreConfiguration, original *magicLinkTO
 	if c.PasswordSignin == nil || c.PasswordSignin.TrustedDeviceUse == nil {
 		return nil, nil
 	}
-	if original == nil || original.state == nil || c.PasswordSignin.TrustedDevice == nil || c.PasswordSignin.Native.Phone != nil {
+	if original == nil || original.state == nil || c.PasswordSignin.TrustedDevice == nil {
 		return nil, invalidTrustedDeviceUse()
 	}
 	base := original.state()
-	if base == nil || base.password == nil || base.trustedDevice == nil {
+	if base == nil || base.password == nil || c.PasswordSignin.Native.Phone == nil && base.trustedDevice == nil {
 		return nil, invalidTrustedDeviceUse()
 	}
 	n := *c.PasswordSignin.TrustedDeviceUse
@@ -82,7 +82,13 @@ func composePasswordTrustedDeviceUse(c StoreConfiguration, original *magicLinkTO
 	if err != nil {
 		return nil, err
 	}
-	effect, err := sessionpg.NewTrustedDeviceCompletionEffect(base.config.Session, c.PasswordSignin.Native.Profile, base.password, devices, base.config.CookieKeys)
+	var effect *sessionpg.TrustedDeviceCompletionEffect
+	if phone := c.PasswordSignin.Native.Phone; phone != nil {
+		profile := phone.Profile()
+		effect, err = sessionpg.NewTrustedDevicePhonePasswordCompletionEffect(base.config.Session, sessionpg.TrustedDevicePhonePasswordAdmissionConfig{Profile: c.PasswordSignin.Native.Profile, NormalizationProfile: profile.ID, NormalizationVersion: profile.Version}, base.password, devices, base.config.CookieKeys)
+	} else {
+		effect, err = sessionpg.NewTrustedDeviceCompletionEffect(base.config.Session, c.PasswordSignin.Native.Profile, base.password, devices, base.config.CookieKeys)
+	}
 	if err != nil {
 		return nil, err
 	}

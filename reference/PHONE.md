@@ -136,6 +136,22 @@ existing selected password/MFA/username/verification histories. Existing SQL
 checksums stay unchanged. Native selection does not add a TOTP HTTP variant or
 route; do not point the email/username completion route at a phone challenge.
 
+### Reuse an existing trusted device after phone/password signin
+
+Select `PhoneSignin.TrustedDeviceUse` explicitly alongside `PhoneSignin.TOTP`
+and the existing `PasswordSignin.TrustedDevice` deployment and key policy.
+Apply the selected trusted-device completion histories before serving. Use
+`FeatureSet.PhoneTrustedDeviceUse()` to complete the original phone/password
+continuation with its bound browser flow and the already issued device.
+This option neither issues a new device during phone TOTP nor mounts an HTTP
+endpoint.
+
+The owner checks the current verified phone, credential, account and enrolled
+factor. A device due for rotation yields one replacement without extending its
+original expiry. Matching retries and recovery return the outcome, not the
+session or replacement credential again. Keep the original continuation and
+device inputs private.
+
 ## Independently selected phone SMS-code signin
 
 Set `StoreConfiguration.PhoneOTPSignin` with the immutable `NumberPolicy`, a

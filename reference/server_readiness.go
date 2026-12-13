@@ -580,6 +580,10 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 		schema := f.passwordTrustedDeviceUse.state().base.config.Session.Schema
 		return trustedDeviceUseReadinessGuards(guards, schema)
 	}
+	if f := state.features; f != nil && f.phoneSignin != nil && f.phoneSignin.trustedDeviceUse != nil {
+		schema := f.phoneSignin.trustedDeviceUse.state().base.config.Session.Schema
+		return trustedDeviceUseReadinessGuards(guards, schema)
+	}
 	return guards
 }
 

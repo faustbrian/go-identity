@@ -23,7 +23,17 @@ func (f FeatureSet) PasswordTrustedDeviceUse() (MFATrustedDeviceUseService, erro
 	return composedTrustedDeviceUse{state: s}, nil
 }
 
-type composedTrustedDeviceUse struct{ state *storeState }
+type composedTrustedDeviceUse struct {
+	state *storeState
+	phone bool
+}
+
+func (f composedTrustedDeviceUse) owner() *passwordTrustedDeviceUseService {
+	if f.phone {
+		return f.state.features.phoneSignin.trustedDeviceUse
+	}
+	return f.state.features.passwordTrustedDeviceUse
+}
 
 func (f composedTrustedDeviceUse) TrustedDeviceUse(ctx context.Context, r MFATrustedDeviceUseRequest) (MFATrustedDeviceUseResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
@@ -31,7 +41,7 @@ func (f composedTrustedDeviceUse) TrustedDeviceUse(ctx context.Context, r MFATru
 		return MFATrustedDeviceUseResult{}, err
 	}
 	defer done()
-	return f.state.features.passwordTrustedDeviceUse.TrustedDeviceUse(w, r)
+	return f.owner().TrustedDeviceUse(w, r)
 }
 func (f composedTrustedDeviceUse) RecoverTrustedDeviceUse(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (MFATrustedDeviceUseResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, q.TenantID)
@@ -39,7 +49,7 @@ func (f composedTrustedDeviceUse) RecoverTrustedDeviceUse(ctx context.Context, q
 		return MFATrustedDeviceUseResult{}, err
 	}
 	defer done()
-	return f.state.features.passwordTrustedDeviceUse.RecoverTrustedDeviceUse(w, q, caller)
+	return f.owner().RecoverTrustedDeviceUse(w, q, caller)
 }
 
 var _ MFATrustedDeviceUseService = composedTrustedDeviceUse{}

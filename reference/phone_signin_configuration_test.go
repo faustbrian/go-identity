@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	"github.com/faustbrian/go-identity/password"
@@ -34,6 +35,9 @@ func TestPhoneSigninSelectionRequiresRealLiveOwners(t *testing.T) {
 		if owner, err := f.PhoneSigninPreAuth(); err == nil || owner != nil {
 			t.Fatal("unselected graph exposed phone initiation")
 		}
+		if owner, err := f.PhoneTrustedDeviceUse(); err == nil || owner != nil {
+			t.Fatal("unselected graph exposed phone remembered-device use")
+		}
 	}
 }
 
@@ -46,6 +50,10 @@ func TestPhoneSigninHandlesRetainStartupTenantAndShutdownGuards(t *testing.T) {
 		t.Fatal("inactive or foreign binder invoked")
 		return [32]byte{}, nil
 	}}}}
+	state.features.phoneSignin.trustedDeviceUse = &passwordTrustedDeviceUseService{state: func() *passwordTrustedDeviceUseState {
+		t.Fatal("inactive or foreign phone device owner invoked")
+		return nil
+	}}
 	f := FeatureSet{state: state}
 	signin, err := f.PhoneSignin()
 	if err != nil {
@@ -56,6 +64,10 @@ func TestPhoneSigninHandlesRetainStartupTenantAndShutdownGuards(t *testing.T) {
 		t.Fatal("native phone owner does not expose its own rate custody")
 	}
 	preauth, err := f.PhoneSigninPreAuth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices, err := f.PhoneTrustedDeviceUse()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +93,12 @@ func TestPhoneSigninHandlesRetainStartupTenantAndShutdownGuards(t *testing.T) {
 		}
 		if _, err := owner.RecoverSignin(t.Context(), password.SigninRecoveryRequest{}); err == nil {
 			t.Fatal("inactive or foreign graph recovered signin")
+		}
+		if _, err := devices.TrustedDeviceUse(t.Context(), MFATrustedDeviceUseRequest{TenantID: "foreign"}); err == nil {
+			t.Fatal("inactive or foreign graph used a remembered device")
+		}
+		if _, err := devices.RecoverTrustedDeviceUse(t.Context(), identity.RecoveryQuery{TenantID: "foreign"}, authorization.DecisionContext{}); err == nil {
+			t.Fatal("inactive or foreign graph recovered phone device use")
 		}
 		if state.active != 0 {
 			t.Fatal("phone graph leaked lifetime admission")

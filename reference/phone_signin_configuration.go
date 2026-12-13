@@ -26,6 +26,11 @@ type PhoneSigninConfiguration struct {
 	// completion. Nil retains known-empty-factor signin. This enables no
 	// additional HTTP route or alternative factor method.
 	TOTP *PhoneTOTPConfiguration
+	// TrustedDeviceUse separately selects reuse of an already persisted device
+	// for this phone/password primary. It requires TOTP challenge composition
+	// and PasswordSignin.TrustedDevice's existing issuance policy, but never
+	// enables fresh device issuance from phone TOTP completion.
+	TrustedDeviceUse *PasswordTrustedDeviceUseConfiguration
 }
 
 // PhoneTOTPConfiguration selects the existing native TOTP challenge/completion
@@ -63,10 +68,11 @@ func (PhoneSigninConfiguration) MarshalText() ([]byte, error) {
 }
 
 type phoneSigninState struct {
-	owner   *passwordpg.SigninService
-	totp    *magicLinkTOTPService
-	preauth *session.PreAuthIssuer
-	bind    func(context.Context, identity.TenantID, string) ([32]byte, error)
+	owner            *passwordpg.SigninService
+	totp             *magicLinkTOTPService
+	trustedDeviceUse *passwordTrustedDeviceUseService
+	preauth          *session.PreAuthIssuer
+	bind             func(context.Context, identity.TenantID, string) ([32]byte, error)
 }
 
 func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator risk.Evaluator) (*phoneSigninState, error) {
@@ -94,18 +100,40 @@ func composePhoneSignin(c StoreConfiguration, d ReferenceDependencies, evaluator
 	if err != nil {
 		return nil, err
 	}
+	// Phone completion retains its no-issuance policy. Only the separately
+	// selected use owner consumes the original device deployment and keys.
+	profile.TrustedDevice, profile.TrustedDeviceUse = c.PasswordSignin.TrustedDevice, c.PhoneSignin.TrustedDeviceUse
+	deviceUse, err := composePasswordTrustedDeviceUse(selected, totp)
+	if err != nil {
+		return nil, err
+	}
 	preauth, err := composePasswordPreAuth(d.PostgreSQL, &profile)
 	if err != nil {
 		return nil, err
 	}
 	key := slices.Clone(profile.Native.IdentifierKey)
-	return &phoneSigninState{owner: owner, totp: totp, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phoneSigninState{owner: owner, totp: totp, trustedDeviceUse: deviceUse, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, invalid
 		}
 		return phone.PasswordSigninIdentifierBinding(number, tenant, key)
 	}}, nil
+}
+
+// PhoneTrustedDeviceUse returns only explicitly selected remembered-device
+// reuse for an original verified-phone/password continuation. It enables no
+// HTTP route or fresh issuance. Retained handles preserve startup, tenant,
+// deadline and shutdown admission, and recovery discloses no credentials.
+func (f FeatureSet) PhoneTrustedDeviceUse() (MFATrustedDeviceUseService, error) {
+	s, err := f.selectedPhoneSignin()
+	if err != nil {
+		return nil, err
+	}
+	if s.trustedDeviceUse == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return composedTrustedDeviceUse{state: f.state, phone: true}, nil
 }
 
 // PhoneSignin returns the selected verified-phone native owner. It performs no

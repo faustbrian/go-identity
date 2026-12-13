@@ -17,7 +17,11 @@ func (s StoreSet) trustedDeviceUseMigrationCatalog(ctx context.Context, catalog 
 		return catalog, nil
 	}
 	schema := s.state.features.migrations.passwordSigninSchema
-	if selected := s.state.features.passwordTrustedDeviceUse; selected != nil {
+	selected := s.state.features.passwordTrustedDeviceUse
+	if selected == nil && s.state.features.phoneSignin != nil {
+		selected = s.state.features.phoneSignin.trustedDeviceUse
+	}
+	if selected != nil {
 		schema = selected.state().base.config.Session.Schema
 	} else {
 		if schema == "" {
