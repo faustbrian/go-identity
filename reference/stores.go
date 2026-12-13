@@ -616,6 +616,8 @@ type referenceWorkflowProfiles struct {
 	oauthSessionAccess     *OAuthSessionAccessConfiguration
 	sessionRefresh         sessionRefreshProfile
 	directoryRoleInventory DirectoryRoleInventorySchema
+
+	directoryMemberInventory DirectoryMemberInventorySchema
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,

@@ -11,6 +11,9 @@ import (
 )
 
 const directoryMembershipHistory = "identity_organization_directory_membership"
+const directoryTeamGrantHistory = "identity_organization_directory_grants"
+const directoryTeamRoleHistory = "identity_organization_directory_roles"
+const directoryMemberInventoryHistory = "identity_organization_directory_member_source"
 
 func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if s.state.features == nil || s.state.features.directorySync == nil {
@@ -20,7 +23,7 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	if err != nil {
 		return nil, err
 	}
-	if phase := s.state.features.directorySync.roleInventorySchema; phase.valid() {
+	if phase := s.state.features.directorySync.providerSourceSchema(); phase.valid() {
 		catalog, err = directoryRoleInventorySourceCatalog(ctx, catalog, phase)
 		if err != nil {
 			return nil, err
@@ -58,11 +61,12 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	selected := directorySyncSourceMigrations{users: profile.users != nil}
 	if groups := profile.groups; groups != nil {
 		selected.groups, selected.roles, selected.mixed = true, groups.roles != nil, groups.mixed != nil
+		selected.memberInventory = profile.memberInventorySchema.valid()
 	}
 	return directorySyncSourceMigrationCatalog(ctx, catalog, selected)
 }
 
-type directorySyncSourceMigrations struct{ groups, users, roles, mixed bool }
+type directorySyncSourceMigrations struct{ groups, users, roles, mixed, memberInventory bool }
 
 func directorySyncSourceMigrationCatalog(ctx context.Context, catalog []migrationHistory, selected directorySyncSourceMigrations) ([]migrationHistory, error) {
 	if len(catalog) == 0 || catalog[0].namespace != "" {
@@ -80,15 +84,26 @@ func directorySyncSourceMigrationCatalog(ctx context.Context, catalog []migratio
 		return nil, err
 	}
 	if selected.groups {
-		grants := migrationHistory{namespace: "identity_organization_directory_grants", owners: map[migrations.Version]ModuleID{}}
+		grants := migrationHistory{namespace: directoryTeamGrantHistory, owners: map[migrations.Version]ModuleID{}}
 		err := appendEnterpriseMigration(ctx, &grants, "organization/postgres", organizationpg.DirectoryTeamGrantMigrationSource{Version: 1},
 			migrationGuard{version: 1, schema: "organization", tables: []string{"directory_team_grants"}})
 		if err != nil {
 			return nil, err
 		}
 		catalog = append(catalog, grants)
-		if selected.roles {
-			roles := migrationHistory{namespace: "identity_organization_directory_roles", owners: map[migrations.Version]ModuleID{}}
+		if selected.memberInventory {
+			member := migrationHistory{namespace: directoryMemberInventoryHistory, owners: map[migrations.Version]ModuleID{}}
+			err := appendEnterpriseMigration(ctx, &member, "organization/postgres", organizationpg.DirectoryTeamMemberMigrationSource{Version: 1},
+				migrationGuard{version: 1, schema: "organization", tables: []string{"directory_team_member_sources"}})
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, member)
+		}
+		if selected.roles || selected.memberInventory {
+			// The retained-member reader excludes role-backed parents by
+			// joining this table. It needs storage, not role execution.
+			roles := migrationHistory{namespace: directoryTeamRoleHistory, owners: map[migrations.Version]ModuleID{}}
 			err := appendEnterpriseMigration(ctx, &roles, "organization/postgres", organizationpg.DirectoryTeamRoleMigrationSource{Version: 1},
 				migrationGuard{version: 1, schema: "organization", tables: []string{"directory_team_role_grants"}})
 			if err != nil {

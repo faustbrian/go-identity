@@ -92,6 +92,8 @@ type directorySyncState struct {
 	groups              *directoryGroupSource
 	users               *directoryUserSource
 	roleInventorySchema DirectoryRoleInventorySchema
+
+	memberInventorySchema DirectoryMemberInventorySchema
 }
 
 func (s *directorySyncState) close() {

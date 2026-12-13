@@ -875,6 +875,16 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			directorySync.close()
 		}
 	}()
+	if phase := profiles.directoryMemberInventory; phase.valid() {
+		directorySync.memberInventorySchema = phase
+		if phase == DirectoryMemberInventoryValidate && directorySync.groups.executor != nil {
+			executor, err := directorySync.groups.executor.WithMemberSourceProvenance()
+			if err != nil {
+				return err
+			}
+			directorySync.groups.executor = executor
+		}
+	}
 	scimBulk, err := s.composeSCIMBulk(c, d)
 	if err != nil {
 		return err
@@ -1823,7 +1833,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if err := (StoreSet{state: s}).requireSCIMDeletionMigrations(w); err != nil {
 		return err
 	}
-	if err := (StoreSet{state: s}).requireDirectoryRoleInventoryMigrations(w); err != nil {
+	if err := (StoreSet{state: s}).requireDirectoryInventoryMigrations(w); err != nil {
 		return err
 	}
 	if owner := s.features.mfaEnrollment; owner != nil && owner.revoke != nil {

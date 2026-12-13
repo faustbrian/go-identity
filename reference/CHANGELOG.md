@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select last-writer provenance and retained membership-only Group preview
+  through the native Go worker, without enabling role execution or HTTP.
+
 - Opt the directory role worker into read-only retained role preview using the
   validated native provider-source history. The ordinary Apply profile and
   HTTP routes are unchanged.

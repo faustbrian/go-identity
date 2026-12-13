@@ -144,11 +144,13 @@ func directoryRoleInventoryCompatiblePrefix(before, after migrationHistory) erro
 	return nil
 }
 
-func (s StoreSet) requireDirectoryRoleInventoryMigrations(ctx context.Context) error {
-	if s.state.features.directorySync == nil || s.state.features.directorySync.roleInventorySchema == 0 {
+func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error {
+	directory := s.state.features.directorySync
+	phase := directory.providerSourceSchema()
+	if phase == 0 {
 		return nil
 	}
-	if s.state.features.directorySync.roleInventorySchema != DirectoryRoleInventoryValidate {
+	if phase != DirectoryRoleInventoryValidate {
 		return identity.UnavailableError{}
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{"identity/postgres", "organization/postgres", "sso/postgres"}})
@@ -168,7 +170,14 @@ func (s StoreSet) requireDirectoryRoleInventoryMigrations(ctx context.Context) e
 		return err
 	}
 	selected = slices.DeleteFunc(slices.Clone(selected), func(history migrationHistory) bool {
-		return history.namespace != "identity_social_kernel" && history.namespace != directoryRoleSourceHistory && history.namespace != directoryRoleProviderHistory
+		switch history.namespace {
+		case "identity_social_kernel", directoryRoleSourceHistory, directoryRoleProviderHistory:
+			return false
+		case directoryTeamGrantHistory, directoryTeamRoleHistory, directoryMemberInventoryHistory:
+			return !directory.memberInventorySchema.valid()
+		default:
+			return true
+		}
 	})
 	present, err := readinessSchemaPresent(ctx, s.state, selected)
 	if err != nil {

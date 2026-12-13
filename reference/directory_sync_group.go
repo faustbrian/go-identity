@@ -135,6 +135,8 @@ type DirectoryGroupApplyService struct {
 	state    *storeState
 	tenant   identity.TenantID
 	executor *ssopg.DirectoryGroupSyncService
+
+	retainedMemberInventory bool
 }
 
 // DirectoryGroupApply returns the graph's configured native executor.
@@ -152,7 +154,10 @@ func (f FeatureSet) DirectoryGroupApply() (*DirectoryGroupApplyService, error) {
 		return nil, identity.UnavailableError{}
 	}
 	native := state.features.directorySync
-	return &DirectoryGroupApplyService{state: state, tenant: native.scope.TenantID, executor: native.groups.executor}, nil
+	return &DirectoryGroupApplyService{
+		state: state, tenant: native.scope.TenantID, executor: native.groups.executor,
+		retainedMemberInventory: native.memberInventorySchema == DirectoryMemberInventoryValidate,
+	}, nil
 }
 
 // Apply runs or recovers the exact original batch. Preserve the original
@@ -217,6 +222,25 @@ func (s *DirectoryGroupApplyService) ObserveInventoryDrift(ctx context.Context, 
 	}
 	defer done()
 	return s.executor.ObserveInventoryDrift(bounded, request)
+}
+
+// ObserveRetainedMemberInventoryDrift previews bounded retained membership-only
+// parents under the distinct native inspection action. It neither changes a
+// grant nor authorizes repair, even when the exact original edge is withdrawn.
+func (s *DirectoryGroupApplyService) ObserveRetainedMemberInventoryDrift(ctx context.Context, request ssopg.DirectoryRetainedMemberInventoryDriftRequest) (ssopg.DirectoryRetainedMemberInventoryDrift, error) {
+	var zero ssopg.DirectoryRetainedMemberInventoryDrift
+	if s == nil || s.executor == nil {
+		return zero, identity.InvalidInputError{Field: "reference_directory_member_inventory_drift"}
+	}
+	if !s.retainedMemberInventory {
+		return zero, identity.UnavailableError{}
+	}
+	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	if err != nil {
+		return zero, err
+	}
+	defer done()
+	return s.executor.ObserveRetainedMemberInventoryDrift(bounded, request)
 }
 
 func (DirectoryGroupApplyService) Format(s fmt.State, _ rune) {

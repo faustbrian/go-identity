@@ -3065,6 +3065,17 @@ no-prefix budget/error behavior are preserved. Formatting stays redacted and
 JSON serialization fails closed. No configuration, HTTP route, migration,
 repair or generation advancement is added.
 
+To retain exact last-writer membership provenance and preview previous Groups
+without saved member IDs, select `ComposeStoresWithDirectoryMemberInventory`.
+Apply `DirectoryMemberInventoryExpand` first, then `DirectoryMemberInventoryValidate`.
+Then configure `DirectorySync.GroupSource.Apply` and use the same Go Group
+worker's `ObserveRetainedMemberInventoryDrift`. Grant the source account
+`identity.sso.directory-sync-inspect-retained-member-inventory-drift` separately
+from Apply or positive membership inspection. The provider needs a current
+native source projection. This does not backfill older grants, mount an HTTP
+route or activate custom roles. To disable the worker on an installed database,
+keep Validate selected and unset `DirectorySync.GroupSource.Apply`.
+
 For directory-backed custom team roles, enable native team-role bindings and
 select `DirectorySync.GroupSource.Roles`. Leave `Roles.Apply` unset on the
 initial graph to select the existing native directory-role migration without
