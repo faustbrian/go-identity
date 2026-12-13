@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recover the original audited noncommit for an expired browser password
+  change interrupted before execution. Retained custody is not erased.
+
 - Opt original password/TOTP sessions into cookie refresh without renewing
   their authentication or changing original factor, remember choice or expiry.
 

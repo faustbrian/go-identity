@@ -109,6 +109,9 @@ func prepareReferenceAnonymizationPasswordChangeOutput(t *testing.T, ctx context
 		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Proof: verified.Proof,
 		Password: changed, Caller: caller, Network: "127.0.0.1", IdempotencyKey: key,
 	}, CSRFToken: csrf}
+	if fixture, ok := ctx.Value(referencePasswordChangePreparationRecoveryContextKey{}).(*referencePasswordChangePreparationRecoveryFixture); ok {
+		fixture.prove(t, ctx, f, features, owner, request, target.user, identity.CredentialID(binding.Authentication.CredentialID))
+	}
 	if fixture, ok := ctx.Value(referencePasswordChangeUnclaimedInputContextKey{}).(*referencePasswordChangeUnclaimedInputFixture); ok {
 		fixture.prepare(t, ctx, f, owner, request, target.user)
 	}

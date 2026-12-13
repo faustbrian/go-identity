@@ -344,6 +344,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordChangeInputs                 bool
 	anonymizePasswordChangeInputObservation       bool
 	anonymizePasswordChangeUnclaimedInput         *referencePasswordChangeUnclaimedInputFixture
+	passwordChangePreparationRecovery             *referencePasswordChangePreparationRecoveryFixture
 	anonymizePasswordResetCompletionOutputs       bool
 	anonymizePasswordResetCompletionOutputDurable *referenceResetCompletionOutputDurableFixture
 	anonymizePasswordResetRequestOutputs          bool
@@ -720,6 +721,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil {
+		deps.PostgreSQL = fixture.tracePrimary(t, ctx, f.pool)
+		ctx = context.WithValue(ctx, referencePasswordChangePreparationRecoveryContextKey{}, fixture)
+	}
 	if fixture := extensions.anonymizePasswordChangeUnclaimedInput; fixture != nil {
 		deps.PostgreSQL = fixture.tracePrimary(t, ctx, f.pool)
 		ctx = context.WithValue(ctx, referencePasswordChangeUnclaimedInputContextKey{}, fixture)
