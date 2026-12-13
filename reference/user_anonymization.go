@@ -118,6 +118,12 @@ type UserAnonymizationConfiguration struct {
 	// RetainPasswordChangeUnclaimedInputRetirementHistory keeps the installed
 	// refusal guards without exposing the exact retirement worker.
 	RetainPasswordChangeUnclaimedInputRetirementHistory bool
+	// EnablePasswordChangeAbortedCustodyErasure selects trusted exact
+	// erasure of input and output after an unattached audited noncommit.
+	EnablePasswordChangeAbortedCustodyErasure bool
+	// RetainPasswordChangeAbortedCustodyErasureHistory keeps installed
+	// erasure guards without selecting the worker.
+	RetainPasswordChangeAbortedCustodyErasureHistory bool
 	// EnablePasswordChangeUnclaimedInputDiscovery allows the exact retirement
 	// worker to find original IDs. Select retirement and install both native
 	// observation phases beforehand. This does not start a scan or job.
@@ -334,6 +340,8 @@ type userAnonymizationState struct {
 	passwordChangeInputs                  *passwordpg.Repository
 	passwordChangeUnclaimedHistory        bool
 	passwordChangeUnclaimed               *passwordpg.KeyedPasswordChangeService
+	passwordChangeAbortedCustodyHistory   bool
+	passwordChangeAbortedCustody          *passwordpg.KeyedPasswordChangeService
 	passwordChangeUnclaimedDiscovery      bool
 	passwordChangeInputObservationHistory bool
 	passwordResetOutputHistory            bool
@@ -424,6 +432,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement && c.PasswordChange == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input"}
+	}
+	if c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure && c.PasswordChange == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_aborted_custody"}
 	}
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputDiscovery && !c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input_discovery"}
@@ -666,6 +677,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_change_output_progress"}
 	}
 	durableOutputHistory := n.EnablePasswordChangeOutputDurableProgress || n.RetainPasswordChangeOutputDurableProgressHistory
+	abortedCustodyHistory := n.EnablePasswordChangeAbortedCustodyErasure || n.RetainPasswordChangeAbortedCustodyErasureHistory
 	durableResetOutputHistory := n.EnablePasswordResetCompletionOutputDurableProgress || n.RetainPasswordResetCompletionOutputDurableProgressHistory
 	durablePhoneResetOutputHistory := n.EnablePhoneResetCompletionOutputDurableProgress || n.RetainPhoneResetCompletionOutputDurableProgressHistory
 	durableResetRequestOutputHistory := n.EnablePasswordResetRequestOutputDurableProgress || n.RetainPasswordResetRequestOutputDurableProgressHistory
@@ -773,7 +785,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeOutputDurableHistory: durableOutputHistory, passwordChangeOutputDurable: n.EnablePasswordChangeOutputDurableProgress,
 		passwordChangeInputHistory:            n.EnablePasswordChangeInputSweep || n.RetainPasswordChangeInputSweepHistory,
 		passwordChangeInputs:                  passwordChangeInputs,
-		passwordChangeUnclaimedHistory:        n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory,
+		passwordChangeUnclaimedHistory:        n.EnablePasswordChangeUnclaimedInputRetirement || n.RetainPasswordChangeUnclaimedInputRetirementHistory || abortedCustodyHistory,
+		passwordChangeAbortedCustodyHistory:   abortedCustodyHistory,
 		passwordChangeUnclaimedDiscovery:      n.EnablePasswordChangeUnclaimedInputDiscovery,
 		passwordChangeInputObservationHistory: n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory,
 		passwordResetOutputHistory:            n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,

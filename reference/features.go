@@ -1264,6 +1264,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 		userAnonymization.passwordChangeUnclaimed = passwordChangeOwner.native
 	}
+	if userAnonymization != nil && c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
+		if passwordChangeOwner == nil || passwordChangeOwner.native == nil {
+			return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_aborted_custody"}
+		}
+		userAnonymization.passwordChangeAbortedCustody = passwordChangeOwner.native
+	}
 	mfaListingOwner, err := composeMFAListing(c, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, sessionOwner)
 	if err != nil {
 		return err

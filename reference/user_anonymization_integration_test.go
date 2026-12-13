@@ -208,7 +208,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	targetPassword := registrationPassword
 	if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
 		targetPassword = referenceAnonymizationDurableChangedPassword
-	} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
+	} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
 		targetPassword = referenceAnonymizationChangedPassword
 	}
 	targetTransport := transport
@@ -236,7 +236,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 		if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
 			durablePasswordOutput = prepareReferenceAnonymizationPasswordChangeOutputDurable(t, ctx, f, features, first)
-		} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep {
+		} else if c.UserAnonymization.EnablePasswordChangeOutputSweep || c.UserAnonymization.EnablePasswordChangeInputSweep || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
 			passwordOutput = prepareReferenceAnonymizationPasswordChangeOutput(t, ctx, f, features, first)
 		}
 		if withArchive {
@@ -483,6 +483,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		passwordOutput.prove(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the password-change output worker")
+	}
+	if fixture, ok := ctx.Value(referencePasswordChangePreparationRecoveryContextKey{}).(*referencePasswordChangePreparationRecoveryFixture); ok && fixture.eraseAfterAdmission {
+		fixture.proveErasure(t, ctx, f, features, passwordOutput, result)
 	}
 	if c.UserAnonymization.EnableSignupOutputErasure {
 		proveReferenceSignupOutputErasure(t, ctx, f, features, result)

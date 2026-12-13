@@ -1061,6 +1061,27 @@ continuation and exhaustion never acknowledges Password cleanup. Retain the
 discovery history without dispatch with
 `RetainPasswordChangeUnclaimedInputDiscoveryHistory`.
 
+For an original keyed change that retained output, never attached an
+execution plan, and settled as an audited noncommit, opt in with
+`UserAnonymization.EnablePasswordChangeAbortedCustodyErasure`. Keep the
+original Password preparation configuration and retained keys. Apply the
+Reference transactional plan, then the native unclaimed-input retirement
+history above, then
+`StoreSet.UserAnonymizationPasswordChangeAbortedCustodyMigrationSource(ctx)`
+in `UserAnonymizationPasswordChangeAbortedCustodyMigrationNamespace`.
+These histories do not enable unclaimed retirement, discovery, or the
+committed-input and output sweeps.
+
+After both new native phases are installed, get
+`FeatureSet.UserAnonymizationPasswordChangeAbortedCustody()` and call
+`Erase` with the exact pending cascade and original command ID. The worker
+erases the original input and generated output
+together while preserving the original audited noncommit. A hold or another
+subject leaves them unchanged. Retry an uncertain result with the same scope
+and original. To disable dispatch without losing guard history, use
+`RetainPasswordChangeAbortedCustodyErasureHistory`. This worker does not
+enumerate originals, acknowledge Password cleanup, or finalize the account.
+
 To dispose only of generated email-reset completion output, select
 `UserAnonymization.EnablePasswordResetCompletionOutputSweep`. Apply the
 Reference transactional output history, then run

@@ -34,6 +34,10 @@ type referencePasswordChangeOutputCommitContextKey struct{}
 
 type referencePasswordChangePreparationRecoveryFixture struct {
 	armed, stored, committed, interrupted atomic.Bool
+	eraseAfterAdmission                   bool
+	query                                 identity.RecoveryQuery
+	caller                                authorization.DecisionContext
+	negative                              password.ChangeResult
 }
 
 func (p *referencePasswordChangePreparationRecoveryFixture) tracePrimary(t *testing.T, ctx context.Context, pool *database.Pool) *database.Pool {
@@ -176,6 +180,9 @@ func (p *referencePasswordChangePreparationRecoveryFixture) prove(t *testing.T, 
 			observeReferencePasswordChangePreparationKeepers(t, ctx, f, user) != before {
 			t.Fatal("repeated original recovery changed its negative receipt, audit or protected effects", err)
 		}
+	}
+	if p.eraseAfterAdmission {
+		p.query, p.caller, p.negative = query, request.Request.Caller.Clone(), got
 	}
 }
 

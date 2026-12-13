@@ -1644,6 +1644,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory = extensions.anonymizePasswordReauthenticationRecords
 		c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory = extensions.anonymizePasswordMFAPrimaries
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
+		if fixture := extensions.passwordChangePreparationRecovery; fixture != nil {
+			c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure = fixture.eraseAfterAdmission
+		}
 		c.UserAnonymization.EnablePasswordChangeOutputDurableProgress = extensions.anonymizePasswordChangeOutputDurable
 		c.UserAnonymization.EnablePasswordChangeInputSweep = extensions.anonymizePasswordChangeInputs
 		c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement = extensions.anonymizePasswordChangeUnclaimedInput != nil
@@ -1660,7 +1663,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			f.phoneResetRequestOutputs = fixture.modern == nil
 			f.phoneResetRequestInputs = fixture.includeInputs && fixture.modern == nil
 		}
-		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs {
+		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
 		}
 		if extensions.anonymizeLocalePreferences {
@@ -3644,6 +3647,9 @@ END $$`); err != nil {
 	client.Timeout = 5 * time.Second
 	if extensions.privacyArchiveErasure {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
+	}
+	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {
+		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features)
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)

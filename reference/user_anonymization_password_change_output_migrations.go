@@ -47,7 +47,8 @@ func (s StoreSet) UserAnonymizationPasswordChangeOutputMigrationSource() (migrat
 
 func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.userAnonymization
-	if !n.signupOutputHistory && !n.passwordChangeOutputHistory && !n.passwordResetOutputHistory && !n.phoneResetOutputHistory && !n.resetRequestOutputHistory {
+	changeHistory := n.passwordChangeOutputHistory || n.passwordChangeAbortedCustodyHistory
+	if !n.signupOutputHistory && !changeHistory && !n.passwordResetOutputHistory && !n.phoneResetOutputHistory && !n.resetRequestOutputHistory {
 		return catalog, nil
 	}
 	signup, err := (kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
@@ -61,7 +62,7 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 		guards: []migrationGuard{{version: 1, schema: "identity", columns: []string{"commands.signup_output_erased_cascade_id", "commands.signup_output_erased_generation"},
 			constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}}},
 	}
-	if !n.passwordChangeOutputHistory && !n.passwordResetOutputHistory && !n.phoneResetOutputHistory && !n.resetRequestOutputHistory {
+	if !changeHistory && !n.passwordResetOutputHistory && !n.phoneResetOutputHistory && !n.resetRequestOutputHistory {
 		return append(catalog, output), nil
 	}
 	change, err := (kernel.UserAnonymizePasswordChangeOutputMigrationSource{Version: 3, ValidationVersion: 4}).Load(ctx)
