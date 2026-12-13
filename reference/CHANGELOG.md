@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify exact native OTP completion input disposal after genuine delivery
+  and sign-in, preserving retained custody and credential-free recovery.
+
 - Select and run bounded native TOTP provisioning output or trusted-device
   payload cleanup through independent opt-in Reference workers. Retain the
   native migration history when disabling dispatch; neither worker completes

@@ -278,6 +278,11 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 
 func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, factor mfa.FactorID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp, replacement func(mfa.FactorUpdateRequest, []*http.Cookie), expectedLabel ...string) {
 	t.Helper()
+	proveReferencePasswordOTPHTTPJourney(t, ctx, f, features, workers, client, base, origin, "registered@example.invalid", factor, messages, previous, replacement, nil, expectedLabel...)
+}
+
+func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, address string, factor mfa.FactorID, messages <-chan string, previous mfa.OTPAuthenticatedStepUp, replacement func(mfa.FactorUpdateRequest, []*http.Cookie), original func(identity.CommandID, identity.PreAuthTransactionID, identity.CommandID, session.Session), expectedLabel ...string) {
+	t.Helper()
 	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -314,7 +319,7 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 		t.Fatal("OTP password flow unavailable", response.StatusCode)
 	}
 	cookies := response.Cookies()
-	response, data = invoke("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
+	response, data = invoke("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": address, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
 	var primary passwordhttp.SigninResponse
 	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &primary) != nil || !primary.ChallengeRequired || primary.SignedIn || primary.SessionID != "" || response.Header.Get("X-MFA-Token") == "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("OTP primary was not challenge-only", response.StatusCode, primary.Error)
@@ -322,7 +327,9 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 	proof := response.Header.Get("X-MFA-Token")
 	sending := map[string]any{"preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "factorID": factor, "channel": "email", "token": proof, "callbackURL": origin + "/reset"}
 	sendKey := "reference-mfa-otp-login-send"
-	if len(expectedLabel) > 0 {
+	if original != nil {
+		sendKey += "-original-input"
+	} else if len(expectedLabel) > 0 {
 		sendKey += "-after-rename"
 	}
 	response, data = invoke("/v1/mfa/otp-send", sending, sendKey, cookies)
@@ -351,7 +358,7 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 	// adding the same wrong-login probes twice would exhaust the unchanged
 	// five-attempt velocity policy before its final successful login.
 	activeProfile := f.config.MFAOTPEnrollment.ActiveStepUp
-	if f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && (activeProfile == nil || activeProfile.FactorManagement == nil) {
+	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && (activeProfile == nil || activeProfile.FactorManagement == nil) {
 		var sessionsBefore int
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM session_store.sessions`).Scan(&sessionsBefore); err != nil {
 			t.Fatal(err)
@@ -399,6 +406,13 @@ func proveReferencePasswordOTPHTTP(t *testing.T, ctx context.Context, f liveStor
 	binding, err := current.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if original != nil {
+		if completed.CommandID != command || completed.SessionID != binding.SessionID {
+			t.Fatal("original OTP browser completion changed its command or persisted session")
+		}
+		original(command, flow.FlowID, primary.ChallengeID, current.Session)
+		return
 	}
 	if f.organizationMFARead != nil {
 		f.organizationMFARead(t, ctx, f, credential, binding.UserID)

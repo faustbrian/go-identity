@@ -399,6 +399,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeRecoveryCodeErasure        bool
 	anonymizeNativeOTPFactorErasure           bool
 	anonymizeNativeOTPEnrollmentOutput        bool
+	anonymizeNativeMFAOTPInput                bool
 	anonymizeNativeOTPReplacementOutput       referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput bool
 	anonymizeMFAMaterialCleanup               bool
@@ -1718,7 +1719,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || otpReplacementPrivacy || replacementCleanup {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
 		selected := c
 		signin := *c.PasswordSignin
 		verification := *c.PasswordVerification
@@ -1726,7 +1727,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(otpReplacementPrivacy || replacementCleanup), 3)
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup), 3)
 		if otpReplacementPrivacy || replacementCleanup {
 			configureReferenceMFAOTPActive(t, &selected, origin)
 			selected.MFAOTPEnrollment.Listing = true
@@ -1734,6 +1735,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				MaximumAge: time.Minute, PrimaryMaximumAge: 5 * time.Minute,
 				Replacement: &mfapg.TOTPReplacementConfig{RecoveryCodes: referenceOTPReplacementRecoveryCodes},
 			}
+			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
+		}
+		if extensions.anonymizeNativeMFAOTPInput {
 			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
 		}
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
@@ -1819,8 +1823,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
-		if extensions.anonymizeMFAMaterialCleanup || otpReplacementPrivacy || replacementCleanup {
+		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
+		}
+		if extensions.anonymizeNativeMFAOTPInput {
+			c.HTTPMFA.PasswordOTPSend, c.HTTPMFA.PasswordOTPVerify = true, true
 		}
 	}
 	if extensions.passwordTOTPTrustedDevice != nil {
@@ -5590,10 +5597,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if replacementCleanup {
 			f.mfaReplacementOutputCleanupWorker = prepareReferenceMFAReplacementOutputCleanup(t, ctx, c, deps, workerConfigs, otpReplacementPrivacy)
 		}
-		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || otpReplacementPrivacy {
+		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy {
 			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
 			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF,
-				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput)
+				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput, extensions.anonymizeNativeMFAOTPInput)
 			return
 		}
 		if extensions.anonymizePasswordResetCompletionOutputs {
