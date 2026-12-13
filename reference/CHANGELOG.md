@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover retained attached TOTP enrollment denials for an exact admitted
+  cascade without collecting original command IDs first. Holds and ambiguous
+  custody withhold progress; erasure uses a separate primary transaction.
+
 - Erase retained output from an exact, attached, denied native TOTP
   enrollment through the opt-in Reference cleanup worker. Preserve the
   original sealed input, denied receipt and audit; honor holds and retries.

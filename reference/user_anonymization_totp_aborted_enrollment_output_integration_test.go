@@ -125,6 +125,9 @@ func proveReferenceTOTPAbortedEnrollmentOutputErasure(t *testing.T, ctx context.
 	}
 	controlBefore := observeControl()
 	pending := observeReferenceSignupOutputAdmission(t, ctx, f, scope, true)
+	if found := verifyReferenceAbortedTOTPDiscovery(t, ctx, worker, scope, original, true); found != "" {
+		t.Fatal("held discovery returned an erasure original")
+	}
 	if result, err := worker.Erase(ctx, scope, original); err != nil || !result.Held || observe() != before {
 		t.Fatal("current hold did not preserve the exact denied output", err)
 	}
@@ -133,10 +136,11 @@ func proveReferenceTOTPAbortedEnrollmentOutputErasure(t *testing.T, ctx context.
 		t.Fatal("release only the disposable target's current hold", err)
 	}
 	pending.holdVersion++
+	discovered := verifyReferenceAbortedTOTPDiscovery(t, ctx, worker, scope, original, false)
 	if result, err := worker.Erase(ctx, scope, control.query.CommandID); result != (reference.TOTPAbortedEnrollmentOutputErasureResult{}) || !errors.As(err, new(identity.ConflictError)) || observe() != before {
 		t.Fatal("denied-output worker accepted a successful enrollment", err)
 	}
-	proveReferenceAbortedTOTPCommitRollback(t, ctx, f, worker, scope, original)
+	proveReferenceAbortedTOTPCommitRollback(t, ctx, f, worker, scope, discovered)
 	if observe() != before {
 		t.Fatal("failed commit did not restore original denied output custody")
 	}
@@ -145,7 +149,7 @@ func proveReferenceTOTPAbortedEnrollmentOutputErasure(t *testing.T, ctx context.
 	want.markerCascade, want.markerGeneration = string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)
 	want.outputDigest = before.emptyOutputDigest
 	for range 2 {
-		if result, err := worker.Erase(ctx, scope, original); err != nil || result.Held || observe() != want {
+		if result, err := worker.Erase(ctx, scope, discovered); err != nil || result.Held || observe() != want {
 			t.Fatal("committed cleanup or exact retry changed retained denied history", err)
 		}
 	}
@@ -175,6 +179,9 @@ func installReferenceTOTPAbortedEnrollmentCleanup(t *testing.T, ctx context.Cont
 	}
 	if result, err := worker.Erase(ctx, scope, original); result != (reference.TOTPAbortedEnrollmentOutputErasureResult{}) || !errors.As(err, new(identity.UnavailableError)) {
 		t.Fatal("uninitialized cleanup returned a disposition", err)
+	}
+	if result, err := worker.Discover(ctx, scope, "", 1); len(result.Originals) != 0 || result.NextAfter != "" || result.More || result.Held || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("uninitialized discovery returned progress", err)
 	}
 	request := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/postgres"})
 	if len(request.Plan.Steps) != 2 || request.Plan.Steps[0].ID != "1_identity_totp_aborted_enrollment_output_disposition" ||

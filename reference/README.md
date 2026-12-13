@@ -1393,12 +1393,17 @@ choose `UseInstalledHistory` from the start. Disabling dispatch does not
 remove the history or its physical readiness check.
 
 With `Enable` selected and initialization complete, obtain
-`UserAnonymizationTOTPAbortedEnrollmentOutputs` and call `Erase` with the
-exact admitted cascade scope and the original enrollment command ID. A
-`Held` result means no change. Retry an uncertain result with the same scope
-and original. The worker does not need the enrollment session credential,
-discover originals, change the denied receipt, acknowledge MFA, or complete
-anonymization.
+`UserAnonymizationTOTPAbortedEnrollmentOutputs`. If you already know the
+original enrollment command ID, call `Erase` with the exact admitted cascade
+scope and that ID. Otherwise start `Discover` with an empty cursor. When it
+reports `More`, retain `NextAfter` only after every reported `Erase` succeeds
+without `Held`; a page can advance even if it reports no originals. A `Held`
+result means no change or progress. Retry an uncertain erasure with the same
+scope and original before advancing.
+Discovery covers the configured native TOTP owner; incompatible or ambiguous
+custody fails closed and exhausting pages does not clear pending enrollments.
+Neither operation needs the enrollment session credential, changes the
+denied receipt, acknowledges MFA, or completes anonymization.
 
 For authenticated TOTP step-up preparation, select
 `ComposeStoresWithTOTPStepUpOutputCleanup` with native active step-up and user

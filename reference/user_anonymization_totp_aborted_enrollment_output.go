@@ -51,6 +51,26 @@ func (f FeatureSet) UserAnonymizationTOTPAbortedEnrollmentOutputs() (*UserAnonym
 // known committed or already committed disposal of the exact native output.
 type TOTPAbortedEnrollmentOutputErasureResult struct{ Held bool }
 
+// Discover authenticates one bounded page of attached, denied TOTP enrollment
+// originals with retained output. Start with an empty after and finish each
+// returned original with Erase before advancing NextAfter. A skipped page may
+// have More and no originals; a hold returns neither. This transaction ends
+// before Erase starts. Exhaustion is not MFA clearance or acknowledgement.
+func (w *UserAnonymizationTOTPAbortedEnrollmentOutputWorker) Discover(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates, error) {
+	if w == nil {
+		return kernel.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates{}, identity.UnavailableError{}
+	}
+	return runSelectedUserAnonymizationCleanup(ctx, w.service, scope,
+		(*userAnonymizationState).totpAbortedEnrollmentOutputCleanupEnabled,
+		func(ctx context.Context, tx pgx.Tx, state *userAnonymizationState) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates, error) {
+			selected := state.totpAbortedEnrollmentOutputSelection
+			selection := kernel.UserAnonymizeConsumerSelection{
+				ID: "identity/mfa", Contract: selected.Contract, RetentionPolicyVersion: selected.RetentionPolicyVersion,
+			}
+			return state.totpAbortedEnrollmentOutputOwner.ListAbortedEnrollmentOutputCandidates(ctx, tx, scope, selection, after, limit)
+		})
+}
+
 // Erase disposes of a known original's retained output under the exact pending
 // admission. It leaves the original sealed input, claim, receipt and audit
 // intact. A hold leaves all material intact. After an uncertain commit, retry
