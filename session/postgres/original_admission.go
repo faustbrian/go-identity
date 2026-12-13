@@ -2,6 +2,7 @@ package postgres
 
 import (
 	authentication "github.com/faustbrian/go-authentication/v3"
+	authorization "github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -37,6 +38,45 @@ func OriginalSessionAdmission(profile IdentifierAdmissionConfig, original sessio
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
 	}
 	return sessionAdmissionBindings(profile, original, binding, s.SessionID, s.Version)
+}
+
+// OriginalOTPSessionAdmission derives the exact original directory, verified
+// email/phone identifier and user-policy expectations of a single-factor OTP
+// session for the command's same tenant, user and user actor. The trusted
+// profile explicitly selects the native OTP owner. Password, magic-link, MFA,
+// organization and passkey records deny; OriginalSessionAdmission is unchanged.
+// No persistent credential reference is invented for identifier possession.
+//
+// This pure derivation does not authenticate a bearer or check live authority,
+// revocation or expiry. Before reservation, the consuming owner must authenticate
+// the separately supplied bearer through the selected native OTP session service
+// and freeze that same original record into its server-owned command. In the
+// protected Work it must RequireActiveDirectoryAuthority, RequireVerifiedIdentifier,
+// RequireActiveUserAuthorization and RequireSession for these original values,
+// then recheck time after waits and before commit. Neither these expectations nor
+// session possession is fresh action-bound proof or permission to set a password.
+// No IO, mutation, clock read or freshness renewal occurs. Invalid input returns
+// zero expectations and redacted Forbidden. Immutable concurrent reads are safe.
+func OriginalOTPSessionAdmission(profile OTPAdmissionConfig, original session.Session, binding identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.VerifiedIdentifierAdmission, kernel.UserAuthorizationAdmission, error) {
+	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.VerifiedIdentifierAdmission, kernel.UserAuthorizationAdmission, error) {
+		return kernel.DirectoryAuthorityAdmission{}, kernel.VerifiedIdentifierAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
+	}
+	s, err := original.Bindings()
+	if err != nil || s.TenantID != binding.TenantID || s.UserID != binding.UserID || binding.ActorKind != authorization.SubjectUser || string(binding.ActorID) != string(s.UserID) || original.MFAAuthentication() != (session.MFAAuthentication{}) {
+		return deny()
+	}
+	query, scope, err := otpSessionAdmission(profile, original)
+	if err != nil {
+		return deny()
+	}
+	a, _ := s.Authority.Bindings()
+	p, _ := original.OTPAuthentication().Bindings()
+	identifier := kernel.VerifiedIdentifierAdmission{
+		IdentifierID: p.IdentifierID, Kind: p.IdentifierKind,
+		IdentifierVersion: p.IdentifierVersion, VerificationVersion: p.VerificationVersion,
+		User: kernel.UserAuthorityAdmission{UserAuthorityVersion: a.User.Version, IdentifierAuthorityVersion: a.Identifier.Version, CredentialAuthorityVersion: a.Credential.Version},
+	}
+	return kernel.DirectoryAuthorityAdmission{Query: query, GlobalVersion: a.Global.Version, TenantVersion: a.Tenant.Version}, identifier, kernel.UserAuthorizationAdmission{Scope: scope, Version: a.Authorization.Version}, nil
 }
 
 // OriginalOrganizationPasswordSessionAdmission derives the exact original

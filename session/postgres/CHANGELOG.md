@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Expose explicit original single-factor OTP session admission expectations for
+  protected native operations, retaining the exact verified email/phone
+  identifier and security epochs without inventing a password credential or
+  fresh action proof. Ordinary credential admission remains unchanged.
+
 - Add opt-in native rotation for completed password/TOTP sessions, preserving
   original password authentication, factor enrollment/authority, remember policy,
   absolute lifetime and browser CSRF binding. Existing rotation constructors and

@@ -23,6 +23,16 @@ type OTPAdmissionConfig struct {
 	GlobalAuthorityID, PolicyNamespace, Audience string
 }
 
+// Validate checks the trusted native OTP admission profile without IO. It
+// creates no proof, permission or authority. Zero/invalid values return redacted
+// InvalidInput; concurrent immutable reads are safe.
+func (c OTPAdmissionConfig) Validate() error {
+	if !c.valid() {
+		return identity.InvalidInputError{Field: "session_admission_profile"}
+	}
+	return nil
+}
+
 func (c OTPAdmissionConfig) valid() bool {
 	return (kernel.DirectoryAuthorityQuery{GlobalAuthorityID: c.GlobalAuthorityID, TenantID: "tenant"}).Validate() == nil &&
 		(authority.AuthorityScope{TenantID: "tenant", PolicyNamespace: c.PolicyNamespace, SubjectID: "user"}).Validate() == nil && len(c.Audience) <= 256 && visibleAdmissionText(c.Audience)

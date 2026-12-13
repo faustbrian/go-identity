@@ -260,9 +260,13 @@ func testNativeOTPSessionEffect(t *testing.T, ctx context.Context, pool *databas
 				if err := pool.Raw().QueryRow(ctx, `SELECT user_id FROM session_store.session_issuances WHERE command_id=$1`, mustCommandBytes(t, p.CommandID)).Scan(&owner); err != nil || owner != "recipient" {
 					t.Fatal("anonymous flow replaced actual owner", err)
 				}
+				if mode == "user" {
+					testNativeOriginalOTPAdmission(t, ctx, pool, config, profile, record, token, key)
+				}
 				// Exercise the retained native decoder against actual committed
-				// rows. This is not current disclosure authorization or proof of
-				// the OTP owner's separate ambiguous-commit reconciliation.
+				// rows. This retires the live payload, so source admission must
+				// finish first. It is not current disclosure authorization or
+				// proof of the OTP owner's ambiguous-commit reconciliation.
 				testRetainedOTPIssuance(t, ctx, pool, command, s)
 			}
 		})

@@ -1,5 +1,30 @@
 # PostgreSQL session storage
 
+## Protected operations from an original OTP session
+
+`OriginalOTPSessionAdmission` derives the original directory, exact verified
+email/phone identifier and user-policy expectations for an explicitly selected
+single-factor OTP source. It does not create a password credential or broaden
+`OriginalSessionAdmission` or the ordinary password reader. Validate trusted
+composition with `OTPAdmissionConfig.Validate`.
+
+Authenticate the separately submitted opaque bearer with `NewOTPSessionService`,
+freeze that same original session into the server-owned command using
+`OriginalSessionFields`, and retain its original audience, origin and lifetime.
+Cookie consumers still require the trusted origin and original synchronizer;
+this derivation does not supply either check. In protected Work, fence the
+returned values with `RequireActiveDirectoryAuthority`,
+`RequireVerifiedIdentifier` and `RequireActiveUserAuthorization`, followed by
+`RequireSession` for that same original. Recheck temporal validity after waits
+and before commit. Removed, reverified, reassigned or stale identifiers must
+deny rather than resolve another address or credential.
+
+These expectations and session possession grant no permission and provide no
+fresh action proof. In particular, setting a first password still requires its
+own fresh, action-bound, one-use proof and the consuming password operation's
+authorization. Historical OTP challenge expiry does not renew or replace the
+issued session's own lifetime.
+
 ## Optional last-login method observation
 
 Install both steps of `LastLoginMethodMigrationSource` before selecting
