@@ -442,6 +442,7 @@ type signupGraphExtensions struct {
 	directorySyncStandalone     bool
 	directorySyncSCIMStart      bool
 	directoryGroupApply         bool
+	directoryGroupPreview       bool
 	directoryGroupRoleApply     bool
 	directoryUserApply          bool
 	directoryUserPreview        bool
@@ -4362,6 +4363,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				var userPreview referenceDirectoryUserPreviewBinding
 				if extensions.directoryUserPreview {
 					userPreview = prepareReferenceDirectoryUserPreviewBinding(t, ctx, selectedConfig, deps, workerConfigs)
+				}
+				if extensions.directoryGroupPreview {
+					f.directoryGroupPreview = prepareReferenceDirectoryGroupPreviewBinding(t, ctx, selectedConfig, deps, workerConfigs)
 				}
 				var roleJourney referenceDirectoryRoleJourney
 				if extensions.directoryGroupRoleApply {

@@ -44,6 +44,10 @@ type DirectorySyncConfiguration struct {
 	// history. Add its Apply configuration to bind a direct executor; neither
 	// selection starts a worker or adds routes.
 	GroupSource *DirectoryGroupSourceConfiguration
+	// GroupPreview explicitly selects the shared native SCIM epoch for
+	// read-only Group paging. Keep Validate selected after installing it,
+	// even when GroupSource.Apply is disabled. User preview is independent.
+	GroupPreview DirectoryGroupPreviewSchema
 	// UserSource selects directory-owned organization membership independently
 	// of Teams. With GroupSource selected it borrows the exact same SCIM source.
 	UserSource *DirectoryUserSourceConfiguration
@@ -126,6 +130,9 @@ func composeDirectorySync(c StoreConfiguration, d ReferenceDependencies, crypto 
 	pool := d.PostgreSQL
 	invalid := identity.InvalidInputError{Field: "reference_directory_sync"}
 	scope := *c.DirectorySync
+	if scope.GroupPreview != 0 && (!scope.GroupPreview.valid() || scope.GroupSource == nil) {
+		return nil, identity.InvalidInputError{Field: "reference_directory_group_preview"}
+	}
 	if scope.RequireSCIMSourceForStart != (scope.ManagedSCIMStartSource != nil) {
 		return nil, invalid
 	}

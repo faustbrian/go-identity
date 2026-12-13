@@ -53,11 +53,12 @@ func directoryUserPreviewReady(state *storeState) bool {
 }
 
 func (s StoreSet) requireDirectoryUserPreviewMigrations(ctx context.Context) error {
-	phase := s.state.features.directoryUserPreviewSchema
-	if phase == 0 {
+	f := s.state.features
+	user, group := f.directoryUserPreviewSchema, f.directoryGroupPreviewPhase()
+	if user == 0 && group == 0 {
 		return nil
 	}
-	if phase != DirectoryUserPreviewValidate {
+	if user != 0 && user != DirectoryUserPreviewValidate || group != 0 && group != DirectoryGroupPreviewValidate {
 		return identity.UnavailableError{}
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{"scim/postgres"}})

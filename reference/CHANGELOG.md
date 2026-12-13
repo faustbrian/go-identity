@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select bounded Group inventory preview and encrypted,
+  read-only continuation. Reuse the same native SCIM epoch as User preview;
+  Group selection does not enable User, Apply, HTTP, or a worker.
+
 - Explicitly select validated native User inventory paging and encrypted
   read-only continuation across initialized Reference graph recreation. Keep
   native source authority, deadlines and the existing User executor, without

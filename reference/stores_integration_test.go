@@ -85,6 +85,7 @@ type liveStores struct {
 	afterEmailQueries                  func([]*http.Cookie, identity.UserID, identity.IdentifierID)
 	emailQueriesStandalone             bool
 	afterEmailSignin                   func(context.Context, identity.UserID, []*http.Cookie, string, func(...string) ([]*http.Cookie, string), func([]*http.Cookie) bool)
+	directoryGroupPreview              referenceDirectoryApplyBinding
 	freshLoginKeepsDevice              bool
 	emailTOTPChange                    bool
 	afterEmailFactor                   func(auth.ReauthenticationProof, []*http.Cookie, string, []string)

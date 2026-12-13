@@ -278,7 +278,7 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	}
 	// Legacy SCIM sources build their own suffixes from projection v1..v3.
 	// Append the optional epoch only after every such consumer has composed.
-	return appendDirectoryUserPreviewEpochCatalog(ctx, catalog, s.state.features.directoryUserPreviewSchema)
+	return appendDirectoryUserPreviewEpochCatalog(ctx, catalog, s.state.features.directoryInventoryPreviewEpochPhase())
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

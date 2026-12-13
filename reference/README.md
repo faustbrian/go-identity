@@ -3115,6 +3115,22 @@ a new graph. Errors or closure expose no page, successor or retained bytes.
 No HTTP route, ingestion worker, repair, Apply or migration is performed by
 these methods; source restoration and current authority remain native-owned.
 
+Group preview has its own `DirectorySync.GroupPreview` selection. Use
+`DirectoryGroupPreviewExpand` to plan and install the same native SCIM
+epoch if it is not already installed, then keep `DirectoryGroupPreviewValidate`
+selected. A Group executor is required to observe or continue pages; the
+history alone neither creates an executor nor enables User preview. Both
+explicit selections can use the same installed epoch and must be in Validate
+before their graph can initialize.
+
+Use the existing `DirectoryGroupApplyService` with its distinct preview
+permission. `ObserveInventoryDriftPage` returns a native bounded page and
+`ContinueInventoryDriftPage` resumes its in-process cursor. With
+`RetainInventoryDriftPages`, `SealCursor` and `Continue` can instead resume
+original authority through an independently initialized selected graph.
+Retained bytes are private, and no preview call changes source records,
+grants, or checkpoints. This does not add an HTTP route.
+
 To retain exact last-writer membership provenance and preview previous Groups
 without saved member IDs, select `ComposeStoresWithDirectoryMemberInventory`.
 Apply `DirectoryMemberInventoryExpand` first, then `DirectoryMemberInventoryValidate`.

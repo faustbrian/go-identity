@@ -154,6 +154,9 @@ func prepareReferenceGroupInventoryDriftWitness(t *testing.T, ctx context.Contex
 		if err != nil || !reflect.DeepEqual(report, want) {
 			t.Fatal("Reference did not discover the one positive direct User edge with exact native metadata and drift", err)
 		}
+		if f.directoryGroupPreview != nil && wantKind == scimorganization.DirectoryMembershipDriftMissingSourceGrant {
+			proveReferenceDirectoryGroupInventoryPage(t, ctx, f, source, mapping, generation, checkpoint, want.Memberships, inventoryWorker, f.directoryGroupPreview, status)
+		}
 		if after := observeState(); after != before {
 			t.Fatal("Group inventory inspection changed Status, its exact attribution, or protected effects")
 		}
