@@ -47,10 +47,11 @@ type PhoneIssuanceConfiguration struct {
 	TemplateVersion uint32
 	ProviderVersion uint64
 	LocaleChain     []string
-	// UseStoredLocale applies only to Phone.Issuance. It reads the original
-	// signed-in user's preference through LocalePreferences. Only locales in
-	// LocaleChain are eligible. An authorized absence uses the configured
-	// default; other read errors do not.
+	// UseStoredLocale reads the original signed-in user's preference through
+	// LocalePreferences for the verification SMS to the new number. Selection
+	// is independent for Phone.Issuance and PhoneChange.Issuance and never
+	// affects the old-number notice. Only LocaleChain entries are eligible.
+	// An authorized absence uses the configured default; other errors do not.
 	UseStoredLocale bool
 }
 

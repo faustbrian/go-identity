@@ -492,6 +492,7 @@ type signupGraphExtensions struct {
 	localePreferences           bool
 	localePreferencesHTTP       bool
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
+	phoneChangeLocale           *phoneVerificationLocaleFixture
 	localeEmailDenial           bool
 	localeEmailHints            bool
 	sessionRefresh              bool
@@ -2028,6 +2029,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneChange {
 		calls = configureReferencePhoneChange(t, &c)
+		if locale := extensions.phoneChangeLocale; locale != nil {
+			locale.configureIssuance(&c, &c.PhoneChange.Issuance)
+		}
 	}
 	var emailUpgrade *reference.StoreConfiguration
 	if extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
@@ -2387,6 +2391,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.localePreferences {
 		configureReferenceLocalePreferences(t, &c)
+		if phoneChangeUpgrade != nil && extensions.phoneChangeLocale != nil {
+			phoneChangeUpgrade.LocalePreferences = c.LocalePreferences
+		}
 		if extensions.localePreferencesHTTP {
 			c.HTTPLocalePreferences = &reference.HTTPLocalePreferencesConfiguration{
 				Get: true, Set: true, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
@@ -4887,7 +4894,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceMFAEnrollment(t, ctx, enrollment, features, client, network.URL, origin, currentCookies, currentCSRF, bindings.SessionID, issuePasswordDevice)
 			}
 			if phoneChangeUpgrade != nil {
-				proveReferencePhoneChangeHTTPS(t, ctx, f, *phoneChangeUpgrade, config, deps, workers, workerConfigs, modules, migrationRequest, messages, user, fresh, readSession, client, network.URL, origin, func(h http.Handler) { phoneChangeHandler.Store(&h) })
+				proveReferencePhoneChangeHTTPS(t, ctx, f, *phoneChangeUpgrade, config, deps, workers, workerConfigs, modules, migrationRequest, messages, user, fresh, readSession, client, network.URL, origin, extensions.phoneChangeLocale, func(h http.Handler) { phoneChangeHandler.Store(&h) })
 			}
 			if extensions.phoneRemoval != "" {
 				removalConfig, removalFeatures := c, features
@@ -5099,7 +5106,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())

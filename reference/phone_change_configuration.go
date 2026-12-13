@@ -36,7 +36,7 @@ type phoneChangeState struct {
 	noticeProvider uint64
 }
 
-func composePhoneChange(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, signin *passwordpg.SigninService, reset *passwordpg.ResetService) (*phoneChangeState, error) {
+func composePhoneChange(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, signin *passwordpg.SigninService, reset *passwordpg.ResetService, locales *localePreferenceState) (*phoneChangeState, error) {
 	if c.PhoneChange == nil {
 		return nil, nil
 	}
@@ -46,6 +46,9 @@ func composePhoneChange(c StoreConfiguration, d ReferenceDependencies, evaluatio
 		return nil, invalid
 	}
 	n := *c.PhoneChange
+	if n.Issuance.UseStoredLocale && locales == nil {
+		return nil, invalid
+	}
 	notice := n.Native.Notice.Delivery
 	if n.Policy == nil || n.SendPrimary.Action != "identity.phone.send-verification" || n.UpdatePrimary.Action != "identity.phone.update" || n.Native.Issuer != nil || n.Native.AuthenticationRisk.Evaluation != (risk.Evaluator{}) || len(n.Native.AuthenticationRisk.Keys) != 0 || n.Native.UpdateRisk.Evaluation != (risk.Evaluator{}) || len(n.Native.UpdateRisk.Keys) != 0 || notice.Deployment != "" || notice.CurrentDigestKeyVersion != 0 || len(notice.RetainedDigestKeys) != 0 || notice.ActiveEnvelopeKeyID != "" || notice.PreparationTimeout != 0 || len(notice.ProviderProfiles) != 0 || len(n.Native.Notice.Templates) != 0 || n.Native.MaximumDuration > c.OTP.Timeout || n.Native.RequestKeys.Namespace == c.OTP.RequestKeys.Namespace || n.Native.RequestKeys.Policy.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || !sameServerAuthorization(n.Native.RequestKeys.Policy.Authorization, c.OTP.RequestKeys.Policy.Authorization) || n.Native.Counters.Schema != c.Velocity.Schema || n.Native.Counters.CommandCounters == nil || n.Native.Counters.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || !emailOTPSessionKeysMatch(c, n.Issuance.SessionKeys) {
 		return nil, invalid
@@ -80,7 +83,11 @@ func composePhoneChange(c StoreConfiguration, d ReferenceDependencies, evaluatio
 	}
 	store := c.OTP.Store
 	store.Codec, store.PreAuth, store.PreAuthCookieKeys = codec, sessionpg.Config{}, nil
-	issuer, err := otppg.NewPhoneChangeIssuer(otppg.PhoneEnrollmentIssuerConfig{Store: store, Session: otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: n.Issuance.SessionKeys, FreshnessLimit: n.Issuance.FreshnessLimit}, Delivery: delivery, Policy: n.Issuance.Policy, TemplateID: n.Issuance.TemplateID, TemplateVersion: n.Issuance.TemplateVersion, ProviderVersion: n.Issuance.ProviderVersion, LocaleChain: n.Issuance.LocaleChain, Templates: c.Delivery.Templates})
+	issuance := otppg.PhoneEnrollmentIssuerConfig{Store: store, Session: otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: n.Issuance.SessionKeys, FreshnessLimit: n.Issuance.FreshnessLimit}, Delivery: delivery, Policy: n.Issuance.Policy, TemplateID: n.Issuance.TemplateID, TemplateVersion: n.Issuance.TemplateVersion, ProviderVersion: n.Issuance.ProviderVersion, LocaleChain: n.Issuance.LocaleChain, Templates: c.Delivery.Templates}
+	if n.Issuance.UseStoredLocale {
+		issuance.PreferredLocale = locales.preferredPhoneVerificationLocale
+	}
+	issuer, err := otppg.NewPhoneChangeIssuer(issuance)
 	if err != nil {
 		return nil, err
 	}

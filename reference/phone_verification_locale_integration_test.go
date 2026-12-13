@@ -41,13 +41,17 @@ func TestReferencePostgresPhoneVerificationStoredLocale(t *testing.T) {
 }
 
 func (f *phoneVerificationLocaleFixture) configure(c *reference.StoreConfiguration) {
-	c.Phone.Issuance.UseStoredLocale = true
+	f.configureIssuance(c, &c.Phone.Issuance)
+}
+
+func (f *phoneVerificationLocaleFixture) configureIssuance(c *reference.StoreConfiguration, issuance *reference.PhoneIssuanceConfiguration) {
+	issuance.UseStoredLocale = true
 	if !f.eligible {
 		return
 	}
-	c.Phone.Issuance.LocaleChain = []string{"en", "fi"}
+	issuance.LocaleChain = []string{"en", "fi"}
 	c.Delivery.Templates = append(c.Delivery.Templates, delivery.Template{
-		ID: c.Phone.Issuance.TemplateID, Version: uint64(c.Phone.Issuance.TemplateVersion), Channel: delivery.ChannelSMS,
+		ID: issuance.TemplateID, Version: uint64(issuance.TemplateVersion), Channel: delivery.ChannelSMS,
 		Locale: "fi", Body: finnishVerificationCodePrefix + "{{.code}}", ContentType: "text/plain", MaxRenderedBytes: 128,
 		RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}},
 	})

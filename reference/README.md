@@ -5416,6 +5416,12 @@ real password verification, session, OTP, delivery and independent email/passwor
 signin/reset owners. Register both action targets in password verification and
 the selected SMS provider worker. No application-owned domain stores are needed.
 
+Set `PhoneChange.Issuance.UseStoredLocale` and select `LocalePreferences` to
+localize the new-number verification SMS. Supply an SMS template for every
+configured locale. The authorized sender's supported preference is frozen
+before generation. Retries reuse the retained message, even if the preference
+changes. The old-number notification keeps its separate language policy.
+
 `HTTPPhoneChange` independently selects cookie send/update/original recovery,
 with trusted Origin, the existing signed browser-device profile and policy
 revision. It requires shared durable HTTP rate storage. Do not also select

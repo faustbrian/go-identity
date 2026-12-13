@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -34,6 +35,13 @@ import (
 
 func TestReferencePostgresPhoneChangeHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneChange: true}, true)
+}
+
+func TestReferencePostgresPhoneChangeStoredLocale(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneChange: true, localePreferences: true,
+		phoneChangeLocale: &phoneVerificationLocaleFixture{storedLocale: "fi", eligible: true},
+	}, true)
 }
 
 func configureReferencePhoneChange(t *testing.T, c *reference.StoreConfiguration) *atomic.Int32 {
@@ -65,10 +73,22 @@ func configureReferencePhoneChange(t *testing.T, c *reference.StoreConfiguration
 // Reconstruct a populated deployment with replacement selected and enrollment
 // disabled. Real bootstrap/migration, proof, SMS, OTP, mutation and recovery
 // owners remain supplied by reference; only the external sender captures SMS.
-func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, config reference.ReferenceConfig, deps reference.ReferenceDependencies, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, modules []reference.ModuleID, migration reference.ReferenceMigrationApplyRequest, messages <-chan string, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, client *http.Client, base, origin string, replace func(http.Handler)) {
+func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, config reference.ReferenceConfig, deps reference.ReferenceDependencies, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, modules []reference.ModuleID, migration reference.ReferenceMigrationApplyRequest, messages <-chan string, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, client *http.Client, base, origin string, locale *phoneVerificationLocaleFixture, replace func(http.Handler)) {
 	t.Helper()
 	c.Phone, c.HTTPPhoneVerification = nil, nil
 	c.HTTPPhoneChange = &reference.HTTPPhoneChangeConfiguration{Origin: origin, Device: *c.HTTPPreAuth.Device, PolicyRevision: 9}
+	if locale != nil {
+		missingLocaleOwner := c
+		missingLocaleOwner.LocalePreferences = nil
+		unselected, err := reference.ComposeStores(missingLocaleOwner, deps)
+		if err == nil {
+			_ = unselected.Close(ctx)
+			t.Fatal("phone change enabled stored SMS language without locale preferences")
+		}
+		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_phone_change" {
+			t.Fatal("phone change did not reject the missing locale owner at composition", err)
+		}
+	}
 	// A distinct selected old-number notice provider must have its own worker,
 	// even when the new-number SMS provider is present. This constructs real
 	// owners but performs no mutation or synthetic delivery.
@@ -118,6 +138,10 @@ func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveSto
 	}
 	replace(server.Handler())
 	cookies, csrf := fresh()
+	sessionCookies := cookies
+	if locale != nil {
+		locale.beforeSend(t, ctx, features, user, sessionCookies, csrf)
+	}
 	call := func(path string, body any, key, token, requestOrigin string, selected []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -241,6 +265,9 @@ func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveSto
 	if r.StatusCode != 202 || !sent.Accepted || sent.CommandID == "" {
 		t.Fatal("replacement SMS request", r.StatusCode, sent.Error)
 	}
+	if locale != nil {
+		locale.save(t, ctx, features, user, sessionCookies, csrf, "en", 1)
+	}
 	r, wire = call("/v1/phone/send-verification", body, "phone-change-original-send", csrf, origin, cookies)
 	if replay := decode(r, wire); r.StatusCode != 202 || replay.CommandID != sent.CommandID {
 		t.Fatal("replacement sending retry changed original")
@@ -254,7 +281,9 @@ func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveSto
 	case <-ctx.Done():
 		t.Fatal("replacement SMS missing")
 	}
-	if len(code) != 6 {
+	if locale != nil {
+		code = locale.code(t, code)
+	} else if len(code) != 6 {
 		t.Fatal("replacement delivered code invalid")
 	}
 	updateProof := proof("identity.phone.update", "reference-phone-change-update")

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use the signed-in user's stored preference for the phone-change verification
+  SMS when selected. Replay retains the original language; the old-number
+  notice and HTTP route selection are unchanged.
+
 - Opt into fresh trusted-device issuance at verified phone/password and
   TOTP completion, sharing the existing device policy and migration.
   Replays and recovery return no credential; no HTTP or device use is selected.

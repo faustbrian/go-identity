@@ -1211,7 +1211,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	phoneChangeOwner, err := composePhoneChange(c, d, evaluator, passwordVerificationOwner, passwordSigninOwner, resetOwner)
+	phoneChangeOwner, err := composePhoneChange(c, d, evaluator, passwordVerificationOwner, passwordSigninOwner, resetOwner, localePreferences)
 	if err != nil {
 		return err
 	}
