@@ -50,8 +50,8 @@ type SignupRequest struct {
 	// membership in its canonical supported locales. Empty keeps static delivery.
 	DeliveryLocales []string
 	// CaptchaToken is borrowed original provider input for an explicitly
-	// selected email signup profile. Do not normalize, log or persist it. The
-	// provider may impose a tighter bound than the transport's 8192 bytes.
+	// selected password or username signup profile. Do not normalize, log or
+	// persist it. The provider may impose a tighter bound than 8192 bytes.
 	CaptchaToken   []byte
 	Password       primitive.Secret
 	AllowedFields  []identity.AttributeUpdate
@@ -79,7 +79,7 @@ func (r SignupRequest) Validate() error {
 	if r.IdempotencyKey == (identity.IdempotencyKey{}) || r.Caller.Request.Action != action || r.Email.Validate() != nil || !validSignupFields(r.AllowedFields) {
 		return ErrPasswordWork
 	}
-	if len(r.CaptchaToken) > 8192 || len(r.CaptchaToken) != 0 && (r.Username != "" || !utf8.Valid(r.CaptchaToken)) {
+	if len(r.CaptchaToken) > 8192 || !utf8.Valid(r.CaptchaToken) {
 		return ErrPasswordWork
 	}
 	if len(r.DeliveryLocales) > 8 {

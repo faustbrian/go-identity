@@ -52,34 +52,47 @@ func TestSignupRequestPreservesOriginalGenericCustody(t *testing.T) {
 }
 
 func TestSignupRequestBoundsOpaqueCaptchaTokenWithoutChangingOrDisclosingIt(t *testing.T) {
-	r := signupInput(t)
 	const sentinel = " synthetic-captcha-ä-token "
-	r.CaptchaToken = []byte(sentinel)
-	if r.Validate() != nil || string(r.CaptchaToken) != sentinel {
-		t.Fatal("valid original CAPTCHA bytes were rejected or normalized")
-	}
-	for _, output := range []string{fmt.Sprintf("%+v", r), fmt.Sprintf("%#v", &r), r.LogValue().String()} {
-		if strings.Contains(output, sentinel) {
-			t.Fatal("automatic diagnostics disclosed CAPTCHA custody")
-		}
-	}
-	for _, item := range []struct {
-		token []byte
-		valid bool
-	}{
-		{nil, true}, {bytes.Repeat([]byte{'v'}, 8192), true},
-		{bytes.Repeat([]byte{'v'}, 8193), false}, {[]byte{0xff}, false},
-	} {
-		r.CaptchaToken = item.token
-		if (r.Validate() == nil) != item.valid {
-			t.Fatal("CAPTCHA byte bounds did not match selected transport")
-		}
-	}
-	r.CaptchaToken, r.Username = []byte(sentinel), "username"
-	r.Caller = r.Caller.Clone()
-	r.Caller.Request.Action, r.Caller.Request.Resource.ID = "identity.username.signup", "identity.username.signup"
-	if r.Validate() == nil {
-		t.Fatal("the email-only CAPTCHA profile entered username signup")
+	for _, profile := range []string{"password", "username"} {
+		t.Run(profile, func(t *testing.T) {
+			r := signupInput(t)
+			if profile == "username" {
+				r.Username = "username"
+				r.Caller.Request.Action, r.Caller.Request.Resource.ID = "identity.username.signup", "identity.username.signup"
+			}
+			r.CaptchaToken = []byte(sentinel)
+			if r.Validate() != nil || string(r.CaptchaToken) != sentinel {
+				t.Fatal("valid original CAPTCHA bytes were rejected or normalized")
+			}
+			for _, output := range []string{fmt.Sprintf("%+v", r), fmt.Sprintf("%#v", &r), r.LogValue().String()} {
+				if strings.Contains(output, sentinel) {
+					t.Fatal("automatic diagnostics disclosed CAPTCHA custody")
+				}
+			}
+			for _, item := range []struct {
+				token []byte
+				valid bool
+			}{
+				{nil, true}, {bytes.Repeat([]byte{'v'}, 8192), true},
+				{bytes.Repeat([]byte{'v'}, 8193), false}, {[]byte{0xff}, false},
+			} {
+				r.CaptchaToken = item.token
+				if (r.Validate() == nil) != item.valid {
+					t.Fatal("CAPTCHA byte bounds did not match selected transport")
+				}
+			}
+			changed := r
+			changed.Caller = r.Caller.Clone()
+			changed.CaptchaToken = []byte(sentinel)
+			if profile == "username" {
+				changed.Caller.Request.Action = "identity.password.signup"
+			} else {
+				changed.Caller.Request.Action = "identity.username.signup"
+			}
+			if changed.Validate() == nil {
+				t.Fatal("CAPTCHA input changed the required signup action")
+			}
+		})
 	}
 }
 

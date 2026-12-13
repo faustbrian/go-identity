@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept a bounded CAPTCHA token on an original username signup request. The
+  native composition must still explicitly select and verify CAPTCHA.
+
 - Define the opt-in CAPTCHA reset initiation request and port. Preserve the
   ordinary reset interface and keep opaque provider input out of diagnostics
   and serialization.
