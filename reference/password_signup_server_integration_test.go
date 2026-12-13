@@ -603,6 +603,7 @@ type signupGraphExtensions struct {
 	adminSessionListHTTP        bool
 	adminSessionRevokeHTTP      bool
 	adminSessionRevokeAllHTTP   bool
+	apiKeyDeleteExpiredHTTPS    bool
 	passkey                     bool
 	passkeyUpgrade              bool
 	passkeyDiscovery            bool
@@ -809,6 +810,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.completionCommitFault {
 		f.completionFault = &completionCommitFault{factorProof: extensions.activeStepUp, regeneration: extensions.regeneration, factorManagement: extensions.factorManagement || extensions.disable || extensions.mfaOTPManage, replacementConfirmation: extensions.factorReplacementConfirmationFault, emailRemoval: extensions.emailRemoval}
 		f.completionFault.auditExport = extensions.auditExport
+		f.completionFault.apiKeyExpiry = extensions.apiKeyDeleteExpiredHTTPS
 		f.completionFault.phoneRemoval = extensions.phoneRemoval != ""
 		f.completionFault.phonePasswordReset = extensions.phonePasswordReset
 		f.completionFault.beforeCommit = extensions.phoneRemoval == "before-commit"
@@ -828,7 +830,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if f.verificationMFAHook != nil {
 				pc.ConnConfig.Tracer = f.verificationMFAHook
 			}
-			if f.completionFault.emailPreparation || f.completionFault.emailVerification || f.completionFault.emailFactorUse || f.completionFault.registrationVerification || f.completionFault.phonePasswordReset || f.completionFault.socialLinkAttachment || f.completionFault.socialUnlink {
+			if f.completionFault.emailPreparation || f.completionFault.emailVerification || f.completionFault.emailFactorUse || f.completionFault.registrationVerification || f.completionFault.phonePasswordReset || f.completionFault.socialLinkAttachment || f.completionFault.socialUnlink || f.completionFault.apiKeyExpiry {
 				// Keep parameterized extended queries, but send their SQL rather
 				// than a previously cached statement name to the fault boundary.
 				pc.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
@@ -915,6 +917,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.adminSessionRevokeAllHTTP {
 		adminSessionRevokeAllPolicy = &referenceAdminSessionRevokeAllPolicy{}
 		selectedAuthorization = adminSessionRevokeAllPolicy
+	}
+	var apiKeyDeleteExpiredPolicy *referenceAPIKeyDeleteExpiredPolicy
+	if extensions.apiKeyDeleteExpiredHTTPS {
+		apiKeyDeleteExpiredPolicy = &referenceAPIKeyDeleteExpiredPolicy{}
+		selectedAuthorization = apiKeyDeleteExpiredPolicy
 	}
 	var userStatusPolicy *referenceUserStatusAdministrationPolicy
 	if extensions.userStatusAdministration {
@@ -1691,6 +1698,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		configureReferenceAdminSessionRevokeAllHTTP(t, &c)
+	}
+	if extensions.apiKeyDeleteExpiredHTTPS {
+		configureReferenceAPIKeyDeleteExpired(t, &c, origin)
 	}
 	if extensions.userStatusAdministration {
 		configureReferenceUserStatusAdministration(t, &c)
@@ -2662,7 +2672,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if directoryGroupSource != nil || directoryUserSource != nil || c.SCIMBulk != nil || c.HTTPManagedSCIMCreate != nil || c.HTTPManagedSCIMUsersList != nil || c.HTTPManagedSCIMUsersGet != nil || c.HTTPManagedSCIMUsersCreate != nil || c.HTTPManagedSCIMUsersDelete != nil || c.HTTPManagedSCIMUsersPatch != nil || c.HTTPManagedSCIMUsersReplace != nil || c.HTTPManagedSCIMUsersSearch != nil || c.HTTPManagedSCIMGroupsRead != nil || c.HTTPManagedSCIMGroupsSearch != nil || c.HTTPManagedSCIMGroupsCreate != nil || c.HTTPManagedSCIMGroupsReplace != nil || c.HTTPManagedSCIMGroupsPatch != nil || c.HTTPManagedSCIMGroupsDelete != nil || c.HTTPManagedSCIMRootSearch != nil {
 		modules = append(modules, "scim/postgres")
 	}
-	if c.APIKey != nil {
+	if c.APIKey != nil || c.HTTPAPIKeyDeleteExpired != nil {
 		modules = append(modules, "identity/apikey/postgres")
 	}
 	if c.Passkey != nil {
@@ -3669,6 +3679,12 @@ END $$`); err != nil {
 		if !seen["identity.i18n.get"] || !seen["identity.i18n.set"] {
 			t.Fatal("selected locale preference operations missing")
 		}
+	}
+	if extensions.apiKeyDeleteExpiredHTTPS {
+		wantOperations++
+	}
+	if seen["identity.apikey.delete-expired"] != extensions.apiKeyDeleteExpiredHTTPS {
+		t.Fatal("API-key expiry selection differs from the Reference document")
 	}
 	if !seen["identity.password.signup"] || !seen["identity.email.verification-confirm"] || !seen["identity.password.signin"] || (c.HTTPSession != nil && (!seen["identity.session.get"] || !seen["identity.session.signout"])) || len(seen) != wantOperations {
 		t.Fatal("selected public registration routes missing")
@@ -5237,6 +5253,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		proveReferenceAdminSessionRevokeAllHTTP(t, ctx, f, features, workers, c, adminSessionRevokeAllPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if apiKeyDeleteExpiredPolicy != nil {
+		proveReferenceAPIKeyDeleteExpiredHTTPS(t, ctx, f, features, workers, c, deps, workerConfigs, server, client, network.URL, origin, messages, apiKeyDeleteExpiredPolicy)
 		return
 	}
 	if extensions.userStatusAdministration {

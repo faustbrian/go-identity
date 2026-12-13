@@ -60,16 +60,35 @@ type apiKeyState struct {
 	metadataPaging bool
 }
 
+func (f *featureState) apiKeyStorage() *apiKeyState {
+	if f == nil {
+		return nil
+	}
+	if f.apiKey != nil {
+		return f.apiKey
+	}
+	if f.apiKeyDeleteExpired != nil {
+		return f.apiKeyDeleteExpired.keys
+	}
+	return nil
+}
+
 func composeAPIKey(c StoreConfiguration, pool *postgres.Pool, sessions *sessionState, organizations *organizationState, policy risk.Policy, evaluation risk.Evaluator) (*apiKeyState, error) {
 	if c.APIKey == nil {
 		return nil, nil
 	}
-	n := *c.APIKey
+	if c.PasswordSignin != nil && c.PasswordSignin.MFA != nil {
+		return nil, identity.InvalidInputError{Field: "reference_api_key"}
+	}
+	return composeAPIKeyStorage(c, *c.APIKey, pool, sessions, organizations, policy, evaluation)
+}
+
+func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *postgres.Pool, sessions *sessionState, organizations *organizationState, policy risk.Policy, evaluation risk.Evaluator) (*apiKeyState, error) {
 	invalid := identity.InvalidInputError{Field: "reference_api_key"}
 	if n.OrganizationOwned && (organizations == nil || organizations.repository == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_api_key_organization"}
 	}
-	if c.OTP == nil || c.Session == nil || c.PasswordSignin == nil || sessions == nil || c.PasswordSignin.MFA != nil || n.Counters.Schema != c.Velocity.Schema || n.Counters.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || n.Counters.CommandCounters == nil || !n.Counters.EnforceLockouts {
+	if c.OTP == nil || c.Session == nil || c.PasswordSignin == nil || sessions == nil || n.Counters.Schema != c.Velocity.Schema || n.Counters.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || n.Counters.CommandCounters == nil || !n.Counters.EnforceLockouts {
 		return nil, invalid
 	}
 	selection, err := sessionAdmissionSelection(c)

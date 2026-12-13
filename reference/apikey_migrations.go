@@ -10,7 +10,8 @@ import (
 )
 
 func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.apiKey == nil {
+	owner := s.state.features.apiKeyStorage()
+	if owner == nil {
 		return catalog, nil
 	}
 	catalog, err := counterPreparationMigrationCatalog(ctx, catalog)
@@ -29,7 +30,7 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 	var source migrations.Source = apikeypg.MigrationSource{Version: 1}
 	owners := map[migrations.Version]ModuleID{1: "identity/apikey/postgres"}
 	guards := []migrationGuard{{version: 1, schema: "identity_api_keys", tables: []string{"configurations", "keys", "command_effects"}}}
-	if s.state.features.apiKey.legacy {
+	if owner.legacy {
 		source = apikeypg.LegacyMigrationSource{Base: source, Version: 2}
 		owners[2] = "identity/apikey/postgres"
 		guards = append(guards, migrationGuard{version: 2, schema: "identity_api_keys", tables: []string{"legacy_imports"}})
@@ -39,13 +40,13 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 		return nil, err
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_api_keys", history: steps, owners: owners, guards: guards})
-	if s.state.features.apiKey.metadataPaging {
+	if owner.metadataPaging {
 		catalog, err = apiKeyMetadataMigrationCatalog(ctx, catalog, false)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if !s.state.features.apiKey.organization {
+	if !owner.organization {
 		return catalog, nil
 	}
 	// Independent optional histories preserve both installed base/legacy key
@@ -61,7 +62,7 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_api_key_organization_owner", history: organizationSteps, owners: map[migrations.Version]ModuleID{1: "identity/apikey/postgres"},
 		guards: []migrationGuard{{version: 1, schema: "identity_api_keys", columns: []string{"keys.organization_id"}, constraints: []string{"keys.identity_api_keys_exact_owner", "keys.identity_api_keys_organization_owner"}}}})
-	if s.state.features.apiKey.metadataPaging {
+	if owner.metadataPaging {
 		return apiKeyMetadataMigrationCatalog(ctx, catalog, true)
 	}
 	return catalog, nil

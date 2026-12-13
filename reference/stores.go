@@ -313,6 +313,8 @@ type StoreConfiguration struct {
 	APIKey *APIKeyConfiguration
 	// HTTPAPIKey independently selects strict-bearer management routes.
 	HTTPAPIKey *HTTPAPIKeyConfiguration
+	// HTTPAPIKeyDeleteExpired selects only browser administrator expiry cleanup.
+	HTTPAPIKeyDeleteExpired *HTTPAPIKeyDeleteExpiredConfiguration
 	// Organization selects explicit verified-password bearer organization owners.
 	Organization *OrganizationConfiguration
 	// HTTPOrganization independently selects organization routes and metadata.
@@ -680,6 +682,9 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if c.APIKey != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPAPIKey != nil && (c.APIKey == nil || c.HTTPRate == nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_api_key"}
 	}
+	if err := validateAPIKeyDeleteExpiredSelection(c); err != nil {
+		return StoreSet{}, err
+	}
 	if c.Organization != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPOrganization != nil && c.Organization == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_organization"}
 	}
@@ -985,6 +990,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.adminSessionList.close()
 		state.features.adminSessionRevokeAll.close()
 		state.features.adminSessionRevoke.close()
+		state.features.apiKeyDeleteExpired.close()
 	}
 	if state.features != nil && state.features.httpAnonymous != nil {
 		state.features.httpAnonymous.close()

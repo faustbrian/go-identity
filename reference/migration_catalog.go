@@ -333,7 +333,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		owned := migrationHistory{namespace: "identity_http_rate", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{step.Version(): "rate-limit/postgres"}, guards: []migrationGuard{{version: step.Version(), schema: "public", tables: []string{"rate_limit_states", "rate_limit_states_expires_at_idx"}}}}
 		retainAtomic := s.state.httpRate != nil && s.state.httpRate.atomicAdmission
 		if f := s.state.features; f != nil {
-			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil ||
+			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil || f.apiKeyDeleteExpired != nil ||
 				f.ssoProviderUpdate != nil && f.ssoProviderUpdate.admin != nil ||
 				f.ssoProviderDisable != nil && f.ssoProviderDisable.admin != nil ||
 				f.ssoProviderEnable != nil && f.ssoProviderEnable.admin != nil ||

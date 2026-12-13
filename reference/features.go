@@ -128,6 +128,7 @@ type featureState struct {
 	oauthConfidentialOIDC                 *oauthConfidentialOIDCState
 	oauthSessionAccess                    *oauthSessionAccessState
 	apiKey                                *apiKeyState
+	apiKeyDeleteExpired                   *apiKeyDeleteExpiredState
 	httpAPIKey                            *apiKeyHTTPState
 	organization                          *organizationState
 	httpOrganization                      *organizationHTTPState
@@ -1061,6 +1062,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if adminSessionRevokeAll != nil {
 		adminCandidates = append(adminCandidates, adminSessionRevokeAll.admin)
 	}
+	apiKeyDeleteExpired, err := composeAPIKeyDeleteExpired(c, d, sessionOwner, organizationOwner, s.policy, evaluator, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			apiKeyDeleteExpired.close()
+		}
+	}()
+	if apiKeyDeleteExpired != nil {
+		adminCandidates = append(adminCandidates, apiKeyDeleteExpired.admin)
+	}
 	httpAuditRetentionPolicyUpdate, err := composeAuditRetentionPolicyHTTP(c, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1611,6 +1624,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpManagedSCIMCreate = managedSCIMCreate
 	s.features.httpManagedSCIMUsers = managedUsers
 	s.features.apiKey = apiKeyOwner
+	s.features.apiKeyDeleteExpired = apiKeyDeleteExpired
 	s.features.httpAPIKey = httpAPIKey
 	s.features.organization = organizationOwner
 	s.features.httpOrganization = httpOrganization
@@ -1961,7 +1975,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			}
 		}
 	}
-	if owner := s.features.apiKey; owner != nil {
+	if owner := s.features.apiKeyStorage(); owner != nil {
 		for _, tenant := range s.features.migrations.tenants {
 			if err := owner.native.InitializeConfiguration(w, tenant); err != nil {
 				var conflict identity.ConflictError

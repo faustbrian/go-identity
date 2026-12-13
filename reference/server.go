@@ -309,6 +309,13 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if apiKeyFeature != nil {
 		contributions = append(contributions, *apiKeyFeature)
 	}
+	apiKeyDeleteExpired, err := server.apiKeyDeleteExpiredFeature(c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
+	if apiKeyDeleteExpired != nil {
+		contributions = append(contributions, *apiKeyDeleteExpired)
+	}
 	organizationFeature, err := server.organizationFeature(c.HTTP.Network)
 	if err != nil {
 		return nil, err
