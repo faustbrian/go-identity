@@ -24,6 +24,7 @@ import (
 )
 
 type referenceUsernameSignupCaptchaJourney struct {
+	provider, deniedToken      string
 	checks, attempts, verifies atomic.Int32
 	originalFlow, issuance     atomic.Value
 	unavailable                atomic.Bool
@@ -66,21 +67,31 @@ func (j *referenceUsernameSignupCaptchaJourney) authorizer() authorization.Servi
 }
 
 func TestReferencePostgresUsernameSignupCaptchaHTTPS(t *testing.T) {
-	journey := &referenceUsernameSignupCaptchaJourney{}
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
-		postgresBaseline: true, username: true, usernameSignupCaptcha: journey,
-	})
-	if !journey.proved.Load() {
-		t.Fatal("selected username signup CAPTCHA consumer was skipped")
+	for _, provider := range []string{"hcaptcha", "recaptcha", "turnstile", "captchafox"} {
+		t.Run(provider, func(t *testing.T) {
+			journey := &referenceUsernameSignupCaptchaJourney{provider: provider}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+				postgresBaseline: true, username: true, usernameSignupCaptcha: journey,
+			})
+			if !journey.proved.Load() {
+				t.Fatal("selected username signup CAPTCHA consumer was skipped")
+			}
+		})
 	}
 }
 
 func (j *referenceUsernameSignupCaptchaJourney) configure(t *testing.T, _ *reference.StoreConfiguration) reference.PasswordSignupCaptchaConfiguration {
 	t.Helper()
 	fixture := reference.StoreConfiguration{PasswordSignup: &reference.PasswordSignupConfiguration{}}
-	j.providerCalls = selectReferenceSignupCaptcha(t, &fixture, &j.verifies, "hcaptcha")
+	j.providerCalls = selectReferenceSignupCaptcha(t, &fixture, &j.verifies, j.provider)
 	profile := *fixture.PasswordSignup.Captcha
 	profile.Schema = "username_signup_captcha"
+	// The shared pinned profiles expose action binding only for reCAPTCHA and
+	// Turnstile; hCaptcha and CaptchaFox instead prove hostname-bound denial.
+	j.deniedToken = referenceWrongHostnameToken
+	if profile.Issuer.ExpectedAction != "" {
+		j.deniedToken = referenceWrongActionToken
+	}
 	verify := profile.Issuer.Verify
 	profile.Issuer.Verify = func(ctx context.Context, request risk.CaptchaVerificationRequest) (risk.CaptchaObservation, error) {
 		j.attempts.Add(1)
@@ -184,7 +195,7 @@ func (j *referenceUsernameSignupCaptchaJourney) prove(t *testing.T, ctx context.
 		if readErr != nil || closeErr != nil || len(wire) > 16384 || response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Location") != "" {
 			t.Fatal("username signup CAPTCHA violated verified TLS, bounded response or redirect custody")
 		}
-		secrets := []string{candidate, referenceSignupCaptchaToken, referenceFreshCaptchaToken, referenceWrongHostnameToken}
+		secrets := []string{candidate, referenceSignupCaptchaToken, referenceFreshCaptchaToken, referenceWrongHostnameToken, referenceWrongActionToken}
 		if path == "/v1/username/signup" {
 			secrets = append(secrets, address, deniedAddress, username)
 		}
@@ -309,7 +320,7 @@ func (j *referenceUsernameSignupCaptchaJourney) prove(t *testing.T, ctx context.
 	j.unavailable.Store(true)
 	assertDenied("username-captcha-unavailable", http.StatusServiceUnavailable, 1, 0, 0)
 	j.unavailable.Store(false)
-	body["captchaToken"] = referenceWrongHostnameToken
+	body["captchaToken"] = j.deniedToken
 	assertDenied("username-captcha-denied", http.StatusServiceUnavailable, 2, 1, 1)
 	body["email"] = address
 	body["captchaToken"] = referenceSignupCaptchaToken
