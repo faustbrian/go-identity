@@ -32,14 +32,19 @@ const (
 	// for an explicitly selected second factor. It is neither a pending pre-auth
 	// flow nor a completed session; unsupported owners must reject this arm.
 	FlowAuthorizationMFAContinuation
+	// FlowAuthorizationOTPFirstPassword explicitly selects complete OTP-origin
+	// first-password action custody. It is not admitted by NewFlowAuthorization
+	// or the ordinary AuthenticatedSession accessor and grants no permission.
+	FlowAuthorizationOTPFirstPassword
 )
 
 // FlowAuthorizationSpec is an explicit tagged union. Exactly the selected
 // identity must be nonzero; all others must be absent. Session IDs follow
 // session's existing 1..128 visible ASCII contract. Pre-auth and MFA child IDs
 // use identity's canonical nonzero 128-bit ID contract. NewFlowAuthorization
-// accepts only ordinary scalar contexts; NewMFAFlowAuthorization additionally
-// requires complete original custody for its arm. This is structure, not proof.
+// accepts only ordinary scalar contexts; NewMFAFlowAuthorization and
+// NewOTPFirstPasswordAuthorization require complete original custody for their
+// separate arms. This is structure, not proof.
 type FlowAuthorizationSpec struct {
 	Kind                   FlowAuthorizationKind
 	AuthenticatedSessionID string
@@ -58,10 +63,11 @@ func (FlowAuthorizationSpec) MarshalText() ([]byte, error) { return nil, ErrSens
 // Zero is invalid; immutable copies are safe for concurrent reads. Construction
 // does not look up a session, verify authentication or reserve a pre-auth flow.
 type FlowAuthorization struct {
-	spec    FlowAuthorizationSpec
-	preAuth session.PreAuthTransaction
-	session session.Session
-	mfa     *mfaFlowAuthorization
+	spec          FlowAuthorizationSpec
+	preAuth       session.PreAuthTransaction
+	session       session.Session
+	mfa           *mfaFlowAuthorization
+	firstPassword *otpFirstPasswordAuthorization
 }
 
 // NewBoundPreAuthAuthorization retains the complete immutable original flow,
@@ -85,7 +91,7 @@ func NewBoundPreAuthAuthorization(record session.PreAuthTransaction) (FlowAuthor
 
 // PreAuthTransaction returns the immutable original private projection and
 // true only for the explicit complete-binding profile. Legacy ID-only and
-// authenticated-session and MFA contexts return zero/false. It never proves active
+// all other contexts return zero/false. It never proves active
 // state, cookie possession or a reservation; never log or export the projection.
 func (a FlowAuthorization) PreAuthTransaction() (session.PreAuthTransaction, bool) {
 	return a.preAuth, a.preAuth != (session.PreAuthTransaction{})
@@ -182,6 +188,11 @@ type continuationState struct {
 // Explicit sessionless phone recovery uses v6, requires password-reset/SMS
 // and a known subject, and binds the original recovery purpose and keyed target
 // commitment without a remember choice. No other operation may reuse that flow.
+// Explicit NewOTPFirstPasswordAuthorization uses disjoint v9/v10 email-OTP-origin
+// frames (tokenless/CSRF-bound). It accepts only email PurposeStepUp for the exact
+// source tenant/user, target and action-policy epoch, with no remember choice.
+// Complete original OTP/identifier provenance and action ceiling are committed;
+// ordinary authenticated-session and MFA contexts are not upgraded implicitly.
 func NewContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.RememberPolicy) (Continuation, error) {
 	flow, e := a.Bindings()
 	if e != nil || s.AuthorizationBinding != ([32]byte{}) {
@@ -242,6 +253,16 @@ func NewContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.Re
 		}
 		b = []byte("identity-otp-authorization-v5\x00")
 	}
+	if record, binding, bound := a.OTPFirstPasswordSession(); bound {
+		original, err := record.Bindings()
+		if err != nil || flow.Kind != FlowAuthorizationOTPFirstPassword || s.Purpose != PurposeStepUp || s.Channel != ChannelEmail || s.TenantID != string(original.TenantID) || s.SubjectID != string(original.UserID) || s.TargetID != binding.TargetID || s.PolicyVersion != binding.PolicyVersion {
+			return Continuation{}, ErrInvalidAuthorization
+		}
+		b = []byte("identity-otp-authorization-v9\x00")
+		if _, err := record.CSRFState().Bindings(); err == nil {
+			b = []byte("identity-otp-authorization-v10\x00")
+		}
+	}
 	b = append(b, byte(flow.Kind))
 	for _, value := range []string{flow.AuthenticatedSessionID, string(flow.PreAuthTransactionID)} {
 		b = binary.BigEndian.AppendUint16(b, uint16(len(value)))
@@ -261,6 +282,9 @@ func NewContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.Re
 	}
 	if record, bound := a.AuthenticatedSession(); bound {
 		b = appendSessionAuthorization(b, record)
+	}
+	if record, binding, bound := a.OTPFirstPasswordSession(); bound {
+		b = appendOTPFirstPasswordAuthorization(b, record, binding)
 	}
 	if record, binding, bound := a.MFAContinuation(); bound {
 		b = appendPreAuthAuthorization(b, record)

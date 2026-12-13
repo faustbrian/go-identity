@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit email-OTP-origin first-password action custody in disjoint v9/v10
+  authorization domains, retaining complete original session/identifier/CSRF
+  provenance, self-user target, policy epoch and original deadline. Only email
+  step-up and exact command-bound password-set consumption may select it; this
+  creates no proof or permission and does not enable a native Password workflow.
+  Existing ordinary/MFA frames and accessors remain unchanged.
+
 - Adopt authentication v3 opaque code and proof values while retaining v2
   bearer credentials. Original challenge custody, proof age, purpose/attempt
   policy, replay behavior and stored formats remain unchanged.

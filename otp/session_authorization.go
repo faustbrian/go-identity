@@ -30,9 +30,10 @@ func NewBoundSessionAuthorization(record session.Session) (FlowAuthorization, er
 }
 
 // AuthenticatedSession returns immutable original structural custody only for
-// the complete-session profile. Legacy ID-only and pre-auth contexts return
-// zero/false. It is not a successful authentication or validity lease. Never
-// export or log the correlated projection; release custody after bounded use.
+// the ordinary verified-session profile. Legacy ID-only, pre-auth, MFA-child
+// and OTP-first-password contexts return zero/false. It is not successful
+// authentication or a validity lease. Never export or log the correlated
+// projection; release custody after bounded use.
 func (a FlowAuthorization) AuthenticatedSession() (session.Session, bool) {
 	return a.session, a.session != (session.Session{})
 }

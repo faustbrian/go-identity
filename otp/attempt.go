@@ -198,6 +198,9 @@ func (i AttemptIssuer) prepareWithCommand(ctx context.Context, entropy io.Reader
 	if ctx == nil || entropy == nil || i.version == 0 || c.state == nil || expectedVersion == 0 || (mode != AttemptModeCheck && mode != AttemptModeConsume) {
 		return AttemptCommand{}, ErrInvalidAttempt
 	}
+	if _, _, selected := c.state.bindings.Authorization.OTPFirstPasswordSession(); selected && (command == nil || mode != AttemptModeConsume) {
+		return AttemptCommand{}, ErrInvalidAttempt
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if e := ctx.Err(); e != nil {

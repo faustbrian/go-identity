@@ -135,7 +135,7 @@ func (i AttemptIssuer) recordScope(r CommandAttemptRecord) (*attemptCommandScope
 	if s.Binding != r.Binding || s.Operation != r.Operation || !validAttemptCommandScope(s.Binding, s.Operation, a.Continuation, a.Mode) {
 		return nil, ErrInvalidAttempt
 	}
-	return &attemptCommandScope{binding: s.Binding, operation: s.Operation, digest: attemptCommandDigest(s.Binding, s.Operation)}, nil
+	return &attemptCommandScope{binding: s.Binding, operation: s.Operation, digest: attemptCommandDigest(s.Binding, s.Operation, a.Continuation)}, nil
 }
 
 // This independent MAC includes the random server ID omitted by the legacy

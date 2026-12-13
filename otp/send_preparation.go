@@ -38,10 +38,11 @@ func prepareSend(ctx context.Context, continuation Continuation, policy AttemptP
 	if err := ctx.Err(); err != nil {
 		return preparedSend{}, err
 	}
-	profile, _, err := policy.Bindings()
+	profile, checks, err := policy.Bindings()
 	bindings, bindingErr := continuation.Bindings()
 	if err != nil || bindingErr != nil || profile.Purpose != bindings.Scope.Purpose || renderer == nil || verifier.current == 0 ||
 		!challengeTime(issuedAt) || !challengeTime(expiresAt) || !expiresAt.After(issuedAt) || expiresAt.Sub(issuedAt) > profile.TTL ||
+		!validOTPFirstPasswordChallenge(continuation, checks, issuedAt, expiresAt) ||
 		template.id == "" || template.version == 0 {
 		return preparedSend{}, ErrInvalidGeneration
 	}

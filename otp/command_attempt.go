@@ -42,6 +42,10 @@ type attemptCommandScope struct {
 // commitment and real record under its exact consuming operation. Its native
 // owner must authenticate the original output and reconstruct the full target;
 // locating an origin or preparing an attempt is not replacement authority.
+// Explicit OTP-first-password custody permits only command-bound consumption by
+// the self-user identity/password identity.password.set action for the original
+// target/policy. The native Password owner still selects and enforces its actual
+// published schema and fresh authorization; this package declares no such schema.
 // Context/entropy/custody semantics are identical to Prepare. Invalid structural
 // or mismatched scope returns ErrInvalidAttempt without underlying input/errors.
 func (i AttemptIssuer) PrepareForCommand(ctx context.Context, b identity.CommandBinding, operation identity.FeatureOperation, c Continuation, mode AttemptMode, expectedVersion uint64, code auth.OneTimeCode) (AttemptCommand, error) {
@@ -54,7 +58,7 @@ func (i AttemptIssuer) PrepareForCommand(ctx context.Context, b identity.Command
 	if !validAttemptCommandScope(b, operation, c, mode) {
 		return AttemptCommand{}, ErrInvalidAttempt
 	}
-	s := &attemptCommandScope{binding: b, operation: operation, digest: attemptCommandDigest(b, operation)}
+	s := &attemptCommandScope{binding: b, operation: operation, digest: attemptCommandDigest(b, operation, c)}
 	return i.prepareWithCommand(ctx, rand.Reader, c, mode, expectedVersion, code, s)
 }
 
@@ -66,6 +70,13 @@ func validAttemptCommandScope(b identity.CommandBinding, op identity.FeatureOper
 		return false
 	}
 	scope := c.state.bindings.Scope
+	if original, binding, bound := c.state.bindings.Authorization.OTPFirstPasswordSession(); bound {
+		s, err := original.Bindings()
+		return err == nil && mode == AttemptModeConsume && scope.Purpose == PurposeStepUp && scope.Channel == ChannelEmail &&
+			op.Owner == "identity/password" && op.OperationID == "identity.password.set" && op.RecordRequirement == identity.FeatureRecordRequired && op.SubjectRequirement == identity.FeatureSubjectUser &&
+			b.TenantID == s.TenantID && b.UserID == s.UserID && b.AnonymousFlowID == "" && b.ActorID == binding.ActorID && b.ActorKind == binding.ActorKind &&
+			b.RecordID == binding.TargetID && b.PolicyID == binding.PolicyID && b.PolicyVersion == binding.PolicyVersion
+	}
 	if original, binding, bound := c.state.bindings.Authorization.MFAContinuation(); bound {
 		p, err := original.Bindings()
 		return err == nil && mode == AttemptModeConsume && scope.Purpose == PurposeMFA &&
@@ -130,8 +141,14 @@ func (a AttemptCommand) CommandBinding() (identity.CommandBinding, identity.Feat
 // NOT the authoritative RFC8949 command fingerprint owned by the coordinator.
 // All fields have already passed root bounds before allocation. No secret code
 // enters SHA-256; opaque code binding remains inside authentication's HMAC.
-func attemptCommandDigest(b identity.CommandBinding, d identity.FeatureOperation) [32]byte {
+func attemptCommandDigest(b identity.CommandBinding, d identity.FeatureOperation, c Continuation) [32]byte {
 	encoded := []byte("identity-otp-command-scope-v1\x00")
+	_, _, firstPassword := c.state.bindings.Authorization.OTPFirstPasswordSession()
+	if firstPassword {
+		// This new profile binds VersionPolicy without changing the released
+		// command fingerprints of ordinary or MFA continuation profiles.
+		encoded = []byte("identity-otp-first-password-command-scope-v1\x00")
+	}
 	for _, value := range []string{string(b.CommandID), string(b.TenantID), string(b.UserID), b.AnonymousFlowID, string(b.ActorID), string(b.ActorKind), b.OperationID, b.PolicyID, b.SchemaID, b.CorrelationID, b.RecordID, d.Owner, d.OperationID, d.SchemaID} {
 		encoded = binary.BigEndian.AppendUint16(encoded, uint16(len(value)))
 		encoded = append(encoded, value...)
@@ -141,6 +158,9 @@ func attemptCommandDigest(b identity.CommandBinding, d identity.FeatureOperation
 	encoded = append(encoded, byte(b.LinkMode))
 	encoded = binary.BigEndian.AppendUint32(encoded, d.SchemaVersion)
 	encoded = append(encoded, byte(d.RecordRequirement), byte(d.SubjectRequirement))
+	if firstPassword {
+		encoded = append(encoded, byte(d.VersionPolicy))
+	}
 	defer clear(encoded)
 	return sha256.Sum256(encoded)
 }

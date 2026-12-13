@@ -109,11 +109,15 @@ type Challenge struct{ state *ChallengeSpec }
 // attempt (UsedAttempts exceeds both FailedAttempts and Checks). Other terminal snapshots
 // preserve their original counters. Times are normalized to UTC without rounding
 // or changing their instants. Invalid input returns ErrInvalidChallenge.
+// Explicit OTP-first-password custody also requires consuming-only policy and
+// an issuance window within its original action ceiling, without widening the
+// existing profile TTL or renewing source validity.
 func NewChallenge(s ChallengeSpec) (Challenge, error) {
 	profile, checks, e := s.Policy.Bindings()
 	scope, scopeErr := s.Continuation.Bindings()
 	if e != nil || scopeErr != nil || profile.Purpose != scope.Scope.Purpose || s.Digest.KeyVersion == 0 || s.Digest.Value == ([32]byte{}) ||
 		!challengeTime(s.IssuedAt) || !challengeTime(s.ExpiresAt) || !s.ExpiresAt.After(s.IssuedAt) || s.ExpiresAt.Sub(s.IssuedAt) > profile.TTL ||
+		!validOTPFirstPasswordChallenge(s.Continuation, checks, s.IssuedAt, s.ExpiresAt) ||
 		s.State < ChallengeIssued || s.State > ChallengeExhausted || s.Version == 0 || s.UsedAttempts > profile.Attempts || s.FailedAttempts > s.UsedAttempts || s.Checks > s.UsedAttempts || s.Checks > checks.MaximumChecks ||
 		s.State == ChallengeIssued && s.UsedAttempts == profile.Attempts ||
 		(s.State == ChallengeReserved || s.State == ChallengeFinalized || s.State == ChallengeReleased) && (s.UsedAttempts == s.FailedAttempts || s.UsedAttempts == s.Checks) ||

@@ -1,5 +1,40 @@
 # otp
 
+## First-password custody from an original OTP session
+
+`NewOTPFirstPasswordAuthorization(original, binding)` explicitly retains an
+existing email-OTP-origin session for the fixed `identity.password.set` action.
+Phone-origin sessions are not admitted by this selected profile; they require
+a separately selected future variant.
+`OTPFirstPasswordBinding` names its self-user actor, exact target, original policy
+ID/epoch and exclusive action ceiling. Construction checks structural bounds
+and the original session lifetime at the supplied issuance sample; it performs
+no clock read, bearer authentication, permission check or fresh OTP verification.
+
+The separate `FlowAuthorizationOTPFirstPassword` arm is visible only through
+`OTPFirstPasswordSession()`. Ordinary session/pre-auth/MFA accessors do not
+promote it. `NewContinuation` admits only email `PurposeStepUp` for the exact
+tenant, subject, target and policy epoch, with no session remember choice.
+Distinct v9/v10 domains bind the complete source session, original OTP and
+verified-identifier provenance, CSRF presence, policy and original deadlines.
+Existing ordinary and MFA authorization bytes remain unchanged.
+
+The existing challenge policy bounds the actual issued OTP lifetime. This
+profile additionally rejects issuance outside the original action window and
+metered-check policies. `AttemptIssuer.PrepareForCommand` permits only a consuming
+self-user `identity/password` `identity.password.set` command for that target
+and policy; unbound preparation and other actions deny. The actual Password
+consumer must enforce its published command schema; this core contract does
+not invent that schema or determine whether the user may set a password.
+
+These are immutable declarations, not a proof or reusable authorization. The
+native consumer must separately perform fresh action-owner authorization,
+authenticate the current source bearer and exact verified identifiers, retain
+the original deadline through retries, and consume the new code atomically with
+protected Password creation. Existing OTP replay, lockout and delivery owners
+remain responsible for durable behavior. Native first-password issuance,
+consumption and HTTP composition are not enabled by this root contract.
+
 ## Pending-email verification, not signin
 
 `EmailVerificationService` is an optional independent workflow; existing Send,
