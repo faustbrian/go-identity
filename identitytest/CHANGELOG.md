@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Drive the native target pre-auth, source transfer-generation and target
+  consumption dialog with explicit verified local TLS endpoints. Keep source
+  and target cookie custody separate, transfer the original proof transiently
+  and return the native child-consumption response unread without retries.
+
 - Consume an already-ready privacy export over verified Reference HTTPS with
   one original capability issuance and one original download. Keep the opaque
   capability transient, preserve the original cookie and unread native download

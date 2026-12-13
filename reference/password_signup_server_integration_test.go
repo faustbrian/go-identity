@@ -3635,12 +3635,15 @@ END $$`); err != nil {
 		client.Transport = fixture.transport(client.Transport)
 	}
 	var transferSource, transferTarget referenceTransferTLSEndpoint
+	var transferSourceCertificate, transferTargetCertificate []byte
 	if extensions.sessionTransfer {
 		sourceClient := *client
 		transferSource = referenceTransferTLSEndpoint{Client: &sourceClient, Base: network.URL, Origin: origin}
 		target := httptest.NewTLSServer(server.Handler())
 		t.Cleanup(target.Close)
 		transferTarget = referenceTransferTLSEndpoint{Client: target.Client(), Base: target.URL, Origin: referenceTransferTarget}
+		transferSourceCertificate = network.Certificate().Raw
+		transferTargetCertificate = target.Certificate().Raw
 	}
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
 		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
@@ -4960,6 +4963,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if ready := server.Readiness(ctx); !ready.Ready {
 				t.Fatal("selected transfer history not ready", ready.Failures)
 			}
+			proveReferenceSessionTransferConsumer(t, ctx, transferSource, transferTarget, transferSourceCertificate, transferTargetCertificate, otpTenant, user, c.Session.Native.Cookie, cookies, csrf)
 			proveReferenceSessionTransferTLS(t, ctx, transferSource, transferTarget, otpTenant, user, attributes.Name, cookies, csrf)
 			if err := stores.Close(ctx); err != nil {
 				t.Fatal("close enabled transfer graph", err)

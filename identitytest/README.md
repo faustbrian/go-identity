@@ -124,6 +124,36 @@ the server may still have denied signin, required a challenge, or returned a
 redirect. Assert the native outcome before adopting any session. Signup,
 verification, OTP and server logout retain their existing owners.
 
+## Transfer an original browser session to a distinct target
+
+`IdentitytestSessionTransfer` takes a `SessionTransferRequest` with the original
+adopted source `Session`, stored `CSRF` synchronizer and distinct original
+`GenerateKey` and `ConsumeKey` values. Supply explicit source and target
+`SessionTransferEndpoint` values. Each `Base` is its verified, disposable
+`https://127.0.0.1:port` listener; each `Origin` is its configured canonical HTTPS
+DNS authority. The source session fixture remains bound to the source listener.
+The two origins must have different hostnames and the two listeners must differ.
+The helper changes only HTTP Host and Origin, never the socket URL or TLS identity.
+
+The dialog opens one native target flow, generates one response-only proof using
+the original source cookie and synchronizer, then consumes that unchanged proof
+with only the target's original flow cookie. It does not consult or update either
+client's cookie jar, forward the source session to the target, return a proof in
+a URL, retry automatically or follow redirects. An unacknowledged, malformed or
+cookie-changing intermediate response stops the dialog before the next write.
+The server owns authorization, original-key outcomes, binding, freshness and
+one-use child delivery; the helper does not implement any of those decisions.
+
+The final native consumption response is returned unread, including a delivered
+child bearer, denial, redirect or uncertain outcome. A nil error means only HTTP
+completion. Read and promptly close the body, interpret the native result and
+never log or serialize the response: it may retain target credentials. The
+eight-second bound includes all three requests and final response reads; earlier
+caller/client deadlines win. Cleanup closes the returned body, cancels remaining
+IO and closes only cloned idle connections. It neither revokes the source nor
+creates an ordinary target session cookie. Do not mutate inputs or client
+configuration during the dialog or response read.
+
 ## Adopt a real browser session
 
 After verifying that the response represents a fresh, committed sign-in, pass
