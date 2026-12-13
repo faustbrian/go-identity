@@ -1253,6 +1253,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if userAnonymization != nil {
+		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner); err != nil {
+			return err
+		}
+	}
 	emailOwner, err := composeEmail(c, d, evaluator, passwordVerificationOwner, passwordSigninOwner, resetOwner, mfaEnrollmentOwner)
 	if err != nil {
 		return err

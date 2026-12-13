@@ -270,6 +270,13 @@ type UserAnonymizationConfiguration struct {
 	// RetainMFAContinuationScopeSweepHistory keeps the expansion and native
 	// index selected even when the scope worker is disabled.
 	RetainMFAContinuationScopeSweepHistory bool
+	// EnableMFAMaterialCleanup selects the trusted Go erasers for native
+	// factor, verification, recovery-code and known-original output material.
+	// It requires the existing mixed TOTP and OTP active-step-up graph.
+	EnableMFAMaterialCleanup bool
+	// RetainMFAMaterialCleanupHistory keeps forward storage selected when
+	// dispatch is disabled. It exposes no cleanup worker by itself.
+	RetainMFAMaterialCleanupHistory bool
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -394,6 +401,8 @@ type userAnonymizationState struct {
 	passwordMFAPrimaries                  *passwordMFAPrimarySweepState
 	mfaContinuationScopeHistory           bool
 	mfaContinuationScopeSelection         *kernel.UserAnonymizeConsumerSelection
+	mfaMaterialCleanupHistory             bool
+	mfaMaterialCleanup                    *mfaMaterialCleanupState
 }
 
 func (c *UserAnonymizationConfiguration) phoneResetOutputHistorySelected() bool {
@@ -412,6 +421,16 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization == nil {
 		return nil
+	}
+	if c.UserAnonymization.EnableMFAMaterialCleanup &&
+		(c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil ||
+			c.MFAOTPEnrollment == nil || c.MFAOTPEnrollment.ActiveStepUp == nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_material"}
+	}
+	if c.UserAnonymization.RetainMFAMaterialCleanupHistory &&
+		(c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil ||
+			c.MFAOTPEnrollment == nil || c.MFAOTPEnrollment.ActiveStepUp == nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_material_history"}
 	}
 	if c.UserAnonymization.EnablePasswordResetCompletionOutputDurableProgress && !c.UserAnonymization.EnablePasswordResetCompletionOutputSweep {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reset_completion_output_progress"}
@@ -794,6 +813,12 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}
 	}
+	var mfaMaterial *mfaMaterialCleanupState
+	if n.EnableMFAMaterialCleanup {
+		mfaMaterial = &mfaMaterialCleanupState{selection: kernel.UserAnonymizeConsumerSelection{
+			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+		}}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -841,6 +866,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordMFAPrimaryHistory: n.passwordMFAPrimaryHistoryMode(), passwordMFAPrimaries: mfaPrimaries,
 		mfaContinuationScopeHistory:   n.EnableMFAContinuationScopeSweep || n.RetainMFAContinuationScopeSweepHistory,
 		mfaContinuationScopeSelection: continuationScopes,
+		mfaMaterialCleanupHistory:     n.EnableMFAMaterialCleanup || n.RetainMFAMaterialCleanupHistory,
+		mfaMaterialCleanup:            mfaMaterial,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil

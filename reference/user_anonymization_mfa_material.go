@@ -1,0 +1,157 @@
+package reference
+
+import (
+	"context"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/jackc/pgx/v5"
+)
+
+type mfaMaterialCleanupState struct {
+	selection kernel.UserAnonymizeConsumerSelection
+	totp      *mfapg.TOTPActiveStepUpService
+	otp       *mfapg.OTPActiveStepUpService
+}
+
+func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState) error {
+	if s == nil {
+		return nil
+	}
+	if totp == nil || totp.stepup == nil || otp == nil || otp.active == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_material"}
+	}
+	s.totp, s.otp = totp.stepup, otp.active
+	return nil
+}
+
+// UserAnonymizationMFAMaterialWorker is for trusted Go hosts. It disposes
+// selected material under an existing pending account anonymization. Empty
+// pages and successful disposals do not acknowledge the whole MFA consumer.
+// Only committed progress is returned. After an uncertain commit, retry with
+// the same scope and the last confirmed cursor or original command ID.
+type UserAnonymizationMFAMaterialWorker struct{ service UserAnonymizationService }
+
+// UserAnonymizationMFAMaterial exposes the explicitly selected material worker.
+// Retained history does not expose a worker. Calls require an initialized graph.
+func (f FeatureSet) UserAnonymizationMFAMaterial() (*UserAnonymizationMFAMaterialWorker, error) {
+	if f.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	graph := f.state.features
+	if f.state.closed || graph == nil || !graph.composed || graph.userAnonymization == nil || graph.userAnonymization.mfaMaterialCleanup == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return &UserAnonymizationMFAMaterialWorker{service: UserAnonymizationService{state: f.state}}, nil
+}
+
+// SweepTOTPFactors disposes one bounded page of TOTP factor material.
+func (w *UserAnonymizationMFAMaterialWorker) SweepTOTPFactors(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeTOTPFactorPage) (mfapg.UserAnonymizeTOTPFactorPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeTOTPFactorPageResult, error) {
+		return mfapg.EraseUserAnonymizeTOTPFactorPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepOTPFactors disposes one bounded page of OTP factor material.
+func (w *UserAnonymizationMFAMaterialWorker) SweepOTPFactors(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeOTPFactorPage) (mfapg.UserAnonymizeOTPFactorPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeOTPFactorPageResult, error) {
+		return mfapg.EraseUserAnonymizeOTPFactorPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepTOTPVerification disposes one bounded page of signed TOTP proof material.
+func (w *UserAnonymizationMFAMaterialWorker) SweepTOTPVerification(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeTOTPVerificationPage) (mfapg.UserAnonymizeTOTPVerificationPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeTOTPVerificationPageResult, error) {
+		return s.totp.EraseUserAnonymizeTOTPVerificationPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepOTPVerification disposes one bounded page of signed OTP proof material.
+func (w *UserAnonymizationMFAMaterialWorker) SweepOTPVerification(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeOTPVerificationPage) (mfapg.UserAnonymizeOTPVerificationPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeOTPVerificationPageResult, error) {
+		return s.otp.EraseUserAnonymizeOTPVerificationPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// SweepRecoveryCodes retires one recovery set and disposes its code digests.
+func (w *UserAnonymizationMFAMaterialWorker) SweepRecoveryCodes(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeRecoveryPage) (mfapg.UserAnonymizeRecoveryPageResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeRecoveryPageResult, error) {
+		return mfapg.EraseUserAnonymizeRecoveryPage(ctx, tx, scope, s.selection, page)
+	})
+}
+
+// DisposeTOTPEnrollmentOutput erases output of one known original TOTP enrollment.
+func (w *UserAnonymizationMFAMaterialWorker) DisposeTOTPEnrollmentOutput(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (kernel.UserAnonymizeTOTPEnrollmentOutputResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (kernel.UserAnonymizeTOTPEnrollmentOutputResult, error) {
+		return kernel.StageUserAnonymizeTOTPEnrollmentOutputErasure(ctx, tx, scope, original, kernel.UserAnonymizeTOTPEnrollmentOutputSelection{
+			Contract: s.selection.Contract, RetentionPolicyVersion: s.selection.RetentionPolicyVersion,
+		})
+	})
+}
+
+// DisposeOTPEnrollmentOutput erases output of one known original OTP enrollment.
+func (w *UserAnonymizationMFAMaterialWorker) DisposeOTPEnrollmentOutput(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (kernel.UserAnonymizeOTPEnrollmentOutputResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (kernel.UserAnonymizeOTPEnrollmentOutputResult, error) {
+		return kernel.StageUserAnonymizeOTPEnrollmentOutputErasure(ctx, tx, scope, original, kernel.UserAnonymizeOTPEnrollmentOutputSelection{
+			Contract: s.selection.Contract, RetentionPolicyVersion: s.selection.RetentionPolicyVersion,
+		})
+	})
+}
+
+// DisposeRecoveryRegenerationOutput erases output of one known original
+// recovery-code regeneration. It does not erase the set's code digests.
+func (w *UserAnonymizationMFAMaterialWorker) DisposeRecoveryRegenerationOutput(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (kernel.UserAnonymizeRecoveryRegenerationOutputResult, error) {
+	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (kernel.UserAnonymizeRecoveryRegenerationOutputResult, error) {
+		return kernel.StageUserAnonymizeRecoveryRegenerationOutputErasure(ctx, tx, scope, original, kernel.UserAnonymizeRecoveryRegenerationOutputSelection{
+			Contract: s.selection.Contract, RetentionPolicyVersion: s.selection.RetentionPolicyVersion,
+		})
+	})
+}
+
+func runMFAMaterialCleanup[R any](ctx context.Context, w *UserAnonymizationMFAMaterialWorker, scope kernel.UserAnonymizeCascadeScope,
+	stage func(context.Context, pgx.Tx, *mfaMaterialCleanupState) (R, error)) (R, error) {
+	var zero R
+	if w == nil {
+		return zero, identity.UnavailableError{}
+	}
+	call, release, state, err := w.service.enter(ctx, scope.TenantID)
+	if err != nil {
+		return zero, err
+	}
+	defer release()
+	if state.mfaMaterialCleanup == nil {
+		return zero, identity.UnavailableError{}
+	}
+	call, cancel := context.WithTimeout(call, 5*time.Second)
+	defer cancel()
+	tx, err := w.service.state.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return zero, checkFailure(call, err)
+	}
+	defer func() {
+		cleanup, finish := context.WithTimeout(context.WithoutCancel(call), time.Second)
+		defer finish()
+		_ = tx.Rollback(cleanup)
+	}()
+	result, err := stage(call, tx, state.mfaMaterialCleanup)
+	if err != nil {
+		switch err.(type) {
+		case identity.InvalidInputError, identity.ConflictError, identity.ForbiddenError, identity.UnavailableError,
+			identity.CancelledError, identity.DeadlineExceededError:
+			return zero, err
+		default:
+			return zero, checkFailure(call, err)
+		}
+	}
+	if err := call.Err(); err != nil {
+		return zero, err
+	}
+	if err := tx.Commit(call); err != nil {
+		return zero, identity.UnavailableError{}
+	}
+	return result, nil
+}

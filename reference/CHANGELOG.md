@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Expose one opt-in trusted Go worker for native TOTP/OTP factor and proof
+  disposition, recovery-code digests, and known-original MFA outputs.
+  Keep the forward histories when disabling cleanup; no MFA acknowledgement
+  or automatic dispatch is implied.
+
 - Opt into trusted, bounded MFA continuation scope cleanup on Reference.
   Keep the native rollout selected when disabling dispatch. Only committed
   progress is returned, and cleanup does not acknowledge the MFA consumer.

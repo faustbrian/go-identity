@@ -39,6 +39,8 @@ import (
 )
 
 type liveStores struct {
+	recomposeMFAMaterialCleanup func(retain bool) (reference.StoreSet, reference.FeatureSet)
+
 	anonymizeMFAContinuationScopes bool
 
 	anonymizeNativeRecoveryRegenerationOutput bool

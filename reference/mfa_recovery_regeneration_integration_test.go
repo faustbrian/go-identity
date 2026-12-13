@@ -91,7 +91,9 @@ func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liv
 		}
 	}
 	var epoch string
-	if f.pool.Raw().QueryRow(ctx, `SELECT version::text FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&epoch) != nil {
+	var originalSets int
+	if f.pool.Raw().QueryRow(ctx, `SELECT version::text,(SELECT count(*) FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2)
+FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&epoch, &originalSets) != nil || originalSets < 1 {
 		t.Fatal("original factor epoch unavailable")
 	}
 	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.regeneration_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic regeneration rollback'; END $$; CREATE TRIGGER regeneration_fixture_fail BEFORE INSERT ON public.identity_outbox_bindings FOR EACH ROW EXECUTE FUNCTION public.regeneration_fixture_fail()`); err != nil {
@@ -166,7 +168,7 @@ func proveReferenceRecoveryRegeneration(t *testing.T, ctx context.Context, f liv
 	}()
 	id, _ := base64.RawURLEncoding.DecodeString(string(r.CommandID))
 	var active, retired, remaining int
-	if f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state=2),(SELECT count(*) FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state=3),(SELECT count(*) FROM identity_mfa.recovery_codes WHERE tenant_id=$1 AND set_id=$3 AND consumed_command_id IS NULL),(SELECT count(*) FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$4),(SELECT count(*) FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='revoked')`, otpTenant, string(spec.UserID), string(r.CommandID), id).Scan(&active, &retired, &remaining, &used, &revoked) != nil || active != 1 || retired != 1 || remaining != 10 || used != 1 || revoked < 1 {
+	if f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state=2),(SELECT count(*) FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state=3),(SELECT count(*) FROM identity_mfa.recovery_codes WHERE tenant_id=$1 AND set_id=$3 AND consumed_command_id IS NULL),(SELECT count(*) FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$4),(SELECT count(*) FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='revoked')`, otpTenant, string(spec.UserID), string(r.CommandID), id).Scan(&active, &retired, &remaining, &used, &revoked) != nil || active != 1 || retired != originalSets || remaining != 10 || used != 1 || revoked < 1 {
 		t.Fatal("replacement, proof and session effects not atomic")
 	}
 	if current, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential}); err != nil || current.Authenticated {

@@ -138,9 +138,11 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 		proveOTPActiveObservationExpiry(t, ctx, f, features, service, valid)
 		return ""
 	}
-	proveOTPActiveCustodyDenials(t, ctx, f, service, valid, previous)
-	if out, err := service.OtpVerify(ctx, check); err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.StepUpProof.Bindings().Proof.ID != "" {
-		t.Fatal("wrong delivered code created factor action proof", err)
+	if f.mfaOTPActiveCase != "material-witness" {
+		proveOTPActiveCustodyDenials(t, ctx, f, service, valid, previous)
+		if out, err := service.OtpVerify(ctx, check); err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.StepUpProof.Bindings().Proof.ID != "" {
+			t.Fatal("wrong delivered code created factor action proof", err)
+		}
 	}
 	check.CommandID, _ = identity.NewCommandID()
 	check.Code, err = proofauth.NewOneTimeCode(raw)

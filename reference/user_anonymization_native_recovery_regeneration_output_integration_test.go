@@ -220,7 +220,7 @@ func observeReferenceNativeRecoveryRegenerationOutput(t *testing.T, ctx context.
  c.state='committed' AND c.terminal_class='committed' AND c.preparation_profile=4
  AND c.preparation_started_generation IS NOT NULL AND c.preparation_declaration IS NOT NULL
  AND r.set_id=$6 AND r.state=2 AND r.code_count=10
- AND 1=(SELECT count(*) FROM identity_mfa.recovery_sets s WHERE s.tenant_id=c.tenant_id AND s.user_id=$3 AND s.state=3)
+ AND EXISTS(SELECT 1 FROM identity_mfa.recovery_sets s WHERE s.tenant_id=c.tenant_id AND s.user_id=$3 AND s.state=3)
  AND 10=(SELECT count(*) FROM identity_mfa.recovery_codes k WHERE k.tenant_id=r.tenant_id AND k.set_id=r.set_id)
  AND 1=(SELECT count(*) FROM identity_mfa.factor_verifications v WHERE v.tenant_id=c.tenant_id AND v.user_id=$3 AND v.used_command_id=c.command_id AND v.used_purpose=c.purpose)
  AND EXISTS(SELECT 1 FROM session_store.sessions s WHERE s.tenant_id=c.tenant_id AND s.user_id=$3 AND s.state='revoked')

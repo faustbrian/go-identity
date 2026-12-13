@@ -374,6 +374,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeOTPFactorErasure           bool
 	anonymizeNativeOTPEnrollmentOutput        bool
 	anonymizeNativeRecoveryRegenerationOutput bool
+	anonymizeMFAMaterialCleanup               bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -1638,6 +1639,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceMFAOTPEnrollment(t, &selected, origin, true, 3)
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
+	if extensions.anonymizeMFAMaterialCleanup {
+		selected := c
+		signin, verification := *c.PasswordSignin, *c.PasswordVerification
+		verification.Native.Targets = slices.Clone(verification.Native.Targets)
+		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, false, 3)
+		configureReferenceMFAOTPActive(t, &selected, origin)
+		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
+		c.PasswordSignin.OTP = selected.PasswordSignin.OTP
+	}
 	if extensions.mfaListing {
 		c.MFAEnrollment.Listing = true
 		f.mfaListing = true
@@ -1709,6 +1720,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
+		if extensions.anonymizeMFAMaterialCleanup {
+			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
+		}
 	}
 	if extensions.passwordTOTPTrustedDevice != nil {
 		extensions.passwordTOTPTrustedDevice.configure(t, &c)
@@ -5360,6 +5374,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, selectedDeps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
 					selected.EnableMFAContinuationScopeSweep = !retain
 					selected.RetainMFAContinuationScopeSweepHistory = retain
+				})
+				return selectedStores, selectedFeatures
+			}
+		}
+		if extensions.anonymizeMFAMaterialCleanup {
+			f.recomposeMFAMaterialCleanup = func(retain bool) (reference.StoreSet, reference.FeatureSet) {
+				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+					selectReferenceMFAMaterialCleanup(selected, retain)
 				})
 				return selectedStores, selectedFeatures
 			}

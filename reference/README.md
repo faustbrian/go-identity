@@ -1307,6 +1307,28 @@ acknowledges the MFA consumer nor adds an HTTP route or scheduled job. To
 turn the worker off, clear enable and set
 `RetainMFAContinuationScopeSweepHistory`; disposed scope is not recoverable.
 
+For the other native MFA material, select
+`UserAnonymization.RetainMFAMaterialCleanupHistory` in the mixed TOTP
+administrator and OTP enrollment graph. Keep both active step-up owners
+configured. Factor-management operations or their history are not required;
+cleanup removes a factor label when that optional history is installed. Plan
+and apply `identity/postgres` and `identity/mfa/postgres`
+through Reference. The native expansions and three output validations commit
+separately. The plan does not erase existing material. Upgrade compatible
+native history readers and drain old recovery workers before enabling cleanup.
+
+Set `EnableMFAMaterialCleanup` to obtain the trusted Go worker from
+`FeatureSet.UserAnonymizationMFAMaterial()`. It exposes bounded
+`SweepTOTPFactors`, `SweepOTPFactors`, `SweepTOTPVerification`,
+`SweepOTPVerification`, and `SweepRecoveryCodes` operations. The
+`DisposeTOTPEnrollmentOutput`, `DisposeOTPEnrollmentOutput`, and
+`DisposeRecoveryRegenerationOutput` methods take a known original command ID.
+Pass the original admitted scope. The worker respects the current legal hold
+and returns only committed results. After a commit error, retry the same
+original or last confirmed cursor. Keep history selected when disabling the
+worker. There is no automatic command discovery, route, scheduler, or MFA
+acknowledgement; an empty page or absent output does not complete anonymization.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate

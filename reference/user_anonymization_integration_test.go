@@ -37,6 +37,13 @@ func TestReferencePostgresUserAnonymization(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresUserAnonymizationMFAMaterialCleanup(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, activeStepUp: true, regeneration: true,
+		passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizeMFAMaterialCleanup: true,
+	}, true)
+}
+
 func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, userAnonymizationHTTP: true,
@@ -219,21 +226,44 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		targetTransport.Transport = signupReplay
 	}
 	var recoveryOrigin referenceNativeEnrollmentRecoveryOrigin
+	selectedMaterial := f.recomposeMFAMaterialCleanup != nil
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
-	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput {
+	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || selectedMaterial {
 		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
 	}
 	var proofOrigin referenceNativeTOTPProofOrigin
 	var regenerationOrigin referenceNativeRecoveryRegenerationOrigin
+	var otpTarget organizationTestHuman
+	var otpEnrollment []referenceNativeEnrollmentRecoveryOrigin
+	if selectedMaterial {
+		const profile = "anonymization-otp-target"
+		otpTarget = registerReferenceOrganizationHuman(t, ctx, &transport, url, origin, features, workers, messages, profile)
+		_, activeOTP := prepareReferenceAnonymizationOTPFactors(t, ctx, f, features, workers, origin, messages, otpTarget,
+			func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
+				otpEnrollment = append(otpEnrollment, referenceNativeEnrollmentRecoveryOrigin{query: query, caller: caller.Clone(),
+					original: mfa.EnableResult{CommandID: query.CommandID, Outcome: identity.CommitOutcomeCommitted}})
+			})
+		if len(otpEnrollment) != 2 || otpEnrollment[1].query.RecordID != activeOTP {
+			t.Fatal("mixed graph needs genuine active and pending OTP origins")
+		}
+		// Generate the genuine signed original; denial partitions already run in
+		// the focused active-step-up suite, on its own independent subjects.
+		otpFixture := f
+		otpFixture.config = c
+		otpFixture.mfaOTPActiveCase = "material-witness"
+		proveReferenceMFAOTPActive(t, ctx, otpFixture, features, workers, otpTarget.cookies[0].Value, otpTarget.csrf, origin,
+			mfa.FactorID(activeOTP), otpTarget.user, messages, mfa.OTPAuthenticatedStepUp{}, nil)
+	}
+	regenerateTarget := f.anonymizeNativeRecoveryRegenerationOutput || selectedMaterial
 	var regenerate func()
 	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
-	if nativeTOTPProofOrigin || f.anonymizeNativeRecoveryRegenerationOutput {
+	if nativeTOTPProofOrigin || regenerateTarget {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
 			original, proof := prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
 			proofOrigin = original
-			if f.anonymizeNativeRecoveryRegenerationOutput {
+			if regenerateTarget {
 				regenerate = func() {
 					proveReferenceRecoveryRegeneration(t, ctx, f, features, human.cookies[0].Value, human.csrf, origin,
 						proof, &transport, url, human.cookies[0].Name,
@@ -559,6 +589,48 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if f.anonymizeNativeRecoveryRegenerationOutput {
 		proveReferenceNativeRecoveryRegenerationOutputErasure(t, ctx, f, features, c, result, regenerationOrigin)
+	}
+	if selectedMaterial {
+		policy.target = otpTarget.user
+		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1
+ WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, string(result.Binding.TenantID), string(otpTarget.user))
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("place the independent OTP target's hold before admission", err)
+		}
+		otpRequest := request
+		otpRequest.TargetID = otpTarget.user
+		otpRequest.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("reference-mfa-material-otp-admission"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		otpAdmission, err := owner.RequestKeyed(ctx, otpRequest, admin)
+		if err != nil || otpAdmission.Outcome != identity.CommitOutcomeCommitted || otpAdmission.Binding.UserID != otpTarget.user ||
+			otpAdmission.UserAnonymize == nil || !otpAdmission.UserAnonymize.LegalHold {
+			t.Fatal("real administrator could not admit the independent held OTP target", err)
+		}
+		worker, active, finish := proveReferenceMFAMaterialCleanupRollout(t, ctx, f, features, f.recomposeMFAMaterialCleanup)
+		release := func(user identity.UserID) {
+			t.Helper()
+			tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
+ WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(result.Binding.TenantID), string(user))
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatal("release the genuine target's hold before selected material cleanup", err)
+			}
+		}
+		totpPages := proveReferenceMFAMaterialPages(t, ctx, f, worker, result)
+		totpOutputs := proveReferenceMFAMaterialOutputHold(t, ctx, f, active, result, worker, recoveryOrigin, referenceNativeEnrollmentRecoveryOrigin{}, nil,
+			regenerationOrigin, otpEnrollment[1].query.CommandID)
+		otpPages := proveReferenceMFAMaterialPages(t, ctx, f, worker, otpAdmission)
+		otpOutputs := proveReferenceMFAMaterialOutputHold(t, ctx, f, active, otpAdmission, worker, referenceNativeEnrollmentRecoveryOrigin{},
+			otpEnrollment[1], &otpEnrollment[0], referenceNativeRecoveryRegenerationOrigin{}, recoveryOrigin.query.CommandID, regenerationOrigin.query.CommandID)
+		release(result.Binding.UserID)
+		proveReferenceMFAMaterialCommitFailure(t, ctx, f, worker, result, regenerationOrigin, c.UserAnonymization)
+		totpOutputs()
+		totpPages()
+		release(otpAdmission.Binding.UserID)
+		otpOutputs()
+		otpPages()
+		finish()
 	}
 	if nativeRecoveryCodeErasure {
 		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)
