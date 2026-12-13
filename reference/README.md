@@ -3086,6 +3086,19 @@ contributions without granting permission, changing stored grants or advancing
 the generation. If the checkpoint or authoritative evidence changes, it returns
 no report.
 
+To inspect retained role-backed Group edges without saved member IDs, select
+the native provider-source history through `ComposeStoresWithDirectoryRoleInventory`.
+Apply `DirectoryRoleInventoryExpand` first, then `DirectoryRoleInventoryValidate`;
+only the validated graph exposes `ObserveRetainedInventoryDrift`. The service
+account needs `identity.sso.directory-sync-inspect-retained-role-inventory-drift`
+independently of Apply and target-known inspection. A source must have a current
+native projection. Installing this history does not backfill already-enabled
+providers. The preview has no HTTP route and does not change grants.
+Keep `DirectoryRoleInventoryValidate` selected after installation. To disable
+the role worker without removing its migration history, leave
+`DirectorySync.GroupSource.Roles.Apply` unset. Do not switch an expanded
+database back to the ordinary `ComposeStores` history.
+
 With the role worker selected, native organization permission checks and any
 separately enabled permission-check endpoint use that same live source. A
 removed SCIM edge cannot grant permission, even before its withdrawal is

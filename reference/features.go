@@ -867,6 +867,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if profiles.directoryRoleInventory.valid() {
+		directorySync.roleInventorySchema = profiles.directoryRoleInventory
+	}
 	defer func() {
 		if !retainedResetHTTP {
 			directorySync.close()
@@ -1818,6 +1821,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if err := (StoreSet{state: s}).requireSCIMDeletionMigrations(w); err != nil {
+		return err
+	}
+	if err := (StoreSet{state: s}).requireDirectoryRoleInventoryMigrations(w); err != nil {
 		return err
 	}
 	if owner := s.features.mfaEnrollment; owner != nil && owner.revoke != nil {

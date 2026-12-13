@@ -20,6 +20,12 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	if err != nil {
 		return nil, err
 	}
+	if phase := s.state.features.directorySync.roleInventorySchema; phase.valid() {
+		catalog, err = directoryRoleInventorySourceCatalog(ctx, catalog, phase)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oidc" }) {
 		providers, err := enterpriseProviderMigrationHistory(ctx, false, false)
 		if err != nil {

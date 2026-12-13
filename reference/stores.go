@@ -602,19 +602,20 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
-	resetCaptcha       *PasswordResetCaptchaConfiguration
-	signinCaptcha      *PasswordSigninCaptchaConfiguration
-	oidcLogout         *OAuthConfidentialOIDCLogoutConfiguration
-	oidcPairwise       *oidc.SubjectPolicyConfig
-	oidcEmail          bool
-	oidcProfile        *oauthserverpg.ProfileUserInfoConfig
-	oidcConsentReads   bool
-	oidcConsentDelete  bool
-	oidcConsentUpdate  bool
-	oidcPublicSilent   time.Duration
-	oidcPublicFresh    bool
-	oauthSessionAccess *OAuthSessionAccessConfiguration
-	sessionRefresh     sessionRefreshProfile
+	resetCaptcha           *PasswordResetCaptchaConfiguration
+	signinCaptcha          *PasswordSigninCaptchaConfiguration
+	oidcLogout             *OAuthConfidentialOIDCLogoutConfiguration
+	oidcPairwise           *oidc.SubjectPolicyConfig
+	oidcEmail              bool
+	oidcProfile            *oauthserverpg.ProfileUserInfoConfig
+	oidcConsentReads       bool
+	oidcConsentDelete      bool
+	oidcConsentUpdate      bool
+	oidcPublicSilent       time.Duration
+	oidcPublicFresh        bool
+	oauthSessionAccess     *OAuthSessionAccessConfiguration
+	sessionRefresh         sessionRefreshProfile
+	directoryRoleInventory DirectoryRoleInventorySchema
 }
 
 func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority *oauthpg.ProviderAuthority,

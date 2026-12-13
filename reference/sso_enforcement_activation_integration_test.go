@@ -402,8 +402,11 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 	}
 }
 
-func (f *referenceEnforcementAdminFixture) enforcementDomainProof(t *testing.T, ctx context.Context, stores liveStores, bearer auth.BearerCredential, policy referenceEnforcementProvisionPolicy) organization.DomainProof {
+func (f *referenceEnforcementAdminFixture) enforcementDomainProof(t *testing.T, ctx context.Context, stores liveStores, bearer auth.BearerCredential, policy referenceEnforcementProvisionPolicy, currentVersion ...func() uint64) organization.DomainProof {
 	t.Helper()
+	if len(currentVersion) > 1 || len(currentVersion) == 1 && currentVersion[0] == nil {
+		t.Fatal("domain proof accepts at most one current organization-version reader")
+	}
 	c := f.configuration
 	n := *c.Organization
 	n.Core.Domains = organization.DomainConfig{Version: 1, MaximumClaims: 4, EvidenceMaximumAge: 15 * time.Minute}
@@ -473,8 +476,12 @@ func (f *referenceEnforcementAdminFixture) enforcementDomainProof(t *testing.T, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	reserveVersion := uint64(1)
+	if len(currentVersion) == 1 {
+		reserveVersion = currentVersion[0]()
+	}
 	request := organization.DomainClaimRequest{Authentication: organization.Authentication{TenantID: otpTenant, Bearer: bearer},
-		CommandID: commandIDForReference(t), OrganizationID: f.organization, OrganizationVersion: 1, ClaimID: claim.ID,
+		CommandID: commandIDForReference(t), OrganizationID: f.organization, OrganizationVersion: reserveVersion, ClaimID: claim.ID,
 		Domain: claim.Domain, CorrelationID: "enforcement-domain-reserve"}
 	reserved, err := service.PrepareReserveDomain(ctx, request, "127.0.0.1")
 	if err != nil {
@@ -489,6 +496,9 @@ func (f *referenceEnforcementAdminFixture) enforcementDomainProof(t *testing.T, 
 		t.Fatal(err)
 	}
 	request.CommandID, request.OrganizationVersion, request.ClaimVersion = commandIDForReference(t), 2, 1
+	if len(currentVersion) == 1 {
+		request.OrganizationVersion = currentVersion[0]()
+	}
 	request.CorrelationID = "enforcement-domain-proof"
 	prepared, err := owner.Prepare(ctx, organization.DomainEvidenceRequest{Claim: request})
 	if err != nil {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt the directory role worker into read-only retained role preview using the
+  validated native provider-source history. The ordinary Apply profile and
+  HTTP routes are unchanged.
+
 - Use the native anonymous email reset guard and preserve the ordinary public
   acknowledgement when a selected account is suspended during preparation.
 

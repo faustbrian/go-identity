@@ -4338,6 +4338,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				proveReferenceDirectorySyncHTTPS(t, ctx, f, selected, client, network.URL, origin, cookies, csrf, extensions.directorySyncStandalone,
 					selectedConfig.OTP.Coordinator, directoryGroupSource, directoryUserSource, bind, bindUser, roleJourney, mixedJourney)
+				if extensions.directoryGroupRoleApply {
+					sessions, err := selected.Sessions()
+					if err != nil {
+						t.Fatal(err)
+					}
+					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+					proveReferenceDirectoryRoleSourceInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner)
+				}
 			} else if extensions.organizationRoles {
 				proveReferenceOrganizationRoles(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationTeamCRUD {

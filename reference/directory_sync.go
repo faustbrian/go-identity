@@ -81,16 +81,17 @@ func (DirectorySyncHTTPRateConfiguration) MarshalText() ([]byte, error) {
 }
 
 type directorySyncState struct {
-	scope    DirectorySyncConfiguration
-	pool     *database.Pool
-	provider ssopg.ProviderServiceConfig
-	csrf     []session.CSRFKey
-	origins  []identityhttp.Origin
-	safe     *identityhttp.SafeRateLimiter
-	admin    *organizationhttp.AdminRateLimiter
-	owned    bool
-	groups   *directoryGroupSource
-	users    *directoryUserSource
+	scope               DirectorySyncConfiguration
+	pool                *database.Pool
+	provider            ssopg.ProviderServiceConfig
+	csrf                []session.CSRFKey
+	origins             []identityhttp.Origin
+	safe                *identityhttp.SafeRateLimiter
+	admin               *organizationhttp.AdminRateLimiter
+	owned               bool
+	groups              *directoryGroupSource
+	users               *directoryUserSource
+	roleInventorySchema DirectoryRoleInventorySchema
 }
 
 func (s *directorySyncState) close() {

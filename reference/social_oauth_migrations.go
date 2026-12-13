@@ -16,8 +16,24 @@ import (
 // password/session prerequisites; every previously installed prefix is intact.
 func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
-	if f == nil || f.socialOAuth == nil && f.enterpriseSessionSchema() == "" && (f.oneTap == nil || f.oneTap.complete == nil) {
+	if f == nil {
 		return catalog, nil
+	}
+	accountOnly := f.socialOAuth == nil && f.enterpriseSessionSchema() == "" && (f.oneTap == nil || f.oneTap.complete == nil)
+	if accountOnly && (f.directorySync == nil || !f.directorySync.roleInventorySchema.valid()) {
+		return catalog, nil
+	}
+	base := fixedMigrationSource(catalog[0].history)
+	accounts := kernel.AccountMigrationSource{Base: base, Version: 2400}
+	if accountOnly {
+		// The canonical SSO provider prefix includes the v6 token vault, whose
+		// native FK requires AccountMigrationSource. Reuse its social-kernel
+		// allocation without selecting social or enterprise sign-in workflows.
+		full, err := accounts.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return append(catalog, socialKernelMigrationHistory(full[len(base):])), nil
 	}
 	var err error
 	catalog, err = counterPreparationMigrationCatalog(ctx, catalog)
@@ -29,8 +45,6 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		return nil, err
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_social_counter_keys", history: aliases, owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres"}, guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, columns: []string{"counter_charges.key_versions"}, functions: []string{"guard_counter_key_versions"}}}})
-	base := fixedMigrationSource(catalog[0].history)
-	accounts := kernel.AccountMigrationSource{Base: base, Version: 2400}
 	preparation := kernel.AccountLinkPreparationMigrationSource{Base: accounts, Version: 2401}
 	startErasure := kernel.OAuthRPPreparationErasureMigrationSource{Base: preparation, Version: 2402}
 	linkErasure := kernel.AccountLinkPreparationErasureMigrationSource{Base: startErasure, Version: 2403}
@@ -74,11 +88,7 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		return nil, err
 	}
 	steps := full[len(catalog[0].history):]
-	h := migrationHistory{namespace: "identity_social_kernel", history: steps, owners: map[migrations.Version]ModuleID{}, guards: []migrationGuard{{version: 2400, schema: "identity", tables: []string{"accounts", "account_credentials"}}}}
-	for _, m := range steps {
-		h.owners[m.Version()] = "identity/postgres"
-	}
-	catalog = append(catalog, h)
+	catalog = append(catalog, socialKernelMigrationHistory(steps))
 	if f.socialOAuth == nil {
 		if enterpriseSchema == "" {
 			return catalog, nil // One Tap uses the same account history, not auth-code session issuance.
@@ -198,6 +208,14 @@ func socialOAuthRefreshMigrationHistory(ctx context.Context, schema string) (mig
 			{version: receiptVersion, schema: schema, tables: []string{"provider_refresh_receipts"}},
 		},
 	}, nil
+}
+
+func socialKernelMigrationHistory(steps []migrations.Migration) migrationHistory {
+	history := migrationHistory{namespace: "identity_social_kernel", history: steps, owners: map[migrations.Version]ModuleID{}, guards: []migrationGuard{{version: 2400, schema: "identity", tables: []string{"accounts", "account_credentials"}}}}
+	for _, step := range steps {
+		history.owners[step.Version()] = "identity/postgres"
+	}
+	return history
 }
 
 func appendOAuthSigninSessionMigration(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {

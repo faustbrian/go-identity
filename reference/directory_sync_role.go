@@ -68,9 +68,10 @@ func composeDirectoryGroupRoles(d ReferenceDependencies, scope DirectorySyncConf
 // the immutable graph and respects its initialization and shutdown. It does
 // not carry human credentials or own a route or background job.
 type DirectoryGroupRoleApplyService struct {
-	state    *storeState
-	tenant   identity.TenantID
-	executor *ssopg.DirectoryGroupRoleSyncService
+	state             *storeState
+	tenant            identity.TenantID
+	executor          *ssopg.DirectoryGroupRoleSyncService
+	retainedInventory bool
 }
 
 // DirectoryGroupRoleApply returns the explicitly bound role worker. A source
@@ -89,7 +90,10 @@ func (f FeatureSet) DirectoryGroupRoleApply() (*DirectoryGroupRoleApplyService, 
 	if native.groups == nil || native.groups.roles == nil || native.groups.roles.executor == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &DirectoryGroupRoleApplyService{state: state, tenant: native.scope.TenantID, executor: native.groups.roles.executor}, nil
+	return &DirectoryGroupRoleApplyService{
+		state: state, tenant: native.scope.TenantID, executor: native.groups.roles.executor,
+		retainedInventory: native.roleInventorySchema == DirectoryRoleInventoryValidate,
+	}, nil
 }
 
 // Apply applies one role-bearing edge. Retry with the exact original
@@ -120,6 +124,25 @@ func (s *DirectoryGroupRoleApplyService) ObserveDrift(ctx context.Context, reque
 	}
 	defer done()
 	return s.executor.ObserveDrift(bounded, request)
+}
+
+// ObserveRetainedInventoryDrift previews role-backed historical Group edges
+// without supplying member IDs. The graph must select and validate the native
+// inventory schema and the source account needs independent inventory access.
+// This does not apply repairs, modify permissions, or advance the checkpoint.
+func (s *DirectoryGroupRoleApplyService) ObserveRetainedInventoryDrift(ctx context.Context, request ssopg.DirectoryRetainedRoleInventoryDriftRequest) (ssopg.DirectoryRetainedRoleInventoryDrift, error) {
+	if s == nil || s.executor == nil {
+		return ssopg.DirectoryRetainedRoleInventoryDrift{}, identity.InvalidInputError{Field: "reference_directory_retained_role_inventory_drift"}
+	}
+	if !s.retainedInventory {
+		return ssopg.DirectoryRetainedRoleInventoryDrift{}, identity.UnavailableError{}
+	}
+	bounded, done, err := (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
+	if err != nil {
+		return ssopg.DirectoryRetainedRoleInventoryDrift{}, err
+	}
+	defer done()
+	return s.executor.ObserveRetainedInventoryDrift(bounded, request)
 }
 
 func (DirectoryGroupRoleConfiguration) Format(s fmt.State, _ rune) {

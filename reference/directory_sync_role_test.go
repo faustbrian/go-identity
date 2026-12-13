@@ -27,6 +27,25 @@ func TestDirectoryGroupRoleDriftRequiresLiveSelection(t *testing.T) {
 	}
 }
 
+func TestDirectoryRetainedRoleInventoryRequiresSelectedLiveGraph(t *testing.T) {
+	t.Parallel()
+	request := ssopg.DirectoryRetainedRoleInventoryDriftRequest{}
+	role := &directoryGroupRoleSource{executor: new(ssopg.DirectoryGroupRoleSyncService)}
+	for _, phase := range []DirectoryRoleInventorySchema{0, DirectoryRoleInventoryExpand, DirectoryRoleInventoryValidate} {
+		state := &storeState{features: &featureState{composed: true, directorySync: &directorySyncState{
+			groups: &directoryGroupSource{roles: role}, roleInventorySchema: phase,
+		}}}
+		worker, err := (FeatureSet{state: state}).DirectoryGroupRoleApply()
+		if err != nil {
+			t.Fatal("existing role worker selection changed", err)
+		}
+		report, err := worker.ObserveRetainedInventoryDrift(t.Context(), request)
+		if report.Complete || report.Roles != nil || !errors.As(err, new(identity.UnavailableError)) {
+			t.Fatal("unselected or uninitialized graph exposed retained role inventory", phase, err)
+		}
+	}
+}
+
 func TestDirectoryGroupRoleApplyRequiresExplicitLiveSelection(t *testing.T) {
 	t.Parallel()
 	if role, err := (FeatureSet{}).DirectoryGroupRoleApply(); role != nil || !errors.As(err, new(identity.InvalidInputError)) {
