@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Freeze the new-number verification SMS locale after phone-change admission
+  and risk checks. Retained requests restore the original SMS without a new
+  preference read; the old-number notice is unchanged.
+
 - Let an existing passwordless user set an initial password with the original
   verified Email OTP session and a separately issued step-up. Commit the
   credential and OTP consumption together and preserve existing sessions.

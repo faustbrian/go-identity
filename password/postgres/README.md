@@ -1604,7 +1604,10 @@ metadata. A separately enabled removal service is not a runtime prerequisite.
 
 `SendChange` retains both original numbers, exact old versions and original
 session/proof under its request key, then issues one new-number SMS. It leaves
-the old verified phone and directory/session epochs unchanged. `Update` requires
+the old verified phone and directory/session epochs unchanged. When the issuer
+selects `PreferredLocale`, it reads the preference after native admission and
+risk checks, before generating the original message. Replay never rereads it.
+The old-number notice keeps its own template policy. `Update` requires
 the original sending session and a **new action-specific update proof**, together
 with original OTP possession. Each retry key names one logical submission;
 identical retries restore its original command/attempt without another code

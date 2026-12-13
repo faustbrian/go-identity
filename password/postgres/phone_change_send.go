@@ -381,8 +381,9 @@ func (p *phoneChangeSendPhase) outputAAD(generation uint64) (envelope.Context, e
 
 // Reuse only the encrypted output shape, not the enrollment command or domain.
 type phoneChangeSendAdmission struct {
-	phase     *phoneChangeSendPhase
-	admission risk.AuthenticationAdmission
+	phase      *phoneChangeSendPhase
+	admission  risk.AuthenticationAdmission
+	generation otppg.PhoneChangeGeneration
 }
 
 func (a *phoneChangeSendAdmission) Check(ctx context.Context) error {
@@ -396,7 +397,7 @@ func (a *phoneChangeSendAdmission) Generate(ctx context.Context, generation uint
 		return nil, err
 	}
 	p := a.phase
-	output, err := p.service.config().Issuer.Generate(ctx, p.command, p.input, generation)
+	output, err := a.generation.Generate(ctx, generation)
 	if err != nil {
 		return nil, err
 	}
@@ -480,6 +481,13 @@ func (p *phoneChangeSendPhase) PrepareFeatureAdmission(ctx context.Context, c id
 		return nil, err
 	}
 	a := &phoneChangeSendAdmission{phase: p, admission: admission}
+	if err := a.Check(ctx); err != nil {
+		return nil, err
+	}
+	a.generation, err = p.service.config().Issuer.PrepareGeneration(ctx, c, p.input)
+	if err != nil {
+		return nil, err
+	}
 	return a, a.Check(ctx)
 }
 func (*phoneChangeSendPhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
