@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"unicode/utf8"
 
@@ -302,25 +303,9 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 				}
 				input.slug = query.Get("slug")
 			} else if op == organization.ListOrganizations {
-				for key := range query {
-					if key != "limit" && key != "cursor" {
-						return zero, identityhttp.ErrInvalidInput
-					}
-				}
-				values := query["limit"]
-				if len(values) != 1 {
-					return zero, identityhttp.ErrInvalidInput
-				}
-				n, err := strconv.ParseUint(values[0], 10, 32)
-				if err != nil || n < 1 || n > 200 || strconv.FormatUint(n, 10) != values[0] {
-					return zero, identityhttp.ErrInvalidInput
-				}
-				input.limit = uint32(n)
-				if values, present := query["cursor"]; present {
-					if len(values) != 1 || !boundedOrganizationCursor(values[0]) {
-						return zero, identityhttp.ErrInvalidInput
-					}
-					input.organizationsCursor = organization.OrganizationCursor(values[0])
+				input.limit, input.organizationsCursor, err = decodeOrganizationListQuery(query)
+				if err != nil {
+					return zero, err
 				}
 			} else {
 				for k := range query {
@@ -558,6 +543,30 @@ func (in *requestInput) slugAvailable() organization.SlugAvailableRequest {
 
 func (in *requestInput) listOrganizations() organization.ListOrganizationsRequest {
 	return organization.ListOrganizationsRequest{Authentication: in.auth, Cursor: in.organizationsCursor, Limit: in.limit, CorrelationID: in.correlation}
+}
+
+func decodeOrganizationListQuery(query url.Values) (uint32, organization.OrganizationCursor, error) {
+	for key := range query {
+		if key != "limit" && key != "cursor" {
+			return 0, "", identityhttp.ErrInvalidInput
+		}
+	}
+	values := query["limit"]
+	if len(values) != 1 {
+		return 0, "", identityhttp.ErrInvalidInput
+	}
+	n, err := strconv.ParseUint(values[0], 10, 32)
+	if err != nil || n < 1 || n > 200 || strconv.FormatUint(n, 10) != values[0] {
+		return 0, "", identityhttp.ErrInvalidInput
+	}
+	var cursor organization.OrganizationCursor
+	if values, present := query["cursor"]; present {
+		if len(values) != 1 || !boundedOrganizationCursor(values[0]) {
+			return 0, "", identityhttp.ErrInvalidInput
+		}
+		cursor = organization.OrganizationCursor(values[0])
+	}
+	return uint32(n), cursor, nil
 }
 
 // The root list contract uses an opaque <=512-byte base64url locator. Only

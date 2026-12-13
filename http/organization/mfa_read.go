@@ -58,8 +58,11 @@ func NewMFAPasswordReadFeatureWithMiddleware(c MFAPasswordReadFeatureConfig, m [
 	if nilService(c.Config.Reader) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	config := c.Config
-	return newCookieReadFeature(cookieReadConfig{
+	return newCookieReadFeature(mfaPasswordCookieReadConfig(c.Config), c.Get, c.MemberList, m)
+}
+
+func mfaPasswordCookieReadConfig(config MFAPasswordReadConfig) cookieReadConfig {
+	return cookieReadConfig{
 		Network: config.Network, Sessions: config.Sessions, SafeRate: config.SafeRate,
 		Cookie: config.Cookie, Now: config.Now, MaximumDuration: config.MaximumDuration,
 		scheme: "OrganizationMFAPasswordCookie", profile: "completed password/MFA",
@@ -71,7 +74,7 @@ func NewMFAPasswordReadFeatureWithMiddleware(c MFAPasswordReadFeatureConfig, m [
 			}
 			return config.Reader.ListMembers(ctx, input)
 		},
-	}, c.Get, c.MemberList, m)
+	}
 }
 
 func mfaPasswordReadAuthentication(record session.Session) bool {

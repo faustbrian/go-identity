@@ -47,6 +47,30 @@ expiry is never renewed, and failed or late reads disclose no partial view.
 Only selected reads and their configured cookie security scheme enter OpenAPI;
 omitted features expose neither routes nor metadata.
 
+`NewMFAPasswordSelfListFeature` explicitly adds current-self discovery through
+the existing `GET /v1/organization/list?limit=...` route. Pass
+`MFAPasswordSelfListFeatureConfig{Config: transport, Lister: nativeReader}`;
+`transport` is the existing `MFAPasswordReadConfig`, and `nativeReader` is the
+genuine native `organization.MFAPasswordReader`. Its narrow
+`MFAPasswordSelfListService` port accepts the exact native
+`MFAPasswordListOrganizationsRequest`. List-only construction does not require
+`Config.Reader`. Set `Get` and/or `MemberList` and supply `Config.Reader` to
+select those reads in the same organization feature. Do not separately compose
+multiple organization features or credential profiles for these operations.
+
+The self-list accepts exactly a required canonical decimal `limit` of 1..200
+with no default and an optional nonempty opaque native `cursor` of at most
+512 URL-safe characters. No target user, tenant or organization can be supplied.
+The original completed password/MFA cookie reaches the native owner unchanged;
+current factor, session, membership and per-organization policy remain native
+authority. Responses use the existing safe organization metadata page, bytewise
+organization-ID order and unchanged native continuation; an empty final page
+contains `organizations: []`. Pagination is not a snapshot, so earlier additions
+require restarting. Errors and expired acceptance disclose no partial page.
+The shared safe rate limits and original expiry still apply, with no renewal,
+bearer fallback, mutation or selection change. The old MFA read constructor and
+the other cookie/bearer profiles do not enable this route implicitly.
+
 `ActiveSet` and `ActiveGet` independently select exact-session active
 organization endpoints. Supply the native `ActiveOrganizationService`,
 current sessions and shared `SafeRate`. This profile uses an ordinary

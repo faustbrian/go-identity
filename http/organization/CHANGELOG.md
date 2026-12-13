@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select existing current-self organization discovery for a completed
+  password/MFA cookie, alone or with Get/member-list under one feature. Preserve
+  the exact native credential and bounded page, shared safe admission, original
+  expiry and legacy profiles without bearer conversion or session renewal.
+
 - Separately select organization Get and member-list reads for current
   passkey-only and ordinary social OAuth cookies through their genuine native
   owners, preserving bounded reads, known-empty factor fences and existing

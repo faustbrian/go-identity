@@ -16,31 +16,33 @@ import (
 )
 
 type cookieReadRequest struct {
-	TenantID       identity.TenantID
-	Credential     session.Credential
-	OrganizationID organization.ID
-	CorrelationID  string
-	Cursor         identity.UserID
-	Limit          uint32
+	TenantID            identity.TenantID
+	Credential          session.Credential
+	OrganizationID      organization.ID
+	CorrelationID       string
+	Cursor              identity.UserID
+	OrganizationsCursor organization.OrganizationCursor
+	Limit               uint32
 }
 
 type cookieReadConfig struct {
-	Network         identityhttp.NetworkConfig
-	Sessions        *session.SessionService
-	SafeRate        *identityhttp.SafeRateLimiter
-	Cookie          session.CookiePolicy
-	Now             func() time.Time
-	MaximumDuration time.Duration
-	authenticate    func(session.Session) bool
-	read            func(context.Context, cookieReadRequest, organization.Operation) (organization.View, error)
-	scheme, profile string
+	Network           identityhttp.NetworkConfig
+	Sessions          *session.SessionService
+	SafeRate          *identityhttp.SafeRateLimiter
+	Cookie            session.CookiePolicy
+	Now               func() time.Time
+	MaximumDuration   time.Duration
+	authenticate      func(session.Session) bool
+	read              func(context.Context, cookieReadRequest, organization.Operation) (organization.View, error)
+	listOrganizations func(context.Context, cookieReadRequest) (organization.ListOrganizationsResult, error)
+	scheme, profile   string
 }
 
 func newCookieReadFeature(c cookieReadConfig, get, memberList bool, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
 	if !get && !memberList {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	var operations []identityhttp.OperationDescriptor
+	var selectedOperations []organization.Operation
 	for _, selected := range []struct {
 		op organization.Operation
 		on bool
@@ -48,15 +50,27 @@ func newCookieReadFeature(c cookieReadConfig, get, memberList bool, m []identity
 		if !selected.on {
 			continue
 		}
-		h, err := newCookieReadHandler(c, selected.op, m)
+		selectedOperations = append(selectedOperations, selected.op)
+	}
+	return newCookieReadOperations(c, selectedOperations, m)
+}
+
+func newCookieReadOperations(c cookieReadConfig, selected []organization.Operation, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	var operations []identityhttp.OperationDescriptor
+	for _, operation := range selected {
+		h, err := newCookieReadHandler(c, operation, m)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "organization", OperationID: string(selected.op), Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: maximumResponseBytes})
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "organization", OperationID: string(operation), Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: maximumResponseBytes})
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = cookieReadWire(selected.op, c.Cookie, len(operations) == 0, c.scheme, c.profile)
+		if operation == organization.ListOrganizations {
+			op.Wire = mfaSelfListWire(c.Cookie, len(operations) == 0)
+		} else {
+			op.Wire = cookieReadWire(operation, c.Cookie, len(operations) == 0, c.scheme, c.profile)
+		}
 		operations = append(operations, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "organization", Operations: operations})
@@ -70,7 +84,10 @@ type cookieReadState struct {
 }
 
 func newCookieReadHandler(c cookieReadConfig, op organization.Operation, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	if !c.Sessions.Configured() || c.authenticate == nil || c.read == nil || !c.SafeRate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	if !c.Sessions.Configured() || c.authenticate == nil || !c.SafeRate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if op == organization.ListOrganizations && c.listOrganizations == nil || op != organization.ListOrganizations && c.read == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.Cookie.DeletionAttributes()
@@ -119,18 +136,27 @@ func newCookieReadHandler(c cookieReadConfig, op organization.Operation, m []ide
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			view, err := c.read(r.Context(), s.request, op)
-			if err != nil {
-				status, code := domainFailure(err)
-				reject(w, r, requestFailure{status: status, code: code})
-				return
-			}
 			// Reuse the existing closed read projection without constructing a
 			// bearer. These selectors bind output only; native authority is above.
 			projection := &requestInput{op: op, auth: organization.Authentication{TenantID: s.request.TenantID}, org: s.request.OrganizationID, actor: s.actor, cursor: s.request.Cursor, limit: s.request.Limit}
-			response, err := readResponse(projection, view)
+			var response any
+			var err error
+			if op == organization.ListOrganizations {
+				var page organization.ListOrganizationsResult
+				page, err = c.listOrganizations(r.Context(), s.request)
+				if err == nil {
+					response, err = organizationListResponse(projection, page)
+				}
+			} else {
+				var view organization.View
+				view, err = c.read(r.Context(), s.request, op)
+				if err == nil {
+					response, err = readResponse(projection, view)
+				}
+			}
 			if err != nil {
-				reject(w, r, identityhttp.ErrUnavailable)
+				status, code := domainFailure(err)
+				reject(w, r, requestFailure{status: status, code: code})
 				return
 			}
 			body, err := json.Marshal(response)
@@ -173,28 +199,36 @@ func decodeCookieRead(r *http.Request, op organization.Operation, cookie string,
 	if err != nil {
 		return zero, identityhttp.ErrInvalidInput
 	}
-	for name := range query {
-		if name != "organizationID" && (op != organization.ListMembers || name != "cursor" && name != "limit") {
-			return zero, identityhttp.ErrInvalidInput
+	input := cookieReadRequest{CorrelationID: string(op)}
+	if op == organization.ListOrganizations {
+		input.Limit, input.OrganizationsCursor, err = decodeOrganizationListQuery(query)
+		if err != nil {
+			return zero, err
 		}
-	}
-	input := cookieReadRequest{OrganizationID: organization.ID(query.Get("organizationID")), CorrelationID: string(op)}
-	if !boundedID(string(input.OrganizationID)) {
-		return zero, identityhttp.ErrInvalidInput
-	}
-	if op == organization.ListMembers {
-		input.Limit = 100
-		if values, present := query["limit"]; present {
-			n, err := strconv.ParseUint(values[0], 10, 32)
-			if err != nil || n < 1 || n > 100 || strconv.FormatUint(n, 10) != values[0] {
+	} else {
+		for name := range query {
+			if name != "organizationID" && (op != organization.ListMembers || name != "cursor" && name != "limit") {
 				return zero, identityhttp.ErrInvalidInput
 			}
-			input.Limit = uint32(n)
 		}
-		if _, present := query["cursor"]; present {
-			input.Cursor = identity.UserID(query.Get("cursor"))
-			if !boundedID(string(input.Cursor)) {
-				return zero, identityhttp.ErrInvalidInput
+		input.OrganizationID = organization.ID(query.Get("organizationID"))
+		if !boundedID(string(input.OrganizationID)) {
+			return zero, identityhttp.ErrInvalidInput
+		}
+		if op == organization.ListMembers {
+			input.Limit = 100
+			if values, present := query["limit"]; present {
+				n, err := strconv.ParseUint(values[0], 10, 32)
+				if err != nil || n < 1 || n > 100 || strconv.FormatUint(n, 10) != values[0] {
+					return zero, identityhttp.ErrInvalidInput
+				}
+				input.Limit = uint32(n)
+			}
+			if _, present := query["cursor"]; present {
+				input.Cursor = identity.UserID(query.Get("cursor"))
+				if !boundedID(string(input.Cursor)) {
+					return zero, identityhttp.ErrInvalidInput
+				}
 			}
 		}
 	}
