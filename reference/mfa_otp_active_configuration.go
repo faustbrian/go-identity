@@ -1,10 +1,15 @@
 package reference
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/i18n"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
@@ -19,6 +24,11 @@ import (
 type MFAOTPActiveStepUpConfiguration struct {
 	Native mfapg.OTPActiveStepUpConfig
 	Policy otp.AttemptPolicy
+	// UseStoredLocale reads the original signed-in account's eligible preference
+	// for fresh active-action delivery. It requires LocalePreferences but uses a
+	// separate read-only password/MFA authority. It does not expand preference
+	// writes or select locale lookup for enrollment, replacement or login.
+	UseStoredLocale bool
 	// FactorManagement selects native OTP rename and atomic session revocation.
 	// Email recovery separately enables sole-active-OTP removal. Replacement
 	// selects a same-recipient email OTP successor with the configured recovery
@@ -33,7 +43,7 @@ type MFAOTPActiveStepUpConfiguration struct {
 	Disable *mfapg.DisableConfig
 }
 
-func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, state *mfaOTPEnrollmentState, enrollment otppg.MFAEnrollmentIssuerConfig, enrollmentPrimary *passwordpg.MFAEnablePrimarySource, reset *passwordpg.ResetService) error {
+func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, state *mfaOTPEnrollmentState, enrollment otppg.MFAEnrollmentIssuerConfig, enrollmentPrimary *passwordpg.MFAEnablePrimarySource, reset *passwordpg.ResetService, locales *localePreferenceState) error {
 	invalid := identity.InvalidInputError{Field: "reference_mfa_otp_active"}
 	p := c.MFAOTPEnrollment
 	if p == nil || p.ActiveStepUp == nil || c.PasswordSignin == nil || c.PasswordSignin.OTP == nil || c.Session == nil || c.PasswordVerification == nil {
@@ -43,22 +53,48 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 	if native.Primary != nil || native.Issuance != nil {
 		return invalid
 	}
+	if p.ActiveStepUp.UseStoredLocale && locales == nil {
+		return invalid
+	}
 	validation := c.Session.Native.Validation
 	validation.Clock = c.Session.Native.Execution.Clock
-	primary, err := sessionpg.NewPasswordActiveTOTPPrimarySource(d.PostgreSQL, sessionpg.PasswordActiveTOTPPrimaryConfig{Session: sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation}, CSRFKeys: p.CSRFKeys})
+	sessionOwner := sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation}
+	primary, err := sessionpg.NewPasswordActiveTOTPPrimarySource(d.PostgreSQL, sessionpg.PasswordActiveTOTPPrimaryConfig{Session: sessionOwner, CSRFKeys: p.CSRFKeys})
 	if err != nil {
 		return err
 	}
-	issuer, err := otppg.NewMFAActiveIssuerForPurposes(otppg.MFAActiveIssuerConfig{
+	issuerConfig := otppg.MFAActiveIssuerConfig{
 		Store: enrollment.Store, Session: enrollment.Session, Delivery: enrollment.Delivery,
 		Policy: p.ActiveStepUp.Policy, TemplateID: enrollment.TemplateID, TemplateVersion: enrollment.TemplateVersion,
 		ProviderVersion: enrollment.ProviderVersion, LocaleChain: enrollment.LocaleChain, Templates: enrollment.Templates,
-	}, native.AllowedPurposes)
+	}
+	createActive := mfapg.NewOTPActiveStepUpService
+	var issuer *otppg.MFAActiveIssuer
+	if p.ActiveStepUp.UseStoredLocale {
+		execution := c.Session.Native.Execution
+		reader, readErr := i18npg.NewPasswordMFAPreferenceReader(d.PostgreSQL, i18npg.PasswordMFAPreferenceReaderConfig{
+			Session: sessionOwner, Authorization: execution.Authorization, Clock: execution.Clock,
+			PolicyVersion: execution.PolicyVersion, MaximumDuration: execution.Coordinator.MaximumDuration,
+		})
+		if readErr != nil {
+			return invalid
+		}
+		issuer, err = otppg.NewMFAActiveIssuerForPurposesWithPreferredLocale(issuerConfig, native.AllowedPurposes, func(ctx context.Context, tenant identity.TenantID, user identity.UserID, bearer authentication.BearerCredential) (string, error) {
+			preference, err := reader.Read(ctx, bearer, i18n.PreferenceKey{TenantID: tenant, SubjectID: user})
+			if errors.As(err, new(i18n.PreferenceNotFoundError)) {
+				return "", nil
+			}
+			return preference.Locale, err
+		})
+		createActive = mfapg.NewOTPActiveStepUpServiceWithPreparedGeneration
+	} else {
+		issuer, err = otppg.NewMFAActiveIssuerForPurposes(issuerConfig, native.AllowedPurposes)
+	}
 	if err != nil {
 		return err
 	}
 	native.Primary, native.Issuance = primary, issuer
-	state.active, err = mfapg.NewOTPActiveStepUpService(state.enable, native)
+	state.active, err = createActive(state.enable, native)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into authenticated stored language for active OTP factor-action email.
+  The existing password-only preference writer and exact OTP replay are unchanged.
+
 - Opt into the authenticated user's stored language for pending MFA OTP
   enrollment delivery. Exact replay preserves the original message and code.
 

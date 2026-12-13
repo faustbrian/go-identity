@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,15 +17,78 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
+	"github.com/faustbrian/go-identity/i18n"
+	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	"github.com/jackc/pgx/v5"
 )
+
+const finnishMFAOTPActiveCodePrefix = "MFA-toiminnon vahvistuskoodi: "
 
 func TestReferencePostgresOTPAuthenticatedActionProof(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, mfaOTPActive: true}, true)
+}
+
+func TestReferencePostgresOTPAuthenticatedActionStoredLocale(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaOTPEnrollment: true, mfaOTPActive: true,
+		mfaOTPActiveCase: "stored-locale", localePreferences: true,
+	}, true)
+}
+
+func configureReferenceMFAOTPActiveStoredLocale(c *reference.StoreConfiguration) {
+	c.MFAOTPEnrollment.ActiveStepUp.UseStoredLocale = true
+	c.MFAOTPEnrollment.LocaleChain = []string{"en", "fi"}
+	c.Delivery.Templates = append(c.Delivery.Templates, delivery.Template{
+		ID: c.MFAOTPEnrollment.TemplateID, Version: uint64(c.MFAOTPEnrollment.TemplateVersion), Channel: delivery.ChannelEmail,
+		Locale: "fi", Subject: "Vahvista MFA-toiminto", Body: finnishMFAOTPActiveCodePrefix + "{{.code}}",
+		ContentType: "text/plain", MaxRenderedBytes: 128,
+		RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}},
+	})
+}
+
+type mfaOTPActiveLocaleSender struct{ delivery.Sender }
+
+func (s mfaOTPActiveLocaleSender) Send(ctx context.Context, attempt delivery.Attempt) (delivery.DeliveryResult, error) {
+	if strings.HasPrefix(attempt.Body, finnishMFAOTPActiveCodePrefix) &&
+		(attempt.Channel != delivery.ChannelEmail || attempt.Recipient != "registered@example.invalid" || attempt.Subject != "Vahvista MFA-toiminto") {
+		return delivery.DeliveryResult{}, delivery.ErrInvalidInput
+	}
+	return s.Sender.Send(ctx, attempt)
+}
+
+func checkActiveOTPPreferenceWriterUnchanged(t *testing.T, ctx context.Context, features reference.FeatureSet, user identity.UserID, bearer string, csrf session.CSRFToken) {
+	t.Helper()
+	preferences, err := features.LocalePreferences(i18npg.PreferenceCredentials{Bearer: auth.NewBearerCredential(bearer), CSRF: csrf})
+	if err != nil {
+		t.Fatal("existing preference handle could not be bound", err)
+	}
+	id, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = preferences.SetPreference(ctx, i18n.PreferenceCommand{
+		Key: i18n.PreferenceKey{TenantID: otpTenant, SubjectID: user}, CommandID: id,
+		ExpectedVersion: 1, ConsentNoticeVersion: localePreferenceNotice, Locale: "en",
+	})
+	if !errors.As(err, new(i18n.PreferenceDeniedError)) {
+		t.Fatal("the read-only MFA selection changed existing preference-write admission", err)
+	}
+}
+
+func countReferenceActiveOTPSessions(t *testing.T, ctx context.Context, f liveStores, user identity.UserID) int {
+	t.Helper()
+	var count int
+	table := pgx.Identifier{f.config.Session.Native.Execution.Repository.Schema, "sessions"}.Sanitize()
+	err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&count)
+	if err != nil {
+		t.Fatal("read independent OTP session cardinality", err)
+	}
+	return count
 }
 
 func TestReferencePostgresOTPAuthenticatedFactorRename(t *testing.T) {
@@ -78,6 +143,16 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	if err != nil {
 		t.Fatal(err)
 	}
+	localized := f.mfaOTPActiveCase == "stored-locale"
+	if localized {
+		checkActiveOTPPreferenceWriterUnchanged(t, ctx, features, user, bearer, csrf)
+		before := countReferenceActiveOTPSessions(t, ctx, f, user)
+		defer func() {
+			if countReferenceActiveOTPSessions(t, ctx, f, user) != before {
+				t.Fatal("localized active OTP issued another session")
+			}
+		}()
+	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.mfa.otp-send", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
 	key, _ := identity.NewIdempotencyKey([]byte("reference-otp-active-send"))
 	custody := mfa.OTPAuthenticatedStepUp{Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Purpose: "identity.mfa.factor-update"}
@@ -109,6 +184,16 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	case raw = <-messages:
 	case <-ctx.Done():
 		t.Fatal("active OTP delivery not captured")
+	}
+	if localized {
+		var found bool
+		raw, found = strings.CutPrefix(raw, finnishMFAOTPActiveCodePrefix)
+		if !found || len(raw) != 6 {
+			t.Fatal("active OTP email did not use the saved Finnish template")
+		}
+		if next, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || next.Claimed {
+			t.Fatal("active OTP retry queued a second delivery", err)
+		}
 	}
 	wrong := "000000"
 	if raw == wrong {

@@ -141,6 +141,11 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	if locale != nil {
 		locale.beforeSend(t, ctx, features, bindings.UserID, cookies, csrfWire)
 	}
+	if f.mfaOTPActiveCase == "stored-locale" {
+		// The existing preference writer admits this genuine password session.
+		// The later active factor action will instead use the completed MFA session.
+		(&referenceMFAOTPEnrollmentLocaleFixture{}).savePreference(t, ctx, features, bindings.UserID, cookies, csrfWire, "fi", 0)
+	}
 	pending, err := enroller.Enable(ctx, enable)
 	defer func() {
 		for _, code := range pending.RecoveryMaterial.Codes {

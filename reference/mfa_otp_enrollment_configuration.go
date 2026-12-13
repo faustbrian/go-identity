@@ -145,7 +145,7 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 	}
 	state := &mfaOTPEnrollmentState{enable: enable, send: send, confirm: confirm, issuer: issuer}
 	if p.ActiveStepUp != nil {
-		if err := composeMFAOTPActiveStepUp(c, d, state, issuerConfig, primary, reset); err != nil {
+		if err := composeMFAOTPActiveStepUp(c, d, state, issuerConfig, primary, reset, locales); err != nil {
 			return nil, invalid
 		}
 	}

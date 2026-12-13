@@ -1617,6 +1617,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.MFAOTPEnrollment.Listing = extensions.mfaOTPListing
 		if extensions.mfaOTPActive {
 			configureReferenceMFAOTPActive(t, &c, origin)
+			if extensions.mfaOTPActiveCase == "stored-locale" {
+				configureReferenceMFAOTPActiveStoredLocale(&c)
+			}
 			if extensions.mfaOTPActiveCase == "challenge-expiry" {
 				c.MFAOTPEnrollment.ActiveStepUp.Native.TTL = 1500 * time.Millisecond
 			}
@@ -1959,6 +1962,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if extensions.mfaOTPActiveCase == "stored-locale" {
+		deps.DeliverySender = mfaOTPActiveLocaleSender{Sender: deps.DeliverySender}
+	}
 	if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
 		deps.DeliverySender = mfaOTPEnrollmentSMSSender{Sender: deps.DeliverySender}
 	}
@@ -5125,7 +5131,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil && extensions.mfaOTPEnrollmentLocale == nil {
+	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil && extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())

@@ -5302,6 +5302,13 @@ owners. Password/OTP login must also be selected. The native
 the verification input names the original send and returns one factor-update
 proof, not a session. Delivery uses the existing selected worker/sender.
 
+Set `MFAOTPEnrollment.ActiveStepUp.UseStoredLocale` and select
+`LocalePreferences` to localize active email-OTP step-up independently of
+enrollment. The graph reads the completed password/MFA session's own preference
+without granting write access. An absent or unsupported locale uses the
+configured default; an unavailable preference prevents fresh code generation.
+Exact retries retain the original locale and do not send a replacement code.
+
 Set optional `ActiveStepUp.FactorManagement` with explicit proof/primary maximum
 ages, leaving owner overrides and replacement selections absent.
 `FeatureSet.MFAOTPFactorManagement` then supports optimistic rename with atomic
