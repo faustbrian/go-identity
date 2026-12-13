@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- List bounded, positively attributed native TOTP enrollment denials for
+  an exact pending MFA admission without collecting original command IDs
+  or opening enrollment authority. Keep discovery separate from erasure.
+
 - Stage disposal of one known, definitively denied native TOTP enrollment's
   generated output without collecting the original session bearer. Use
   the original sealed-input owner and retain terminal recovery.

@@ -18,27 +18,52 @@ import (
 // identical original and admission. No pending state or MFA acknowledgement
 // is changed, and the original sealed input and denied receipt stay intact.
 func (s *TOTPEnrollmentService) StageAbortedEnrollmentOutputErasure(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID, selection kernel.UserAnonymizeTOTPEnrollmentOutputSelection) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputStatus, error) {
-	if ctx == nil || s == nil || s.state == nil {
-		return 0, invalidEnrollment()
+	return withTOTPAbortedEnrollmentOwner(ctx, s, func(call context.Context, coordinator *kernel.Coordinator, owner *totpEnrollmentPhase) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputStatus, error) {
+		return coordinator.StageUserAnonymizeTOTPAbortedEnrollmentOutputErasure(call, tx, scope, original, selection, owner)
+	})
+}
+
+// ListAbortedEnrollmentOutputCandidates discovers a bounded page of known
+// attached denials for the original TOTP owner's configured namespace and the
+// exact pending MFA admission. Start with an empty after; continue only from
+// the returned NextAfter when More is true. That position is not an erasure
+// candidate. Holds and errors return no entries or position.
+//
+// The caller must set a deadline. Use the borrowed primary transaction serially
+// and close it before calling StageAbortedEnrollmentOutputErasure in a separate
+// transaction. Discovery returns only positively attributed exact originals,
+// not the request key or enrollment material. Ambiguous or incompatible
+// custody withholds the page. Exhaustion neither clears pending/unattached
+// enrollments nor acknowledges the MFA consumer.
+func (s *TOTPEnrollmentService) ListAbortedEnrollmentOutputCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, after identity.CommandID, limit int) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates, error) {
+	return withTOTPAbortedEnrollmentOwner(ctx, s, func(call context.Context, coordinator *kernel.Coordinator, owner *totpEnrollmentPhase) (kernel.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates, error) {
+		return coordinator.ListUserAnonymizeTOTPAbortedEnrollmentOutputCandidates(call, tx, scope, selection, after, limit, owner)
+	})
+}
+
+func withTOTPAbortedEnrollmentOwner[R any](ctx context.Context, service *TOTPEnrollmentService, run func(context.Context, *kernel.Coordinator, *totpEnrollmentPhase) (R, error)) (R, error) {
+	var zero R
+	if ctx == nil || service == nil || service.state == nil {
+		return zero, invalidEnrollment()
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return zero, err
 	}
 	if _, bounded := ctx.Deadline(); !bounded {
-		return 0, invalidEnrollment()
+		return zero, invalidEnrollment()
 	}
-	state := s.state()
+	state := service.state()
 	if state == nil || state.method != "totp" || state.crypto == nil || state.config.MaximumDuration <= 0 {
-		return 0, invalidEnrollment()
+		return zero, invalidEnrollment()
 	}
 	bounded, cancel := context.WithTimeout(ctx, state.config.MaximumDuration)
 	defer cancel()
 	owner := &totpEnrollmentPhase{state: state}
 	coordinator, _, err := state.coordinator(owner)
 	if err != nil {
-		return 0, enrollmentReadError(bounded)
+		return zero, enrollmentReadError(bounded)
 	}
-	return coordinator.StageUserAnonymizeTOTPAbortedEnrollmentOutputErasure(bounded, tx, scope, original, selection, owner)
+	return run(bounded, coordinator, owner)
 }
 
 // MatchTOTPEnrollmentCustody attributes a sealed native input to the original
