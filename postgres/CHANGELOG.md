@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of one known-original committed TOTP replacement's generated
+  output under exact pending MFA anonymization admission. Preserve the
+  original history and credential-free recovery, and honor legal holds.
+
 - Retain the exact selected username registration operation and original
   CAPTCHA issuance in the protected signup preparation profile.
 
