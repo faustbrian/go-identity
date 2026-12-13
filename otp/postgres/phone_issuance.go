@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -37,6 +38,14 @@ type PhoneEnrollmentIssuerConfig struct {
 	ProviderVersion uint64
 	LocaleChain     []string
 	Templates       []delivery.Template
+	// PreferredLocale optionally reads trusted display policy for the original
+	// session owner after native admission and risk, before generation starts.
+	// Only exact LocaleChain entries are selected; blank or unsupported values
+	// retain the configured default. Every entry requires its own SMS template.
+	// Errors and panics become redacted ErrUnavailable; cancellation wins. The
+	// callback must honor ctx and support concurrent calls. Restores never call
+	// it. It selects enrollment only, not phone change, authority or intent.
+	PreferredLocale func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)
 }
 
 // PhoneEnrollmentIssuer reuses normal OTP generation, digest custody, lockouts,
@@ -48,9 +57,10 @@ type PhoneEnrollmentIssuer struct{ read func() *phoneEnrollmentIssuer }
 // Closure custody prevents recursive fmt through an enclosing private field
 // from bypassing the public Formatter and traversing borrowed crypto owners.
 type phoneEnrollmentIssuer struct {
-	store         *Contributor
-	configuration [32]byte
-	replacement   bool
+	store           *Contributor
+	configuration   [32]byte
+	replacement     bool
+	preferredLocale func(context.Context, identity.TenantID, identity.UserID, authentication.BearerCredential) (string, error)
 }
 
 func (s *PhoneEnrollmentIssuer) state() *phoneEnrollmentIssuer {
@@ -68,6 +78,9 @@ func NewPhoneEnrollmentIssuer(c PhoneEnrollmentIssuerConfig) (*PhoneEnrollmentIs
 }
 
 func newPhoneSMSIssuer(c PhoneEnrollmentIssuerConfig, replacement bool) (*PhoneEnrollmentIssuer, error) {
+	if c.PreferredLocale != nil && (replacement || !completePhoneEnrollmentLocaleTemplates(c)) {
+		return nil, ErrInvalidConfiguration
+	}
 	profile, checks, err := c.Policy.Bindings()
 	if err != nil || profile.Purpose != otp.PurposePhoneVerification || checks.Enabled || c.Delivery == nil {
 		return nil, ErrInvalidConfiguration
@@ -92,7 +105,7 @@ func newPhoneSMSIssuer(c PhoneEnrollmentIssuerConfig, replacement bool) (*PhoneE
 	if err != nil {
 		return nil, err
 	}
-	p := &phoneEnrollmentIssuer{store: store, configuration: configuration, replacement: replacement}
+	p := &phoneEnrollmentIssuer{store: store, configuration: configuration, replacement: replacement, preferredLocale: c.PreferredLocale}
 	return &PhoneEnrollmentIssuer{read: func() *phoneEnrollmentIssuer { return p }}, nil
 }
 
@@ -353,6 +366,11 @@ func (s *PhoneEnrollmentIssuer) Generate(ctx context.Context, root identity.Comm
 	record, aad, err := s.original(ctx, root, input, generation)
 	if err != nil {
 		return nil, err
+	}
+	// Configured selection must finish before the acknowledged generation. The
+	// legacy entry point cannot perform that earlier admission-owned lookup.
+	if s.state().preferredLocale != nil {
+		return nil, ErrInvalidCommand
 	}
 	return s.state().store.generatePreparedSend(ctx, root, record, generation, aad)
 }
