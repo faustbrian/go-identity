@@ -41,6 +41,14 @@ type resetRequestSelection struct {
 	global, tenant uint64
 }
 
+func (s resetRequestSelection) withoutRecipient() resetRequestSelection {
+	return resetRequestSelection{
+		recipient: kernel.RecipientRecord{Query: s.recipient.Query, Suppressed: true},
+		global:    s.global,
+		tenant:    s.tenant,
+	}
+}
+
 type resetRequestExecution struct {
 	selected     resetRequestSelection
 	admission    risk.AuthenticationAdmission
@@ -150,7 +158,10 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	factor, err := mfapg.RequireEmailRecoveryRequestPreparation(ctx, w, p, c, recipient.User.ID)
 	var forbidden identity.ForbiddenError
 	if errors.As(err, &forbidden) {
-		p.selected = resetRequestSelection{recipient: kernel.RecipientRecord{Query: q, Suppressed: true}, global: p.selected.global, tenant: p.selected.tenant}
+		if err := w.SuppressResetRequestPreparation(ctx, p); err != nil {
+			return err
+		}
+		p.selected = p.selected.withoutRecipient()
 		return nil
 	}
 	if err != nil {
@@ -172,7 +183,9 @@ func (*resetRequestPhase) GenerateFeaturePreparation(context.Context, identity.C
 type resetRequestAdmission struct {
 	owner          *resetRequestPhase
 	admission      risk.AuthenticationAdmission
+	captcha        *resetRequestCaptchaCheckpoint
 	captchaPending bool
+	generated      bool
 }
 
 func (a *resetRequestAdmission) Check(ctx context.Context) error {
@@ -189,7 +202,6 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 		return nil, err
 	}
 	p := a.owner
-	var checkpoint *resetRequestCaptchaCheckpoint
 	if a.captchaPending {
 		var use risk.CaptchaEvidenceUse
 		admission, err := p.evaluateAdmission(ctx, func(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
@@ -200,11 +212,11 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 		if err != nil {
 			return nil, err
 		}
-		checkpoint, err = p.prepareCaptchaCheckpoint(use)
+		checkpoint, err := p.prepareCaptchaCheckpoint(use)
 		if err != nil {
 			return nil, err
 		}
-		a.admission, a.captchaPending = admission, false
+		a.admission, a.captcha, a.captchaPending = admission, checkpoint, false
 	}
 	if p.selected.recipient.Validate() != nil {
 		return nil, password.ErrPasswordWork
@@ -220,7 +232,23 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 		defer clear(artifacts.issuanceWire)
 		defer clear(artifacts.deliveryWire)
 	}
-	return p.sealOutput(ctx, generation, p.selected, a.admission, artifacts, checkpoint)
+	wire, err := p.sealOutput(ctx, generation, p.selected, a.admission, artifacts, a.captcha)
+	a.generated = err == nil
+	return wire, err
+}
+
+// GenerateSuppressedResetRequest seals the existing no-recipient result with
+// the original risk and CAPTCHA evidence after the kernel rejects retention of
+// the generated recipient. It does not evaluate providers or create delivery.
+func (a *resetRequestAdmission) GenerateSuppressedResetRequest(ctx context.Context, generation uint64) ([]byte, error) {
+	if err := a.Check(ctx); err != nil {
+		return nil, err
+	}
+	if !a.generated || a.owner.selected.recipient.Suppressed {
+		return nil, password.ErrPasswordWork
+	}
+	a.generated = false
+	return a.owner.sealOutput(ctx, generation, a.owner.selected.withoutRecipient(), a.admission, resetRequestDelivery{}, a.captcha)
 }
 
 func (p *resetRequestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.Command) (kernel.FeaturePreparationAdmission, error) {

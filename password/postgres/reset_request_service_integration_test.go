@@ -71,6 +71,9 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 	if err != nil {
 		t.Fatal("public reset request composition", err)
 	}
+	t.Run("anonymous email reset suspension before output retention", func(t *testing.T) {
+		testAnonymousEmailResetSuspensionBeforeOutputRetention(t, ctx, service, keys, canonical)
+	})
 	t.Run("passkey removal recovery owner", func(t *testing.T) {
 		testPasskeyRemovalRecoveryOwner(t, ctx, service, canonical)
 	})

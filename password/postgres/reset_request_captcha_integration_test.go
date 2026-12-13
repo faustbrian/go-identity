@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -162,7 +163,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 		clear(committedRequest.Request.DeliveryLocales)
 		committedRequest = password.CaptchaResetRequest{}
 	}}
-	for _, mode := range []string{"eligible", "suppressed"} {
+	for _, mode := range []string{"eligible", "suppressed", "suspended"} {
 		if !t.Run(mode, func(t *testing.T) {
 			id, err := identity.NewCommandID()
 			if err != nil {
@@ -194,7 +195,36 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				t.Fatal("missing CAPTCHA or ordinary entry reached provider or persisted effects")
 			}
 			var result password.ResetRequestResult
-			if mode == "eligible" {
+			if mode == "eligible" || mode == "suspended" {
+				var generationStarted <-chan struct{} = providerStarted
+				var outputSealing <-chan envelope.Context
+				resumeGeneration := resumeProvider
+				var user, version, authority string
+				if mode == "suspended" {
+					if err := pool.Raw().QueryRow(ctx, `SELECT u.user_id,u.version::text,u.authority_version::text FROM identity.users u JOIN identity.identifiers i USING(tenant_id,user_id) WHERE u.tenant_id=$1 AND i.canonical_value=$2 AND u.status='active'`, signinTestTenant, canonical).Scan(&user, &version, &authority); err != nil {
+						t.Fatal("select active CAPTCHA reset recipient", err)
+					}
+					defer func() {
+						if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='active',version=$3::numeric,authority_version=$4::numeric WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, user, version, authority); err != nil {
+							t.Error("restore synthetic CAPTCHA reset recipient", err)
+						}
+					}()
+					barrier := &resetOutputRetentionBarrier{KeyProvider: keys, reached: make(chan envelope.Context, 1), resume: make(chan struct{})}
+					previousCrypto := service.crypto
+					service.crypto, err = envelope.NewService(barrier)
+					if err != nil {
+						t.Fatal("compose CAPTCHA reset output-retention boundary", err)
+					}
+					defer func() { service.crypto = previousCrypto }()
+					generationStarted, outputSealing = nil, barrier.reached
+					resumeGeneration = func() {
+						select {
+						case <-barrier.resume:
+						default:
+							close(barrier.resume)
+						}
+					}
+				}
 				type observation struct {
 					result password.ResetRequestResult
 					err    error
@@ -203,7 +233,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				generationContext, cancelGeneration := context.WithCancel(ctx)
 				observed := false
 				defer func() {
-					resumeProvider()
+					resumeGeneration()
 					cancelGeneration()
 					if !observed {
 						select {
@@ -220,7 +250,8 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				waiting, stop := context.WithTimeout(ctx, 2*time.Second)
 				defer stop()
 				select {
-				case <-providerStarted:
+				case <-generationStarted:
+				case <-outputSealing:
 				case first := <-finished:
 					observed = true
 					t.Fatal("reset CAPTCHA returned before provider generation", first.err)
@@ -231,12 +262,27 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				if pending.Validate() != nil || pending.CommandID == "" || pending.Accepted || pending.Outcome != identity.CommitOutcomeInProgress {
 					t.Fatal("keyed retry did not retain the provider generation's pending command")
 				}
-				query := identity.RecoveryQuery{TenantID: request.Request.TenantID, CommandID: pending.CommandID, AnonymousFlowID: string(id), ActorID: signinTestActor, ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.password.reset-request"}
-				recovered, _ := service.RecoverResetRequest(waiting, query, request.Request.Caller)
-				if recovered.Validate() != nil || recovered.CommandID != pending.CommandID || recovered.Accepted || recovered.Outcome != identity.CommitOutcomeInProgress {
-					t.Fatal("pending CAPTCHA reset recovery lost its exact original command")
+				if mode == "suspended" {
+					command, err := base64.RawURLEncoding.Strict().DecodeString(string(pending.CommandID))
+					if err != nil {
+						t.Fatal("decode pending CAPTCHA reset command", err)
+					}
+					var preparing bool
+					if err := pool.Raw().QueryRow(waiting, `SELECT preparation_started_generation=generation AND preparation_ciphertext IS NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2 AND purpose='identity.password.reset-request' AND state='pending'`, signinTestTenant, command).Scan(&preparing); err != nil || !preparing || verifications.Load() != reads+1 {
+						t.Fatal("CAPTCHA reset barrier did not follow one verification before output retention", err)
+					}
+					suspended, err := pool.Raw().Exec(waiting, `UPDATE identity.users SET status='suspended',version=version+1,authority_version=authority_version+1 WHERE tenant_id=$1 AND user_id=$2 AND status='active' AND version=$3::numeric AND authority_version=$4::numeric`, signinTestTenant, user, version, authority)
+					if err != nil || suspended.RowsAffected() != 1 {
+						t.Fatal("commit concurrent CAPTCHA reset recipient suspension", err)
+					}
+				} else {
+					query := identity.RecoveryQuery{TenantID: request.Request.TenantID, CommandID: pending.CommandID, AnonymousFlowID: string(id), ActorID: signinTestActor, ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.password.reset-request"}
+					recovered, _ := service.RecoverResetRequest(waiting, query, request.Request.Caller)
+					if recovered.Validate() != nil || recovered.CommandID != pending.CommandID || recovered.Accepted || recovered.Outcome != identity.CommitOutcomeInProgress {
+						t.Fatal("pending CAPTCHA reset recovery lost its exact original command")
+					}
 				}
-				resumeProvider()
+				resumeGeneration()
 				select {
 				case first := <-finished:
 					observed = true
@@ -285,7 +331,7 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 				t.Fatal("reset CAPTCHA original consumption inspection", err)
 			}
 			wantDelivery := 1
-			if mode == "suppressed" {
+			if mode == "suppressed" || mode == "suspended" {
 				wantDelivery = 0
 			}
 			if finalized != 1 || grants != wantDelivery || deliveries != wantDelivery {
@@ -353,6 +399,35 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 			var checkpoint resetStoredRequestOutput
 			if err := json.Unmarshal(plain, &checkpoint); err != nil || checkpoint.Captcha == nil || checkpoint.Captcha.Plan.IssuanceCommandID != string(issuance) {
 				t.Fatal("reset CAPTCHA checkpoint omitted original token-free signed custody")
+			}
+			if mode == "suspended" {
+				wantRecipient := resetStoredRecipient{Query: checkpoint.Recipient.Query, Suppressed: true}
+				if checkpoint.Recipient.Query.CanonicalValue != canonical || !reflect.DeepEqual(checkpoint.Recipient, wantRecipient) || checkpoint.Credential != (resetStoredCredential{}) || checkpoint.Enabled || checkpoint.Origin != (resetRecipientOrigin{}) || !reflect.DeepEqual(checkpoint.Issuance, resetStoredRequestIssuance{}) || len(checkpoint.IssuanceWire) != 0 || len(checkpoint.DeliveryWire) != 0 {
+					t.Fatal("suspended CAPTCHA reset retained recipient, credential or delivery artifacts")
+				}
+				var originalEvidence string
+				if err := pool.Raw().QueryRow(ctx, `SELECT row_to_json(e)::text FROM reset_captcha_risk.captcha_issued_evidence e WHERE command_id=$1`, issue).Scan(&originalEvidence); err != nil {
+					t.Fatal("read original finalized CAPTCHA custody", err)
+				}
+				query := identity.RecoveryQuery{TenantID: request.Request.TenantID, CommandID: result.CommandID, AnonymousFlowID: string(id), ActorID: signinTestActor, ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.password.reset-request"}
+				for range 2 {
+					if recovered, err := restarted.RecoverResetRequest(ctx, query, request.Request.Caller); err != nil || recovered != result {
+						t.Fatal("suspended CAPTCHA reset recovery changed its accepted receipt", err)
+					}
+					if replayed, err := restarted.ResetRequestWithCaptcha(ctx, request); err != nil || replayed != result {
+						t.Fatal("suspended CAPTCHA reset retry changed its accepted receipt", err)
+					}
+					var retained []byte
+					var evidence string
+					if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT preparation_ciphertext FROM identity.commands WHERE command_id=$1),(SELECT row_to_json(e)::text FROM reset_captcha_risk.captcha_issued_evidence e WHERE command_id=$2)`, command, issue).Scan(&retained, &evidence); err != nil {
+						t.Fatal("inspect retained CAPTCHA reset custody", err)
+					}
+					unchanged := bytes.Equal(retained, ciphertext) && evidence == originalEvidence
+					clear(retained)
+					if !unchanged || readEffects(t) != want || verifications.Load() != reads+1 || fallbackReads.Load() != 0 {
+						t.Fatal("suspended CAPTCHA reset replay changed original custody or repeated effects")
+					}
+				}
 			}
 			rows, err := pool.Raw().Query(ctx, `SELECT row_to_json(e)::text FROM reset_captcha_risk.captcha_issued_evidence e WHERE command_id=$1
  UNION ALL SELECT row_to_json(c)::text FROM identity.commands c WHERE command_id IN($1,$2)

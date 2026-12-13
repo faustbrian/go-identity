@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the normal anonymous reset acknowledgement if the selected account is
+  suspended before output retention. Do not retain recipient-specific output,
+  issue a reset grant, stage delivery, or repeat CAPTCHA verification.
+
 - Use the native retention guard for subject-bound reset output. A late
   suspension of the target prevents newly retained output.
 
