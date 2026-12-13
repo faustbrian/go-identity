@@ -825,7 +825,7 @@ func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, or
 	return nil
 }
 
-const lockActivePasswordChangeOutputUserSQL = `SELECT 1 FROM identity.users
+const lockActivePasswordPreparationUserSQL = `SELECT 1 FROM identity.users
  WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`
 
 func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte) error {
@@ -841,19 +841,22 @@ func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimReque
 	if d != claimReplay {
 		return identity.ConflictError{}
 	}
-	if q.purpose == passwordChangeOutputPurpose {
+	switch q.purpose {
+	case passwordChangeOutputPurpose, passwordResetCompletionOutputPurpose, phoneResetCompletionOutputPurpose, phoneResetRequestOutputPurpose:
 		// Generation runs outside the transaction. Anonymization suspends the
 		// account under this row lock, so it must serialize with retention.
-		// Take the subject lock before touching the scoped journal.
+		// The caller can differ from the bound reset subject. Lock that subject
+		// before touching the scoped journal. Anonymous email reset requests
+		// lack a bound recipient here and are not part of this fence.
 		if q.source == nil {
 			return invalidPreparation()
 		}
 		spec, ok := commandFeature(*q.source)
-		if !ok || spec.Binding.UserID == "" {
+		if !ok || spec.Operation.OperationID != q.purpose || spec.Binding.TenantID != q.tenant || spec.Binding.UserID == "" {
 			return invalidPreparation()
 		}
 		var active int
-		if err := tx.QueryRow(ctx, lockActivePasswordChangeOutputUserSQL, string(q.tenant), string(spec.Binding.UserID)).Scan(&active); err != nil {
+		if err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(spec.Binding.UserID)).Scan(&active); err != nil {
 			return readFailure(ctx, err)
 		}
 	}

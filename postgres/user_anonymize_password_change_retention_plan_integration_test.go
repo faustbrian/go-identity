@@ -68,7 +68,7 @@ func TestUserAnonymizePasswordChangeOutputRetentionOwnerQueryPlans(t *testing.T)
 					t.Fatal(err)
 				}
 				const statementName = "password_change_output_active_owner"
-				statement, err := tx.Conn().Prepare(ctx, statementName, lockActivePasswordChangeOutputUserSQL)
+				statement, err := tx.Conn().Prepare(ctx, statementName, lockActivePasswordPreparationUserSQL)
 				if err != nil || len(statement.ParamOIDs) != 2 {
 					t.Fatal("prepare exact production active-owner statement", err)
 				}
@@ -120,7 +120,7 @@ func TestUserAnonymizePasswordChangeOutputRetentionOwnerQueryPlans(t *testing.T)
 						t.Fatal("inactive or absent exact owner was accepted", active, err)
 					}
 					if sample != 0 {
-						t.Logf("sample=%d SQL=%s typed_bindings=[string string] native_OIDs=%v server_ms=%g client_explain=%s actual_prepared_client=%s plan=%s", sample, lockActivePasswordChangeOutputUserSQL, statement.ParamOIDs, plans[0].Execution, explainElapsed, queryElapsed, raw)
+						t.Logf("sample=%d SQL=%s typed_bindings=[string string] native_OIDs=%v server_ms=%g client_explain=%s actual_prepared_client=%s plan=%s", sample, lockActivePasswordPreparationUserSQL, statement.ParamOIDs, plans[0].Execution, explainElapsed, queryElapsed, raw)
 					}
 				}
 				var genericAfter, customAfter int64

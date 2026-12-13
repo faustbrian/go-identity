@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recheck and lock the exact user before retaining generated email or phone
+  reset completion output or subject-bound phone reset request output.
+
 - Discover retained audited, unattached password-change noncommits in bounded
   same-account pages without opening generated output or changing custody.
   Current holds hide candidates and progress; exact erasure stays separate.
