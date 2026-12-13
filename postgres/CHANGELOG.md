@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose the retained encrypted input of one exact committed native OTP
+  completion under admitted MFA anonymization. Preserve the final plan,
+  terminal replay, output, receipt and pending preparations.
+
 - Dispose of one known-original TOTP provisioning URI under the exact MFA
   anonymization admission. Honor current lawful holds and keep the original
   factor, command, receipt and credential-free recovery. The optional journal

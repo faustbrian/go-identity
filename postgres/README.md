@@ -1,5 +1,22 @@
 # Identity PostgreSQL
 
+## Dispose of one committed OTP completion input
+
+Install `UserAnonymizeMFAOTPInputMigrationSource` after counter preparation,
+native MFA continuation/OTP-login-send and anonymization admission. Apply
+the expansion and separate validation; neither phase erases existing data.
+Keep the forward history installed when disabling disposal.
+
+In a bounded primary transaction, call `StageUserAnonymizeMFAOTPInputErasure`
+with the exact admitted MFA scope, frozen contract and retention revision,
+and the known original committed OTP completion command ID. The current hold
+prevents inspection. The stage removes only the retained encrypted attempt
+wrapper; original terminal recovery still uses the unchanged final plan,
+receipt and claim. Incomplete preparation still requires its original input
+and cannot be disposed by this operation. Roll back on error and retry an
+uncertain commit with the same scope and original command. The stage does not
+acknowledge MFA or complete account anonymization.
+
 ## Dispose of one committed recovery-code regeneration output
 
 Install `UserAnonymizeRecoveryRegenerationOutputMigrationSource` after counter
