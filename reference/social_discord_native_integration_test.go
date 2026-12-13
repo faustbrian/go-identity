@@ -91,13 +91,18 @@ func configureReferenceSocialDiscord(t *testing.T, c *reference.StoreConfigurati
 
 func referenceDiscordTLS(t *testing.T, handler http.Handler) *http.Client {
 	t.Helper()
+	return referenceSocialProviderTLS(t, "discord.com", handler)
+}
+
+func referenceSocialProviderTLS(t *testing.T, host string, handler http.Handler) *http.Client {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatal("create controlled Discord TLS key")
+		t.Fatal("create controlled provider TLS key")
 	}
 	now := time.Now()
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{"discord.com"},
+		SerialNumber: big.NewInt(1), DNSNames: []string{host},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		BasicConstraintsValid: true, IsCA: true,
 		KeyUsage:    x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
@@ -105,11 +110,11 @@ func referenceDiscordTLS(t *testing.T, handler http.Handler) *http.Client {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
-		t.Fatal("create controlled Discord TLS certificate")
+		t.Fatal("create controlled provider TLS certificate")
 	}
 	certificate, err := x509.ParseCertificate(der)
 	if err != nil {
-		t.Fatal("parse controlled Discord TLS certificate")
+		t.Fatal("parse controlled provider TLS certificate")
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(certificate)
@@ -120,8 +125,8 @@ func referenceDiscordTLS(t *testing.T, handler http.Handler) *http.Client {
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address != "discord.com:443" {
-				return nil, errors.New("unexpected Discord fixture host")
+			if address != host+":443" {
+				return nil, errors.New("unexpected controlled provider fixture host")
 			}
 			return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, network, server.Listener.Addr().String())
 		},

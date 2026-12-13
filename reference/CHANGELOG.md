@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify the configured Auth0 provider against native PostgreSQL account
+  linking, original callback recovery and a readable existing-account
+  session. The witness adds no HTTP route or live-provider requirement.
+
 - Opt in to phone/password CAPTCHA over the existing phone sign-in route.
   Bind provider evidence to the original phone flow and deliver credentials
   only for a fresh committed session. Leave ordinary phone and email unchanged.

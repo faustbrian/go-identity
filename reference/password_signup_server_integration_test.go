@@ -536,6 +536,7 @@ type signupGraphExtensions struct {
 
 	socialOIDC                  bool
 	socialDiscord               *referenceSocialDiscordFixture
+	socialNativeWitness         func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, string, identity.UserID, []*http.Cookie, string)
 	socialOIDCPersistent        bool
 	socialOIDCLinkOnly          bool
 	socialOIDCRotateCounters    bool
@@ -4636,6 +4637,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.socialOIDC {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if witness := extensions.socialNativeWitness; witness != nil {
+				witness(t, ctx, c, deps, origin, user, cookies, csrf)
+				return
+			}
 			if fixture := extensions.socialDiscord; fixture != nil {
 				proveReferenceSocialDiscord(t, ctx, c, deps, origin, fixture, user, cookies, csrf)
 				return
