@@ -516,7 +516,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		t.Fatal("anonymization admission alone enabled the signed sign-in worker")
 	}
 	if targetMFAOrigin != nil {
-		proveReferencePasswordMFAPrimarySweep(t, ctx, f, features, result, *targetMFAOrigin)
+		if f.anonymizeMFAContinuationScopes {
+			proveReferenceMFAContinuationScopeSweep(t, ctx, f, features, c, result, *targetMFAOrigin)
+		} else {
+			proveReferencePasswordMFAPrimarySweep(t, ctx, f, features, result, *targetMFAOrigin)
+		}
 	} else if worker, err := features.UserAnonymizationPasswordMFAPrimaries(); err == nil || worker != nil {
 		t.Fatal("anonymization admission alone enabled the MFA primary worker")
 	}

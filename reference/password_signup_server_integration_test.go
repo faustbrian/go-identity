@@ -395,6 +395,7 @@ type signupGraphExtensions struct {
 	anonymizePasswordSigninRecords                bool
 	anonymizePasswordReauthenticationRecords      bool
 	anonymizePasswordMFAPrimaries                 bool
+	anonymizeMFAContinuationScopes                bool
 	mfaRecoveryToolkit                            bool
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
@@ -715,6 +716,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.mfaOTPActiveCase = extensions.mfaOTPActiveCase
+	f.anonymizeMFAContinuationScopes = extensions.anonymizeMFAContinuationScopes
 	f.mfaOTPRemoval = extensions.mfaOTPRemoval
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
 	f.mfaOTPDisable, f.mfaOTPDisableAll = extensions.mfaOTPDisable, extensions.mfaOTPDisableAll

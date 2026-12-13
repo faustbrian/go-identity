@@ -39,6 +39,7 @@ import (
 )
 
 type liveStores struct {
+	anonymizeMFAContinuationScopes     bool
 	passwordMFALatePolicy              *referencePasswordMFALatePolicy
 	passwordSigninLocalization         bool
 	passwordSignupLocalization         bool
