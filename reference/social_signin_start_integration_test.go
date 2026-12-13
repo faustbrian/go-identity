@@ -69,9 +69,10 @@ func TestNativeSocialSigninUnknownExchangeDoesNotRetry(t *testing.T) {
 }
 
 type nativeSigninCompletionFixture struct {
-	provider *referenceSocialOIDCIssuer
-	user     identity.UserID
-	mode     string
+	provider   *referenceSocialOIDCIssuer
+	user       identity.UserID
+	mode       string
+	afterStart func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, *oauthpg.SigninService, oauth.SigninStartRequest, oauth.SigninStartResult)
 }
 
 // Reuse the operational graph's real migrations and configured native owners.
@@ -211,7 +212,11 @@ func proveNativeSocialSignin(t *testing.T, ctx context.Context, c reference.Stor
 		t.Fatal("same key adopted another original browser-device", err)
 	}
 	if completion != nil {
-		proveNativeSocialSessionCompletion(t, ctx, c, d, owner, r, first, completion)
+		if completion.afterStart != nil {
+			completion.afterStart(t, ctx, c, d, owner, r, first)
+		} else {
+			proveNativeSocialSessionCompletion(t, ctx, c, d, owner, r, first, completion)
+		}
 		return
 	}
 	if mode == "callback" {

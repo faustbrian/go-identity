@@ -535,6 +535,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLSignedAudienceRestrictions bool
 
 	socialOIDC                  bool
+	socialDiscord               *referenceSocialDiscordFixture
 	socialOIDCPersistent        bool
 	socialOIDCLinkOnly          bool
 	socialOIDCRotateCounters    bool
@@ -1157,6 +1158,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			registeredProxy = []string{"https://production.example/oauth2/callback/proxy"}
 		}
 		socialIssuer = configureReferenceSocialOIDC(t, &c, socialOrigin, extensions.socialOIDCLinkOnly, extensions.socialOIDCPostAuth, registeredProxy...)
+		if fixture := extensions.socialDiscord; fixture != nil {
+			configureReferenceSocialDiscord(t, &c, socialOrigin, fixture)
+		}
 		if socialRollbackClock != nil {
 			c.SocialOAuth.Issuer.Crypto.Clock = socialRollbackClock.now
 			c.PasswordSignup.Preparation.Clock = socialRollbackClock.now
@@ -4614,6 +4618,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.socialOIDC {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if fixture := extensions.socialDiscord; fixture != nil {
+				proveReferenceSocialDiscord(t, ctx, c, deps, origin, fixture, user, cookies, csrf)
+				return
+			}
 			sessions, err := features.Sessions()
 			if err != nil || len(cookies) != 1 {
 				t.Fatal("original password session unavailable")
