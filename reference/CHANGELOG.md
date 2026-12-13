@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify cleanup of the preparation retained by a genuine authenticated TOTP
+  step-up, including exact holds, rollback and credential-free recovery.
+
 - Dispose native MFA OTP completion input in bounded retained issuance pages
   from the opt-in Reference cleanup worker, without supplying original command
   IDs or acknowledging the MFA owner.

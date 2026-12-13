@@ -58,6 +58,7 @@ type liveStores struct {
 
 	anonymizeNativeRecoveryRegenerationOutput bool
 	anonymizeNativeTOTPURIOutput              bool
+	anonymizeNativeTOTPStepUpOutput           bool
 	anonymizeNativeTrustedDeviceOutput        bool
 	anonymizeNativeTOTPReplacementOutput      referenceNativeTOTPReplacementOutputWitness
 
