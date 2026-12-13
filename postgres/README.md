@@ -1,5 +1,34 @@
 # Identity PostgreSQL
 
+## Dispose of one committed OTP enrollment output
+
+Select `UserAnonymizeOTPEnrollmentOutputMigrationSource` after counter
+preparation, native OTP factors and anonymization cascade histories. Apply the
+bounded metadata expansion and separately committed validation before enabling
+the caller. Install earlier optional preparation-trigger replacements first;
+this source preserves their predicates, including the TOTP output disposition.
+The TOTP output history can also follow this source. Upgrade every live replay
+reader before disposal and retain the forward schema if disabling the caller.
+Neither migration erases existing data or backfills authority.
+
+Call `StageUserAnonymizeOTPEnrollmentOutputErasure` first in an existing bounded
+primary transaction, with the exact pending MFA consumer scope, configured frozen
+contract/retention revision and one known original command ID. `Held` inspects no
+protected output. `Absent` means no native OTP creation origin for that subject,
+not MFA clearance. The unique OTP factor creation tuple identifies the method
+even after recipient and label erasure; the operation, preparation profile and
+plan shared with TOTP do not.
+
+`Staged` is provisional until the caller commits; roll back on error and retry
+an uncertain commit with the same scope and original command. Only generated
+output and its ciphertext generation are cleared. Original request input,
+preparation start/declaration, plan, claim, receipt, factor and recovery history
+remain. Original terminal replay returns its historical receipt without
+regeneration or credential redelivery, not current authentication authority.
+Existing result-access policy remains required; protected output reads fail
+closed. This operation does not enumerate enrollments, advance progress, revoke
+factors, erase signed proofs, acknowledge MFA cleanup or finalize the account.
+
 ## Dispose of one committed TOTP enrollment output
 
 Select `UserAnonymizeTOTPEnrollmentOutputMigrationSource` after counter
