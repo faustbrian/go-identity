@@ -41,7 +41,7 @@ func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, 
 func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
 	modules := []ModuleID{"identity/postgres", "identity/password/postgres", "passkey/postgres"}
 	n := s.state.features.userAnonymization
-	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil || n.ssoPreAuth != nil || n.sessionCacheCleanup != nil {
+	if n.members != nil || n.lastLogin != nil || n.updateSnapshots != nil || n.rotationSnapshots != nil || n.organizationSelections != nil || n.ssoRecoverySessions != nil || n.ssoPreAuth != nil || n.sessionCacheCleanup != nil || n.mfaOTPInputCleanup != nil {
 		modules = append(modules, "identity/session/postgres")
 	}
 	if n.localePreferences != nil {
@@ -269,7 +269,10 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
-	return s.requireUserAnonymizationMFAOutputStorage(ctx, n)
+	if err := s.requireUserAnonymizationMFAOutputStorage(ctx, n); err != nil {
+		return err
+	}
+	return s.requireMFAOTPInputCleanupStorage(ctx, n.mfaOTPInputCleanup)
 }
 
 func (s StoreSet) requireUserAnonymizationApplicationConstraint(ctx context.Context, requireLocale bool) error {
@@ -399,13 +402,22 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			}
 			appendOwned("identity_session_cache_anonymization_ack", owner, ack, sessionCacheAcknowledgementStorageGuard(schema))
 		}
-		index, err := cache.targetSource().Load(ctx)
+	}
+	var issuanceIndex migrations.Source
+	var issuanceSchema string
+	if cache != nil {
+		issuanceIndex, issuanceSchema = cache.targetSource(), cache.repository.Schema
+	} else if mfaOTP := n.mfaOTPInputCleanup; mfaOTP != nil && !mfaOTP.config.UseInstalledHistory {
+		issuanceIndex, issuanceSchema = mfaOTP.indexSource(), mfaOTP.schema
+	}
+	if issuanceIndex != nil {
+		index, err := issuanceIndex.Load(ctx)
 		if err != nil {
 			return nil, err
 		}
 		catalog = append(catalog, migrationHistory{namespace: UserAnonymizationSessionCacheMigrationNamespace,
-			history: index, owners: map[migrations.Version]ModuleID{1: owner}, nativeOnly: true, nativeAfterReference: true,
-			guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_issuances_subject_order"}}}})
+			history: index, owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, nativeOnly: true, nativeAfterReference: true,
+			guards: []migrationGuard{{version: 1, schema: issuanceSchema, tables: []string{"session_issuances_subject_order"}}}})
 	}
 	catalog, err = s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
 	if err != nil {

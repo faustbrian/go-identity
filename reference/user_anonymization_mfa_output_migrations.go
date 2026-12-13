@@ -24,6 +24,21 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 	if n == nil {
 		return catalog, nil
 	}
+	if selected := n.mfaOTPInputCleanup; selected != nil && !selected.config.UseInstalledHistory {
+		history, err := (kernel.UserAnonymizeMFAOTPInputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: "identity_mfa_otp_input_disposition", history: history,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"commands.mfa_otp_input_erased_cascade_id", "commands.mfa_otp_input_erased_generation"},
+				functions:   []string{"guard_mfa_otp_input_disposition"},
+				constraints: []string{"commands.identity_mfa_otp_input_disposition_shape"},
+			}},
+		})
+	}
 	if selected := n.totpProvisioningOutputCleanup; selected != nil && !selected.UseInstalledHistory {
 		history, err := (kernel.UserAnonymizeTOTPURIOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
 		if err != nil {

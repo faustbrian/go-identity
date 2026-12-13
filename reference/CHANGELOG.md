@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose native MFA OTP completion input in bounded retained issuance pages
+  from the opt-in Reference cleanup worker, without supplying original command
+  IDs or acknowledging the MFA owner.
+
 - Verify exact native OTP completion input disposal after genuine delivery
   and sign-in, preserving retained custody and credential-free recovery.
 

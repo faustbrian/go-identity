@@ -68,7 +68,7 @@ require (
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261213153834-5c2d5102b6e1
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/session v0.0.0-20261213074759-e7d434e5898b
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261213091006-7e80d41a709a
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261213210337-b2d1ce4468e5
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-migrations/v3 v3.2.2

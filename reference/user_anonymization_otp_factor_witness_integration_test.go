@@ -138,7 +138,11 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		if !receipt.LegalHold || receipt.Status != identity.RevocationPending {
 			t.Fatal("OTP completion input disposition needs the genuine held pending admission")
 		}
-		proveReferenceNativeMFAOTPInputErasure(t, ctx, f, features, c, admitted, completionInput)
+		if f.recomposeMFAOTPInputCleanup != nil {
+			proveReferenceMFAOTPInputPages(t, ctx, f, features, admitted, completionInput)
+		} else {
+			proveReferenceNativeMFAOTPInputErasure(t, ctx, f, features, c, admitted, completionInput)
+		}
 		return
 	}
 	if replacementWitness != nil {

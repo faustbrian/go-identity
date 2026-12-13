@@ -868,6 +868,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			userAnonymization.trustedDeviceOutputSelection = selection
 			userAnonymization.trustedDeviceOutputRevocationHistory = c.MFAEnrollment != nil && c.MFAEnrollment.TrustedDeviceRevoke != nil
 		}
+		if profiles.mfaOTPInputCleanup != nil {
+			otpInput, err := newMFAOTPInputCleanupState(c, d, *profiles.mfaOTPInputCleanup)
+			if err != nil {
+				return err
+			}
+			userAnonymization.mfaOTPInputCleanup = otpInput
+		}
 	}
 	if err := composeSocialOAuthUnlink(c.SocialOAuth, socialOAuthOwner, passwordVerificationOwner); err != nil {
 		return err

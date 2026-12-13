@@ -611,6 +611,7 @@ type referenceWorkflowProfiles struct {
 	mfaReplacementOutputCleanup   *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup *TOTPProvisioningOutputCleanupConfiguration
 	trustedDeviceOutputCleanup    *TrustedDeviceOutputCleanupConfiguration
+	mfaOTPInputCleanup            *MFAOTPInputCleanupConfiguration
 
 	resetCaptcha                 *PasswordResetCaptchaConfiguration
 	signinCaptcha                *PasswordSigninCaptchaConfiguration

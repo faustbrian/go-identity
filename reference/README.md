@@ -1383,6 +1383,25 @@ without an attributable original fail closed. Keep the chosen history
 selected when disabling dispatch. Neither operation acknowledges MFA or
 completes account anonymization.
 
+For committed password-origin MFA OTP input, use
+`ComposeStoresWithMFAOTPInputCleanup` with native password OTP and the same
+ordinary session schema. Apply the Reference migration plan, then obtain
+`StoreSet.UserAnonymizationMFAOTPInputIndexMigrationSource()` and apply it
+with the native runner in `UserAnonymizationSessionCacheMigrationNamespace`.
+This is the same issuance index used by session-cache cleanup and requires no
+cache. Select `UseInstalledHistory` instead if both native histories are
+already managed outside Reference; initialization still checks the physical
+storage. Keep the migration selection after disabling dispatch, and upgrade
+terminal replay readers before disposing any input.
+
+Select `Enable`, initialize, and obtain the worker with
+`UserAnonymizationMFAOTPInputs`. Call `Sweep` from trusted dispatch with the
+admitted scope, an initially empty cursor, and a limit of 1–64. The worker
+discovers original commands from retained issuance receipts.
+A hold returns no progress. Advance the cursor only after success, and retry
+from the last confirmed cursor after an uncertain commit. This does not
+acknowledge MFA or establish that all MFA material has been erased.
+
 To erase expired in-flight message ciphertext, also select
 `UserAnonymization.QueuedDelivery.EnableExpiredUncertain`. After the
 Reference plan, install the separate
