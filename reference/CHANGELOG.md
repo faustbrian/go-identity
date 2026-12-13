@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the native subject-bound reset retention guard for email and phone
+  completion and verified phone reset requests.
+
 - Forward bounded, complete native User inventory drift through the selected
   direct User worker's initialized graph, tenant and lifecycle gate. Require
   separate inventory inspection permission without adding a route, repair or
