@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into versioned sibling-session discovery and exact revoke-one for the
+  original password cookie and stored synchronizer. Keep the ordinary list
+  projection and cookies unchanged.
+
 - Add independent HTTPS saved-locale read and write operation constructors.
   Preserve the native owner’s exact retry, version and absence semantics.
 

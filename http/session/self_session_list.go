@@ -45,6 +45,10 @@ type SelfSessionListConfig struct {
 // never changes cookies, and denies if the original admission expires before
 // response commitment.
 func NewSelfSessionListOperation(c SelfSessionListConfig) (identityhttp.OperationDescriptor, error) {
+	return newSelfSessionListOperation(c, nil)
+}
+
+func newSelfSessionListOperation(c SelfSessionListConfig, versioned SelfSessionVersionedListOwner) (identityhttp.OperationDescriptor, error) {
 	if adminStatusMissing(c.Native) || c.Rate == nil || !c.Rate.Configured() || c.Now == nil ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		!strings.HasPrefix(c.OriginalCookieName, "__Host-") || c.OriginalCookieName == "__Host-" || len(c.OriginalCookieName) > 128 ||
@@ -61,7 +65,7 @@ func NewSelfSessionListOperation(c SelfSessionListConfig) (identityhttp.Operatio
 		return identityhttp.OperationDescriptor{}, err
 	}
 	h := selfSessionListHandler{network: network, decoder: decoder, cookie: c.OriginalCookieName,
-		native: c.Native, rate: c.Rate, now: c.Now, duration: c.MaximumDuration}
+		native: c.Native, versioned: versioned, rate: c.Rate, now: c.Now, duration: c.MaximumDuration}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "identity/session", OperationID: selfSessionListOperation, Handler: h,
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone},
@@ -72,17 +76,24 @@ func NewSelfSessionListOperation(c SelfSessionListConfig) (identityhttp.Operatio
 		return identityhttp.OperationDescriptor{}, err
 	}
 	op.Wire = selfSessionListWire(c.OriginalCookieName)
+	if versioned != nil {
+		op.Wire, err = versionedSelfSessionListWire(c.OriginalCookieName)
+		if err != nil {
+			return identityhttp.OperationDescriptor{}, err
+		}
+	}
 	return op, nil
 }
 
 type selfSessionListHandler struct {
-	network  *identityhttp.NetworkResolver
-	decoder  *identityhttp.RequestDecoder
-	cookie   string
-	native   SelfSessionListOwner
-	rate     *identityhttp.SafeRateLimiter
-	now      func() time.Time
-	duration time.Duration
+	network   *identityhttp.NetworkResolver
+	decoder   *identityhttp.RequestDecoder
+	cookie    string
+	native    SelfSessionListOwner
+	versioned SelfSessionVersionedListOwner
+	rate      *identityhttp.SafeRateLimiter
+	now       func() time.Time
+	duration  time.Duration
 }
 
 func (h selfSessionListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +130,7 @@ func (h selfSessionListHandler) serve(w http.ResponseWriter, r *http.Request, de
 	var attempted bool
 	var admissionErr error
 	var retry time.Duration
-	result, err := h.native.ListWithAdmission(ctx, input, func(bounded context.Context, user identity.UserID) error {
+	admit := func(bounded context.Context, user identity.UserID) error {
 		if attempted || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || !adminSessionListID(string(user)) {
 			attempted, admissionErr = true, identityhttp.ErrUnavailable
 			return admissionErr
@@ -136,7 +147,15 @@ func (h selfSessionListHandler) serve(w http.ResponseWriter, r *http.Request, de
 			admissionErr = identityhttp.ErrUnavailable
 		}
 		return admissionErr
-	})
+	}
+	selectedVersion := r.URL.Query().Get("includeVersion") == "true"
+	var result session.AdmittedListResult
+	var versionedResult session.AdmittedVersionedListResult
+	if selectedVersion {
+		versionedResult, err = h.versioned.ListVersionedWithAdmission(ctx, input, admit)
+	} else {
+		result, err = h.native.ListWithAdmission(ctx, input, admit)
+	}
 	switch {
 	case ctx.Err() != nil:
 		writeAdminSessionListError(w, 503, "unavailable")
@@ -155,7 +174,11 @@ func (h selfSessionListHandler) serve(w http.ResponseWriter, r *http.Request, de
 	case !attempted:
 		writeAdminSessionListError(w, 503, "unavailable")
 	default:
-		h.writePage(w, ctx, input, result, delivery)
+		if selectedVersion {
+			h.writeVersionedPage(w, ctx, input, versionedResult, delivery)
+		} else {
+			h.writePage(w, ctx, input, result, delivery)
+		}
 	}
 }
 
@@ -181,6 +204,9 @@ func (h selfSessionListHandler) decode(r *http.Request) (session.ListRequest, id
 	}
 	for name := range query {
 		if name != "limit" && name != "cursor" && name != "includeInactive" {
+			if name == "includeVersion" && h.versioned != nil && (query.Get(name) == "true" || query.Get(name) == "false") {
+				continue
+			}
 			return empty, noFacts, identityhttp.DecodeError{}
 		}
 	}
