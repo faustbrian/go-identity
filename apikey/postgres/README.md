@@ -153,6 +153,19 @@ arithmetic and bounded composite-key query plans are `TestQuotaSQL*`. These
 native checks do not provide HTTP/Reference composition or a production workload
 throughput claim. Quota rows are private state, never a cache authority.
 
+## Bounded administrator expiry cleanup
+
+`DeleteExpired` requires a current strict password bearer and explicit
+tenant-wide `identity.apikey.delete-expired` authorization. It is not owner
+revocation or an HTTP route. Supply a stable idempotency key and a limit
+from 1 to 500. Pass the original cursor when retrying, or the returned
+cursor and a new key to continue the sweep at its original cutoff.
+
+The limit counts examined result records, including unexpired keys. An
+empty result may still carry a continuation. A committed page retains
+deny-all tombstones and the original count, not credential material. An
+unknown outcome does not reveal a count or cursor: retry the exact input.
+
 ## Keyed name and permission updates
 
 `*Service` implements the optional public `apikey.Updater`. Use its genuine

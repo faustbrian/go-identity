@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add bounded tenant-administrator cleanup of expired keys. Keep deny-all
+  tombstones, return the original page on keyed replay, and commit mutation
+  with the protected audit and lifecycle entries.
+
 - Verify request-only API-key authentication with the native quota owner.
   Reuse one original user grant without another debit, retain lost-commit
   ambiguity without minting authority, and deny the next revoked request.
