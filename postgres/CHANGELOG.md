@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dispose of one known-original committed OTP replacement's generated
+  output under the pending MFA anonymization admission. Keep the original
+  factor, recovery history and receipt intact, honor legal holds, and preserve
+  the independently selected TOTP replacement disposition.
+
 - Dispose of one known-original committed TOTP replacement's generated
   output under exact pending MFA anonymization admission. Preserve the
   original history and credential-free recovery, and honor legal holds.

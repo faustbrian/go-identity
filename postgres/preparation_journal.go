@@ -99,8 +99,11 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedPasswordResetRequestOutputSQL, q.tenant, id)
 		case q.feature != nil && *q.feature == recoveryRegenerationOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedRecoveryRegenerationOutputSQL, q.tenant, id)
-		case q.feature != nil && *q.feature == totpReplacementOutputOperation() && expectedProfile == 4:
+		case q.feature != nil && *q.feature == mfaReplacementOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPReplacementOutputSQL, q.tenant, id)
+			if err == nil && !erasedOutput {
+				erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedOTPReplacementOutputSQL, q.tenant, id)
+			}
 		case q.feature != nil && *q.feature == totpEnrollmentOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPEnrollmentOutputSQL, q.tenant, id)
 			if err == nil && !erasedOutput {

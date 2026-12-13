@@ -84,7 +84,7 @@ func StageUserAnonymizeTOTPReplacementOutputErasure(ctx context.Context, tx pgx.
 	if admission.Held {
 		return UserAnonymizeTOTPReplacementOutputResult{Status: UserAnonymizeTOTPReplacementOutputHeld}, nil
 	}
-	var origin totpReplacementOutputOrigin
+	var origin mfaReplacementOutputOrigin
 	var current string
 	var output bool
 	var started, provenance, erasedCascade, erasedGeneration *string
@@ -110,7 +110,7 @@ func StageUserAnonymizeTOTPReplacementOutputErasure(ctx context.Context, tx pgx.
 	if err != nil || call.Err() != nil {
 		return zero, readFailure(call, err)
 	}
-	if err := validateTOTPReplacementOutputOrigin(scope, original, origin, observed); err != nil {
+	if err := validateMFAReplacementOutputOrigin(scope, original, origin, observed); err != nil {
 		return zero, err
 	}
 	if started == nil {
@@ -145,7 +145,7 @@ func StageUserAnonymizeTOTPReplacementOutputErasure(ctx context.Context, tx pgx.
 // These fields are retained creation/effect history, never current factor or
 // session authority. Native recoverReplacement in mfa/postgres uses the same
 // replacement/proof/recovery lineage after confirmation, expiry or revocation.
-type totpReplacementOutputOrigin struct {
+type mfaReplacementOutputOrigin struct {
 	factor                                         string
 	predecessor, replacesVersion                   *string
 	before, after, beforeAuthority, afterAuthority *string
@@ -153,13 +153,13 @@ type totpReplacementOutputOrigin struct {
 	lineage                                        bool
 }
 
-func totpReplacementOutputOperation() identity.FeatureOperation {
+func mfaReplacementOutputOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/mfa", OperationID: totpReplacementOutputPurpose, SchemaID: "mfa-factor-update", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
-func validateTOTPReplacementOutputOrigin(scope UserAnonymizeCascadeScope, original identity.CommandID, origin totpReplacementOutputOrigin, observed commandObservation) error {
+func validateMFAReplacementOutputOrigin(scope UserAnonymizeCascadeScope, original identity.CommandID, origin mfaReplacementOutputOrigin, observed commandObservation) error {
 	binding, operation, err := decodeObservedScope(observed.scope)
-	if err != nil || observed.retired || operation == nil || *operation != totpReplacementOutputOperation() ||
+	if err != nil || observed.retired || operation == nil || *operation != mfaReplacementOutputOperation() ||
 		binding.TenantID != scope.TenantID || binding.UserID != scope.UserID || binding.CommandID != original || binding.RecordID != string(scope.UserID) ||
 		binding.ActorKind != authorization.SubjectUser || binding.ActorID != identity.ActorID(scope.UserID) ||
 		observed.state == nil || *observed.state != "committed" || observed.class == nil || *observed.class != "committed" ||

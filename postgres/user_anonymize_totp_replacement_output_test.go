@@ -39,7 +39,7 @@ func TestUserAnonymizeTOTPReplacementOutputRequiresBoundedOriginal(t *testing.T)
 
 func TestUserAnonymizeTOTPReplacementOutputBindsCommittedCustody(t *testing.T) {
 	spec := featureCodecSpec()
-	spec.Operation = totpReplacementOutputOperation()
+	spec.Operation = mfaReplacementOutputOperation()
 	b := &spec.Binding
 	b.OperationID, b.SchemaID, b.RecordID = spec.Operation.OperationID, spec.Operation.SchemaID, string(b.UserID)
 	b.ActorID, b.CorrelationID = identity.ActorID(b.UserID), string(b.CommandID)
@@ -70,34 +70,34 @@ func TestUserAnonymizeTOTPReplacementOutputBindsCommittedCustody(t *testing.T) {
 	observed := commandObservation{tenant: string(b.TenantID), purpose: b.OperationID, scope: claim.safeFields, fingerprint: fp[:],
 		fingerprintKeyVersion: 1, state: new("committed"), class: new("committed"), until: new(now), now: now,
 		resultVersion: new(int32(1)), result: result, plan: encoded, declaration: encoded, preparationProfile: new(int16(4))}
-	origin := totpReplacementOutputOrigin{factor: "successor", predecessor: new("predecessor"), replacesVersion: new("3"),
+	origin := mfaReplacementOutputOrigin{factor: "successor", predecessor: new("predecessor"), replacesVersion: new("3"),
 		before: new("2"), after: new("3"), beforeAuthority: new("2"), afterAuthority: new("2"), action: new(int16(3)), lineage: true}
-	if err := validateTOTPReplacementOutputOrigin(scope, b.CommandID, origin, observed); err != nil {
+	if err := validateMFAReplacementOutputOrigin(scope, b.CommandID, origin, observed); err != nil {
 		t.Fatal("original committed replacement custody was rejected", err)
 	}
 	for _, test := range []struct {
 		name   string
-		mutate func(*totpReplacementOutputOrigin, *commandObservation)
+		mutate func(*mfaReplacementOutputOrigin, *commandObservation)
 	}{
-		{"rename action", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.action = new(int16(1)) }},
-		{"missing effect", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.before = nil }},
-		{"missing recovery lineage", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.lineage = false }},
-		{"wrong successor version", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.replacesVersion = new("4") }},
-		{"self replacement", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.predecessor = new(n.factor) }},
-		{"wrong receipt version", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.after = new("4") }},
-		{"expanded authority", func(n *totpReplacementOutputOrigin, _ *commandObservation) { n.afterAuthority = new("3") }},
-		{"zero authority", func(n *totpReplacementOutputOrigin, _ *commandObservation) {
+		{"rename action", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.action = new(int16(1)) }},
+		{"missing effect", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.before = nil }},
+		{"missing recovery lineage", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.lineage = false }},
+		{"wrong successor version", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.replacesVersion = new("4") }},
+		{"self replacement", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.predecessor = new(n.factor) }},
+		{"wrong receipt version", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.after = new("4") }},
+		{"expanded authority", func(n *mfaReplacementOutputOrigin, _ *commandObservation) { n.afterAuthority = new("3") }},
+		{"zero authority", func(n *mfaReplacementOutputOrigin, _ *commandObservation) {
 			n.beforeAuthority, n.afterAuthority = new("0"), new("0")
 		}},
-		{"missing declaration", func(_ *totpReplacementOutputOrigin, o *commandObservation) { o.declaration = nil }},
-		{"uncommitted origin", func(_ *totpReplacementOutputOrigin, o *commandObservation) { o.state = new("pending") }},
-		{"retired claim", func(_ *totpReplacementOutputOrigin, o *commandObservation) { o.retired = true }},
-		{"unprepared profile", func(_ *totpReplacementOutputOrigin, o *commandObservation) { o.preparationProfile = new(int16(2)) }},
+		{"missing declaration", func(_ *mfaReplacementOutputOrigin, o *commandObservation) { o.declaration = nil }},
+		{"uncommitted origin", func(_ *mfaReplacementOutputOrigin, o *commandObservation) { o.state = new("pending") }},
+		{"retired claim", func(_ *mfaReplacementOutputOrigin, o *commandObservation) { o.retired = true }},
+		{"unprepared profile", func(_ *mfaReplacementOutputOrigin, o *commandObservation) { o.preparationProfile = new(int16(2)) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			n, o := origin, observed
 			test.mutate(&n, &o)
-			if _, ok := errors.AsType[identity.ConflictError](validateTOTPReplacementOutputOrigin(scope, b.CommandID, n, o)); !ok {
+			if _, ok := errors.AsType[identity.ConflictError](validateMFAReplacementOutputOrigin(scope, b.CommandID, n, o)); !ok {
 				t.Fatal("non-original custody was not rejected")
 			}
 		})
