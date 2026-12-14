@@ -10,6 +10,7 @@ type passwordFirstSetCommandState struct {
 	hash   primitive.EncodedHash
 	code   authproof.OneTimeCode
 	bearer auth.BearerCredential
+	oauth  *oauthFirstPasswordCommandState
 }
 
 // NewFeaturePasswordFirstSetCommand freezes a prepared initial verifier, the
@@ -55,12 +56,24 @@ func NewFeaturePasswordFirstSetCommand(spec FeatureCommandSpec, hash primitive.E
 }
 
 func passwordFirstSetOperation(op FeatureOperation) bool {
-	return op == (FeatureOperation{Owner: "identity/password", OperationID: "identity.password.set", SchemaID: "password-set", SchemaVersion: 1, SubjectRequirement: FeatureSubjectUser, RecordRequirement: FeatureRecordRequired})
+	return op == passwordFirstSetOperationDescriptor()
 }
 
 func (c Command) passwordFirstSetState() (passwordFirstSetCommandState, bool) {
+	s, ok := c.passwordFirstSetStateFor(passwordFirstSetOperationDescriptor())
+	if !ok || s.oauth != nil {
+		return passwordFirstSetCommandState{}, false
+	}
+	return s, true
+}
+
+func passwordFirstSetOperationDescriptor() FeatureOperation {
+	return FeatureOperation{Owner: "identity/password", OperationID: "identity.password.set", SchemaID: "password-set", SchemaVersion: 1, SubjectRequirement: FeatureSubjectUser, RecordRequirement: FeatureRecordRequired}
+}
+
+func (c Command) passwordFirstSetStateFor(operation FeatureOperation) (passwordFirstSetCommandState, bool) {
 	f := c.feature
-	if f == nil || f.passwordFirstSet == nil || !passwordFirstSetOperation(f.spec.Operation) {
+	if f == nil || f.passwordFirstSet == nil || f.spec.Operation != operation {
 		return passwordFirstSetCommandState{}, false
 	}
 	if c.create != nil || c.update != nil || c.profile != nil || c.status != nil || c.unlink != nil || c.link != nil ||
@@ -69,7 +82,7 @@ func (c Command) passwordFirstSetState() (passwordFirstSetCommandState, bool) {
 		c.globalAuthorityAdvance != nil || c.userAnonymize != nil || f.code != nil || f.recovery != nil ||
 		f.preAuthCookie != nil || f.sessionToken != nil || f.passwordHash != nil || f.passwordChange != nil ||
 		f.passwordReset != nil || f.passwordResetInput != nil || f.passwordSignin != nil || f.passwordSignup != nil ||
-		f.passwordSignupInput != nil || f.phonePasswordReset != nil || f.samlIDPConfirmation != nil {
+		f.passwordSignupInput != nil || f.phonePasswordReset != nil || f.samlIDPConfirmation != nil || f.oauthReauthentication != nil {
 		return passwordFirstSetCommandState{}, false
 	}
 	return f.passwordFirstSet(), true

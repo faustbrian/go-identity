@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add separate opaque OAuth proof custody for the first-password command.
+  The original cookie, verifier and action proof remain bound together;
+  construction grants no execution or proof-consumption authority.
+
 - Add typed OAuth reauthentication callback custody for an existing user.
   Keep the original callback, bearer and one-use grant together without
   exposing them through normal feature metadata. Construction grants no
