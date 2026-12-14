@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind a public signup flow to the tenant's canonical phone number using
+  the signup-specific pre-auth commitment. Signin and reset commitments
+  remain unchanged; the binding does not establish phone possession.
+
 - Add optional, bounded pre-negotiated `DeliveryLocales` to password-reset
   initiation input for both recovery SMS artifacts. Construction and projection
   preserve order through independent copies; empty input keeps legacy delivery.
