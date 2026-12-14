@@ -49,7 +49,6 @@ const directActivationSelectSQL = `SELECT
   g.required_approvals=0 AND g.state='requested' AND g.version=1
   AND g.requester_id=a.actor_id AND g.target_id=a.target_id AND g.request_digest=a.request_digest
   AND g.requested_at=a.started_at AND g.expires_at=a.expires_at
-  AND octet_length(g.encrypted_payload) BETWEEN 1 AND 65536
  END
  FROM identity_impersonation.active_grants a
  LEFT JOIN identity_impersonation.grants g ON g.tenant_id=a.tenant_id AND g.grant_id=a.grant_id

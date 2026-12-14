@@ -2,6 +2,7 @@ package impersonationpostgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -64,6 +65,19 @@ func (s *Service) projectRequestGrant(ctx context.Context, auth Authentication, 
 	}
 	grant, err := s.readOriginalRequestGrant(ctx, binding, id, requester)
 	if err != nil {
+		if errors.Is(err, errReasonErased) {
+			retained, projectionErr := s.readErasedRequestMetadata(ctx, binding, requester)
+			if projectionErr != nil {
+				return zero, receipt, projectionErr
+			}
+			current := s.binding(requestAction, binding.CommandID, id, binding.TenantID, requester, binding.UserID)
+			if authErr := s.authorize(ctx, current, retained.scope); authErr != nil {
+				return zero, identity.CommandResult{}, authErr
+			}
+			if authErr := s.requireActor(ctx, auth, binding); authErr != nil {
+				return zero, identity.CommandResult{}, authErr
+			}
+		}
 		return zero, receipt, err
 	}
 	current := s.binding(requestAction, binding.CommandID, id, binding.TenantID, requester, binding.UserID)
@@ -87,6 +101,9 @@ func (s *Service) readOriginalRequestGrant(ctx context.Context, binding identity
 	requestedAt, expiresAt = requestedAt.UTC(), expiresAt.UTC()
 	if err != nil || len(digest) != 32 || !storageExactTime(requestedAt) || !storageExactTime(expiresAt) {
 		return impersonation.Grant{}, storageReadError(ctx)
+	}
+	if len(payload) == 0 {
+		return impersonation.Grant{}, errReasonErased
 	}
 	original, err := openRequest(ctx, s.config.Envelopes, binding.TenantID, id, requester, binding.UserID, [32]byte(digest), payload)
 	if err != nil || original.request.Policy().ID() != binding.PolicyID || original.request.Policy().Version() != binding.PolicyVersion {

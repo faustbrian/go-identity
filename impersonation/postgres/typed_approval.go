@@ -3,6 +3,7 @@ package impersonationpostgres
 import (
 	"bytes"
 	"context"
+	"errors"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -75,6 +76,9 @@ func (s *Service) projectApprovalQuorum(ctx context.Context, auth Authentication
 	}
 	grant, err := s.readOriginalRequestGrant(ctx, binding, id, anchor.requester)
 	if err != nil {
+		if errors.Is(err, errReasonErased) {
+			return s.projectErasedApprovalQuorum(ctx, auth, receipt, anchor, ordinal)
+		}
 		return zero, receipt, err
 	}
 	required := grant.Request().Policy().RequiredApprovals()

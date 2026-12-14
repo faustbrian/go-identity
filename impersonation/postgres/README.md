@@ -323,3 +323,47 @@ stop synchronizer. A replay may return the original receipt but cannot
 recover a bearer or synchronizer. Reusing a key for a different grant
 conflicts; a retained mapping without an execution claim returns Unknown
 with the original command ID and never starts the grant again.
+
+## Opt in to terminal reason retention
+
+Install `ReasonRetentionMigrationSource{}` (unchanged v1–v12 plus v13) and
+the native identity `StatusMigrationSource` before enabling cleanup. Version
+13 replaces payload checks under exclusive locks and validates existing
+tables; use a bounded migration transaction in a maintenance window. It does
+not erase data. Reverting code retains the schema and cannot restore reasons.
+
+Set both `Config.ReasonRetentionPeriod` and
+`Config.ReasonRetentionPolicyVersion` before constructing the native service.
+Zero values leave cleanup disabled. Positive periods must be an exact number
+of microseconds, matching PostgreSQL timestamp precision. The service freezes
+these values; changing the caller's config cannot shorten an existing call.
+
+Call `EraseExpiredReasons(ctx, tenant, after, limit)` only through a trusted
+operator, never as an unauthenticated administrator endpoint. `limit` is
+1–100 examined grant IDs, not matching or erased rows. Follow `Next` within
+one sweep, then start the next sweep with an empty cursor so released holds
+are reconsidered. The existing coordinator deadline bounds the complete page.
+Each grant commits independently. On error, retain the returned acknowledged
+progress and retry from `Next`; an uncertain commit is reconciled by its
+immutable marker, not another command or result journal.
+
+Only effectively denied, revoked, stopped or expired grants qualify. The
+retention period starts conservatively at the latest original grant expiry,
+child expiry or terminal decision. Cleanup locks all named native identities
+in canonical order, then the original grant, rechecks retained lineage and
+uses fresh database time. Any participant's `identity.users` legal hold
+protects the entire grant. Missing or malformed native hold evidence fails
+closed. Cleanup does not wait for contended native identity or grant locks:
+it returns a redacted unavailable error with no erasure of that grant, and
+the operator can retry from the acknowledged cursor. This avoids reversing
+an in-flight lifecycle writer's lock order. No second hold store is introduced.
+
+One transaction empties request, approval, denial and revocation encrypted
+payloads, preserving every original row, digest, command mapping, version,
+timestamp, child lineage and safe receipt. Its immutable erasure record retains
+the original safe scope/policy/threshold, retention-policy revision and cutoff.
+Safe inventory, quorum, historical approval-quorum and receipt-only recovery
+remain available. Full reason-bearing Grant projections instead fail with
+`identity.UnavailableError` and their original committed receipt; no substitute
+reason or stronger authority is fabricated. Older reason-bearing binaries
+likewise fail closed. Backup retention is a separate backup-owner concern.

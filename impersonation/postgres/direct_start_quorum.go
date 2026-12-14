@@ -16,7 +16,7 @@ import (
 // probe uses the v10 tenant/grant/ordinal index without loading decision custody.
 const directQuorumSnapshotProjectionSQL = `SELECT
  g.requester_id,g.target_id,g.requested_at,g.expires_at AS grant_expires_at,g.state,g.version,g.required_approvals,
- octet_length(g.request_digest)=32 AND octet_length(g.encrypted_payload) BETWEEN 1 AND 65536,
+ octet_length(g.request_digest)=32,
  a.state,a.version,a.started_at,a.expires_at AS child_expires_at,
  CASE WHEN a.grant_id IS NULL THEN false ELSE
   a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest

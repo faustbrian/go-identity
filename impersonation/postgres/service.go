@@ -37,6 +37,12 @@ type Config struct {
 	Envelopes     *secretenvelope.Service
 	EnvelopeKey   string
 	Coordinator   kernel.CoordinatorConfig
+	// ReasonRetentionPeriod explicitly enables terminal reason erasure. Zero
+	// disables cleanup. Apply ReasonRetentionMigrationSource before enabling it.
+	ReasonRetentionPeriod time.Duration
+	// ReasonRetentionPolicyVersion identifies the declared retention policy in
+	// irreversible erasure records. Both retention fields must be set together.
+	ReasonRetentionPolicyVersion uint64
 }
 
 // Format prevents exposing trusted runtime configuration.
@@ -103,6 +109,9 @@ func (s *Service) AllowsDirectActivation() bool {
 }
 
 func newService(pool *database.Pool, c Config, profile approvalStorageProfile) (*Service, error) {
+	if !validReasonRetentionConfig(c) {
+		return nil, impersonation.ErrInvalidInput
+	}
 	required := c.Policy.RequiredApprovals()
 	if (profile == singleApprovalStorage && required != 1) ||
 		(profile == configurableApprovalStorage && (required < 2 || required > 32)) ||
