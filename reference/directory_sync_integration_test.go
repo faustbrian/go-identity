@@ -348,7 +348,7 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))
 		})
 		wantApplied = 4
-		if mixedRecovery == referenceDirectoryMixedDiscoveredWithdrawal {
+		if mixedRecovery == referenceDirectoryMixedDiscoveredWithdrawal || mixedRecovery == referenceDirectoryMixedDiscoveredWithdrawalPages {
 			wantApplied, wantMixedVersion = 5, startingVersion+4
 		}
 	case roleJourney != nil:

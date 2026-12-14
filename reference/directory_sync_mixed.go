@@ -197,6 +197,22 @@ func (s *DirectoryMixedApplyService) ApplyDiscoveredWithdrawal(ctx context.Conte
 	return s.executor.ApplyDiscoveredWithdrawal(bounded, provider, budget)
 }
 
+// ApplyDiscoveredWithdrawalPages finds at most one explicitly inactive or
+// deleted User through bounded native pages of the configured source, or
+// resumes the existing original before paging. The retained graph must be
+// initialized with the Directory User preview epoch history installed. The
+// page and traversal budgets cannot authorize withdrawal from absence or
+// certify that the directory has converged. Retry the same provider after
+// uncertainty, even when a smaller page limit no longer reaches its User.
+func (s *DirectoryMixedApplyService) ApplyDiscoveredWithdrawalPages(ctx context.Context, provider sso.ProviderID, budget scim.SnapshotBudget, maximumPages uint16) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	return s.executor.ApplyDiscoveredWithdrawalPages(bounded, provider, budget, maximumPages)
+}
+
 func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
 	if s == nil || s.executor == nil {
 		return nil, nil, identity.InvalidInputError{Field: "reference_directory_mixed_resume"}

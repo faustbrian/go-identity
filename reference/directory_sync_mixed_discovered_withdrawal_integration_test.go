@@ -41,6 +41,15 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 	request ssopg.DirectoryMixedApplyRequest, status func() referenceDirectoryProjection,
 	permission func(*reference.OrganizationService, authorization.Outcome)) [32]byte {
 	t.Helper()
+	return proveReferenceDirectoryMixedDiscoveredWithdrawal(t, ctx, f, selected, deps, configs, source, apply, explicit, request, status, permission, 0)
+}
+
+func proveReferenceDirectoryMixedDiscoveredWithdrawal(t *testing.T, ctx context.Context, f liveStores,
+	selected reference.StoreConfiguration, deps reference.ReferenceDependencies, configs []deliverypg.WorkerConfig,
+	source referenceDirectorySCIMSource, apply reference.DirectoryMixedApplyConfiguration, explicit *reference.DirectoryMixedApplyService,
+	request ssopg.DirectoryMixedApplyRequest, status func() referenceDirectoryProjection,
+	permission func(*reference.OrganizationService, authorization.Outcome), maximumPages uint16) [32]byte {
+	t.Helper()
 	if len(request.Deltas) != 4 {
 		t.Fatal("the witness requires the genuine existing mixed fixture, not a fabricated admission")
 	}
@@ -51,6 +60,9 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 	other, err := request.Deltas[3].UserAdmission()
 	if err != nil || other.ResourceID == target.ResourceID {
 		t.Fatal("the witness requires the other genuine mapped User as an unaffected control", err)
+	}
+	if maximumPages > 0 && target.ResourceID < other.ResourceID {
+		target, other = other, target
 	}
 	initial := status()
 	admitted, err := explicit.Apply(ctx, request)
@@ -97,10 +109,20 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 	installReferenceDirectoryMixedCustody(t, ctx, selected, deps, apply)
 	apply.RetainPendingInput = true
 	budget := scim.SnapshotBudget{Resources: 16, Bytes: scim.DefaultLimits().SnapshotBytes}
+	if maximumPages > 0 {
+		budget.Resources = 1
+		assertReferenceDiscoveredWithdrawalIneligibleFirstPage(t, ctx, source, target.ResourceID, budget)
+	}
+	invoke := func(worker *reference.DirectoryMixedApplyService, limit uint16) (sso.DirectoryApplyResult, error) {
+		if maximumPages == 0 {
+			return worker.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget)
+		}
+		return worker.ApplyDiscoveredWithdrawalPages(ctx, request.ProviderID, budget, limit)
+	}
 	before := observe()
 	denyUnselected := func() {
 		t.Helper()
-		if result, err := explicit.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(result, sso.DirectoryApplyResult{}) {
+		if result, err := invoke(explicit, maximumPages); !errors.Is(err, sso.ErrForbidden) || !reflect.DeepEqual(result, sso.DirectoryApplyResult{}) {
 			t.Fatal("the unselected explicit-input graph exposed discovered withdrawal", err)
 		}
 	}
@@ -108,12 +130,21 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 	if observe() != before {
 		t.Fatal("unselected discovered withdrawal changed the genuine source or generation")
 	}
+	if maximumPages > 0 {
+		_, retained := bindReferenceDirectoryMixedGraph(t, ctx, selected, deps, configs, apply)
+		if result, err := retained.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget); !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(result, sso.DirectoryApplyResult{}) {
+			t.Fatal("the whole-inventory profile must still refuse this bounded larger source", err)
+		}
+		if result, err := invoke(retained, 1); !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(result, sso.DirectoryApplyResult{}) || observe() != before {
+			t.Fatal("an ineligible first-page cap must leave the genuine source, memberships and generation unchanged", err)
+		}
+	}
 	fault := new(completionCommitFault)
 	faultDeps := deps
 	faultDeps.PostgreSQL = referenceDiscoveredWithdrawalLostAdoptionPool(t, ctx, f.pool, fault)
 	_, interrupted := bindReferenceDirectoryMixedGraph(t, ctx, selected, faultDeps, configs, apply)
 	fault.armed.Store(true)
-	partial, err := interrupted.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget)
+	partial, err := invoke(interrupted, maximumPages)
 	if !fault.hit.Load() || !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(partial, sso.DirectoryApplyResult{}) {
 		t.Fatal("the witness did not lose the actual durable adoption COMMIT acknowledgment before child effects", err)
 	}
@@ -132,7 +163,11 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 	// This rebuilt graph receives only the known provider and bounded budget.
 	// No original delta, child identity or retained-input decoder is supplied.
 	rebuilt, restarted := bindReferenceDirectoryMixedGraph(t, ctx, selected, deps, configs, apply)
-	result, err := restarted.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget)
+	recoveryPages := maximumPages
+	if maximumPages > 0 {
+		recoveryPages = 1
+	}
+	result, err := invoke(restarted, recoveryPages)
 	if err != nil || len(result.ChildOutcomes) != 1 || result.Checkpoint == ([32]byte{}) || result.Checkpoint == admitted.Checkpoint {
 		t.Fatal("the rebuilt genuine Reference graph did not resume the sole retained withdrawal", err)
 	}
@@ -142,6 +177,16 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 		receipt.Binding.ActorKind != authorization.SubjectServiceAccount || receipt.Binding.ActorID != referenceDirectorySCIMActor ||
 		receipt.Binding.OperationID != sso.DirectoryUserDeprovisionOperation().OperationID || receipt.Feature == nil || receipt.Feature.Operation != sso.DirectoryUserDeprovisionOperation() {
 		t.Fatal("discovered withdrawal lost the exact source-account native child attribution")
+	}
+	delta, err := sso.NewDirectoryUserDeprovisionDelta(receipt.Binding.CommandID, target.ResourceID, string(response.ETag), sso.DirectoryUserInactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := sso.DirectoryDeltaBatch{TenantID: apply.Users.TenantID, OrganizationID: apply.Users.OrganizationID,
+		ConnectionID: apply.Users.ConnectionID, ProviderID: request.ProviderID, Generation: admitted.Generation,
+		MappingVersion: request.MappingVersion, PredecessorCheckpoint: admitted.Checkpoint, Deltas: []sso.DirectoryDelta{delta}}
+	if checkpoint, err := result.NextCheckpoint(batch); err != nil || checkpoint != result.Checkpoint {
+		t.Fatal("the recovered original must bind its exact inactive revision and current generation predecessor", err)
 	}
 	after := observe()
 	afterTarget, afterOther := attribution(target.ResourceID), attribution(other.ResourceID)
@@ -157,7 +202,7 @@ func proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t *testing.T, ctx c
 		t.Fatal(err)
 	}
 	permission(organizations, authorization.Allow)
-	if repeated, err := restarted.ApplyDiscoveredWithdrawal(ctx, request.ProviderID, budget); !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(repeated, sso.DirectoryApplyResult{}) || observe() != after {
+	if repeated, err := invoke(restarted, maximumPages); !errors.Is(err, sso.ErrDirectoryReconciliation) || !reflect.DeepEqual(repeated, sso.DirectoryApplyResult{}) || observe() != after {
 		t.Fatal("a settled inactive original was rediscovered or counted twice", err)
 	}
 	return result.Checkpoint
