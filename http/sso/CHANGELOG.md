@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to SAML SP signing credential rotation on the same closed admin
+  route. Keep current cookie and CSRF checks and bind references to the SP
+  signing purpose; native recovery returns only redacted metadata.
+
 - Explicitly select generic OAuth2 browser credential rotation on the existing
   canonical route. Keep protocol outside the closed request body and preserve
   original cookie, CSRF, administrative quota, encrypted-reference binding and

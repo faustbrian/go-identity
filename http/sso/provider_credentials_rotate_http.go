@@ -39,8 +39,8 @@ func (ProviderCredentialsRotateBrowser) MarshalText() ([]byte, error) {
 }
 
 // ProviderCredentialsRotateOwner invokes the organization-bound native
-// disabled-static-OIDC transition, retaining the original key/intent and
-// server-owned command identity. It reauthenticates original cookie/CSRF and
+// selected disabled-static-provider transition, retaining the original key/intent
+// and server-owned command identity. It reauthenticates current cookie/CSRF and
 // encrypted reference, fresh org:sso-credentials and current primary authority
 // at write/recovery and disclosure. Transport admission grants none of these.
 // Calls must honor ctx and support concurrency.
@@ -56,10 +56,10 @@ type ProviderCredentialsRotateAdminRate interface {
 	AdmitProviderCredentialsRotate(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
 }
 
-// ProviderCredentialsRotateConfig explicitly selects a disabled static OIDC
-// profile. Organization and envelope key must equal the bound native owner's
-// trusted profile. Sessions read current primary authority. Origins are exact
-// HTTPS origins; bearer and Referer fallbacks are forbidden. All dependencies
+// ProviderCredentialsRotateConfig configures the explicitly selected disabled
+// static provider profile. Organization and envelope key must equal the bound
+// native owner's trusted profile. Sessions read current primary authority.
+// Origins are exact HTTPS origins; bearer and Referer fallbacks are forbidden. All dependencies
 // remain caller-owned, live and concurrency-safe for the handler's lifetime.
 // Construction performs no ingress, native mutation or provider network I/O.
 type ProviderCredentialsRotateConfig struct {
@@ -103,7 +103,7 @@ func NewProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig) (ide
 }
 
 func providerCredentialsRotationProtocol(protocol string) bool {
-	return protocol == "oidc" || protocol == "oauth2"
+	return protocol == "oidc" || protocol == "oauth2" || protocol == "saml"
 }
 
 func newProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig, protocol string) (identityhttp.Feature, error) {

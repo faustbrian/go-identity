@@ -27,9 +27,9 @@ type ProviderCredentialsRotateIngress interface {
 }
 
 // ProviderCredentialsRotateRequest preserves one original browser intent and
-// key for a disabled static OIDC provider. Command identity, current authority,
-// credential generation and recovery remain native-owned. The reference and
-// explicit no-overlap policy grant neither enablement nor active-use authority.
+// key for the selected disabled static provider. Command identity, current
+// authority, credential generation and recovery remain native-owned. The
+// reference and explicit no-overlap policy grant neither enablement nor active-use authority.
 // Callers must preserve every field across retries.
 type ProviderCredentialsRotateRequest struct {
 	ProviderID          string
@@ -92,9 +92,13 @@ func providerCredentialsRotateDecodeForProtocol(ctx context.Context, body map[st
 	if !ok {
 		return invalid()
 	}
+	purpose := "client-secret"
+	if protocol == "saml" {
+		purpose = sso.SAMLSigningCredentialPurpose
+	}
 	binding := sso.CredentialReferenceContext{
 		TenantID: string(tenant), OrganizationID: organization, ProviderID: request.ProviderID,
-		Protocol: protocol, Purpose: "client-secret", Generation: successor, ProviderVersion: request.ExpectedVersion,
+		Protocol: protocol, Purpose: purpose, Generation: successor, ProviderVersion: request.ExpectedVersion,
 		Audience: providerCredentialsRotateOperation, EnvelopeKeyID: envelopeKey, IssuedAt: issuedAt, ExpiresAt: expiresAt,
 	}
 	if _, err := binding.EncryptionContext(); err != nil {

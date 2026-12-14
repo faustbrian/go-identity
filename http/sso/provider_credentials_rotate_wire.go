@@ -4,12 +4,19 @@ import (
 	"encoding/json"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-sso"
 )
 
 func providerCredentialsRotateWire(cookieName, protocol string) *identityhttp.WireOperation {
-	profile, excluded := "OIDC", "OAuth2/SAML"
+	profile, purpose, excluded := "OIDC", "client-secret", "OAuth2/SAML"
 	if protocol == "oauth2" {
 		profile, excluded = "OAuth2", "OIDC/SAML"
+	} else if protocol == "saml" {
+		profile, purpose, excluded = "SAML SP signing", sso.SAMLSigningCredentialPurpose, "OIDC/OAuth2, IdP pin replacement"
+	}
+	summary := "Rotate encrypted credentials of a disabled static " + profile + " provider"
+	if protocol == "saml" {
+		summary = "Rotate encrypted SAML SP signing credentials of a disabled static provider"
 	}
 	const version = `{"type":"integer","minimum":1,"maximum":18446744073709551614}`
 	const timestamp = `{"type":"string","format":"date-time","maxLength":27,"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{0,5}[1-9])?Z$","description":"Canonical UTC RFC3339Nano at whole-microsecond precision; original lifetime is never renewed."}`
@@ -19,8 +26,8 @@ func providerCredentialsRotateWire(cookieName, protocol string) *identityhttp.Wi
 	const result = `{"type":"object","additionalProperties":false,"required":["providerID","version","active","reconciliationRequired","completion"],"properties":{"providerID":` + directoryWireProvider + `,"version":` + directoryWireVersion + `,"active":{"const":true},"reconciliationRequired":{"const":false},"completion":` + directoryWireCompletion + `}}`
 	definition, err := json.Marshal(map[string]any{
 		"operationId": providerCredentialsRotateOperation,
-		"summary":     "Rotate encrypted credentials of a disabled static " + profile + " provider",
-		"description": "Requires original same-origin session cookie and synchronizer, fresh native org:sso-credentials authority, shared admin quota and exactly one original Idempotency-Key. Preserve the complete request and key on retry. Only encrypted-reference ingress and explicit no-overlap are selected. Tenant comes from the trusted host; organization and envelope key are bound configuration. Protocol " + protocol + ", purpose client-secret and credentials-rotate audience are fixed. Native current provider/version, key authority, lifetime and original command recovery remain authoritative. Active means credential activation, not provider enablement. Unresolved outcomes disclose no successor projection. No plaintext, caller command ID, identity override, " + excluded + " or provider network exchange is accepted.",
+		"summary":     summary,
+		"description": "Requires current same-origin session cookie and synchronizer, fresh native org:sso-credentials authority, shared admin quota and exactly one original Idempotency-Key. Preserve the complete request and key on retry. Only encrypted-reference ingress and explicit no-overlap are selected. Tenant comes from the trusted host; organization and envelope key are bound configuration. Protocol " + protocol + ", purpose " + purpose + " and credentials-rotate audience are fixed. Native current provider/version, key authority, lifetime and original command recovery remain authoritative. Active means credential activation, not provider enablement. Unresolved outcomes disclose no successor projection. No plaintext, caller command ID, identity override, " + excluded + " or provider network exchange is accepted.",
 		"security":    json.RawMessage(`[{"SSOProviderCredentialsRotateSession":[],"SSOProviderCredentialsRotateCSRF":[]}]`),
 		"parameters":  json.RawMessage(`[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":256}}]`),
 		"requestBody": json.RawMessage(`{"required":true,"content":{"application/json":{"schema":` + body + `}}}`),
