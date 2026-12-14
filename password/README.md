@@ -1,5 +1,16 @@
 # Identity password workflows
 
+`KeyedFirstPasswordRequest` and `KeyedFirstPasswordResult` are passive,
+adapter-neutral counterparts of the existing native first-password fields,
+not aliases or a workflow implementation. `KeyedFirstPasswordService` separates
+`SetFirstPassword` from original scoped, secret-free `RecoverFirstPassword`.
+The caller supplies the original authenticated `otp.SendFlow`, step-up command,
+code, borrowed raw password and stable key. The carrier neither validates nor
+normalizes, copies, destroys or authenticates them. Whole-request diagnostics
+redact and implicit JSON/text export denies. Native adapters remain responsible
+for current authorization, HIBP, original OTP consumption and durable effects;
+implementing an adapter or exposing HTTP is a separate composition step.
+
 `SignupRequest` borrows the original raw password, pre-auth cookie and opaque
 retry key, preserving the already-resolved remember policy. Its `Email` field
 uses generic `SignupAddressInput`, not an email-owned type or parser. `Validate`

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add passive adapter-neutral keyed first-password request/result types and
+  separate Set/recovery ports, retaining exact native field types and borrowed
+  custody without validation, authentication or persistence implementation.
+
 - Accept a bounded CAPTCHA token on an original username signup request. The
   native composition must still explicitly select and verify CAPTCHA.
 
