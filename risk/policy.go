@@ -153,6 +153,7 @@ type policyState struct {
 	oauthDiscovery                bool
 	ssoDiscovery                  bool
 	oauthProxyForward             bool
+	oauthReauthentication         bool
 	passwordSignupCaptcha         bool
 	usernameSignupCaptcha         bool
 	passwordResetRequestCaptcha   bool
@@ -185,6 +186,8 @@ func NewSSODiscoveryPolicy(c PolicyConfig) (Policy, error) {
 
 const (
 	oauthProxyForwardAction             Action = "identity.oauth.proxy-forward"
+	oauthReauthenticationStartAction    Action = "identity.oauth.reauthentication-start"
+	oauthReauthenticationAction         Action = "identity.oauth.reauthenticate"
 	passwordSignupCaptchaAction         Action = "identity.password.signup"
 	usernameSignupCaptchaAction         Action = "identity.username.signup"
 	passwordResetRequestCaptchaAction   Action = "identity.password.reset-request"
@@ -207,6 +210,22 @@ func (p Policy) WithOAuthProxyForward() (Policy, error) {
 	}
 	selected := *p.state
 	selected.oauthProxyForward = true
+	return Policy{state: &selected}, nil
+}
+
+// WithOAuthReauthentication selects protected mutation counters for the
+// authenticated RP start and completion. Use the same immutable returned policy
+// for admission and counters. The original policy, normal OAuth, and the
+// callback capability purpose remain unchanged.
+func (p Policy) WithOAuthReauthentication() (Policy, error) {
+	if p.state == nil {
+		return Policy{}, ErrInvalidPolicy
+	}
+	if p.state.oauthReauthentication {
+		return p, nil
+	}
+	selected := *p.state
+	selected.oauthReauthentication = true
 	return Policy{state: &selected}, nil
 }
 
@@ -400,7 +419,8 @@ func (p Policy) Admit(action Action) (Admission, error) {
 		return Admission{}, ErrInvalidAction
 	}
 	a := Admission{Operation: action, PolicyVersion: p.state.version}
-	if class == DefaultDeny || action == ssoDiscoveryAction && !p.state.ssoDiscovery {
+	if class == DefaultDeny || action == ssoDiscoveryAction && !p.state.ssoDiscovery ||
+		(action == oauthReauthenticationStartAction || action == oauthReauthenticationAction) && !p.state.oauthReauthentication {
 		a.Preflight = Deny
 		return a, nil
 	}

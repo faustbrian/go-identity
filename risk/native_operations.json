@@ -7,6 +7,8 @@
   "identity.mfa.trusted-device-use": "credential_mutation",
   "identity.oauth-server.continue": "privileged",
   "identity.oauth-server.session-token-prepare": "privileged",
+  "identity.oauth.reauthenticate": "credential_mutation",
+  "identity.oauth.reauthentication-start": "credential_mutation",
   "identity.organization.active-set": "privileged",
   "identity.organization.directory-import": "privileged",
   "identity.organization.domain.evidence.apply": "privileged",

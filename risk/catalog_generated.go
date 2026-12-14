@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: dc766c02baefab3b9ebd86b897891b9ea505518ea19363e2b1e083183375a514
-// risk/native_operations.json SHA-256: 0b2952b060d44621e960a987686d056a594597ef81a64129626dd8c73abb1d26
+// risk/native_operations.json SHA-256: 677ba99f5b4d9d6997c6f0fe7e9bf944507b16a44a5c9716f6f09b020b3a778e
 package risk
 
 import "time"
@@ -153,6 +153,8 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.oauth.provider-apple-client-secret-sign":      DefaultDeny,
 	"identity.oauth.provider-list":                          StateNeutralRead,
 	"identity.oauth.proxy-forward":                          Authentication,
+	"identity.oauth.reauthenticate":                         CredentialMutation,
+	"identity.oauth.reauthentication-start":                 CredentialMutation,
 	"identity.oauth.signin-start":                           Authentication,
 	"identity.oauth.signin-token":                           Authentication,
 	"identity.openapi.document":                             DefaultDeny,

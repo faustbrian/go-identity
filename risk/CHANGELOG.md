@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select protected command counters for authenticated OAuth reauthentication
+  start and completion. Both operations deny by default; ordinary OAuth keeps
+  its existing profiles.
+
 - Select authenticated one-use CAPTCHA for username registration without
   changing email signup, username signin or counter identity.
 
