@@ -35,13 +35,22 @@ const referenceOAuthFirstPasswordUser identity.UserID = "AAAAAAAAAAAAAAAAAAAAeQ"
 // S256 signin, source session, reauthentication proof and password effects are
 // issued by the selected graph's genuine native owners.
 func TestReferencePostgresOAuthFirstPasswordComposition(t *testing.T) {
+	testReferencePostgresOAuthFirstPassword(t, false)
+}
+
+func TestReferencePostgresOAuthFirstPasswordHTTPS(t *testing.T) {
+	testReferencePostgresOAuthFirstPassword(t, true)
+}
+
+func testReferencePostgresOAuthFirstPassword(t *testing.T, https bool) {
+	t.Helper()
 	for _, selected := range []bool{false, true} {
 		name := "unselected"
 		if selected {
 			name = "selected"
 		}
 		t.Run(name, func(t *testing.T) {
-			fixture := &referenceOAuthFirstPasswordFixture{selected: selected}
+			fixture := &referenceOAuthFirstPasswordFixture{selected: selected, https: https}
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 				postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true,
 				oauthFirstPassword: fixture,
@@ -55,6 +64,7 @@ func TestReferencePostgresOAuthFirstPasswordComposition(t *testing.T) {
 
 type referenceOAuthFirstPasswordFixture struct {
 	selected bool
+	https    bool
 	proven   bool
 	screens  *atomic.Int32
 }
@@ -82,8 +92,8 @@ func (p *referenceOAuthFirstPasswordPolicy) Decide(ctx context.Context, dc autho
 
 func (f *referenceOAuthFirstPasswordFixture) configure(t *testing.T, c *reference.StoreConfiguration, _ *reference.ReferenceDependencies) {
 	t.Helper()
-	// The supported HTTPS source issues the original OAuth session. Proof
-	// production and password setting below use only the public Go graph.
+	// The supported HTTPS source issues the original OAuth session. Use the
+	// public Go graph for proof production in both submission profiles.
 	configureReferenceSocialSigninHTTP(t, c)
 	if !f.selected {
 		return
@@ -154,6 +164,9 @@ func (f *referenceOAuthFirstPasswordFixture) configure(t *testing.T, c *referenc
 		CredentialID: "password", PolicyID: "reference-oauth-first-password", MaximumAge: time.Minute,
 		RequestKeys: requestKeys, IntentKey: [32]byte{0x78}, ActiveEnvelopeKeyID: c.PasswordSignup.Native.ActiveEnvelopeKeyID,
 		Counters: counters,
+	}
+	if f.https {
+		c.HTTPOAuthFirstPassword = &reference.HTTPOAuthFirstPasswordConfiguration{RateNamespace: "reference-oauth-first-password-http", RateKey: [32]byte{0x79}}
 	}
 }
 
@@ -298,14 +311,29 @@ func (fixture *referenceOAuthFirstPasswordFixture) prove(t *testing.T, ctx conte
 			proveReferenceSocialSigninHTTPWithSource(t, ctx, client, endpoint, origin, provider, referenceOAuthFirstPasswordUser, false, false,
 				func(_ *http.Client, siblingCookie *http.Cookie, siblingCSRF string) func() {
 					sibling := referenceOAuthFirstPasswordCapture(t, ctx, features, siblingCookie, siblingCSRF)
-					fixture.proveSet(t, ctx, f, features, origin, provider, original, sibling)
+					if !fixture.https && fixture.selected {
+						proveReferenceOAuthFirstPasswordHTTPS(t, ctx, client, endpoint, origin, false, original, sibling, cookie, siblingCookie, "", "unused candidate", "reference-oauth-first-password-native-only")
+					}
+					var browser *referenceOAuthFirstPasswordBrowser
+					if fixture.https {
+						browser = &referenceOAuthFirstPasswordBrowser{client: client, endpoint: endpoint, original: cookie, sibling: siblingCookie}
+					}
+					fixture.proveSet(t, ctx, f, features, origin, provider, original, sibling, browser)
+					referenceOAuthFirstPasswordCapture(t, ctx, features, cookie, csrf)
+					referenceOAuthFirstPasswordCapture(t, ctx, features, siblingCookie, siblingCSRF)
 					return nil
 				}, authorized, "reference-oauth-first-password-sibling")
 			return nil
 		}, authorized, "reference-oauth-first-password-original")
 }
 
-func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, origin string, provider *referenceSocialOIDCIssuer, original, sibling referenceOAuthFirstPasswordSource) {
+type referenceOAuthFirstPasswordBrowser struct {
+	client            *http.Client
+	endpoint          string
+	original, sibling *http.Cookie
+}
+
+func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, origin string, provider *referenceSocialOIDCIssuer, original, sibling referenceOAuthFirstPasswordSource, browser *referenceOAuthFirstPasswordBrowser) {
 	t.Helper()
 	originalSpec, err := original.session.Bindings()
 	if err != nil {
@@ -317,9 +345,14 @@ func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx co
 	}
 	before := referenceOAuthFirstPasswordSessionSnapshot(t, ctx, f)
 	owner, err := features.OAuthFirstPassword()
+	const candidateBytes = " original Reference OAuth first password "
+	const setKeyText = "reference-oauth-first-password-keyed-set"
 	if !fixture.selected {
 		if owner != nil || err == nil || f.config.OAuthFirstPassword != nil {
 			t.Fatal("unselected graph exposed OAuth first-password")
+		}
+		if browser != nil {
+			proveReferenceOAuthFirstPasswordHTTPS(t, ctx, browser.client, browser.endpoint, origin, false, original, sibling, browser.original, browser.sibling, "", candidateBytes, setKeyText)
 		}
 		firstPasswordKeyedVerifier(t, ctx, f, referenceOAuthFirstPasswordUser, false)
 		fixture.proven = true
@@ -399,13 +432,12 @@ func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx co
 	if err != nil || proofHistory != proof || provider.exchanges.Load() != exchanges {
 		t.Fatal("graph secret-free proof recovery changed the original or re-exchanged", err)
 	}
-	const candidateBytes = " original Reference OAuth first password "
 	candidate, err := primitive.NewSecret([]byte(candidateBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer candidate.Destroy()
-	setKey, err := identity.NewIdempotencyKey([]byte("reference-oauth-first-password-keyed-set"))
+	setKey, err := identity.NewIdempotencyKey([]byte(setKeyText))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,14 +446,21 @@ func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx co
 		Proof: proof.Proof, Password: candidate, Caller: referenceOAuthFirstPasswordCaller("identity.password.set"), Origin: origin, Network: "192.0.2.19", IdempotencyKey: setKey,
 	}
 	var transport password.KeyedOAuthFirstPasswordService = owner
-	result, err := transport.Set(ctx, request)
+	var result password.OAuthFirstPasswordResult
+	if browser != nil {
+		result = proveReferenceOAuthFirstPasswordHTTPS(t, ctx, browser.client, browser.endpoint, origin, true, original, sibling, browser.original, browser.sibling, proof.Proof.Proof.ID, candidateBytes, setKeyText)
+	} else {
+		result, err = transport.Set(ctx, request)
+	}
 	if err != nil || result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted || result.CredentialVersion != 1 || fixture.screens.Load() != 1 || provider.exchanges.Load() != exchanges {
 		t.Fatal("portable graph Set did not commit one HIBP-screened initial password", err, result.Outcome)
 	}
 	referenceOAuthFirstPasswordAssertEffects(t, ctx, f, string(proof.Proof.Proof.ID), result.CommandID)
-	repeated, err := transport.Set(ctx, request)
-	if err != nil || repeated != result || fixture.screens.Load() != 1 || provider.exchanges.Load() != exchanges {
-		t.Fatal("portable exact retry changed receipt or repeated screening/provider exchange", err)
+	if browser == nil {
+		repeated, err := transport.Set(ctx, request)
+		if err != nil || repeated != result || fixture.screens.Load() != 1 || provider.exchanges.Load() != exchanges {
+			t.Fatal("portable exact retry changed receipt or repeated screening/provider exchange", err)
+		}
 	}
 	query := identity.RecoveryQuery{CommandID: result.CommandID, TenantID: otpTenant, UserID: referenceOAuthFirstPasswordUser, RecordID: "password",
 		ActorID: identity.ActorID(referenceOAuthFirstPasswordUser), ActorKind: authorization.SubjectUser, OperationID: "identity.password.set"}

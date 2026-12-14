@@ -1556,7 +1556,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			httpPasswordChange.rate.Close()
 		}
 	}()
-	httpFirstPassword, err := composeFirstPasswordHTTP(c, firstPasswordOwner, sessionOwner, s.httpRate)
+	httpFirstPassword, err := composeFirstPasswordHTTP(c, firstPasswordOwner, oauthFirstPassword, sessionOwner, s.httpRate)
 	if err != nil {
 		return err
 	}

@@ -460,6 +460,9 @@ type StoreConfiguration struct {
 	HTTPPasswordChange *HTTPPasswordProtectionConfiguration
 	// HTTPFirstPassword explicitly selects the keyed Email OTP bearer-only route.
 	HTTPFirstPassword *HTTPFirstPasswordConfiguration
+	// HTTPOAuthFirstPassword explicitly selects the original OAuth-cookie route.
+	// It requires OAuthFirstPassword and cannot coexist with HTTPFirstPassword.
+	HTTPOAuthFirstPassword *HTTPOAuthFirstPasswordConfiguration
 	// HTTPSession explicitly selects native session read/self-signout routes.
 	HTTPSession *HTTPSessionConfiguration
 	// HTTPPasswordReset independently selects request/completion routes. Native

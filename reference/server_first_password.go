@@ -24,10 +24,21 @@ type HTTPFirstPasswordConfiguration struct {
 	RateKey       [32]byte
 }
 
+// HTTPOAuthFirstPasswordConfiguration selects only keyed submission of the
+// first password over the original OAuth cookie and stored synchronizer.
+// The graph supplies the proof reader, password owner, session, clock and
+// trusted origin; the application supplies stable independent rate identity.
+// This does not expose the Go reauthentication start or callback over HTTP.
+type HTTPOAuthFirstPasswordConfiguration struct {
+	RateNamespace string
+	RateKey       [32]byte
+}
+
 type firstPasswordHTTPState struct {
 	rate     *identityhttp.KeyedSecretRateLimiter
 	now      func() time.Time
 	revision authorization.Revision
+	oauth    bool
 }
 
 func (s *firstPasswordHTTPState) close() {
@@ -36,21 +47,37 @@ func (s *firstPasswordHTTPState) close() {
 	}
 }
 
-func composeFirstPasswordHTTP(c StoreConfiguration, owner *firstPasswordState, source *sessionState, rate *httpRateState) (*firstPasswordHTTPState, error) {
-	if c.HTTPFirstPassword == nil {
+func composeFirstPasswordHTTP(c StoreConfiguration, owner *firstPasswordState, oauth *oauthFirstPasswordState, source *sessionState, rate *httpRateState) (*firstPasswordHTTPState, error) {
+	if c.HTTPFirstPassword == nil && c.HTTPOAuthFirstPassword == nil {
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_first_password"}
-	if owner == nil || owner.issuer == nil || owner.keyed == nil || source == nil || !source.reader.Configured() || c.FirstPassword == nil || c.Session == nil || c.Session.Native.Execution.Clock == nil || c.OTP == nil || c.OTP.Signin == nil || rate == nil || c.HTTPRate == nil {
+	if source == nil || !source.reader.Configured() || c.Session == nil || c.Session.Native.Execution.Clock == nil || rate == nil || c.HTTPRate == nil {
 		return nil, invalid
 	}
-	h := *c.HTTPFirstPassword
-	now := c.Session.Native.Execution.Clock.Now
-	limiter, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Namespace: h.RateNamespace, Key: h.RateKey, Now: now, MaximumDuration: c.HTTPRate.MaximumDuration})
+	h := &firstPasswordHTTPState{now: c.Session.Native.Execution.Clock.Now, oauth: c.HTTPOAuthFirstPassword != nil}
+	rateConfig := identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Now: h.now, MaximumDuration: c.HTTPRate.MaximumDuration}
+	if h.oauth {
+		if c.HTTPFirstPassword != nil || oauth == nil || oauth.producer == nil || oauth.keyed == nil || c.OAuthFirstPassword == nil || c.SocialOAuth == nil {
+			return nil, invalid
+		}
+		option := c.HTTPOAuthFirstPassword
+		rateConfig.Namespace, rateConfig.Key = option.RateNamespace, option.RateKey
+		h.revision = authorization.Revision(c.OAuthFirstPassword.RequestKeys.Policy.PolicyVersion)
+	} else {
+		if owner == nil || owner.issuer == nil || owner.keyed == nil || c.FirstPassword == nil || c.OTP == nil || c.OTP.Signin == nil {
+			return nil, invalid
+		}
+		option := c.HTTPFirstPassword
+		rateConfig.Namespace, rateConfig.Key = option.RateNamespace, option.RateKey
+		h.revision = authorization.Revision(c.OTP.RequestKeys.Policy.PolicyVersion)
+	}
+	limiter, err := identityhttp.NewKeyedSecretRateLimiter(rateConfig)
 	if err != nil {
 		return nil, invalid
 	}
-	return &firstPasswordHTTPState{rate: limiter, now: now, revision: authorization.Revision(c.OTP.RequestKeys.Policy.PolicyVersion)}, nil
+	h.rate = limiter
+	return h, nil
 }
 
 // This contribution is merged into the existing password owner by the server;
@@ -64,11 +91,17 @@ func (s *Server) firstPasswordFeature(network identityhttp.NetworkConfig, f Feat
 	if state.session == nil || !state.session.reader.Configured() {
 		return nil, identity.InvalidInputError{Field: "reference_http_first_password"}
 	}
-	owner, err := f.FirstPassword()
-	if err != nil {
-		return nil, err
+	var feature identityhttp.Feature
+	var err error
+	if h.oauth {
+		feature, err = s.oauthFirstPasswordHTTPFeature(network, f, h)
+	} else {
+		owner, selectErr := f.FirstPassword()
+		if selectErr != nil {
+			return nil, selectErr
+		}
+		feature, err = passwordhttp.NewFirstPasswordFeature(passwordhttp.FirstPasswordConfig{Network: network, Sessions: state.session.reader, Service: owner, Rate: h.rate, PolicyRevision: h.revision, Now: h.now, MaximumDuration: state.timeout})
 	}
-	feature, err := passwordhttp.NewFirstPasswordFeature(passwordhttp.FirstPasswordConfig{Network: network, Sessions: state.session.reader, Service: owner, Rate: h.rate, PolicyRevision: h.revision, Now: h.now, MaximumDuration: state.timeout})
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +117,19 @@ func (s *Server) firstPasswordFeature(network identityhttp.NetworkConfig, f Feat
 		return nil, err
 	}
 	return &feature, nil
+}
+
+func (s *Server) oauthFirstPasswordHTTPFeature(network identityhttp.NetworkConfig, f FeatureSet, h *firstPasswordHTTPState) (identityhttp.Feature, error) {
+	state := s.state.features
+	owner, err := f.OAuthFirstPassword()
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return passwordhttp.NewOAuthFirstPasswordFeature(passwordhttp.OAuthFirstPasswordConfig{
+		Network: network, Sessions: state.session.reader, ScopedProofs: state.oauthFirstPassword.producer,
+		Service: owner, Rate: h.rate, Cookie: state.session.config.Cookie, Origin: identityhttp.Origin(state.socialOAuth.origin),
+		PolicyRevision: h.revision, Now: h.now, MaximumDuration: state.timeout,
+	})
 }
 
 // The primary source observation precedes the domain call. Admit and drain the
@@ -116,5 +162,20 @@ func (HTTPFirstPasswordConfiguration) MarshalJSON() ([]byte, error) {
 
 // MarshalText denies incidental text or map-key export.
 func (HTTPFirstPasswordConfiguration) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+
+// Format withholds deployment rate identity.
+func (HTTPOAuthFirstPasswordConfiguration) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.HTTPOAuthFirstPasswordConfiguration(redacted)")
+}
+
+// MarshalJSON denies incidental deployment export.
+func (HTTPOAuthFirstPasswordConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+
+// MarshalText denies incidental text or map-key export.
+func (HTTPOAuthFirstPasswordConfiguration) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }

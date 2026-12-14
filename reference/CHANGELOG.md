@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to submitting the first password over HTTPS from the original OAuth
+  browser. This uses the private Go reauthentication flow, keeps the original
+  cookie and synchronizer, and is separate from the Email OTP bearer route.
+
 - Opt in to setting a first password through the Go API after fresh OAuth
   reauthentication. The original signed proof is consumed with the password
   write, exact retries return the same result, and existing sessions stay

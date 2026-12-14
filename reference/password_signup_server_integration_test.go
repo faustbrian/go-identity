@@ -3764,7 +3764,7 @@ END $$`); err != nil {
 			t.Fatal("selected protected password routes missing")
 		}
 	}
-	if c.HTTPFirstPassword != nil {
+	if c.HTTPFirstPassword != nil || c.HTTPOAuthFirstPassword != nil {
 		wantOperations++
 		if !seen["identity.password.set"] {
 			t.Fatal("selected first-password route missing")
