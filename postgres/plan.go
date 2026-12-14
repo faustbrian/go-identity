@@ -79,6 +79,11 @@ type CommandPlan struct {
 	// to suppress effects. Only the kernel's protected prospective selector can
 	// select this branch. False preserves historical request declaration bytes.
 	MagicLinkRequestAcceptance bool
+	// PhoneSignupRequestAcceptance freezes the exact anonymous phone signup
+	// request's neutral no-challenge/no-delivery alternative. Only the protected
+	// original-number selector may suppress declared effects; false preserves
+	// existing declaration bytes and does not change ordinary phone enrollment.
+	PhoneSignupRequestAcceptance bool
 	// IdentifierAdmission selects an exact read-only session checker, not a
 	// durable effect participant. Nil preserves historical plan bytes. Public
 	// identifier execution remains disabled until native composition is complete.
@@ -167,7 +172,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	if binding.OperationID == privacyExportRequestOperation {
 		return encodePrivacyExportRequestPlan(binding, fingerprint, plan)
 	}
-	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance {
+	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance || plan.PhoneSignupRequestAcceptance {
 		return nil, invalidPlan()
 	}
 	if plan.AccountLinkState != nil {
@@ -278,6 +283,7 @@ type admittedKernelPlan struct {
 	signupAcceptance                 bool
 	signupCaptchaRequired            bool
 	magicLinkRequestAcceptance       bool
+	phoneSignupRequestAcceptance     bool
 	identifierAdmission              *registeredContributor
 	registry                         *contributorRegistryState
 	binding                          identity.CommandBinding

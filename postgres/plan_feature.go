@@ -35,6 +35,12 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if p.PhoneSignupRequestAcceptance {
+		if proofBase {
+			return nil, invalidPlan()
+		}
+		return encodePhoneSignupRequestAcceptancePlan(binding, fingerprint, p)
+	}
 	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
 	if auditExport && (proofBase || !validAuditExportPlan(binding, p)) {
 		return nil, invalidPlan()
@@ -398,6 +404,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance
+	snapshot.PhoneSignupRequestAcceptance = p.PhoneSignupRequestAcceptance
 	snapshot.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin)
 	if p.Capability != nil {
 		copy := *p.Capability

@@ -84,7 +84,15 @@ func (w Work) SelectPhoneSignupNumber(ctx context.Context, owner FeatureExecutio
 	if w.state.execution == nil || w.state.execution.reservation == nil {
 		return false, w.fail(w.state.ctx, invalidWork())
 	}
-	return w.phoneSignupNumberAvailable(ctx, owner, command, intent, domain, w.state.execution.reservation.plan)
+	plan := w.state.execution.reservation.plan
+	available, err := w.phoneSignupNumberAvailable(ctx, owner, command, intent, domain, plan)
+	if err != nil {
+		return false, err
+	}
+	if err := w.recordPhoneSignupNumberSelection(ctx, plan, available); err != nil {
+		return false, err
+	}
+	return available, nil
 }
 
 func (w Work) phoneSignupNumberAvailable(ctx context.Context, owner FeatureExecutionContributor, command identity.Command, intent PhoneSignupNumberIntent, domain *PhoneEnrollmentDomain, plan *admittedKernelPlan) (bool, error) {

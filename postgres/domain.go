@@ -174,6 +174,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial
 	result.MagicLinkRequestAcceptance = p.magicLinkRequestAcceptance
+	result.PhoneSignupRequestAcceptance = p.phoneSignupRequestAcceptance
 	result.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.invitationOrigin)
 	result.MagicLinkRegistration = cloneMagicLinkRegistrationPlan(p.magicLinkRegistration)
 	result.PasskeyRegistration = clonePasskeyRegistrationPlan(p.passkeyRegistration)

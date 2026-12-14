@@ -166,6 +166,12 @@ func neutralEffectsDeclared(w Work) bool {
 		return false
 	}
 	s, p := w.state, w.state.execution.reservation.plan
+	if s.phoneSignupRequestAccepted {
+		return phoneSignupNeutralEffectsDeclared(w)
+	}
+	if p.phoneSignupRequestAcceptance {
+		return false
+	}
 	if s.registrationAccepted {
 		return !s.magicLinkRequestAccepted && p.signupAcceptance && !p.magicLinkRequestAcceptance
 	}

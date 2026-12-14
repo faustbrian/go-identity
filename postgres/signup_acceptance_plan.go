@@ -72,7 +72,7 @@ func decodeSignupAcceptancePlan(b identity.CommandBinding, fp [32]byte, wire []b
 	r.data = r.data[int(n):]
 	r.key("profile")
 	profile, valid := r.text(128)
-	if !r.ok || !valid || len(r.data) != 0 || profile != signupAcceptanceProfile && profile != signupCaptchaAcceptanceProfile && profile != magicLinkRequestAcceptanceProfile {
+	if !r.ok || !valid || len(r.data) != 0 || profile != signupAcceptanceProfile && profile != signupCaptchaAcceptanceProfile && profile != magicLinkRequestAcceptanceProfile && profile != phoneSignupRequestAcceptanceProfile {
 		return fail()
 	}
 	p, err := decodeFeaturePlan(b, fp, base)
@@ -82,6 +82,7 @@ func decodeSignupAcceptancePlan(b identity.CommandBinding, fp [32]byte, wire []b
 	p.SignupCaptchaRequired = profile == signupCaptchaAcceptanceProfile
 	p.SignupAcceptance = profile == signupAcceptanceProfile || p.SignupCaptchaRequired
 	p.MagicLinkRequestAcceptance = profile == magicLinkRequestAcceptanceProfile
+	p.PhoneSignupRequestAcceptance = profile == phoneSignupRequestAcceptanceProfile
 	canonical, err := encodeFeaturePlan(b, fp, p)
 	if err != nil || !bytes.Equal(canonical, wire) {
 		return fail()

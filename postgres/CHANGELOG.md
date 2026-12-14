@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the original phone-signup Send receipt when the checked number is
+  occupied or retired, without staging delivery. Recheck availability in
+  the same transaction before commitment; a changed result rolls back.
+
 - Select the prospective phone-signup schema under the existing verification
   send operation. Check availability in the original preparation and write
   transaction using the existing tenant and identifier-retirement policy.
