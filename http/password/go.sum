@@ -26,12 +26,16 @@ github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 h1
 github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/http v0.0.0-20261214025639-bf528f4b7555 h1:soscbInVBI3xe1s6+BN3szwOfauv+EGxfrbVNNhuPzE=
 github.com/faustbrian/go-identity/http v0.0.0-20261214025639-bf528f4b7555/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
+github.com/faustbrian/go-identity/http v0.0.0-20261214045000-28527b97d8b3 h1:OUwPxiNbKJcQMsMVKnmt2FafhGrHNaKAufrss62OshY=
+github.com/faustbrian/go-identity/http v0.0.0-20261214045000-28527b97d8b3/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
 github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e h1:f0HjL3gZg2HQWn1Rmvi03kx0O3YiHqElNslzdDwx+xQ=
 github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e/go.mod h1:zzEa62EXtyMG/mVtF0gaBX8GyUAzgKcor2lp5xuuouw=
 github.com/faustbrian/go-identity/otp v0.0.0-20261213030546-04b258d5cfba h1:IgFX8eKknztrpkWm2IstRU5xfhh/DtcEgYqWcxux+1g=
 github.com/faustbrian/go-identity/otp v0.0.0-20261213030546-04b258d5cfba/go.mod h1:okupmGEiEtG1jEkPbl3GgV8XBsRzgu4RmkZgFXs3//g=
 github.com/faustbrian/go-identity/password v0.0.0-20261214002622-48a18a9d2f1c h1:kRBaRYe7GYCSrKUcuzXTQzA/rLPSR+hMOsvpgZBqn8M=
 github.com/faustbrian/go-identity/password v0.0.0-20261214002622-48a18a9d2f1c/go.mod h1:heuzmfHvokdPFLFQ6/jhYRF4mnOnTFuyGjp4qaPpT+c=
+github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4 h1:zlZfSVA5wMED9FmsWr8VKu4cn7I3Wtx1K9GuV3j6x1k=
+github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4/go.mod h1:heuzmfHvokdPFLFQ6/jhYRF4mnOnTFuyGjp4qaPpT+c=
 github.com/faustbrian/go-identity/risk v0.0.0-20261113005611-82309c273c6c h1:W98se7E/vllyJkRqWGCiaXvcGk1fXTHHTgyj8VzP0zw=
 github.com/faustbrian/go-identity/risk v0.0.0-20261113005611-82309c273c6c/go.mod h1:zgNZ4X6AUlAWF12+6VIXijPginf0xGML8wBYVkv+FvY=
 github.com/faustbrian/go-identity/session v0.0.0-20261212145348-3cd0d32dd66f h1:DS66zRy38oq8kjdCkFBpg5z55+cI/GHfsrZMMsHwo4o=

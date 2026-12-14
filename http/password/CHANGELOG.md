@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select the original OAuth-cookie profile for keyed first-password
+  creation. Require the exact stored synchronizer and original proof;
+  leave the Email OTP bearer profile separately selectable.
+
 - Select `SignupConfig.RequireCaptcha` for bounded write-only CAPTCHA input on
   the existing username signup route through the same native owner. Preserve
   original browser/action/key/rate binding and neutral verification metadata,
