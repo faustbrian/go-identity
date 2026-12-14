@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in trusted configured `prompt` and `login_hint` for static OIDC
+  authorization, reusing the existing fixed HTTPS/code/query/state/nonce/S256
+  request and configured scopes. Bound and redact hints; reject unsupported or
+  conflicting prompts. Preserve ordinary authorization and zero-option URL bytes.
+
 - Add opt-in strict OIDC reauthentication authorization with fixed `max_age=0`
   and evidence-only one-code exchange requiring explicit signed fresh
   `auth_time`, original deadline and signed expiry. Destroy received tokens;

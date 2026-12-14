@@ -34,6 +34,24 @@ token's selected strings and booleans, preserving absent and null separately.
 It returns no raw token or unselected claim map and confers no authorization.
 Default providers do not project claims.
 
+`OIDCAuthorizationWithOptions(ctx, profile, original, options)` optionally adds
+only trusted configured `prompt` and `login_hint` to the static
+`OIDCAuthorization` request. The native owner must bind these options to the
+original provider configuration and transaction, never pass browser-selected
+options. Scopes remain exactly the configured profile scopes, and the request
+still uses HTTPS, the pinned redirect, original state/nonce/S256 and query
+response mode. Zero `OIDCAuthorizationOptions` preserves the ordinary URL bytes.
+`Prompt` accepts only `none`, `login`, `consent` and `select_account`, separated
+by single spaces without duplicates; `none` cannot accompany another value.
+`LoginHint` preserves exact UTF-8 bytes up to 1024 bytes with no Unicode
+controls, without trimming, email validation or normalization. Empty fields are
+omitted. These semantics follow [OIDC Core section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest);
+the hint limit is local policy, and hint handling remains the provider's choice.
+Options are redacted during formatting and refuse JSON/text serialization;
+deliberate authorization URL access still reveals the hint to the browser.
+This adds no arbitrary query parameters, caller scope override, provider
+instance configuration, credential lifecycle or native SSO authority.
+
 `NewOIDCProxyExchange(provider, revocationEndpoint)` selects the identity-only
 production proxy exchange boundary. After native state admission, call its
 `Exchange` with the original callback, PKCE verifier and bound nonce. Its result
