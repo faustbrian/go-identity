@@ -91,6 +91,7 @@ type standalonePasskeyJourney struct {
 	// HTTPS origin, cookies and authenticator. Existing signer journeys are default.
 	origin                                                          string
 	consume                                                         func(*testing.T, context.Context, http.Handler, []byte)
+	afterSignup                                                     referencePasskeySignupConsumer
 	httpDeletion                                                    bool
 	sessionDeletion                                                 bool
 	conditional, persistent, management, httpManagement, enrollment bool
@@ -510,7 +511,7 @@ func proveReferencePasskeyStandalone(t *testing.T, upgrade bool, selected standa
 	if selected.consume != nil {
 		selected.consume(t, ctx, server.Handler(), server.OpenAPI().JSON())
 	} else {
-		proveReferencePasskeySignupHTTPRemember(t, ctx, features, c, server.Handler(), server.OpenAPI().JSON(), f.pool, persistent)
+		proveReferencePasskeySignupHTTPRemember(t, ctx, features, c, server.Handler(), server.OpenAPI().JSON(), f.pool, persistent, selected.afterSignup)
 	}
 }
 

@@ -41,7 +41,12 @@ func proveReferencePasskeySignupHTTP(t *testing.T, ctx context.Context, features
 	proveReferencePasskeySignupHTTPRemember(t, ctx, features, c, handler, document, pool, false)
 }
 
-func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, handler http.Handler, document []byte, pool *database.Pool, persistent bool) {
+// referencePasskeySignupConsumer borrows the live HTTPS fixture and its enrolled
+// authenticator after the existing signup/signin journey. The signer advances
+// the original credential's counter; consumers must return without retaining it.
+type referencePasskeySignupConsumer func(t *testing.T, ctx context.Context, server *httptest.Server, origin, cookieName string, user identity.UserID, sign func(string) []byte)
+
+func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, handler http.Handler, document []byte, pool *database.Pool, persistent bool, afterSignin ...referencePasskeySignupConsumer) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -588,5 +593,13 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 	signinKey(private, id, count)
 	if additionalKey != nil {
 		signinKey(additionalKey, additionalID, 1)
+	}
+	for _, consume := range afterSignin {
+		if consume != nil {
+			consume(t, ctx, server, origin, issued.cookies[0].Name, record.UserID, func(challenge string) []byte {
+				count++
+				return referencePasskeyAssertion(t, private, id, handle, challenge, count)
+			})
+		}
 	}
 }

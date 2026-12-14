@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive discoverable passkey login without an identifier and verify the
+  original resulting session. The session-get helper can use the configured
+  Reference Host while retaining the verified local TLS endpoint and cookie.
+
 - Set a first password over Reference HTTPS using the original OAuth browser,
   issued proof and request key. Keep retries caller-owned and return the
   native response unread.

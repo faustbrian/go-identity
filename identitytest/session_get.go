@@ -16,10 +16,18 @@ import (
 // Session must be a nonnil adopted original ordinary cookie belonging to that
 // exact HTTPS origin. The caller's Client.Jar is never used. Inputs and client
 // configuration must not be mutated concurrently with this call.
+//
+// ReferenceOrigin optionally selects the fixture's trusted logical HTTPS DNS
+// origin, independently validated with PasskeyLoginRequest's Reference routing
+// profile. Only the new request's HTTP Host and Origin change; physical URL,
+// verified TLS and original adopted cookie origin do not. It must come from the
+// original fixture configuration, not a response redirect or untrusted input.
+// Empty preserves the default physical Host and Origin without any inference.
 type SessionGetRequest struct {
-	Client  *http.Client
-	Origin  string
-	Session *SessionFixture
+	Client          *http.Client
+	Origin          string
+	ReferenceOrigin string
+	Session         *SessionFixture
 }
 
 // Format withholds session custody and client configuration from diagnostics.
@@ -38,8 +46,10 @@ func (SessionGetRequest) MarshalText() ([]byte, error) {
 }
 
 // IdentitytestSessionGet sends one bodyless, query-free GET /v1/session/get
-// using only the adopted original ordinary cookie and exact Origin. It is
-// unavailable outside tests. It creates no authority, selects no bearer, key,
+// using only the adopted original ordinary cookie and selected exact Origin.
+// An explicit ReferenceOrigin selects only HTTP authority at the same verified
+// physical listener; the default contract is unchanged. It is unavailable
+// outside tests. It creates no authority, selects no bearer, key,
 // CSRF proof or subject override, follows no redirect and makes no helper-level
 // retry. It never refreshes or reissues a session or adopts response cookies.
 //
@@ -73,6 +83,14 @@ func IdentitytestSessionGet(owner testing.TB, ctx context.Context, req SessionGe
 	if err != nil {
 		return nil, invalid
 	}
+	var referenceRoute *passkeyReferenceRoute
+	if req.ReferenceOrigin != "" {
+		selected, _, err := newPasskeyReferenceRoute(req.Client, req.Origin, req.ReferenceOrigin)
+		if err != nil {
+			return nil, err
+		}
+		referenceRoute = &selected
+	}
 	cookies, err := IdentitytestCookies(ctx, IdentitytestCookiesRequest{Session: *req.Session})
 	if err != nil {
 		return nil, err
@@ -98,6 +116,12 @@ func IdentitytestSessionGet(owner testing.TB, ctx context.Context, req SessionGe
 	if err != nil {
 		return nil, invalid
 	}
+	request.Header.Set("Origin", req.Origin)
+	if referenceRoute != nil {
+		if err := referenceRoute.apply(request); err != nil {
+			return nil, err
+		}
+	}
 	// Select the one live cookie as part of this request. Do not re-evaluate
 	// its expiry after the server has already returned a native response.
 	original := jar.Cookies(endpoint)
@@ -105,7 +129,6 @@ func IdentitytestSessionGet(owner testing.TB, ctx context.Context, req SessionGe
 		return nil, identity.ConflictError{}
 	}
 	request.AddCookie(original[0])
-	request.Header.Set("Origin", req.Origin)
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, passwordLoginError(ctx)
