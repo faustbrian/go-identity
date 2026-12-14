@@ -425,6 +425,7 @@ func testNativeTrustedDeviceIssue(t *testing.T, ctx context.Context, pool *datab
 			if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.trusted_devices WHERE issuing_command_id=$1`, mustContinuationCommandBytes(string(id))).Scan(&devices); err != nil {
 				t.Fatal(err)
 			}
+			testTrustedDeviceListGenuineIssue(t, ctx, pool, phase, mode == "commit")
 			if mode == "late-denial" {
 				if devices != 0 {
 					t.Fatal("late denial retained device")

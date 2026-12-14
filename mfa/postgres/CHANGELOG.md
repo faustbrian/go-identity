@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to current trusted-device metadata in the native TOTP inventory.
+  The same primary snapshot filters expired, revoked or superseded devices
+  without reading credential material or changing the default reader.
+
 - Bind the selected OAuth first-password write to the original session's
   unchanged known-empty factor generation during Apply and final commit.
 

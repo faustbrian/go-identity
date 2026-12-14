@@ -14,15 +14,17 @@ import (
 )
 
 // TOTPListReader borrows the existing TOTP-only enrollment owner and primary
-// pool. That profile explicitly does not issue trusted devices or security-key
-// factors. An unexpected active-factor count denies instead of omitting another
-// owner's state. Empty trusted-device output describes this selected profile,
-// not a claim that unsupported device storage is an authoritative empty store.
+// pool. Its base profile does not select trusted-device or security-key storage;
+// NewTrustedDeviceListReader explicitly adds the native device inventory. An
+// unexpected active-factor count denies instead of omitting another owner's
+// state. Base empty-device output describes its unselected profile, not a claim
+// that unsupported device storage is an authoritative empty store.
 // No secret, envelope, verifier, replay counter or credential is selected.
 // This structural reader is not an authentication or enumeration endpoint.
 type TOTPListReader struct {
-	shared *totpEnrollmentState
-	query  string
+	shared  *totpEnrollmentState
+	query   string
+	devices *trustedDeviceListScope
 }
 
 // NewTOTPListReader selects the existing native TOTP metadata profile without
@@ -62,7 +64,8 @@ func newTOTPListReader(s *totpEnrollmentState, query string) (*TOTPListReader, e
 }
 
 // ReadFactors reads one bounded, coherent primary snapshot of safe TOTP metadata
-// and unused active-set recovery counts. It has no mutations, private transaction
+// and unused active-set recovery counts, plus explicitly selected device metadata.
+// It has no mutations, private transaction
 // or retries. The outer service authenticates/authorizes and rechecks its original
 // session before disclosure. Missing subject/authority denies; corrupt, oversized
 // or unsupported inventories and outages return no partial data. Consumed codes,
@@ -87,8 +90,15 @@ func (r *TOTPListReader) ReadFactors(ctx context.Context, q mfa.FactorListQuery)
 	var active int32
 	var remaining, sets, badSets, distinctFactors int64
 	var wire []byte
+	var deviceWire []byte
 	var observed time.Time
-	err := r.shared.pool.Raw().QueryRow(bounded, r.query, string(q.TenantID), string(q.UserID)).Scan(&version, &active, &observed, &wire, &remaining, &sets, &badSets, &distinctFactors)
+	args := []any{string(q.TenantID), string(q.UserID)}
+	dest := []any{&version, &active, &observed, &wire, &remaining, &sets, &badSets, &distinctFactors}
+	if r.devices != nil {
+		args = append(args, r.devices.deployment, r.devices.sessionSchema)
+		dest = append(dest, &deviceWire)
+	}
+	err := r.shared.pool.Raw().QueryRow(bounded, r.query, args...).Scan(dest...)
 	if bounded.Err() != nil {
 		return zero, bounded.Err()
 	}
@@ -118,7 +128,13 @@ func (r *TOTPListReader) ReadFactors(ctx context.Context, q mfa.FactorListQuery)
 	if confirmed != active {
 		return zero, identity.UnavailableError{}
 	}
-	snapshot := mfa.FactorListSnapshot{TenantID: q.TenantID, UserID: q.UserID, AuthorityVersion: v, Factors: factors, TrustedDevices: []mfa.TrustedDeviceProjection{}, RecoveryCodeCount: uint32(remaining)}
+	devices := []mfa.TrustedDeviceProjection{}
+	if r.devices != nil {
+		if len(deviceWire) < 2 || len(deviceWire) > 65536 || json.Unmarshal(deviceWire, &devices) != nil || devices == nil || len(devices) > 100 {
+			return zero, identity.UnavailableError{}
+		}
+	}
+	snapshot := mfa.FactorListSnapshot{TenantID: q.TenantID, UserID: q.UserID, AuthorityVersion: v, Factors: factors, TrustedDevices: devices, RecoveryCodeCount: uint32(remaining)}
 	if _, err := snapshot.Projection(q, observed); err != nil {
 		return zero, err
 	}

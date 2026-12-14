@@ -20,9 +20,7 @@ import (
 // burn, shared-budget completion and rollback are exercised against PostgreSQL.
 func testRecoveryStorage(t *testing.T, ctx context.Context, pool *database.Pool) {
 	t.Helper()
-	if _, err := pool.Raw().Exec(ctx, recoverySetSQL); err != nil {
-		t.Fatal("recovery storage install", err)
-	}
+	ensureNativeRecoveryStorageFixture(t, ctx, pool)
 	tenant, user := "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAAAg"
 	signup, enrollment, origin, use := "AAAAAAAAAAAAAAAAAAAAAw", "AAAAAAAAAAAAAAAAAAAABA", "AAAAAAAAAAAAAAAAAAAABQ", "AAAAAAAAAAAAAAAAAAAABg"
 	for _, command := range []struct{ id, purpose string }{{signup, "identity.password.signup"}, {enrollment, "identity.mfa.enable"}, {origin, "identity.magic-link.consume"}, {use, "identity.mfa.recovery-use"}} {
