@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the explicitly selected SCIM token-revocation browser profile with
+  its stored session synchronizer. Keep the existing bearer and canonical
+  cookie alternatives, repeat custody and administrative rate policy.
+
 - Admit the explicitly selected OAuth-cookie first-password profile with the
   original stored session synchronizer and no Referer fallback. The canonical
   route, original request key, and existing Email OTP option stay unchanged.

@@ -8,13 +8,14 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func TestSCIMConnectionTokenRevokeStrictBearerProfilePreservesCanonicalPolicy(t *testing.T) {
+func TestSCIMConnectionTokenRevokeSelectedProfilesPreserveCanonicalPolicy(t *testing.T) {
 	const operationID = "identity.scim.connection-token-revoke"
 	for _, profile := range []struct {
 		name string
 		csrf identityhttp.CSRFPolicy
 	}{
 		{"canonical cookie", identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny}},
+		{"explicit stored browser synchronizer", identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}},
 		{"explicit administrator bearer", identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
@@ -53,6 +54,22 @@ func TestSCIMConnectionTokenRevokeStrictBearerProfilePreservesCanonicalPolicy(t 
 				t.Fatal("selection changed the explicitly selected CSRF profile", got.Record.CSRFOrigin)
 			}
 		})
+	}
+}
+
+func TestSCIMConnectionTokenRevokeRejectsOtherStoredSynchronizerProfiles(t *testing.T) {
+	for _, profile := range []identityhttp.CSRFPolicy{
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-Other-CSRF", RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+	} {
+		_, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+			Owner: "scim", OperationID: "identity.scim.connection-token-revoke", Handler: http.NotFoundHandler(),
+			MaximumSerializedBytes: 4096, CSRF: profile,
+		})
+		if err == nil {
+			t.Fatal("token revocation accepted a noncanonical stored synchronizer profile")
+		}
 	}
 }
 
