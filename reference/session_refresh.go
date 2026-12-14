@@ -31,7 +31,7 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_session_refresh"}
-	if c.HTTPSession.Transport != session.CredentialCookie || c.Session == nil || c.Session.Cache != nil ||
+	if c.HTTPSession.Transport != session.CredentialCookie || c.Session == nil ||
 		c.PasswordSignin == nil || len(c.Session.CSRFKeys) == 0 {
 		return nil, invalid
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Combine native browser refresh with the opt-in Valkey read projection.
+  Rotation still consults PostgreSQL and does not renew the predecessor's
+  original cache admission.
+
 - Opt in to original-browser credential rotation for a disabled generic
   OAuth2 provider. Reuse the native provider protocol history and keep
   ordinary OIDC rotation, provider enablement and provider calls separate.

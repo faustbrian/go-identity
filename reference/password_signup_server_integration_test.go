@@ -492,6 +492,7 @@ type signupGraphExtensions struct {
 	scimStandalonePatchWriterRollout bool
 
 	scimManagedTokenRevokeCookie bool
+	sessionRefreshValkey         bool
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -754,7 +755,7 @@ type signupGraphExtensions struct {
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
-	refreshConfigured := extensions.sessionRefresh || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
+	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck
 	budget := 60 * time.Second
 	if refreshConfigured {
@@ -820,7 +821,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPOnly = extensions.usernameTOTPOnly
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
-	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
+	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
 	f.passwordTOTPRefreshCheck = extensions.passwordTOTPRefreshCheck
 	f.passwordTOTPSessionRefresh = extensions.passwordTOTPSessionRefresh
 	f.passwordTOTPPersistent = extensions.passwordTOTPPersistent
@@ -5406,7 +5407,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.phoneTOTP || extensions.mfaOTPEnrollment {
 		f.config = c
 	}
-	if proof := extensions.sessionCache; proof != nil && !extensions.anonymizeSessionCache {
+	if proof := extensions.sessionCache; proof != nil && extensions.sessionRefreshValkey {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSessionRefreshValkey(t, ctx, c, features, client, network.URL, origin, user, cookies, csrf, proof)
+		}
+	} else if proof != nil && !extensions.anonymizeSessionCache {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, deps, stores, features, client, network.URL, origin, user, cookies, csrf, fresh)
 		}

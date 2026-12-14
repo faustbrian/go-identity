@@ -360,6 +360,9 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	}
 	if selected := owner.refresh; selected != nil {
 		get := c.GetConfig
+		// The cache may serve ordinary GETs, but rotation must get current
+		// admission from the same primary reader as its native executor.
+		get.ReadOnly = nil
 		get.Anonymous = nil
 		get.Enrichment = nil
 		get.Transferred = nil

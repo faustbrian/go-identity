@@ -554,9 +554,10 @@ Read `X-Session-Version` on an authenticated GET, then POST the exact
 `expectedVersion` to `/v1/session/refresh` with the current cookie,
 trusted HTTPS Origin and synchronizer header. A fresh confirmed rotation
 replaces both cookies without changing the original absolute expiry or
-remember choice. This profile requires primary reads and refuses a
-separately selected positive session cache. It does not auto-retry,
-issue a bearer, or turn an old login into fresh authentication.
+remember choice. A separately selected positive session cache serves only
+ordinary GETs; refresh reads the current session from PostgreSQL. Rotation
+does not extend any retained predecessor cache admission. Refresh does not
+auto-retry, issue a bearer, or turn an old login into fresh authentication.
 
 When that refresh route and the matching native magic-link consumer are
 selected, set `StoreConfiguration.HTTPMagicLinkSessionRefresh` to also
