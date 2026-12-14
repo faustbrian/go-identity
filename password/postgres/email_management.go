@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	bearerauth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -46,6 +47,15 @@ type EmailManagementConfig struct {
 	// VerificationHooks selects link verification only, not change or OTP.
 	// Nil preserves existing behavior; version callback semantics in ConfigurationID.
 	VerificationHooks *email.VerificationHooks
+	// PreferredLocale optionally reads the original signed-in subject's saved
+	// language for verification-link delivery only. It receives the admitted
+	// tenant, user and original bearer during fresh preparation, must honor ctx
+	// and support concurrent calls. Only canonical Delivery.Locales are eligible;
+	// absence or an unsupported preference selects their first configured default.
+	// Errors and panics fail closed with redacted unavailable errors; cancellation
+	// wins. Nil preserves the configured chain. Retained delivery and recovery do
+	// not read preferences. Version callback semantics in ConfigurationID.
+	PreferredLocale func(context.Context, identity.TenantID, identity.UserID, bearerauth.BearerCredential) (string, error)
 	// ChangeHooks independently selects new-address link confirmation, including
 	// the explicitly configured TOTP-change profile. Nil disables these hooks.
 	ChangeHooks         *email.VerificationHooks
@@ -108,6 +118,9 @@ func NewEmailManagementService(primary *EmailPrimarySource, c EmailManagementCon
 	}
 	if primary.config.Action != "identity.email.verification-send" && primary.config.Action != "identity.email.change-request" {
 		return nil, password.ErrPasswordWork
+	}
+	if err := validateEmailManagementPreferredLocales(c, primary.config.Action); err != nil {
+		return nil, err
 	}
 	if primary.config.Action == "identity.email.change-request" {
 		if c.Change == nil || c.Change.Validate() != nil || c.ChangeNotification == nil || c.ChangeNotification.validate() != nil {

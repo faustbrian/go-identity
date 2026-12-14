@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to the admitted subject's saved language for managed-email verification
+  links. Freeze the rendered locale in existing encrypted delivery custody;
+  retries and recovery do not reread preferences. Keep address-change notices
+  and the unselected fallback chain unchanged.
+
 - Implement the public adapter-neutral OAuth first-password port with the native
   keyed service. Retain the native request and result names as aliases, without
   changing original proof, password, retry or recovery ownership.

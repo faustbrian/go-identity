@@ -371,6 +371,10 @@ func (p *emailManagementPhase) generate(ctx context.Context, generation uint64, 
 	if ctx == nil || generation == 0 {
 		return nil, password.ErrPasswordWork
 	}
+	locales, err := p.deliveryLocales(ctx)
+	if err != nil {
+		return nil, err
+	}
 	payload, err := p.service.payload(p.link)
 	if err != nil {
 		return nil, err
@@ -394,7 +398,7 @@ func (p *emailManagementPhase) generate(ctx context.Context, generation uint64, 
 		if index != 0 || len(deliveryWire) != 0 {
 			return password.ErrPasswordWork
 		}
-		prepared, err := p.prepareDelivery(ctx, token)
+		prepared, err := p.prepareDelivery(ctx, token, locales)
 		if err != nil {
 			return err
 		}
@@ -519,7 +523,7 @@ func (s *EmailManagementService) readOutput(ctx context.Context, binding identit
 	}
 	return stored, nil
 }
-func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte) (deliverypg.PreparedDelivery, error) {
+func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte, locales []string) (deliverypg.PreparedDelivery, error) {
 	c := p.service.config().Delivery
 	if len(token) == 0 || len(token) > 2048-len(c.Endpoint)-7 {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
@@ -559,7 +563,7 @@ func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte
 	_, _ = mac.Write([]byte("identity-managed-email-recipient-v1\x00"))
 	_, _ = mac.Write(frame)
 	recipient := delivery.Recipient{Channel: delivery.ChannelEmail, Address: p.link.Payload.CanonicalAddress.Record().Value, ScopeDigest: hex.EncodeToString(mac.Sum(nil))}
-	message := delivery.Message{Purpose: "identity.email.verification-request", Channel: delivery.ChannelEmail, Recipient: recipient, TemplateID: c.TemplateID, TemplateVersion: uint64(c.TemplateVersion), LocaleChain: slices.Clone(c.Locales), Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}}}
+	message := delivery.Message{Purpose: "identity.email.verification-request", Channel: delivery.ChannelEmail, Recipient: recipient, TemplateID: c.TemplateID, TemplateVersion: uint64(c.TemplateVersion), LocaleChain: slices.Clone(locales), Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}}}
 	rendered, err := c.Renderer.Render(work, message)
 	if err != nil {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
