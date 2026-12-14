@@ -1,5 +1,19 @@
 # OAuth relying-party protocol
 
+For a separately selected strict generic OIDC reauthentication purpose,
+`OIDCProvider.ReauthenticationAuthorization` preserves the immutable original
+code/query/nonce/state/S256 request and adds only `max_age=0`.
+`ReauthenticationExchange` borrows the original callback/verifier/nonce plus
+trusted native `startedAt` and `deadline`, exchanges once, and returns only
+provider identity/evidence after destroying received tokens. Explicit signed
+`auth_time` must meet the exact start and not exceed current trusted time; recent
+`iat` is insufficient. Whole-second providers may need the next second for a
+subsecond native start. Original deadline and signed expiry remain strict, with
+no skew or renewal; evidence is capped by both. Provider refusal and Unknown
+remain distinct. Ordinary methods and `Provider` are unchanged. This adds no
+proof issuer, current-session/provider/subject binding, one-use owner, HTTP,
+OAuth2 UserInfo, Google issuer variant or Apple hybrid profile.
+
 `github.com/faustbrian/go-identity/oauth` implements one explicit HTTPS OIDC
 authorization-code client: query response mode, S256 PKCE, a required nonce,
 and configured ES256/RS256 signing keys. The explicitly selected Google provider

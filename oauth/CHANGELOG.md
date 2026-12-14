@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in strict OIDC reauthentication authorization with fixed `max_age=0`
+  and evidence-only one-code exchange requiring explicit signed fresh
+  `auth_time`, original deadline and signed expiry. Destroy received tokens;
+  preserve ordinary provider methods and original refusal/unknown outcomes.
+
 - Add a separate native Apple ID-token verifier with fixed Apple issuer and
   RS256, strict configured client/authorized-party, nonce and time verification,
   borrowed-token clearing and opaque client-bound identity evidence capped by
