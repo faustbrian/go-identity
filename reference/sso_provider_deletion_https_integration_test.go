@@ -27,10 +27,13 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	organization "github.com/faustbrian/go-organization"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestReferencePostgresSSOProviderDeletionHTTPS(t *testing.T) {
@@ -39,6 +42,10 @@ func TestReferencePostgresSSOProviderDeletionHTTPS(t *testing.T) {
 
 func TestReferencePostgresSSOProviderDeletionAudit(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderDeletionHTTPS: true, ssoProviderDeletionAudit: true})
+}
+
+func TestReferencePostgresSSOProviderDeletionOrganization(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderDeletionHTTPS: true, ssoProviderDeletionOrganization: true})
 }
 
 type referenceSSOProviderDeletionSetupPolicy struct{}
@@ -51,7 +58,9 @@ func (referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc au
 		switch dc.Request.Action {
 		case "identity.sso.provider.delete", "identity.sso.provider.delete.recover",
 			"identity.sso.provider-deletion.audit-ack", "identity.sso.provider-deletion.audit-ack.recover",
-			"identity.sso.provider-deletion.apply-audit-ack", "identity.sso.provider-deletion.apply-audit-ack.recover":
+			"identity.sso.provider-deletion.apply-audit-ack", "identity.sso.provider-deletion.apply-audit-ack.recover",
+			"identity.sso.provider-deletion.organization-role-retire", "identity.sso.provider-deletion.organization-role-retire.recover",
+			"identity.sso.provider-deletion.apply-organization-ack", "identity.sso.provider-deletion.apply-organization-ack.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
@@ -68,7 +77,7 @@ func (p referenceSSOProviderDeletionAuthorization) ObserveProviderDeleteAuthoriz
 
 func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
-	auditSelected bool, deliveryWorkers reference.WorkerSet, messages <-chan string,
+	auditSelected, organizationSelected bool, deliveryWorkers reference.WorkerSet, messages <-chan string,
 ) {
 	t.Helper()
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
@@ -106,7 +115,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		t.Fatal("real signed-in owner did not create its native organization", err)
 	}
 	var auditAuth, applicationAuth organization.Authentication
-	if auditSelected {
+	if auditSelected || organizationSelected {
 		auditAuth, applicationAuth = prepareReferenceSSOProviderDeletionAuditActors(t, ctx, f, c, features, deliveryWorkers,
 			origin, messages, created.OrganizationID, organization.Authentication{TenantID: otpTenant, Bearer: bearer})
 	}
@@ -132,6 +141,11 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	if auditSelected {
 		selection := referenceSSOProviderDeletionAuditSelection(t, ctx, features, created.OrganizationID, auditAuth, applicationAuth, now.Add(2*time.Minute))
 		auditConfig = &selection
+	}
+	var organizationConfig *reference.SSOProviderDeletionOrganizationConfiguration
+	if organizationSelected {
+		selection := referenceSSOProviderDeletionOrganizationSelection(t, ctx, features, created.OrganizationID, auditAuth, now.Add(2*time.Minute))
+		organizationConfig = &selection
 	}
 	// These are the native pending-admission fixture's nine frozen contracts.
 	// A manifest entry requires later consumer work; it acknowledges none.
@@ -175,6 +189,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		selected.HTTPSSOProviderDeletion = nil
 		if suffix == "selected" {
 			selected.SSOProviderDeletionAudit = auditConfig
+			selected.SSOProviderDeletionOrganization = organizationConfig
 		}
 		if browser {
 			selected.HTTPSSOProviderDeletion = &reference.HTTPSSOProviderDeletionConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
@@ -197,6 +212,9 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 			if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
 				t.Fatal("apply actual selected provider-deletion migrations", err)
 			}
+		}
+		if selected.SSOProviderDeletionOrganization != nil {
+			installReferenceSSOProviderDeletionOrganizationIndex(t, ctx, f, stores, selectedFeatures)
 		}
 		if err := selectedFeatures.Initialize(ctx); err != nil {
 			t.Fatal("initialize actual provider-deletion graph", err)
@@ -232,7 +250,14 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		}
 		return current.Organization.Version
 	}
-	proof := ownerFixture.enforcementDomainProof(t, ctx, f, bearer,
+	// The proof helper opens a domain-only contributor; its configuration
+	// must not inherit the selected graph's unrelated team or role features.
+	domainProofFixture := ownerFixture
+	domainProofOrganization := *ownerFixture.configuration.Organization
+	domainProofOrganization.Core.Teams = organization.TeamConfig{}
+	domainProofOrganization.Core.DynamicRoles = organization.DynamicRoleConfig{}
+	domainProofFixture.configuration.Organization = &domainProofOrganization
+	proof := domainProofFixture.enforcementDomainProof(t, ctx, f, bearer,
 		referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID}, currentOrganizationVersion)
 
 	var providerConnections atomic.Int64
@@ -259,14 +284,22 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		t.Fatal("native owner did not register a disabled static OIDC predecessor", err)
 	}
 	provider := registered.Provider.ID
+	expectedVersion := uint64(1)
+	var organizationHistory referenceSSOProviderDeletionOrganizationHistory
+	if organizationSelected {
+		enableReferenceSSOProviderDeletionOrganizationFixture(t, ctx, deps, setup, created.OrganizationID, provider, proof)
+		expectedVersion = 3
+		organizationHistory = prepareReferenceSSOProviderDeletionOrganizationHistory(t, ctx, f, features, created.OrganizationID,
+			sso.ProviderID(provider), organization.Authentication{TenantID: otpTenant, Bearer: bearer}, applicationAuth)
+	}
 	state := func() referenceSSOProviderDeletionSnapshot {
 		return referenceSSOProviderDeletionState(t, ctx, f, string(created.OrganizationID), provider)
 	}
 	before := state()
-	if before.enabled || before.version != "1" || len(before.cascadeID) != 0 || before.consumers != 0 {
-		t.Fatal("browser deletion predecessor is not the original disabled provider without a cascade")
+	if before.enabled != organizationSelected || before.version != strconv.FormatUint(expectedVersion, 10) || len(before.cascadeID) != 0 || before.consumers != 0 {
+		t.Fatal("browser deletion did not start from the selected provider version without a cascade")
 	}
-	body, err := json.Marshal(map[string]any{"providerID": provider, "expectedVersion": 1})
+	body, err := json.Marshal(map[string]any{"providerID": provider, "expectedVersion": expectedVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +383,8 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	}
 	after := state()
 	orgBefore, parseErr := strconv.ParseUint(before.organizationVersion, 10, 64)
-	if parseErr != nil || after.enabled || after.version != "2" || after.organizationVersion != strconv.FormatUint(orgBefore+1, 10) ||
+	afterVersion := strconv.FormatUint(expectedVersion+1, 10)
+	if parseErr != nil || after.enabled || after.version != afterVersion || after.organizationVersion != strconv.FormatUint(orgBefore+1, 10) ||
 		base64.RawURLEncoding.EncodeToString(after.cascadeID) != reply.Cascade.ID || after.generation != "1" || after.cascadeState != "pending" || after.command == "" ||
 		after.commands != before.commands+1 || after.keys != before.keys+1 || after.effects != before.effects+1 || after.cascades != before.cascades+1 ||
 		after.consumers != before.consumers+9 || after.pending != after.consumers || after.audits != before.audits+1 || after.events != before.events+1 || after.terminal != before.terminal {
@@ -374,7 +408,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		AfterVersion      string `json:"after_version"`
 		SubjectID         string `json:"subject_id"`
 	}
-	if err != nil || audits != 1 || events != 1 || json.Unmarshal(payload, &event) != nil || event.CascadeID != reply.Cascade.ID || event.CascadeGeneration != "1" || event.AfterVersion != "2" || event.SubjectID != provider {
+	if err != nil || audits != 1 || events != 1 || json.Unmarshal(payload, &event) != nil || event.CascadeID != reply.Cascade.ID || event.CascadeGeneration != "1" || event.AfterVersion != afterVersion || event.SubjectID != provider {
 		t.Fatal("pending cascade did not retain its exact actor-bound audit and deletion-requested event", err)
 	}
 	if repeat := post(selected, body, csrf, ""); repeat.status != http.StatusOK || !bytes.Equal(repeat.body, first.body) || !reflect.DeepEqual(state(), after) {
@@ -411,6 +445,87 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		if providerConnections.Load() != 0 {
 			t.Fatal("local audit acknowledgement or application contacted the configured provider")
 		}
+	}
+	if handle, err := nativeOnly.features.SSOProviderDeletionOrganization(); handle != nil || err == nil {
+		t.Fatal("pending admission without organization selection exposed its consumer")
+	}
+	if organizationConfig != nil {
+		if handle, err := selected.features.SSOProviderDeletionAudit(); handle != nil || err == nil {
+			t.Fatal("organization installed the audit schema but must not expose audit operations")
+		}
+		proveReferenceSSOProviderDeletionOrganization(t, ctx, f, selected.features, created.OrganizationID, sso.ProviderID(provider),
+			organization.CascadeID(reply.Cascade.ID), reply.Cascade.Generation, auditAuth, organizationConfig.Signing, organizationHistory)
+		if providerConnections.Load() != 0 {
+			t.Fatal("organization retirement or application contacted the configured provider")
+		}
+	}
+}
+
+func installReferenceSSOProviderDeletionOrganizationIndex(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, features reference.FeatureSet) {
+	t.Helper()
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("organization retirement initialized without the published concurrent index")
+	}
+	source, err := stores.SSOProviderDeletionOrganizationIndexMigrations(ctx)
+	if err != nil {
+		t.Fatal("select native organization retirement inventory index", err)
+	}
+	db := stdlib.OpenDBFromPool(f.pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namespace, err := backend.ForNamespace(reference.SSOProviderDeletionOrganizationIndexNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("install published inventory index with its native transaction mode", err)
+	}
+}
+
+func enableReferenceSSOProviderDeletionOrganizationFixture(t *testing.T, ctx context.Context, deps reference.ReferenceDependencies,
+	setup *ssopg.ProviderService, org organization.ID, provider string, proof organization.DomainProof,
+) {
+	t.Helper()
+	scoped, err := setup.ForOrganization(string(org))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := referenceEnterpriseOIDCPolicy{}
+	credentials, err := ssopg.NewProviderCredentialsService(scoped, ssopg.ProviderCredentialsConfig{
+		Authorization: policy, IngressKeyID: "issue-envelope", MaximumReferenceLifetime: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, _, _ := referenceSSOProviderCredentialsReference(t, ctx, deps, string(org), provider, 1, 1, time.Minute)
+	rotated, err := credentials.ProviderCredentialsRotate(ctx, sso.ProviderCredentialsRotateRequest{
+		ProviderID: provider, ExpectedVersion: 1, CommandID: enterpriseCommand(t), CredentialReference: credential, OverlapPolicy: sso.NewNoCredentialOverlapPolicy(),
+	})
+	if err != nil || rotated.Version != 2 || rotated.Completion.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("install original provider credentials through its native owner", err)
+	}
+	scoped, err = scoped.WithProviderEnableAuthorization(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := scoped.ObserveProviderCredentialCheckpoint(ctx, provider, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := scoped.ProviderEnable(ctx, sso.ProviderEnableRequest{
+		ProviderID: provider, ExpectedVersion: 2, CredentialCheckpoint: checkpoint,
+		DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(proof), ProofVersion: proof.ProofVersion},
+		IdempotencyKey:        enterpriseKey(t, "provider-deletion-enable"),
+	})
+	if err != nil || !enabled.Provider.Enabled || enabled.Provider.Version != 3 || enabled.Completion.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("enable the real predecessor through its native current domain and credential authority", err)
 	}
 }
 

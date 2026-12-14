@@ -14,6 +14,18 @@ import (
 // The original tenant, organization, consumer contracts, request custody and
 // cascade lifetime remain owned by the selected pending-deletion service.
 func (s *ssoProviderDeletionState) nativeAuditOperator(a organization.Authentication, network netip.Addr, policy ssopg.ProviderDeleteAuthorization, signing ssopg.ProviderDeletionAuditAcknowledgementConfig) (*ssopg.ProviderService, error) {
+	native, err := s.nativeDeletionOperator(a, network, policy)
+	if err != nil {
+		return nil, err
+	}
+	native, err = native.WithProviderDeletionAuditAcknowledgement(signing)
+	if err != nil {
+		return nil, err
+	}
+	return native.WithProviderDeletionAuditConsumerApplication()
+}
+
+func (s *ssoProviderDeletionState) nativeDeletionOperator(a organization.Authentication, network netip.Addr, policy ssopg.ProviderDeleteAuthorization) (*ssopg.ProviderService, error) {
 	if s == nil || a.TenantID != s.scope.TenantID || !network.IsValid() || nilServerDependency(policy) {
 		return nil, sso.ErrForbidden
 	}
@@ -29,15 +41,6 @@ func (s *ssoProviderDeletionState) nativeAuditOperator(a organization.Authentica
 	}
 	deletion := s.scope.Deletion
 	deletion.Authorization = policy
-	// The native selections snapshot both maps. Keep the original browser
-	// policy unchanged and retain native verification of signed receipts.
-	native, err = native.WithProviderDeletion(deletion)
-	if err != nil {
-		return nil, err
-	}
-	native, err = native.WithProviderDeletionAuditAcknowledgement(signing)
-	if err != nil {
-		return nil, err
-	}
-	return native.WithProviderDeletionAuditConsumerApplication()
+	// Scope a copy so downstream current policy never changes browser admission.
+	return native.WithProviderDeletion(deletion)
 }

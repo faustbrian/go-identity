@@ -371,6 +371,7 @@ type signupGraphExtensions struct {
 	ssoProviderCredentialsHTTPS             bool
 	ssoProviderDeletionHTTPS                bool
 	ssoProviderDeletionAudit                bool
+	ssoProviderDeletionOrganization         bool
 	ssoProviderDisableHTTPS                 string
 	ssoProviderDisableSAMLDispositionHTTPS  string
 	ssoProviderEnableHTTPS                  bool
@@ -1295,6 +1296,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderDeletionHTTPS || extensions.ssoProviderDisableHTTPS != "" || extensions.ssoProviderEnableHTTPS || extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
 		c.Organization = referenceOrganizationCore(t, c)
+	}
+	if extensions.ssoProviderDeletionOrganization {
+		c.Organization.Core.DynamicRoles = organization.DynamicRoleConfig{Version: 1, MaximumRoles: 10,
+			Catalog: []organization.Permission{{ID: "document-read", Action: "document.read", ResourceType: "document"}}}
 	}
 	if extensions.ssoProviderInventoryHTTPS {
 		c.Organization = referenceOrganizationCore(t, c)
@@ -4436,7 +4441,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderDeletionHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderDeletionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf,
-				extensions.ssoProviderDeletionAudit, workers, messages)
+				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, workers, messages)
 		}
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {

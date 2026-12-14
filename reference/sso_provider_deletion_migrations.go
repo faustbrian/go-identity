@@ -38,12 +38,27 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 		return nil, err
 	}
 	catalog = append(catalog, history)
-	if s.state.features.ssoProviderDeletionAudit != nil {
-		audit, err := ssoProviderDeletionAuditConsumerHistory(ctx)
+	f := s.state.features
+	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil {
+		return catalog, nil
+	}
+	// The organization acknowledgement guard requires the audit schema
+	// predecessor, but not audit runtime policy, credentials or application.
+	consumers, err := ssoProviderDeletionAuditConsumerHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog = append(catalog, consumers)
+	if f.ssoProviderDeletionOrganization != nil {
+		core, index, err := ssoProviderDeletionOrganizationHistories(ctx)
 		if err != nil {
 			return nil, err
 		}
-		catalog = append(catalog, audit)
+		organization, err := ssoProviderDeletionOrganizationConsumerHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, core, index, organization)
 	}
 	return catalog, nil
 }

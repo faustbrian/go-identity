@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to bounded organization role retirement and signed receipt
+  application for an original pending SSO provider deletion. Run the
+  selected concurrent inventory index through the native migration runner
+  after the Reference migration plan. No other consumer or route is enabled.
+
 - Opt in to acknowledging and applying the audit receipt for an original
   pending provider deletion through the native Go API. Both operations use
   separately configured operator policies and retained signing keys. No HTTP
