@@ -41,6 +41,25 @@ func (s *TOTPEnrollmentService) ListAbortedEnrollmentOutputCandidates(ctx contex
 	})
 }
 
+// ListUnattachedEnrollmentOutputCandidates discovers a bounded page of exact
+// native TOTP originals with output retained before attachment, either pending
+// or settled as audited noncommit. It uses the owner's configured namespace and
+// exact pending MFA admission. Start with an empty after; limit is 1..16.
+// Holds and errors disclose no originals or traversal position.
+//
+// The caller must set a deadline and use the borrowed primary transaction
+// serially. Close it before calling RecoverUnattachedEnrollment and
+// StageUnattachedEnrollmentOutputErasure in separate transactions. Candidates
+// are hints, not settlement or erasure authority. Retry the current page while
+// any original remains InProgress; retain NextAfter only after every reported
+// original has settled and its erasure committed. Discovery neither renews
+// leases nor exposes generated material, and never acknowledges MFA cleanup.
+func (s *TOTPEnrollmentService) ListUnattachedEnrollmentOutputCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, after identity.CommandID, limit int) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates, error) {
+	return withTOTPEnrollmentCustodyOwner(ctx, s, func(call context.Context, coordinator *kernel.Coordinator, owner *totpEnrollmentPhase) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates, error) {
+		return coordinator.ListUserAnonymizeTOTPUnattachedEnrollmentOutputCandidates(call, tx, scope, selection, after, limit, owner)
+	})
+}
+
 // RecoverUnattachedEnrollment reconciles a known original native TOTP
 // enrollment interrupted after output retention and before attachment. Borrow
 // a finite primary transaction with no previous locks. Live leases remain

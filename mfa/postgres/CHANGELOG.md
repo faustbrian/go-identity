@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Discover bounded native TOTP enrollment output retained before attachment
+  under the exact pending MFA admission. Settle and erase each original in
+  separate transactions; retry the current page while an original remains live.
+  Discovery neither exposes generated material nor acknowledges MFA cleanup.
+
 - Stage erasure of generated output for an exact, settled unattached TOTP
   enrollment through its registered native owner. Keep its failure receipt
   and sealed input, and leave held custody unchanged.
