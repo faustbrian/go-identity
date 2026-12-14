@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Independently select the browser profile for exact managed token revocation
+  on its existing canonical route. Preserve original cookie/synchronizer and
+  native prepared-command custody, shared admin admission, redacted propagation
+  and existing bearer selection without adding a URL or replacement authority.
+
 - Add one managed Bulk wire selector with independent acyclic User PATCH and
   PUT options, retaining independent POST/DELETE flags and the existing opaque
   executor and route. Advertise actual conditional PatchOp child data without
