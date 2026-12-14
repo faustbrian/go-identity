@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the selected retained directory worker apply or recover one explicitly
+  inactive or deleted User withdrawal without a caller-created child request.
+  The ordinary mixed worker and inventory omission grant no such authority.
+
 - Find genuine unattached TOTP enrollments in bounded pages without
   supplying an original ID. Process each original through separate
   recovery and erasure before advancing; holds disclose no progress.

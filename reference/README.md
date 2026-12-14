@@ -3411,6 +3411,15 @@ When only the provider is known, the same opted-in Go worker can call
 for that provider on the configured connection and uses the same authority and
 cancellation checks. The default worker cannot use either recovery method.
 
+The same retained worker can call `ApplyDiscoveredWithdrawal(ctx, providerID,
+budget)` while the provider has an open generation. It discovers explicit
+inactive or deleted User evidence within the configured SCIM snapshot budgets
+and adopts at most one mapped directory-owned withdrawal. A missing User does
+not authorize withdrawal. If the outcome is uncertain, repeat the call for
+the same provider with the same scope instead of supplying a replacement child
+or advancing the generation. This is a trusted Go operation, not a bulk or
+HTTP endpoint.
+
 Call `ObserveBatchDrift` on the same Go worker to inspect 1–128 mapped User,
 Group and role children at the current running checkpoint. Grant the source
 account `identity.sso.directory-sync-inspect-mixed-drift` separately from

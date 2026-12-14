@@ -184,7 +184,7 @@ type referenceDirectoryRoleJourney func(organizationTestHuman, referenceDirector
 
 type referenceDirectoryMixedJourney func(organizationTestHuman, referenceDirectoryProjection, [32]byte, func() referenceDirectoryProjection) [32]byte
 
-func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, preview ...referenceDirectoryUserPreviewBinding) {
+func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, mixedRecovery referenceDirectoryMixedRecovery, preview ...referenceDirectoryUserPreviewBinding) {
 	t.Helper()
 	if len(preview) > 1 {
 		t.Fatal("the directory journey accepts at most one explicit User-preview binder")
@@ -341,12 +341,16 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 	var applied [32]byte
 	var wantApplied uint64
 	startingVersion := running.Version
+	wantMixedVersion := startingVersion + 2
 	switch {
 	case mixedJourney != nil:
 		applied = mixedJourney(human, first, [32]byte(checkpoint), func() referenceDirectoryProjection {
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))
 		})
 		wantApplied = 4
+		if mixedRecovery == referenceDirectoryMixedDiscoveredWithdrawal {
+			wantApplied, wantMixedVersion = 5, startingVersion+4
+		}
 	case roleJourney != nil:
 		applied = roleJourney(human, first, [32]byte(checkpoint), func() referenceDirectoryProjection {
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))
@@ -368,8 +372,8 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 		if running.Checkpoint != base64.RawURLEncoding.EncodeToString(applied[:]) || running.ReadCount != wantApplied || running.AppliedCount != wantApplied || running.RejectedCount != 0 || running.Version <= 1 {
 			t.Fatal("browser status did not read the original direct Apply successor")
 		}
-		if mixedJourney != nil && running.Version != startingVersion+2 {
-			t.Fatal("mixed replay advanced the HTTP generation beyond its single attachment and settlement", startingVersion, running.Version)
+		if mixedJourney != nil && running.Version != wantMixedVersion {
+			t.Fatal("mixed replay changed the exact HTTP generation transition count", wantMixedVersion, running.Version)
 		}
 	}
 	call(http.MethodPost, "/v1/sso/directory-sync-cancel", fmt.Sprintf(`{"generationID":%q,"expectedVersion":%d}`, first.GenerationID, running.Version+1), "", true, 409)

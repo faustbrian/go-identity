@@ -211,6 +211,9 @@ func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f li
 		MappingVersion: generation.MappingVersion, PredecessorCheckpoint: predecessor,
 		Deltas: []sso.DirectoryDelta{first, group, roleDelta, second},
 	}
+	if recovery == referenceDirectoryMixedDiscoveredWithdrawal {
+		return proveReferenceDirectoryMixedDiscoveredWithdrawalJourney(t, ctx, f, selected, deps, configs, source, apply, worker, request, status, permission)
+	}
 	if recovery != referenceDirectoryMixedExplicit {
 		return proveReferenceDirectoryMixedRetainedJourney(t, ctx, f, selected, deps, configs, apply, worker, request, status, permission, recovery)
 	}

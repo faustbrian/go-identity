@@ -7,6 +7,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	organization "github.com/faustbrian/go-organization"
+	"github.com/faustbrian/go-scim"
 	scimorganization "github.com/faustbrian/go-scim/organization"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 	"github.com/faustbrian/go-sso"
@@ -180,6 +181,20 @@ func (s *DirectoryMixedApplyService) ResumePendingGeneration(ctx context.Context
 	}
 	defer done()
 	return s.executor.ResumePendingGeneration(bounded, provider)
+}
+
+// ApplyDiscoveredWithdrawal selects or resumes one original withdrawal from
+// explicit inactive or deleted User evidence for the configured source. It
+// requires retained input, current native authorization and bounded snapshot
+// limits. Missing Users do not authorize a withdrawal. After an uncertain
+// result retry the same provider; do not make a replacement child.
+func (s *DirectoryMixedApplyService) ApplyDiscoveredWithdrawal(ctx context.Context, provider sso.ProviderID, budget scim.SnapshotBudget) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	return s.executor.ApplyDiscoveredWithdrawal(bounded, provider, budget)
 }
 
 func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
