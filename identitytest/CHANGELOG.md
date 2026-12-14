@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive a single named SCIM token withdrawal using the original browser
+  session and stored synchronizer. Leave identical retries to the caller
+  and return the native response unread.
+
 - Drive a single own-team page from the original completed-MFA browser
   session, retaining the native team cursor and response without bearer
   fallback or automatic pagination.
