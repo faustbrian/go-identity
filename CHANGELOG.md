@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add typed OAuth reauthentication callback custody for an existing user.
+  Keep the original callback, bearer and one-use grant together without
+  exposing them through normal feature metadata. Construction grants no
+  provider, capability or session authority.
+
 - Add typed first-password command custody for an existing user. Keep the
   verifier, submitted OTP, and original bearer out of normal feature metadata
   and serialization. Constructing the command grants no authority.

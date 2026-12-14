@@ -48,6 +48,9 @@ func NewFeatureOneTimeCodeSessionCommand(spec FeatureCommandSpec, code authproof
 // grants none. Discard borrowed copies after bounded use, never log, persist or
 // serialize Token. No code or bearer enters Feature projections or recovery.
 func (c Command) SessionToken() (authentication.BearerCredential, bool) {
+	if c.isOAuthReauthentication() {
+		return c.feature.oauthReauthentication().bearer, true
+	}
 	if c.feature == nil || c.feature.sessionToken == nil {
 		return authentication.BearerCredential{}, false
 	}

@@ -77,21 +77,22 @@ type FeatureCommandSpec struct {
 }
 
 type featureCommandState struct {
-	spec                FeatureCommandSpec
-	code                *authproof.OneTimeCode
-	recovery            *authproof.RecoveryCode
-	preAuthCookie       *authentication.BearerCredential
-	sessionToken        *authentication.BearerCredential
-	passwordHash        func() string
-	passwordChange      func() (string, authentication.BearerCredential, authproof.ReauthenticationProof)
-	passwordReset       func() (string, capability.Proof)
-	passwordResetInput  func() (primitive.Secret, capability.Proof)
-	passwordSignin      func() (primitive.Secret, authentication.BearerCredential)
-	passwordSignup      func() (string, authentication.BearerCredential)
-	passwordSignupInput func() (primitive.Secret, authentication.BearerCredential)
-	passwordFirstSet    func() passwordFirstSetCommandState
-	phonePasswordReset  func() phonePasswordResetCommandState
-	samlIDPConfirmation func() samlIDPConfirmationCommandState
+	spec                  FeatureCommandSpec
+	code                  *authproof.OneTimeCode
+	recovery              *authproof.RecoveryCode
+	preAuthCookie         *authentication.BearerCredential
+	sessionToken          *authentication.BearerCredential
+	passwordHash          func() string
+	passwordChange        func() (string, authentication.BearerCredential, authproof.ReauthenticationProof)
+	passwordReset         func() (string, capability.Proof)
+	passwordResetInput    func() (primitive.Secret, capability.Proof)
+	passwordSignin        func() (primitive.Secret, authentication.BearerCredential)
+	passwordSignup        func() (string, authentication.BearerCredential)
+	passwordSignupInput   func() (primitive.Secret, authentication.BearerCredential)
+	passwordFirstSet      func() passwordFirstSetCommandState
+	phonePasswordReset    func() phonePasswordResetCommandState
+	samlIDPConfirmation   func() samlIDPConfirmationCommandState
+	oauthReauthentication func() oauthReauthenticationCommandState
 }
 
 // NewFeatureCommand validates and freezes structural feature input, copying
@@ -155,7 +156,7 @@ func (c Command) validFeatureVariant() bool {
 	}
 	// Compound recovery and confirmation must not enter a legacy path that can
 	// omit an input. Only their exact joint-custody accessors admit them.
-	if c.feature != nil && (c.feature.phonePasswordReset != nil || c.feature.samlIDPConfirmation != nil || c.feature.passwordFirstSet != nil) {
+	if c.feature != nil && (c.feature.phonePasswordReset != nil || c.feature.samlIDPConfirmation != nil || c.feature.passwordFirstSet != nil || c.feature.oauthReauthentication != nil) {
 		return false
 	}
 	if c.feature != nil && c.feature.recovery != nil && (c.feature.code != nil || c.feature.sessionToken != nil || c.feature.passwordHash != nil || c.feature.passwordChange != nil || c.feature.passwordReset != nil || c.feature.passwordResetInput != nil || c.feature.passwordSignin != nil || c.feature.passwordSignup != nil || c.feature.passwordSignupInput != nil) {
