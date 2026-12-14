@@ -1405,6 +1405,22 @@ custody fails closed and exhausting pages does not clear pending enrollments.
 Neither operation needs the enrollment session credential, changes the
 denied receipt, acknowledges MFA, or completes anonymization.
 
+For a known native TOTP enrollment whose output was retained before final
+attachment, select `UserAnonymization.TOTPUnattachedEnrollmentOutputs` with
+native enrollment and anonymization configured. This is separate from
+attached-denial cleanup. Apply the planned expansion and validation before
+initializing, after any selected legacy password output preparation guards.
+Choose `UseInstalledHistory` from the start if managing both phases yourself.
+Initialization verifies physical readiness even with `Enable` off.
+
+With `Enable` selected, obtain `UserAnonymizationTOTPUnattachedEnrollmentOutputs`.
+Call `Recover` with the admitted scope and original command ID. A hold returns
+no receipt and a live lease remains in progress. Once the original is known
+not committed, call `Erase` separately with the identical scope and ID. Retry
+an uncertain erasure with those same values. The sealed input, audited failure
+and credential-free receipt remain readable by their existing owners. This
+does not discover originals, mount HTTP, or acknowledge MFA cleanup.
+
 For authenticated TOTP step-up preparation, select
 `ComposeStoresWithTOTPStepUpOutputCleanup` with native active step-up and user
 anonymization configured. Apply the planned native expansion and validation

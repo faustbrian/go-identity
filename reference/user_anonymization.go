@@ -277,6 +277,10 @@ type UserAnonymizationConfiguration struct {
 	// RetainMFAMaterialCleanupHistory keeps forward storage selected when
 	// dispatch is disabled. It exposes no cleanup worker by itself.
 	RetainMFAMaterialCleanupHistory bool
+	// TOTPUnattachedEnrollmentOutputs selects exact-original reconciliation
+	// and generated-output disposal for native TOTP enrollment without a
+	// final attachment. It adds no routes, discovery, or automatic dispatch.
+	TOTPUnattachedEnrollmentOutputs *TOTPUnattachedEnrollmentOutputCleanupConfiguration
 }
 
 // AdminUserAnonymizeSession carries the administrator's current ordinary cookie
@@ -411,6 +415,8 @@ type userAnonymizationState struct {
 	totpAbortedEnrollmentOutputCleanup    *TOTPAbortedEnrollmentOutputCleanupConfiguration
 	totpAbortedEnrollmentOutputSelection  kernel.UserAnonymizeTOTPEnrollmentOutputSelection
 	totpAbortedEnrollmentOutputOwner      *mfapg.TOTPEnrollmentService
+	totpUnattachedOutputCleanup           *TOTPUnattachedEnrollmentOutputCleanupConfiguration
+	totpUnattachedOutputSelection         kernel.UserAnonymizeConsumerSelection
 	trustedDeviceOutputCleanup            *TrustedDeviceOutputCleanupConfiguration
 	trustedDeviceOutputSelection          kernel.UserAnonymizeConsumerSelection
 	trustedDeviceOutputRevocationHistory  bool
@@ -433,6 +439,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization == nil {
 		return nil
+	}
+	if c.UserAnonymization.TOTPUnattachedEnrollmentOutputs != nil && c.MFAEnrollment == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_totp_unattached_enrollment_output"}
 	}
 	if c.UserAnonymization.EnableMFAMaterialCleanup &&
 		(c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil ||
@@ -831,6 +840,15 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}
 	}
+	var unattachedTOTP *TOTPUnattachedEnrollmentOutputCleanupConfiguration
+	var unattachedSelection kernel.UserAnonymizeConsumerSelection
+	if selected := n.TOTPUnattachedEnrollmentOutputs; selected != nil {
+		choice := *selected
+		unattachedTOTP = &choice
+		unattachedSelection = kernel.UserAnonymizeConsumerSelection{
+			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+		}
+	}
 	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -880,6 +898,8 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaContinuationScopeSelection: continuationScopes,
 		mfaMaterialCleanupHistory:     n.EnableMFAMaterialCleanup || n.RetainMFAMaterialCleanupHistory,
 		mfaMaterialCleanup:            mfaMaterial,
+		totpUnattachedOutputCleanup:   unattachedTOTP,
+		totpUnattachedOutputSelection: unattachedSelection,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}, nil

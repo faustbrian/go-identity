@@ -398,6 +398,7 @@ type signupGraphExtensions struct {
 	anonymizeReferenceTOTPURIOutputs                bool
 	anonymizeReferenceTOTPStepUpOutputs             bool
 	anonymizeReferenceTOTPAbortedEnrollmentOutputs  bool
+	anonymizeReferenceTOTPUnattachedOutputs         bool
 	anonymizeReferenceTrustedDeviceOutputs          bool
 	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
 	anonymizeNativeRecoveryCodeErasure              bool
@@ -2726,6 +2727,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.firstPasswordSource; fixture != nil && fixture.configure != nil {
 		fixture.configure(t, &c, &deps)
+	}
+	if extensions.anonymizeReferenceTOTPUnattachedOutputs {
+		if !extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery || c.UserAnonymization == nil {
+			t.Fatal("the selected output fixture requires the genuine unattached producer and anonymization")
+		}
+		c.UserAnonymization.TOTPUnattachedEnrollmentOutputs = &reference.TOTPUnattachedEnrollmentOutputCleanupConfiguration{Enable: true}
 	}
 	var stores reference.StoreSet
 	var err error

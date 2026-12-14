@@ -2,19 +2,22 @@ package reference
 
 import (
 	"context"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
-	totpProvisioningOutputNamespace      = "identity_mfa_totp_provisioning_disposition"
-	trustedDeviceOutputNamespace         = "identity_mfa_trusted_device_payload_erasure"
-	totpStepUpOutputNamespace            = "identity_totp_stepup_output_disposition"
-	totpAbortedEnrollmentOutputNamespace = "identity_totp_aborted_enrollment_output"
+	totpProvisioningOutputNamespace         = "identity_mfa_totp_provisioning_disposition"
+	trustedDeviceOutputNamespace            = "identity_mfa_trusted_device_payload_erasure"
+	totpStepUpOutputNamespace               = "identity_totp_stepup_output_disposition"
+	totpAbortedEnrollmentOutputNamespace    = "identity_totp_aborted_enrollment_output"
+	totpUnattachedEnrollmentOutputNamespace = "identity_totp_unattached_enrollment_output"
 
 	// TrustedDeviceOutputIndexNamespace is the separate native runner ledger
 	// for the concurrent index, after Reference applies expansion and validation.
@@ -108,6 +111,21 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 			}},
 		})
 	}
+	if selected := n.totpUnattachedOutputCleanup; selected != nil && !selected.UseInstalledHistory {
+		history, err := (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{
+			namespace: totpUnattachedEnrollmentOutputNamespace, history: history,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+			guards: []migrationGuard{{version: 1, schema: "identity",
+				columns:     []string{"commands.totp_unattached_enrollment_output_erased_cascade_id", "commands.totp_unattached_enrollment_output_erased_generation"},
+				functions:   []string{"guard_totp_unattached_enrollment_output_disposition"},
+				constraints: []string{"commands.identity_totp_unattached_enrollment_output_shape"},
+			}},
+		})
+	}
 	return catalog, nil
 }
 
@@ -154,6 +172,11 @@ func (s StoreSet) UserAnonymizationTrustedDeviceOutputIndexMigrationSource() (mi
 }
 
 func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, n *userAnonymizationState) error {
+	if n.totpUnattachedOutputCleanup != nil {
+		if err := s.requireUserAnonymizationTOTPUnattachedEnrollmentOutputStorage(ctx); err != nil {
+			return err
+		}
+	}
 	if n.totpProvisioningOutputCleanup == nil && n.trustedDeviceOutputCleanup == nil && n.totpStepUpOutputCleanup == nil && n.totpAbortedEnrollmentOutputCleanup == nil {
 		return nil
 	}
@@ -169,9 +192,27 @@ func (s StoreSet) requireUserAnonymizationMFAOutputStorage(ctx context.Context, 
 	return nil
 }
 
+func (s StoreSet) requireUserAnonymizationTOTPUnattachedEnrollmentOutputStorage(ctx context.Context) error {
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tx, err := s.state.pool.Raw().BeginTx(call, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return checkFailure(call, err)
+	}
+	defer func() {
+		cleanup, finish := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer finish()
+		_ = tx.Rollback(cleanup)
+	}()
+	if err := kernel.CheckUserAnonymizeTOTPUnattachedEnrollmentOutputStorage(call, tx); err != nil {
+		return checkFailure(call, err)
+	}
+	return nil
+}
+
 // These published migrations replace the whole preparation-trigger predicate.
-// Native TOTP URI, step-up and aborted-enrollment disposition histories require
-// these migrations first. Match immutable source names rather than changing SQL.
+// Native TOTP URI, step-up and enrollment disposition histories require these
+// migrations first. Match immutable source names rather than changing SQL.
 // Attributed phases are harmless on replay of an already applied command.
 func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
 	receipts := progress.Receipts()

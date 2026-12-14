@@ -5,12 +5,15 @@ package reference_test
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/faustbrian/go-audit"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/jackc/pgx/v5"
@@ -20,6 +23,13 @@ func TestReferencePostgresUserAnonymizationTOTPUnattachedEnrollmentRecovery(t *t
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, anonymizeNativeTOTPUnattachedEnrollmentRecovery: true,
+	}, true)
+}
+
+func TestReferencePostgresUserAnonymizationTOTPUnattachedEnrollmentOutputErasure(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, anonymizeNativeTOTPUnattachedEnrollmentRecovery: true, anonymizeReferenceTOTPUnattachedOutputs: true,
 	}, true)
 }
 
@@ -39,13 +49,25 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 		CascadeID: receipt.CascadeID, Generation: receipt.Generation}
 	selection := kernel.UserAnonymizeConsumerSelection{ID: "identity/mfa", Contract: c.UserAnonymization.ConsumerContracts["identity/mfa"],
 		RetentionPolicyVersion: c.UserAnonymization.RetentionPolicyVersion}
-	owner, err := reference.NativeTOTPEnrollmentRecoveryForIntegration(features)
-	if err != nil || owner == nil {
-		t.Fatal("borrow the genuine graph-owned native enrollment recovery", err)
+	worker, err := features.UserAnonymizationTOTPUnattachedEnrollmentOutputs()
+	var owner *mfapg.TOTPEnrollmentService
+	if c.UserAnonymization.TOTPUnattachedEnrollmentOutputs != nil {
+		if err != nil || worker == nil {
+			t.Fatal("obtain the selected production cleanup worker", err)
+		}
+	} else {
+		var unavailable identity.UnavailableError
+		if worker != nil || !errors.As(err, &unavailable) {
+			t.Fatal("the unselected graph must not expose output cleanup", err)
+		}
+		owner, err = reference.NativeTOTPEnrollmentRecoveryForIntegration(features)
+		if err != nil || owner == nil {
+			t.Fatal("borrow the genuine graph-owned native enrollment recovery", err)
+		}
 	}
 	observe := func(q referenceNativeTOTPQuery) referenceNativeTOTPUnattachedSettlementSnapshot {
 		t.Helper()
-		return observeReferenceNativeTOTPUnattachedSettlement(t, ctx, q, scope, command)
+		return observeReferenceNativeTOTPUnattachedSettlement(t, ctx, q, scope, command, false)
 	}
 	before := observe(f.pool.Raw())
 	if !before.pending || before.settled || before.auditCount != 0 {
@@ -55,6 +77,13 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 	assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
 	recoverOriginal := func() (kernel.UserAnonymizeTOTPUnattachedEnrollmentRecoveryResult, referenceNativeTOTPUnattachedSettlementSnapshot) {
 		t.Helper()
+		if worker != nil {
+			result, err := worker.Recover(ctx, scope, original)
+			if err != nil {
+				t.Fatal("recover through the selected production cleanup worker", err)
+			}
+			return result, observe(f.pool.Raw())
+		}
 		call, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		tx, err := f.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -80,11 +109,21 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 		observeReferenceSignupOutputAdmission(t, ctx, f, scope, true) != pending {
 		t.Fatal("a current hold must disclose no original receipt and change no enrollment or admission custody")
 	}
+	if worker != nil {
+		if held, err := worker.Erase(ctx, scope, original); err != nil || !held.Held || observe(f.pool.Raw()) != before {
+			t.Fatal("held output erasure must leave the genuine original unchanged", err)
+		}
+	}
 	if tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID)); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("release only the disposable target's existing hold", err)
 	}
 	pending.holdVersion++
+	if worker != nil {
+		if _, err := worker.Erase(ctx, scope, original); err == nil || observe(f.pool.Raw()) != before {
+			t.Fatal("erasure reached the still-unsettled original", err)
+		}
+	}
 	lease := c.MFAEnrollment.Native.Coordinator.LeaseDuration
 	if lease <= 0 || lease > time.Minute {
 		t.Fatal("native settlement fixture requires a finite configured enrollment lease")
@@ -141,20 +180,47 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 		}
 		assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
 	}
+	if worker == nil {
+		return
+	}
+	var erased referenceNativeTOTPUnattachedSettlementSnapshot
+	for retry := range 2 {
+		result, err := worker.Erase(ctx, scope, original)
+		if err != nil || result.Held {
+			t.Fatal("erase only this settled original's generated output", err)
+		}
+		snapshot := observeReferenceNativeTOTPUnattachedSettlement(t, ctx, f.pool.Raw(), scope, command, true)
+		if !snapshot.settled || snapshot.auditCount != 1 || !snapshot.failedAudit || snapshot.stableDigest != settled.stableDigest ||
+			snapshot.effectsDigest != settled.effectsDigest || snapshot.custodyDigest == settled.custodyDigest ||
+			observeReferenceSignupOutputAdmission(t, ctx, f, scope, false) != pending {
+			t.Fatal("committed output disposal changed another field, original effect, or pending admission")
+		}
+		if retry == 0 {
+			erased = snapshot
+		} else if snapshot != erased {
+			t.Fatal("identical erasure retry changed the committed disposition")
+		}
+	}
+	result, err := worker.Recover(ctx, scope, original)
+	if err != nil || result.Held || !reflect.DeepEqual(result.Receipt, firstReceipt) ||
+		observeReferenceNativeTOTPUnattachedSettlement(t, ctx, f.pool.Raw(), scope, command, true) != erased {
+		t.Fatal("credential-free recovery after erasure must still return the exact original terminal receipt", err)
+	}
+	assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
 }
 
 type referenceNativeTOTPUnattachedSettlementSnapshot struct {
-	custodyDigest, journalDigest, effectsDigest string
-	pending, settled, failedAudit              bool
-	auditCount                                int64
+	custodyDigest, journalDigest, effectsDigest, stableDigest string
+	pending, settled, failedAudit                             bool
+	auditCount                                                int64
 }
 
-func observeReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Context, q referenceNativeTOTPQuery, scope kernel.UserAnonymizeCascadeScope, command []byte) referenceNativeTOTPUnattachedSettlementSnapshot {
+func observeReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Context, q referenceNativeTOTPQuery, scope kernel.UserAnonymizeCascadeScope, command []byte, expectErased bool) referenceNativeTOTPUnattachedSettlementSnapshot {
 	t.Helper()
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var got referenceNativeTOTPUnattachedSettlementSnapshot
-	var retained, noEffects bool
+	var retained, disposed, noEffects bool
 	err := q.QueryRow(call, `SELECT
  COALESCE(c.state='pending' AND num_nonnulls(c.command_plan,c.result_version,c.terminal_class,c.result,c.terminal_at)=0,false),
  COALESCE(c.state='aborted' AND c.terminal_class='dependency-failure' AND c.result_version=1
@@ -163,6 +229,9 @@ func observeReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Co
   AND c.preparation_ciphertext_generation=c.preparation_started_generation
   AND octet_length(c.preparation_ciphertext)>0 AND octet_length(c.preparation_declaration)>0
   AND octet_length(m.request_preparation_ciphertext)>0 AND octet_length(m.request_preparation_identity)=32,false),
+ COALESCE(num_nonnulls(c.preparation_ciphertext,c.preparation_ciphertext_generation)=0
+  AND to_jsonb(c)->>'totp_unattached_enrollment_output_erased_cascade_id'=$5
+  AND to_jsonb(c)->>'totp_unattached_enrollment_output_erased_generation'=$6,false),
  NOT EXISTS(SELECT 1 FROM identity_mfa.totp_factors x WHERE (x.tenant_id,x.created_purpose,x.created_command_id)=(c.tenant_id,c.purpose,c.command_id))
   AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets x WHERE (x.tenant_id,x.created_purpose,x.created_command_id)=(c.tenant_id,c.purpose,c.command_id))
   AND NOT EXISTS(SELECT 1 FROM public.identity_outbox_bindings x WHERE x.tenant_id=c.tenant_id AND x.command_id=c.command_id),
@@ -181,14 +250,21 @@ func observeReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Co
   (SELECT jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text) FROM identity_mfa.factor_authorities x WHERE x.tenant_id=c.tenant_id AND x.user_id=$3),
   (SELECT jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text) FROM identity_mfa.recovery_sets x WHERE x.tenant_id=c.tenant_id AND x.user_id=$3),
   (SELECT jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text) FROM identity_mfa.recovery_codes x
-   JOIN identity_mfa.recovery_sets s USING(tenant_id,set_id) WHERE s.tenant_id=c.tenant_id AND s.user_id=$3))::text,'UTF8')),'hex')
+   JOIN identity_mfa.recovery_sets s USING(tenant_id,set_id) WHERE s.tenant_id=c.tenant_id AND s.user_id=$3))::text,'UTF8')),'hex'),
+ encode(sha256(convert_to(jsonb_build_array(to_jsonb(k),to_jsonb(m),to_jsonb(c)-ARRAY[
+  'preparation_ciphertext','preparation_ciphertext_generation','totp_unattached_enrollment_output_erased_cascade_id',
+  'totp_unattached_enrollment_output_erased_generation'],
+  (SELECT jsonb_agg(jsonb_build_array(to_jsonb(b),to_jsonb(a)) ORDER BY to_jsonb(b)::text)
+   FROM audit.identity_command_bindings b JOIN audit.records a ON a.record_id=b.event_id
+   WHERE b.tenant_id=c.tenant_id AND b.command_id=c.command_id))::text,'UTF8')),'hex')
  FROM identity.commands c JOIN identity.identity_command_id_claims k ON (k.tenant_id,k.purpose,k.command_id)=(c.tenant_id,c.purpose,c.command_id)
  JOIN identity.request_key_mappings m ON m.tenant_id=c.tenant_id AND m.command_id=c.command_id
  WHERE c.tenant_id=$1 AND c.command_id=$2 AND c.purpose='identity.mfa.enable'
   AND m.actor_id=$3 AND m.actor_kind='user' AND m.method='POST' AND m.route_id='identity.mfa.enable'`,
-		string(scope.TenantID), command, string(scope.UserID), int64(audit.OutcomeFailed)).Scan(
-		&got.pending, &got.settled, &retained, &noEffects, &got.auditCount, &got.failedAudit, &got.custodyDigest, &got.journalDigest, &got.effectsDigest)
-	if err != nil || !retained || !noEffects || len(got.custodyDigest) != 64 || len(got.journalDigest) != 64 || len(got.effectsDigest) != 64 {
+		string(scope.TenantID), command, string(scope.UserID), int64(audit.OutcomeFailed), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10)).Scan(
+		&got.pending, &got.settled, &retained, &disposed, &noEffects, &got.auditCount, &got.failedAudit, &got.custodyDigest, &got.journalDigest, &got.effectsDigest, &got.stableDigest)
+	if err != nil || retained == expectErased || disposed != expectErased || !noEffects ||
+		len(got.custodyDigest) != 64 || len(got.journalDigest) != 64 || len(got.effectsDigest) != 64 || len(got.stableDigest) != 64 {
 		t.Fatal("observe only genuine unattached TOTP custody and effect digests", err)
 	}
 	return got

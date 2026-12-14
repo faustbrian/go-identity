@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to reconciling one known unattached TOTP enrollment and erasing
+  its generated output through separate trusted Go calls. Retain the
+  audited receipt and sealed input, and keep held custody unchanged.
+
 - Opt in to Reference first-password creation using the genuine authenticated
   Email OTP session. Send the original step-up, create the keyed initial
   password and recover its outcome without mounting an HTTP route.
