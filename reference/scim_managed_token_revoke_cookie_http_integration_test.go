@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -51,6 +53,11 @@ func proveReferenceSCIMManagedTokenRevokeCookieHTTPS(t *testing.T, ctx context.C
 	if err != nil || len(cookies) != 1 || cookies[0].Name != cookie.Name || csrf == "" {
 		t.Fatal("cookie revocation requires the original browser session and synchronizer")
 	}
+	external := os.Getenv("IDENTITYTEST_REFERENCE_SCIM_MANAGED_TOKEN_REVOKE_COOKIE_BINARY")
+	if external != "" && (origin != base || !referenceAdminInventoryLoopbackOrigin(origin) || cookies[0].Raw == "") {
+		t.Fatal("external cookie revocation requires the original verified loopback browser fixture")
+	}
+	var peerCertificate []byte
 	const route = "/v1/scim/connection-token-revoke"
 	var discovery struct {
 		Paths map[string]map[string]struct {
@@ -122,6 +129,17 @@ func proveReferenceSCIMManagedTokenRevokeCookieHTTPS(t *testing.T, ctx context.C
 		closeErr := response.Body.Close()
 		if response.StatusCode != want || readErr != nil || closeErr != nil || len(wire) > 1<<20 {
 			t.Fatalf("managed cookie token-revoke HTTPS: status %d want %d; cleanup %v/%v", response.StatusCode, want, readErr, closeErr)
+		}
+		if external != "" && len(peerCertificate) == 0 {
+			if response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 ||
+				len(response.TLS.VerifiedChains[0]) == 0 || response.TLS.VerifiedChains[0][0] == nil {
+				t.Fatal("external cookie revocation requires a verified loopback peer")
+			}
+			peer := response.TLS.VerifiedChains[0][0]
+			if len(peer.Raw) == 0 || peer.VerifyHostname("127.0.0.1") != nil {
+				t.Fatal("external cookie revocation requires the original loopback peer certificate")
+			}
+			peerCertificate = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Raw})
 		}
 		if response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Content-Type-Options") != "nosniff" ||
 			response.Header.Get("Set-Cookie") != "" || (response.Header.Get("Location") != "") != (want == http.StatusCreated) ||
@@ -236,19 +254,40 @@ func proveReferenceSCIMManagedTokenRevokeCookieHTTPS(t *testing.T, ctx context.C
 	readUser(0, http.StatusOK)
 	readUser(1, http.StatusOK)
 	input := marshal(map[string]any{"connectionID": issued[0].Connection.ConnectionID, "expectedVersion": uint64(1), "tokenID": issued[0].TokenID})
-	for range 2 {
-		wire := call(http.MethodPost, route, "", input, http.StatusOK, func(r *http.Request) {
-			r.AddCookie(cookies[0])
-			r.Header.Set("Origin", origin)
-			r.Header.Set("X-CSRF-Token", csrf)
-		})
-		if !bytes.Equal(wire, []byte(`{"propagation":"revoked"}`)) {
-			t.Fatal("original cookie revocation and exact retry must return only committed revoked propagation")
-		}
+	assertWithdrawal := func() {
+		t.Helper()
 		readUser(0, http.StatusUnauthorized)
 		readUser(1, http.StatusOK)
 		readConnection(0, 2)
 		readConnection(1, 1)
+	}
+	if external != "" {
+		fixture := struct {
+			Origin, Certificate, SigninSetCookie, CookieName, CSRF, ConnectionID, TokenID string
+			SameSite                                                                      int
+			ExpectedVersion                                                               uint64
+		}{
+			Origin: origin, Certificate: string(peerCertificate), SigninSetCookie: cookies[0].Raw,
+			CookieName: cookie.Name, CSRF: csrf, SameSite: int(cookie.SameSite),
+			ConnectionID: string(issued[0].Connection.ConnectionID), TokenID: string(issued[0].TokenID),
+			ExpectedVersion: 1,
+		}
+		runExternalAdminConsumer(t, ctx, external, fixture, "TestReferenceSCIMManagedTokenRevokeCookieLoopback",
+			"IDENTITYTEST_REFERENCE_SCIM_MANAGED_TOKEN_REVOKE_COOKIE_STDIN",
+			"identitytest SCIM managed token revoke cookie verified", "reference_scim_token_revoke_cookie_test.go:")
+		assertWithdrawal()
+	} else {
+		for range 2 {
+			wire := call(http.MethodPost, route, "", input, http.StatusOK, func(r *http.Request) {
+				r.AddCookie(cookies[0])
+				r.Header.Set("Origin", origin)
+				r.Header.Set("X-CSRF-Token", csrf)
+			})
+			if !bytes.Equal(wire, []byte(`{"propagation":"revoked"}`)) {
+				t.Fatal("original cookie revocation and exact retry must return only committed revoked propagation")
+			}
+			assertWithdrawal()
+		}
 	}
 	if !reflect.DeepEqual(before, snapshot()) {
 		t.Fatal("named token revocation or retry changed the original browser session or synchronizer")

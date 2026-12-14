@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"sort"
 	"strconv"
@@ -113,6 +115,10 @@ func (w *organizationMFATeamListHTTPProof) prove(t *testing.T, ctx context.Conte
 		!cookie.Secure || !cookie.HttpOnly || cookie.Path != wantCookie.Path || cookie.Domain != wantCookie.Domain || actor == "" {
 		t.Fatal("own-team read requires the exact native secure OTP session cookie over HTTPS")
 	}
+	external := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_MFA_MY_TEAMS_BINARY")
+	if external != "" && (!referenceAdminInventoryLoopbackOrigin(base) || cookie.Raw == "") {
+		t.Fatal("external own-team read requires the original verified loopback browser fixture")
+	}
 	token, err := session.ParseToken(cookie.Value)
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +184,7 @@ func (w *organizationMFATeamListHTTPProof) prove(t *testing.T, ctx context.Conte
 	}
 	browser := *client
 	browser.Jar = nil
+	var peerCertificate []byte
 	call := func(method, path, transport string, want int) organizationhttp.TeamListResponse {
 		t.Helper()
 		r, err := http.NewRequestWithContext(ctx, method, base+path, nil)
@@ -231,6 +238,11 @@ func (w *organizationMFATeamListHTTPProof) prove(t *testing.T, ctx context.Conte
 		if decoder.Decode(&out) != nil || out.Teams == nil || response.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatal("own-team read did not return its closed safe team projection")
 		}
+		if external != "" && peerCertificate == nil {
+			peerCertificate = pem.EncodeToMemory(&pem.Block{
+				Type: "CERTIFICATE", Bytes: response.TLS.VerifiedChains[0][0].Raw,
+			})
+		}
 		return out
 	}
 	listPath := "/v1/organization/team/list-mine?organizationID=" + url.QueryEscape(string(org)) + "&limit=1"
@@ -249,6 +261,19 @@ func (w *organizationMFATeamListHTTPProof) prove(t *testing.T, ctx context.Conte
 	first := assertPage(listPath, []int{0}, nativePage.NextTeamCursor)
 	continued := listPath + "&cursor=" + url.QueryEscape(first.NextCursor)
 	assertPage(continued, []int{2}, "")
+	if external != "" {
+		fixture := struct {
+			Origin, Certificate, SigninSetCookie, CookieName, OrganizationID, FirstTeamID, SecondTeamID, FirstCursor string
+			SameSite                                                                                                 int
+		}{
+			Origin: base, Certificate: string(peerCertificate), SigninSetCookie: cookie.Raw,
+			CookieName: wantCookie.Name, SameSite: int(wantCookie.SameSite),
+			OrganizationID: string(org), FirstTeamID: string(teams[0]), SecondTeamID: string(teams[2]), FirstCursor: first.NextCursor,
+		}
+		runExternalAdminConsumer(t, ctx, external, fixture, "TestReferenceOrganizationMFAMyTeamsLoopback",
+			"IDENTITYTEST_REFERENCE_ORGANIZATION_MFA_MY_TEAMS_STDIN",
+			"identitytest completed MFA organization teams verified", "reference_organization_mfa_my_teams_test.go:")
+	}
 	assertPage(listPath+"&cursor="+url.QueryEscape(string(teams[2])), nil, "")
 	call(http.MethodGet, listPath, "none", http.StatusForbidden)
 	call(http.MethodGet, listPath, "wrong cookie", http.StatusForbidden)
