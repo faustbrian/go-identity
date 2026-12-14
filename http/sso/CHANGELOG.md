@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser provider deletion admission under the shared admin budget.
+  Return only the original pending cascade, without a caller key, rollback
+  retry selector, or terminal cleanup projection.
+
 - Select keyed HTTPS rotation for one disabled static OIDC provider. Preserve
   original cookie, CSRF, key and authenticated encrypted reference; the
   native owner handles fresh admission and retained recovery.

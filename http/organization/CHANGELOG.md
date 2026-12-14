@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge exact SSO provider deletion and keyed retries to the shared
+  administrative quotas, preserving exact denial attribution and bounded retries.
+
 - Charge exact SSO provider credential rotations and keyed retries to the shared
   administrative quotas, preserving exact denial attribution and bounded retries.
 
