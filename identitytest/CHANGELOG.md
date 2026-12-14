@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Drive the selected SSO credential rotation route with the original browser,
+  request key and encrypted credential reference. Return native responses
+  unread and leave any explicit retry with the caller.
+
+- Drive browser SSO provider deletion admission without a request key. Keep
+  the original browser and return the native pending receipt or error unread.
+
 - Drive the private native OAuth session-access HTTPS flow with the original
   browser cookie, synchronizer and request keys. Return native responses
   unread, without fallback authentication or implicit retries.
