@@ -294,11 +294,58 @@ func NewContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.Re
 		}
 		b = append(b, binding.ScopeDigest[:]...)
 	}
+	return newContinuation(s, a, remember, b)
+}
+
+// NewPhoneSignupContinuation retains complete original public phone-signup
+// custody using the disjoint v11 authorization profile. It requires the exact
+// PreAuthSessionIssuance flow for identity.phone.verify, a nonzero server-derived
+// identifier commitment, matching tenant/policy version and unchanged explicit
+// RememberPolicy. Scope must select phone-verification/SMS, no existing subject,
+// target identity.phone.verify and no caller-selected AuthorizationBinding.
+//
+// The frame is identity-otp-authorization-v11 and NUL, the complete original
+// pre-auth encoding, its purpose byte and its 32-byte identifier commitment.
+// The code digest separately binds the entire supplied OTP scope. Legacy and
+// ordinary NewContinuation profiles remain unchanged and do not enable signup.
+//
+// This validates structural custody only: the native owner must canonicalize
+// the number, verify its tenant/purpose-bound identifier commitment, authenticate
+// cookie possession and enforce current policy and one-use state in the owning
+// transaction before delivery or completion. No authority, account, session,
+// timestamp, lifetime, default policy, IO or durable state is created here.
+func NewPhoneSignupContinuation(s DigestScopeSpec, original session.PreAuthTransaction, remember session.RememberPolicy) (Continuation, error) {
+	record, err := original.Bindings()
+	if err != nil {
+		return Continuation{}, ErrInvalidAuthorization
+	}
+	intent := record.Binding.Intent
+	if intent.Purpose != session.PreAuthSessionIssuance || intent.Action != "identity.phone.verify" ||
+		intent.IdentifierBinding == ([32]byte{}) || string(intent.TenantID) != s.TenantID ||
+		intent.PolicyVersion != s.PolicyVersion || intent.Remember != remember ||
+		s.Purpose != PurposePhoneVerification || s.Channel != ChannelSMS || s.SubjectID != "" ||
+		s.TargetID != intent.Action || s.AuthorizationBinding != ([32]byte{}) {
+		return Continuation{}, ErrInvalidAuthorization
+	}
+	if _, err := remember.Bindings(); err != nil {
+		return Continuation{}, ErrInvalidAuthorization
+	}
+	authorization, err := NewBoundPreAuthAuthorization(original)
+	if err != nil {
+		return Continuation{}, ErrInvalidAuthorization
+	}
+	frame := appendPreAuthAuthorization([]byte("identity-otp-authorization-v11\x00"), original)
+	frame = append(frame, byte(intent.Purpose))
+	frame = append(frame, intent.IdentifierBinding[:]...)
+	return newContinuation(s, authorization, remember, frame)
+}
+
+func newContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.RememberPolicy, b []byte) (Continuation, error) {
 	s.AuthorizationBinding = sha256.Sum256(b)
 	clear(b)
-	scope, e := NewDigestScope(s)
-	if e != nil {
-		return Continuation{}, e
+	scope, err := NewDigestScope(s)
+	if err != nil {
+		return Continuation{}, err
 	}
 	s.TenantID = strings.Clone(s.TenantID)
 	s.SubjectID = strings.Clone(s.SubjectID)

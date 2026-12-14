@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit continuation custody for public phone signup. Bind the
+  original pre-auth transaction, identifier commitment and remember policy
+  to the SMS verification challenge without changing existing OTP profiles.
+  The new constructor does not issue a challenge, account, or session.
+
 - Add explicit email-OTP-origin first-password action custody in disjoint v9/v10
   authorization domains, retaining complete original session/identifier/CSRF
   provenance, self-user target, policy epoch and original deadline. Only email
