@@ -42,3 +42,23 @@ func TestRecoverUnattachedEnrollmentRequiresBoundedNativeOwner(t *testing.T) {
 		t.Fatal("cancelled caller reached recovery", err)
 	}
 }
+
+func TestStageUnattachedEnrollmentOutputRequiresBoundedNativeOwner(t *testing.T) {
+	valid := &TOTPEnrollmentService{state: func() *totpEnrollmentState {
+		return &totpEnrollmentState{method: "totp", crypto: &envelope.Service{}, config: TOTPEnrollmentConfig{MaximumDuration: time.Second}}
+	}}
+	otherMethod := &TOTPEnrollmentService{state: func() *totpEnrollmentState {
+		return &totpEnrollmentState{method: "otp", crypto: &envelope.Service{}, config: TOTPEnrollmentConfig{MaximumDuration: time.Second}}
+	}}
+	bounded, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for _, test := range []struct {
+		ctx   context.Context
+		owner *TOTPEnrollmentService
+	}{{bounded, nil}, {bounded, otherMethod}, {context.Background(), valid}} {
+		result, err := test.owner.StageUnattachedEnrollmentOutputErasure(test.ctx, nil, kernel.UserAnonymizeCascadeScope{}, "", kernel.UserAnonymizeTOTPEnrollmentOutputSelection{})
+		if result != 0 || !errors.As(err, new(identity.InvalidInputError)) {
+			t.Fatal("an absent, unbounded, or incompatible owner reached erasure", err)
+		}
+	}
+}

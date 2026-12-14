@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage erasure of generated output for an exact, settled unattached TOTP
+  enrollment through its registered native owner. Keep its failure receipt
+  and sealed input, and leave held custody unchanged.
+
 - Reconcile one positively attributed TOTP enrollment interrupted before
   final attachment. Keep original input and generated output sealed; settle only
   expired native work under the exact admitted MFA cascade.

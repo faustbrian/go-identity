@@ -55,6 +55,19 @@ func (s *TOTPEnrollmentService) RecoverUnattachedEnrollment(ctx context.Context,
 	})
 }
 
+// StageUnattachedEnrollmentOutputErasure borrows a finite primary transaction
+// to erase retained generated output for one exact, audited native TOTP
+// enrollment that settled without attachment. Install the native disposition
+// history first. A hold leaves custody unchanged. A staged erasure becomes
+// durable only at commit; retry an uncertain commit with the original scope
+// and command ID. The sealed input, failure receipt and audit remain readable
+// by their existing owners. No pending state or MFA acknowledgement changes.
+func (s *TOTPEnrollmentService) StageUnattachedEnrollmentOutputErasure(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID, selection kernel.UserAnonymizeTOTPEnrollmentOutputSelection) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputStatus, error) {
+	return withTOTPEnrollmentCustodyOwner(ctx, s, func(call context.Context, coordinator *kernel.Coordinator, owner *totpEnrollmentPhase) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputStatus, error) {
+		return coordinator.StageUserAnonymizeTOTPUnattachedEnrollmentOutputErasure(call, tx, scope, original, selection, owner)
+	})
+}
+
 func withTOTPEnrollmentCustodyOwner[R any](ctx context.Context, service *TOTPEnrollmentService, run func(context.Context, *kernel.Coordinator, *totpEnrollmentPhase) (R, error)) (R, error) {
 	var zero R
 	if ctx == nil || service == nil || service.state == nil {
