@@ -46,6 +46,8 @@ type attemptCommandScope struct {
 // the self-user identity/password identity.password.set action for the original
 // target/policy. The native Password owner still selects and enforces its actual
 // published schema and fresh authorization; this package declares no such schema.
+// Public phone signup binds its original Send challenge to a distinct anonymous
+// Verify command record. The action name is not that command's record ID.
 // Context/entropy/custody semantics are identical to Prepare. Invalid structural
 // or mismatched scope returns ErrInvalidAttempt without underlying input/errors.
 func (i AttemptIssuer) PrepareForCommand(ctx context.Context, b identity.CommandBinding, operation identity.FeatureOperation, c Continuation, mode AttemptMode, expectedVersion uint64, code auth.OneTimeCode) (AttemptCommand, error) {
@@ -70,6 +72,14 @@ func validAttemptCommandScope(b identity.CommandBinding, op identity.FeatureOper
 		return false
 	}
 	scope := c.state.bindings.Scope
+	phoneSignupOperation := identity.FeatureOperation{
+		Owner: "identity/phone", OperationID: "identity.phone.verify",
+		SchemaID: "identity.phone.verify.signup.native-v1", SchemaVersion: 1,
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow,
+	}
+	if c.state.phoneSignup || op == phoneSignupOperation {
+		return c.state.phoneSignup && op == phoneSignupOperation && validPhoneSignupAttempt(b, c, mode)
+	}
 	if original, binding, bound := c.state.bindings.Authorization.OTPFirstPasswordSession(); bound {
 		s, err := original.Bindings()
 		return err == nil && mode == AttemptModeConsume && scope.Purpose == PurposeStepUp && scope.Channel == ChannelEmail &&
@@ -123,6 +133,24 @@ func validAttemptCommandScope(b identity.CommandBinding, op identity.FeatureOper
 		return b.AnonymousFlowID == string(original.Binding.ID)
 	}
 	return true
+}
+
+func validPhoneSignupAttempt(binding identity.CommandBinding, continuation Continuation, mode AttemptMode) bool {
+	if mode != AttemptModeConsume || binding.ActorKind != authorization.SubjectServiceAccount ||
+		binding.RecordID != string(binding.CommandID) {
+		return false
+	}
+	scope := continuation.state.bindings.Scope
+	challenge, err := identity.ParseCommandID(scope.ChallengeID)
+	if err != nil || challenge == binding.CommandID || scope.PolicyVersion != binding.PolicyVersion {
+		return false
+	}
+	original, ok := continuation.state.bindings.Authorization.PreAuthTransaction()
+	if !ok {
+		return false
+	}
+	preAuth, err := original.Bindings()
+	return err == nil && binding.AnonymousFlowID == string(preAuth.Binding.ID)
 }
 
 // CommandBinding returns owned structural command/operation declarations, not

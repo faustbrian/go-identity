@@ -1,6 +1,7 @@
 package otp_test
 
 import (
+	"context"
 	"encoding"
 	"encoding/json"
 	"errors"
@@ -10,9 +11,75 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	authorization "github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/session"
 )
+
+func TestPhoneSignupAttemptRequiresOriginalFlowAndDistinctConsumingCommand(t *testing.T) {
+	scope, spec := phoneSignupAuthorizationFixture(t)
+	scope.ChallengeID = "AgICAgICAgICAgICAgICAg"
+	original := phoneSignupOriginal(t, spec)
+	continuation, err := otp.NewPhoneSignupContinuation(scope, original, spec.Binding.Intent.Remember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := identity.FeatureOperation{
+		Owner: "identity/phone", OperationID: "identity.phone.verify",
+		SchemaID: "identity.phone.verify.signup.native-v1", SchemaVersion: 1,
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow,
+	}
+	binding := identity.CommandBinding{
+		CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: spec.Binding.Intent.TenantID,
+		AnonymousFlowID: string(spec.Binding.ID), ActorID: "service", ActorKind: authorization.SubjectServiceAccount,
+		OperationID: operation.OperationID, SchemaID: operation.SchemaID, SchemaVersion: operation.SchemaVersion,
+		PolicyID: "policy", PolicyVersion: scope.PolicyVersion, CorrelationID: "correlation",
+		RecordID: "AQEBAQEBAQEBAQEBAQEBAQ",
+	}
+	issuer, err := otp.NewAttemptIssuer(1, [32]byte{8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _ := auth.NewOneTimeCode("123456")
+	prepare := func(b identity.CommandBinding, op identity.FeatureOperation, mode otp.AttemptMode) error {
+		_, err := issuer.PrepareForCommand(context.Background(), b, op, continuation, mode, 1, code)
+		return err
+	}
+	if err := prepare(binding, operation, otp.AttemptModeConsume); err != nil {
+		t.Errorf("original signup Verify: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*identity.CommandBinding, *identity.FeatureOperation, *otp.AttemptMode)
+	}{
+		{"wrong original flow", func(b *identity.CommandBinding, _ *identity.FeatureOperation, _ *otp.AttemptMode) {
+			b.AnonymousFlowID = "AgICAgICAgICAgICAgICAg"
+		}},
+		{"original send command", func(b *identity.CommandBinding, _ *identity.FeatureOperation, _ *otp.AttemptMode) {
+			b.CommandID, b.RecordID = identity.CommandID(scope.ChallengeID), scope.ChallengeID
+		}},
+		{"workflow target instead of command record", func(b *identity.CommandBinding, _ *identity.FeatureOperation, _ *otp.AttemptMode) {
+			b.RecordID = scope.TargetID
+		}},
+		{"ordinary phone verification", func(b *identity.CommandBinding, op *identity.FeatureOperation, _ *otp.AttemptMode) {
+			op.SchemaID = "identity.phone.verify.native-v1"
+			b.SchemaID, b.RecordID = op.SchemaID, scope.TargetID
+		}},
+		{"policy mismatch", func(b *identity.CommandBinding, _ *identity.FeatureOperation, _ *otp.AttemptMode) { b.PolicyVersion++ }},
+		{"check mode", func(_ *identity.CommandBinding, _ *identity.FeatureOperation, mode *otp.AttemptMode) {
+			*mode = otp.AttemptModeCheck
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, op, mode := binding, operation, otp.AttemptModeConsume
+			tc.change(&b, &op, &mode)
+			if err := prepare(b, op, mode); !errors.Is(err, otp.ErrInvalidAttempt) {
+				t.Fatalf("mismatched signup accepted: %v", err)
+			}
+		})
+	}
+}
 
 func phoneSignupAuthorizationFixture(t *testing.T) (otp.DigestScopeSpec, session.PreAuthTransactionSpec) {
 	t.Helper()

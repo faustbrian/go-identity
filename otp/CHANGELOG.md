@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prepare consuming phone signup verification only for the original
+  SMS and anonymous pre-auth scope, with a distinct Verify command record.
+  Existing phone verification and other OTP profiles stay unchanged.
+
 - Add explicit continuation custody for public phone signup. Bind the
   original pre-auth transaction, identifier commitment and remember policy
   to the SMS verification challenge without changing existing OTP profiles.

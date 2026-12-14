@@ -161,8 +161,9 @@ func (ContinuationBindings) MarshalText() ([]byte, error) { return nil, ErrSensi
 // Zero is invalid. Copies retain destination PII; release them after use.
 type Continuation struct{ state *continuationState }
 type continuationState struct {
-	bindings ContinuationBindings
-	scope    DigestScope
+	bindings    ContinuationBindings
+	scope       DigestScope
+	phoneSignup bool
 }
 
 // NewContinuation derives the authorization binding; s.AuthorizationBinding
@@ -337,7 +338,12 @@ func NewPhoneSignupContinuation(s DigestScopeSpec, original session.PreAuthTrans
 	frame := appendPreAuthAuthorization([]byte("identity-otp-authorization-v11\x00"), original)
 	frame = append(frame, byte(intent.Purpose))
 	frame = append(frame, intent.IdentifierBinding[:]...)
-	return newContinuation(s, authorization, remember, frame)
+	continuation, err := newContinuation(s, authorization, remember, frame)
+	if err != nil {
+		return Continuation{}, err
+	}
+	continuation.state.phoneSignup = true
+	return continuation, nil
 }
 
 func newContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.RememberPolicy, b []byte) (Continuation, error) {
