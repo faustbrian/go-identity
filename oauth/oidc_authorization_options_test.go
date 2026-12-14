@@ -29,6 +29,45 @@ func TestOIDCAuthorizationWithOptionsPreservesDefaultBytes(t *testing.T) {
 	}
 }
 
+func TestOIDCAuthorizationOptionsValidateUsesTheRenderingPolicy(t *testing.T) {
+	for name, options := range map[string]oauth.OIDCAuthorizationOptions{
+		"zero": {}, "silent": {Prompt: "none"}, "login": {Prompt: "login"},
+		"combined":      {Prompt: "consent select_account login"},
+		"exact hint":    {LoginHint: " exact é+identifier &value% "},
+		"hint boundary": {LoginHint: strings.Repeat("é", 512)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			original := options
+			if err := options.Validate(); err != nil {
+				t.Fatal("valid configured options rejected", err)
+			}
+			if options != original {
+				t.Fatal("validation normalized or changed the configured options")
+			}
+			if _, err := oauth.OIDCAuthorizationWithOptions(t.Context(), queryProfile(), oidcAuthorizationParameters(), options); err != nil {
+				t.Fatal("renderer disagreed with the public options validator", err)
+			}
+		})
+	}
+	for name, options := range map[string]oauth.OIDCAuthorizationOptions{
+		"unknown": {Prompt: "create"}, "case": {Prompt: "Login"},
+		"duplicate": {Prompt: "login login"}, "none combined": {Prompt: "none login"},
+		"spaces": {Prompt: "login  consent"}, "tab": {Prompt: "login\tconsent"},
+		"oversized prompt": {Prompt: strings.Repeat("login ", 100)},
+		"oversized hint":   {LoginHint: strings.Repeat("a", 1025)},
+		"invalid UTF-8":    {LoginHint: "private-hint\xff"}, "control": {LoginHint: "private-hint\u0085"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := options.Validate()
+			var classified *oauth.Error
+			if !errors.As(err, &classified) || classified.Kind() != oauth.InvalidInput || strings.Contains(err.Error(), "private-hint") {
+				t.Fatal("invalid options lost their redacted typed error")
+			}
+			requireOIDCAuthorizationOptionsError(t, t.Context(), queryProfile(), oidcAuthorizationParameters(), options, oauth.InvalidInput)
+		})
+	}
+}
+
 func TestOIDCAuthorizationWithOptionsAddsOnlyConfiguredHints(t *testing.T) {
 	profile := queryProfile()
 	profile.Scopes = []string{"openid", "email"}
@@ -178,7 +217,10 @@ func TestOIDCAuthorizationWithOptionsRetainsStaticProfileAndCancellationChecks(t
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("configured authorization lost deadline cause")
 	}
-	requireOIDCAuthorizationOptionsError(t, cancelled, queryProfile(), oidcAuthorizationParameters(), oauth.OIDCAuthorizationOptions{Prompt: "none login"}, oauth.InvalidInput)
+	err = requireOIDCAuthorizationOptionsError(t, cancelled, queryProfile(), oidcAuthorizationParameters(), oauth.OIDCAuthorizationOptions{Prompt: "none login"}, oauth.InvalidInput)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("invalid configured options lost the original cancellation cause")
+	}
 }
 
 func TestOIDCAuthorizationOptionsRedactConfiguredLoginHint(t *testing.T) {

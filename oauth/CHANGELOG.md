@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose standalone validation of trusted configured OIDC authorization
+  options through the existing closed prompt/login-hint policy and redacted
+  typed errors. Preserve renderer validation order, context causes and URL bytes.
+
 - Add opt-in trusted configured `prompt` and `login_hint` for static OIDC
   authorization, reusing the existing fixed HTTPS/code/query/state/nonce/S256
   request and configured scopes. Bound and redact hints; reject unsupported or

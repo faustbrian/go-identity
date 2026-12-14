@@ -25,6 +25,18 @@ type OIDCAuthorizationOptions struct {
 	LoginHint string
 }
 
+// Validate checks the same closed prompt and bounded login-hint policy used by
+// OIDCAuthorizationWithOptions without rendering a URL or requiring a provider
+// profile. Zero options are valid. Invalid options return a redacted InvalidInput
+// *Error. Validation performs no I/O, retains no input and does not normalize or
+// establish trusted configuration, provider or transaction authority.
+func (options OIDCAuthorizationOptions) Validate() error {
+	if !validOIDCAuthorizationOptions(options) {
+		return failure(InvalidInput, nil)
+	}
+	return nil
+}
+
 // Format redacts configured hints.
 func (OIDCAuthorizationOptions) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauth.OIDCAuthorizationOptions(redacted)"))
@@ -47,7 +59,7 @@ func (OIDCAuthorizationOptions) MarshalText() ([]byte, error) {
 // not be mutated during the call. Options never select scopes, response mode,
 // credentials, routing, native SSO policy or authentication freshness proof.
 func OIDCAuthorizationWithOptions(ctx context.Context, profile ProviderProfile, a AuthorizationParameters, options OIDCAuthorizationOptions) (AuthorizationRequest, error) {
-	if !validOIDCAuthorizationOptions(options) {
+	if err := options.Validate(); err != nil {
 		return AuthorizationRequest{}, failure(InvalidInput, ctx)
 	}
 	request, err := OIDCAuthorization(ctx, profile, a)
