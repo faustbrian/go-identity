@@ -13,12 +13,15 @@ func (s StoreSet) ssoProviderCredentialsMigrationCatalog(ctx context.Context, ca
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oidc" }) {
-		return catalog, nil
+	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oidc" }) {
+		history, err := enterpriseProviderMigrationHistory(ctx, false, false)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, history)
 	}
-	history, err := enterpriseProviderMigrationHistory(ctx, false, false)
-	if err != nil {
-		return nil, err
+	if s.state.features.ssoProviderCredentials.protocol == "oauth2" {
+		return ssoProviderOAuth2MigrationCatalog(ctx, catalog)
 	}
-	return append(catalog, history), nil
+	return catalog, nil
 }

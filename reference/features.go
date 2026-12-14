@@ -1077,7 +1077,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderUpdate != nil && ssoProviderUpdate.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderUpdate.admin)
 	}
-	ssoProviderCredentials, err := composeSSOProviderCredentials(c, d, crypto, sessionOwner, organizationOwner)
+	credentialsProtocol := "oidc"
+	if profiles.ssoProviderCredentialsOAuth2 {
+		credentialsProtocol = "oauth2"
+	}
+	ssoProviderCredentials, err := composeSSOProviderCredentialsForProtocol(c, d, crypto, sessionOwner, organizationOwner, credentialsProtocol)
 	if err != nil {
 		return err
 	}

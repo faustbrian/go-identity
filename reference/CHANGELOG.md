@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to original-browser credential rotation for a disabled generic
+  OAuth2 provider. Reuse the native provider protocol history and keep
+  ordinary OIDC rotation, provider enablement and provider calls separate.
+
 - Opt in to named SCIM token revocation with the original session cookie
   and stored synchronizer. This selects a single browser route while
   leaving other managed operations and the default bearer profile unchanged.

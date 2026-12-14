@@ -84,7 +84,11 @@ func (s *Server) appendSSOProviderCredentialsFeature(contributions []identityhtt
 	if native == nil || f.session == nil || transport.admin == nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_sso_provider_credentials"}
 	}
-	feature, err := ssohttp.NewProviderCredentialsRotateFeature(ssohttp.ProviderCredentialsRotateConfig{
+	build := ssohttp.NewProviderCredentialsRotateFeature
+	if native.protocol == "oauth2" {
+		build = ssohttp.NewProviderCredentialsRotateOAuth2Feature
+	}
+	feature, err := build(ssohttp.ProviderCredentialsRotateConfig{
 		Network: network, TrustedOrigins: transport.origins, Cookie: f.session.config.Cookie, Sessions: f.session.reader,
 		AdminRate: transport.admin, Owner: native, Ingress: native, TrustedOrganizationID: native.scope.OrganizationID,
 		EnvelopeKeyID: native.scope.IngressKeyID, Now: time.Now, MaximumDuration: native.provider.MaximumDuration,

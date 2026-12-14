@@ -634,6 +634,7 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
+	ssoProviderCredentialsOAuth2        bool
 	managedSCIMTokenRevokeCookieOrigins []identityhttp.Origin
 
 	mfaReplacementOutputCleanup        *MFAReplacementOutputCleanupConfiguration

@@ -50,6 +50,18 @@ type ssoProviderCredentialsState struct {
 	provider ssopg.ProviderServiceConfig
 	crypto   *envelope.Service
 	csrf     []session.CSRFKey
+	protocol string
+}
+
+// ComposeStoresWithOAuth2SSOProviderCredentials selects original-browser
+// rotation for disabled, explicitly configured generic OAuth2 providers.
+// Both native credentials and HTTP selections are required. The ordinary
+// graph remains static OIDC. Neither rotation profile contacts the provider.
+func ComposeStoresWithOAuth2SSOProviderCredentials(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.SSOProviderCredentials == nil || c.HTTPSSOProviderCredentials == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{ssoProviderCredentialsOAuth2: true})
 }
 
 func validateSSOProviderCredentialsSelection(c StoreConfiguration) error {
@@ -69,6 +81,13 @@ func validateSSOProviderCredentialsSelection(c StoreConfiguration) error {
 }
 
 func composeSSOProviderCredentials(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState) (*ssoProviderCredentialsState, error) {
+	return composeSSOProviderCredentialsForProtocol(c, d, crypto, sessions, org, "oidc")
+}
+
+func composeSSOProviderCredentialsForProtocol(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, protocol string) (*ssoProviderCredentialsState, error) {
+	if protocol != "oidc" && protocol != "oauth2" {
+		return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
+	}
 	if err := validateSSOProviderCredentialsSelection(c); err != nil {
 		return nil, err
 	}
@@ -103,7 +122,7 @@ func composeSSOProviderCredentials(c StoreConfiguration, d ReferenceDependencies
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	scope := *c.SSOProviderCredentials
-	return &ssoProviderCredentialsState{scope: scope, pool: d.PostgreSQL, crypto: crypto, csrf: slices.Clone(c.Session.CSRFKeys), provider: ssopg.ProviderServiceConfig{
+	return &ssoProviderCredentialsState{scope: scope, pool: d.PostgreSQL, crypto: crypto, csrf: slices.Clone(c.Session.CSRFKeys), protocol: protocol, provider: ssopg.ProviderServiceConfig{
 		Clock: execution.Clock, MaximumDuration: min(5*time.Second, org.maximum, c.Session.Native.MaximumDuration),
 		Sessions: sessions.reader, Session: execution.Repository, Profile: c.PasswordSignin.Native.Profile,
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
@@ -114,7 +133,7 @@ func composeSSOProviderCredentials(c StoreConfiguration, d ReferenceDependencies
 
 func (s *ssoProviderCredentialsState) ParseProviderCredentialReference(ctx context.Context, wire []byte, binding sso.CredentialReferenceContext) (sso.EncryptedCredentialReference, error) {
 	if s == nil || binding.TenantID != string(s.scope.TenantID) || binding.OrganizationID != s.scope.OrganizationID ||
-		binding.Protocol != "oidc" || binding.EnvelopeKeyID != s.scope.IngressKeyID ||
+		binding.Protocol != s.protocol || binding.EnvelopeKeyID != s.scope.IngressKeyID ||
 		binding.ExpiresAt.Sub(binding.IssuedAt) > s.scope.MaximumReferenceLifetime {
 		return sso.EncryptedCredentialReference{}, sso.ErrForbidden
 	}
@@ -132,16 +151,28 @@ func (s *ssoProviderCredentialsState) RotateProviderCredentials(ctx context.Cont
 	if s == nil || b.TenantID != s.scope.TenantID || !b.Network.IsValid() {
 		return sso.ProviderCredentialsRotateResult{}, sso.ErrForbidden
 	}
-	native, err := ssopg.NewProviderCredentialsBrowserService(s.pool, s.provider, ssopg.ProviderCredentialsBrowserConfig{
+	browser := ssopg.ProviderCredentialsBrowserConfig{
 		TenantID: b.TenantID, Network: b.Network.String(), OrganizationID: s.scope.OrganizationID,
 		Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Authority: s.scope.Authorization,
 		IngressKeyID: s.scope.IngressKeyID, MaximumReferenceLifetime: s.scope.MaximumReferenceLifetime,
-	})
+	}
+	request := ssopg.ProviderCredentialsBrowserRequest{ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion,
+		CredentialReference: r.CredentialReference, OverlapPolicy: r.OverlapPolicy, Key: r.Key}
+	if s.protocol == "oauth2" {
+		native, err := ssopg.NewProviderCredentialsOAuth2BrowserService(s.pool, s.provider, browser)
+		if err != nil {
+			return sso.ProviderCredentialsRotateResult{}, err
+		}
+		return native.ProviderCredentialsRotate(ctx, request)
+	}
+	if s.protocol != "oidc" {
+		return sso.ProviderCredentialsRotateResult{}, sso.ErrForbidden
+	}
+	native, err := ssopg.NewProviderCredentialsBrowserService(s.pool, s.provider, browser)
 	if err != nil {
 		return sso.ProviderCredentialsRotateResult{}, err
 	}
-	return native.ProviderCredentialsRotate(ctx, ssopg.ProviderCredentialsBrowserRequest{ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion,
-		CredentialReference: r.CredentialReference, OverlapPolicy: r.OverlapPolicy, Key: r.Key})
+	return native.ProviderCredentialsRotate(ctx, request)
 }
 
 var _ ssohttp.ProviderCredentialsRotateOwner = (*ssoProviderCredentialsState)(nil)

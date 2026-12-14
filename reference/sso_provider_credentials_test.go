@@ -117,7 +117,7 @@ func TestSSOProviderCredentialsIngressPreservesOriginalAuthenticatedBinding(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &ssoProviderCredentialsState{scope: *providerCredentialsSelectionConfiguration().SSOProviderCredentials, crypto: crypto, provider: ssopg.ProviderServiceConfig{MaximumDuration: time.Second}}
+	s := &ssoProviderCredentialsState{scope: *providerCredentialsSelectionConfiguration().SSOProviderCredentials, crypto: crypto, protocol: "oidc", provider: ssopg.ProviderServiceConfig{MaximumDuration: time.Second}}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	binding := sso.CredentialReferenceContext{TenantID: "tenant-a", OrganizationID: "org-a", ProviderID: "provider-a", Protocol: "oidc", Purpose: "client-secret", Generation: 2, ProviderVersion: 4, Audience: "identity.sso.provider.credentials-rotate", EnvelopeKeyID: "ingress", IssuedAt: now.Add(-2 * time.Minute), ExpiresAt: now.Add(-time.Minute)}
 	aad, err := binding.EncryptionContext()

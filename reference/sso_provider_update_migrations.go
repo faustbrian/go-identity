@@ -23,6 +23,10 @@ func (s StoreSet) ssoProviderUpdateMigrationCatalog(ctx context.Context, catalog
 		}
 		catalog = append(catalog, providers)
 	}
+	return ssoProviderOAuth2MigrationCatalog(ctx, catalog)
+}
+
+func ssoProviderOAuth2MigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_enterprise_oauth2" }) {
 		return catalog, nil
 	}
