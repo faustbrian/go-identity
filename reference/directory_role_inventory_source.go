@@ -207,7 +207,9 @@ func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error
 		case "identity_social_kernel", directoryRoleSourceHistory, directoryRoleProviderHistory:
 			return false
 		case directoryProviderAdoptionHistory:
-			return !f.directoryProviderSourceAdoptionSchema.valid()
+			return !f.directoryProviderSourceAdoptionSchema.valid() && f.ssoProviderDeletion == nil
+		case ssoProviderDeletionAdmissionHistory:
+			return f.ssoProviderDeletion == nil
 		case directoryTeamGrantHistory, directoryTeamRoleHistory, directoryMemberInventoryHistory:
 			return directory == nil || !directory.memberInventorySchema.valid()
 		default:
@@ -227,6 +229,9 @@ func (s StoreSet) requireDirectoryInventoryMigrations(ctx context.Context) error
 func (f *featureState) directoryProviderSourceSchema() DirectoryRoleInventorySchema {
 	if f.directoryProviderSourceAdoptionSchema.valid() {
 		return f.directoryProviderSourceAdoptionSchema
+	}
+	if f.ssoProviderDeletion != nil {
+		return DirectoryRoleInventoryValidate
 	}
 	return f.directorySync.providerSourceSchema()
 }

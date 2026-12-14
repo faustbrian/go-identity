@@ -34,7 +34,11 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 			return nil, err
 		}
 	}
-	if adoption := f.directoryProviderSourceAdoptionSchema; adoption.valid() {
+	adoption := f.directoryProviderSourceAdoptionSchema
+	if !adoption.valid() && f.ssoProviderDeletion != nil {
+		adoption = DirectoryRoleInventoryValidate
+	}
+	if adoption.valid() {
 		// Adoption requires the published deletion-aware projector, not just
 		// the ordinary role-source trigger. Install its owner history after
 		// the organization source and canonical provider prerequisites.

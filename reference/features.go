@@ -112,6 +112,8 @@ type featureState struct {
 	ssoProviderUpdate                     *ssoProviderUpdateState
 	ssoProviderCredentials                *ssoProviderCredentialsState
 	httpSSOProviderCredentials            *httpSSOProviderCredentialsState
+	ssoProviderDeletion                   *ssoProviderDeletionState
+	httpSSOProviderDeletion               *httpSSOProviderDeletionState
 	ssoProviderDisable                    *ssoProviderDisableState
 	ssoProviderEnable                     *ssoProviderEnableState
 	ssoProviderRegisterOIDC               *ssoProviderRegisterOIDCState
@@ -323,6 +325,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateHTTPSSOProviderCredentialsSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderDeletionSelection(c, c.SSOProviderDeletion); err != nil {
+		return err
+	}
+	if err := validateHTTPSSOProviderDeletionSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderDisableSelection(c); err != nil {
@@ -1078,6 +1086,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if httpSSOProviderCredentials != nil {
 		adminCandidates = append(adminCandidates, httpSSOProviderCredentials.admin)
 	}
+	ssoProviderDeletion, err := composeSSOProviderDeletion(c, c.SSOProviderDeletion, d, crypto, sessionOwner, organizationOwner)
+	if err != nil {
+		return err
+	}
+	httpSSOProviderDeletion, err := composeHTTPSSOProviderDeletion(c, ssoProviderDeletion, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpSSOProviderDeletion.close()
+		}
+	}()
+	if httpSSOProviderDeletion != nil {
+		adminCandidates = append(adminCandidates, httpSSOProviderDeletion.admin)
+	}
 	ssoProviderDisable, err := composeSSOProviderDisable(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1754,6 +1778,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderUpdate = ssoProviderUpdate
 	s.features.ssoProviderCredentials = ssoProviderCredentials
 	s.features.httpSSOProviderCredentials = httpSSOProviderCredentials
+	s.features.ssoProviderDeletion = ssoProviderDeletion
+	s.features.httpSSOProviderDeletion = httpSSOProviderDeletion
 	s.features.ssoProviderDisable = ssoProviderDisable
 	s.features.ssoProviderEnable = ssoProviderEnable
 	s.features.ssoProviderRegisterOIDC = ssoProviderRegisterOIDC

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser provider deletion admission with the native provider,
+  organization and shared administrative owners. The route returns the
+  original pending cascade without claiming that cleanup has finished.
+
 - Select native credential rotation for one disabled static OIDC provider and
   opt into its separate HTTPS route. Reuse shared administrative admission;
   exact original retries recover one committed successor without enabling the

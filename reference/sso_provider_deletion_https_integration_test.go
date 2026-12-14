@@ -1,0 +1,401 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
+	organization "github.com/faustbrian/go-organization"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	"github.com/faustbrian/go-sso"
+	ssopg "github.com/faustbrian/go-sso/postgres"
+)
+
+func TestReferencePostgresSSOProviderDeletionHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderDeletionHTTPS: true})
+}
+
+type referenceSSOProviderDeletionSetupPolicy struct{}
+
+func (referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	if dc.PolicyRevision == 9 && dc.Request.Tenant == otpTenant && dc.Request.Subject.Kind == authorization.SubjectUser {
+		switch dc.Request.Action {
+		case "identity.sso.provider.delete", "identity.sso.provider.delete.recover":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+	}
+	return (referenceEnterpriseOIDCPolicy{}).Decide(ctx, dc)
+}
+
+type referenceSSOProviderDeletionAuthorization struct {
+	referenceSSOProviderUpdateAuthorization
+}
+
+func (p referenceSSOProviderDeletionAuthorization) ObserveProviderDeleteAuthorization(ctx context.Context, dc authorization.DecisionContext, epoch uint64) (ssopg.ProviderDeleteAuthorizationEvidence, error) {
+	return p.ObserveProviderUpdateAuthorization(ctx, dc, epoch)
+}
+
+func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
+) {
+	t.Helper()
+	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
+		t.Fatal("provider deletion requires the genuine original browser cookie and synchronizer")
+	}
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := session.ParseToken(cookies[0].Value)
+	if err != nil {
+		t.Fatal("parse original provider-deletion browser token")
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+	if err != nil || !read.Authenticated || read.ValidateAt(time.Now()) != nil {
+		t.Fatal("provider-deletion browser session is not current", err)
+	}
+	actor, err := read.Session.Bindings()
+	if err != nil || actor.Authentication.Proof.Method != "password" {
+		t.Fatal("provider-deletion browser lost genuine password provenance", err)
+	}
+	ownerFixture := referenceEnforcementAdminFixture{configuration: c, owner: actor.UserID}
+	bearer := ownerFixture.enforcementProviderBearer(t, ctx, f, features)
+	organizations, err := features.Organizations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := organizations.Create(ctx, organization.CreateOperationRequest{Authentication: organization.Authentication{TenantID: otpTenant, Bearer: bearer},
+		IdempotencyKey: enterpriseKey(t, "provider-deletion-organization"), Name: "Provider deletion", Slug: "provider-deletion", CorrelationID: "provider-deletion-organization"}, "127.0.0.1")
+	if err != nil || created.Receipt.Outcome != identity.CommitOutcomeCommitted || created.OrganizationID == "" {
+		t.Fatal("real signed-in owner did not create its native organization", err)
+	}
+	read, err = sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+	if err != nil || !read.Authenticated || read.ValidateAt(time.Now()) != nil {
+		t.Fatal("organization creation lost current browser authority", err)
+	}
+	actor, err = read.Session.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority, err := actor.Authority.Bindings()
+	if err != nil || authority.Authorization.Version == 0 {
+		t.Fatal("original owner has no independently observed native authorization epoch", err)
+	}
+	var now time.Time
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	policy := referenceSSOProviderDeletionAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute))}
+	foreignPolicy := referenceSSOProviderDeletionAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, "provider-deletion-foreign-organization", authority.Authorization.Version, now.Add(2*time.Minute))}
+	// These are the native pending-admission fixture's nine frozen contracts.
+	// A manifest entry requires later consumer work; it acknowledges none.
+	contracts := make(map[string]kernel.StatusConsumerContract)
+	for _, consumer := range []string{"sso", "identity/session", "identity/session/valkey", "organization", "scim", "scim/organization", "authorization", "authorization/valkey", "audit"} {
+		contracts[consumer] = kernel.StatusConsumerContract{Version: 1, Fingerprint: sha256.Sum256([]byte("fixture-contract-" + consumer))}
+	}
+	// Commit existing expansion before selecting the separately validated
+	// deletion writer. This preparation graph selects no deletion admission.
+	preparation, err := reference.ComposeStoresWithDirectoryProviderSourceAdoption(c, deps, reference.DirectoryRoleInventoryExpand)
+	if err != nil {
+		t.Fatal("compose the existing provider-source expansion", err)
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := preparation.Close(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	expansion := applyRequest(t, ctx, preparation, []reference.ModuleID{"identity/postgres", "organization/postgres", "sso/postgres"})
+	expansion.CommandID, expansion.IdempotencyKey = enterpriseCommand(t), enterpriseKey(t, "provider-deletion-migrations-expand")
+	if result, err := preparation.ReferenceMigrationApply(ctx, expansion); err != nil || result.Result.State() != reference.MigrationApplied {
+		t.Fatal("commit the existing provider-source expansion", err)
+	}
+	type graph struct {
+		client       *http.Client
+		base, origin string
+	}
+	compose := func(org string, authorization referenceSSOProviderDeletionAuthorization, browser, migrate bool, suffix string) graph {
+		t.Helper()
+		api := httptest.NewUnstartedServer(nil)
+		t.Cleanup(api.Close)
+		selectedOrigin := "https://" + api.Listener.Addr().String()
+		selected := c
+		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
+		selected.SSOProviderDeletion = &reference.SSOProviderDeletionConfiguration{TenantID: otpTenant, OrganizationID: org,
+			PolicyID: "reference-provider-deletion", KeyReference: "issue-envelope", Deletion: ssopg.ProviderDeletionConfig{
+				Authorization: authorization, ConsumerContracts: contracts, MaximumCascadeDuration: time.Hour}}
+		selected.HTTPSSOProviderDeletion = nil
+		if browser {
+			selected.HTTPSSOProviderDeletion = &reference.HTTPSSOProviderDeletionConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
+				AdminNamespace: "ref-deletion-" + suffix, AdminKey: [32]byte{0xe2}, Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
+					t.Error("healthy provider deletion unexpectedly exhausted administrative admission")
+					return ctx.Err()
+				}}
+		}
+		stores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workers)
+		if migrate {
+			owners := []reference.ModuleID{"organization/postgres", "sso/postgres"}
+			if browser {
+				owners = append(owners, "rate-limit/postgres")
+			}
+			apply := applyRequest(t, ctx, stores, owners)
+			apply.CommandID, apply.IdempotencyKey = enterpriseCommand(t), enterpriseKey(t, "provider-deletion-migrations-"+suffix)
+			if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
+				t.Fatal("apply actual selected provider-deletion migrations", err)
+			}
+		}
+		if err := selectedFeatures.Initialize(ctx); err != nil {
+			t.Fatal("initialize actual provider-deletion graph", err)
+		}
+		server, err := reference.NewServer(config, deps, selectedFeatures)
+		if err != nil {
+			t.Fatal("compose actual browser provider-deletion server", err)
+		}
+		if ready := server.Readiness(ctx); !ready.Ready {
+			t.Fatal("provider-deletion graph is not ready", ready.Failures)
+		}
+		api.Config.Handler = server.Handler()
+		api.StartTLS()
+		client := api.Client()
+		client.Timeout, client.Jar = 5*time.Second, nil
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return graph{client, api.URL, selectedOrigin}
+	}
+	nativeOnly := compose(string(created.OrganizationID), policy, false, true, "native")
+	selected := compose(string(created.OrganizationID), policy, true, true, "selected")
+	foreign := compose("provider-deletion-foreign-organization", policy, true, false, "foreign")
+	unauthorized := compose(string(created.OrganizationID), foreignPolicy, true, false, "denied")
+	ownerFixture.organization = created.OrganizationID
+	ownerFixture.activation = &referenceEnforcementActivationFixture{domain: "provider-deletion.example.invalid"}
+	proof := ownerFixture.enforcementDomainProof(t, ctx, f, bearer, referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID})
+
+	var providerConnections atomic.Int64
+	idp := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	idp.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			providerConnections.Add(1)
+		}
+	}
+	idp.StartTLS()
+	t.Cleanup(idp.Close)
+	setup := referenceSSOProviderNativeSetup(t, f, c, deps, bearer)
+	mapping, err := sso.NewAttributeMapping(sso.AttributeMappingSpec{Version: 1, SubjectClaim: "sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := sso.NewOIDCStaticMetadata(sso.OIDCStaticMetadataSpec{Issuer: idp.URL, AuthorizationEndpoint: idp.URL + "/authorize", TokenEndpoint: idp.URL + "/token", JWKSURI: idp.URL + "/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := setup.ProviderRegisterOidc(ctx, sso.ProviderRegisterOidcRequest{OrganizationID: string(created.OrganizationID), CommandID: enterpriseCommand(t),
+		Issuer: idp.URL, StaticMetadata: metadata, Mapping: mapping, Domains: []string{proof.Domain}, IdempotencyKey: enterpriseKey(t, "provider-deletion-register")})
+	if err != nil || registered.Provider.Enabled || registered.Provider.Version != 1 || registered.Provider.ID == "" {
+		t.Fatal("native owner did not register a disabled static OIDC predecessor", err)
+	}
+	provider := registered.Provider.ID
+	state := func() referenceSSOProviderDeletionSnapshot {
+		return referenceSSOProviderDeletionState(t, ctx, f, string(created.OrganizationID), provider)
+	}
+	before := state()
+	if before.enabled || before.version != "1" || len(before.cascadeID) != 0 || before.consumers != 0 {
+		t.Fatal("browser deletion predecessor is not the original disabled provider without a cascade")
+	}
+	body, err := json.Marshal(map[string]any{"providerID": provider, "expectedVersion": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type response struct {
+		status int
+		body   []byte
+	}
+	post := func(target graph, body []byte, synchronizer, key string) response {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.base+"/v1/sso/provider/delete", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.AddCookie(cookies[0])
+		request.Header.Set("Origin", target.origin)
+		request.Header.Set("Content-Type", "application/json")
+		if synchronizer != "" {
+			request.Header.Set("X-CSRF-Token", synchronizer)
+		}
+		if key != "" {
+			request.Header.Set("Idempotency-Key", key)
+		}
+		out, err := target.client.Do(request)
+		if err != nil {
+			t.Fatal("real provider-deletion HTTPS request failed", err)
+		}
+		data, readErr := io.ReadAll(io.LimitReader(out.Body, 4097))
+		closeErr := out.Body.Close()
+		if readErr != nil || closeErr != nil || len(data) > 4096 || out.TLS == nil || !out.TLS.HandshakeComplete ||
+			len(out.Header.Values("Set-Cookie")) != 0 || out.Header.Get("X-CSRF-Token") != "" || out.Header.Get("Authorization") != "" || out.Header.Get("Location") != "" {
+			t.Fatal("provider deletion lost bounded TLS response or issued browser credentials")
+		}
+		for _, secret := range []string{cookies[0].Value, csrf, synchronizer, key, "issue-envelope", idp.URL} {
+			if secret != "" && bytes.Contains(data, []byte(secret)) {
+				t.Fatal("provider deletion disclosed browser custody or private provider input")
+			}
+		}
+		if out.StatusCode != http.StatusNotFound && (out.Header.Get("Content-Type") != "application/json" || out.Header.Get("Cache-Control") != "no-store" || out.Header.Get("X-Content-Type-Options") != "nosniff") {
+			t.Fatal("provider deletion returned cacheable or undocumented response metadata")
+		}
+		if out.StatusCode != http.StatusOK && out.StatusCode != http.StatusNotFound {
+			var fields map[string]json.RawMessage
+			var code string
+			if json.Unmarshal(data, &fields) != nil || len(fields) != 1 || json.Unmarshal(fields["error"], &code) != nil || code == "" {
+				t.Fatal("provider deletion denial disclosed cascade or checkpoint output")
+			}
+		}
+		return response{out.StatusCode, data}
+	}
+	for _, target := range []graph{{originalClient, originalBase, origin}, nativeOnly} {
+		if out := post(target, body, csrf, ""); out.status != http.StatusNotFound || !reflect.DeepEqual(state(), before) {
+			t.Fatal("unselected graph exposed browser deletion or durable effects", out.status)
+		}
+	}
+	for _, denial := range []struct {
+		target graph
+		proof  string
+	}{{selected, ""}, {foreign, csrf}, {unauthorized, csrf}} {
+		if out := post(denial.target, body, denial.proof, ""); out.status != http.StatusForbidden || !reflect.DeepEqual(state(), before) {
+			t.Fatal("missing custody or current scoped authority admitted provider deletion", out.status)
+		}
+	}
+	if out := post(selected, body, csrf, "provider-delete-caller-key"); out.status != http.StatusBadRequest || !reflect.DeepEqual(state(), before) {
+		t.Fatal("public repeat deletion accepted a caller-selected idempotency key", out.status)
+	}
+	first := post(selected, body, csrf, "")
+	var reply struct {
+		Cascade struct {
+			ID                  string            `json:"cascadeID"`
+			Generation          uint64            `json:"generation"`
+			Status              string            `json:"status"`
+			ExternalLimitations []json.RawMessage `json:"externalLimitations"`
+		} `json:"cascade"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(first.body))
+	decoder.DisallowUnknownFields()
+	var fields map[string]json.RawMessage
+	if first.status != http.StatusOK || decoder.Decode(&reply) != nil || json.Unmarshal(first.body, &fields) != nil || len(fields) != 1 ||
+		reply.Cascade.ID == "" || reply.Cascade.Generation != 1 || reply.Cascade.Status != "deletion-pending" || reply.Cascade.ExternalLimitations == nil || len(reply.Cascade.ExternalLimitations) != 0 {
+		t.Fatal("browser deletion did not return only its original generation-one pending cascade", first.status)
+	}
+	after := state()
+	orgBefore, parseErr := strconv.ParseUint(before.organizationVersion, 10, 64)
+	if parseErr != nil || after.enabled || after.version != "2" || after.organizationVersion != strconv.FormatUint(orgBefore+1, 10) ||
+		base64.RawURLEncoding.EncodeToString(after.cascadeID) != reply.Cascade.ID || after.generation != "1" || after.cascadeState != "pending" || after.command == "" ||
+		after.commands != before.commands+1 || after.keys != before.keys+1 || after.effects != before.effects+1 || after.cascades != before.cascades+1 ||
+		after.consumers != before.consumers+9 || after.pending != after.consumers || after.audits != before.audits+1 || after.events != before.events+1 || after.terminal != before.terminal {
+		t.Fatal("browser deletion did not commit one local denial and original nine-consumer pending effect set")
+	}
+	command, err := base64.RawURLEncoding.DecodeString(after.command)
+	if err != nil {
+		t.Fatal("native deletion cascade lost its original command identity")
+	}
+	var audits, events int64
+	var payload []byte
+	err = f.pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM audit.identity_command_bindings b JOIN audit.records r ON r.record_id=b.event_id WHERE b.command_id=$1 AND r.tenant_id=$2
+  AND r.action='identity.sso.provider.delete' AND r.outcome=1 AND r.actor_id=$3 AND r.subject_id=$4),
+ (SELECT count(*) FROM public.identity_outbox_bindings b JOIN public.outbox_messages m ON m.id=b.effect_id WHERE b.command_id=$1 AND b.tenant_id=$2 AND m.topic='enterprise_provider.deletion_requested.v1'),
+ (SELECT m.payload FROM public.identity_outbox_bindings b JOIN public.outbox_messages m ON m.id=b.effect_id WHERE b.command_id=$1 AND b.tenant_id=$2 AND m.topic='enterprise_provider.deletion_requested.v1')`,
+		command, otpTenant, string(actor.UserID), provider).Scan(&audits, &events, &payload)
+	var event struct {
+		CascadeID         string `json:"cascade_id"`
+		CascadeGeneration string `json:"cascade_generation"`
+		AfterVersion      string `json:"after_version"`
+		SubjectID         string `json:"subject_id"`
+	}
+	if err != nil || audits != 1 || events != 1 || json.Unmarshal(payload, &event) != nil || event.CascadeID != reply.Cascade.ID || event.CascadeGeneration != "1" || event.AfterVersion != "2" || event.SubjectID != provider {
+		t.Fatal("pending cascade did not retain its exact actor-bound audit and deletion-requested event", err)
+	}
+	if repeat := post(selected, body, csrf, ""); repeat.status != http.StatusOK || !bytes.Equal(repeat.body, first.body) || !reflect.DeepEqual(state(), after) {
+		t.Fatal("exact repeated provider/version changed the original pending cascade or repeated effects", repeat.status)
+	}
+	if out := post(unauthorized, body, csrf, ""); out.status != http.StatusForbidden || !reflect.DeepEqual(state(), after) {
+		t.Fatal("current deletion policy denial recovered historical cascade metadata", out.status)
+	}
+	crypto, err := envelope.NewService(deps.EnvelopeKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := ssopg.NewProviderRouter(f.pool, ssopg.ProviderRouterConfig{Clock: c.Session.Native.Execution.Clock, Envelope: crypto,
+		MaximumDuration: 3 * time.Second, Lifetime: 8 * time.Second, PolicyVersion: 1, MaximumProviders: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeRequest, err := sso.NewDomainRouteRequest(otpTenant, proof.Domain, sso.ProviderID(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route, err := router.Route(ctx, routeRequest); !errors.Is(err, sso.ErrForbidden) || route.Value != "" || !reflect.DeepEqual(state(), after) {
+		t.Fatal("pending deletion admitted local provider use or advanced cleanup", err)
+	}
+	if providerConnections.Load() != 0 {
+		t.Fatal("pending deletion admission or local denial contacted the configured provider")
+	}
+}
+
+type referenceSSOProviderDeletionSnapshot struct {
+	enabled                                                                         bool
+	version, organizationVersion, generation, cascadeState, command                 string
+	cascadeID                                                                       []byte
+	commands, keys, effects, cascades, consumers, pending, audits, events, terminal int64
+}
+
+func referenceSSOProviderDeletionState(t *testing.T, ctx context.Context, f liveStores, org, provider string) referenceSSOProviderDeletionSnapshot {
+	t.Helper()
+	var out referenceSSOProviderDeletionSnapshot
+	err := f.pool.Raw().QueryRow(ctx, `SELECT p.enabled,p.metadata_version::text,o.version::text,p.deletion_cascade_id,
+ COALESCE(c.generation::text,''),COALESCE(c.state,''),COALESCE(c.command_id,''),
+ (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.sso.provider.delete'),
+ (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND route_id='identity.sso.provider.delete'),
+ (SELECT count(*) FROM sso_providers.command_effects WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3),
+ (SELECT count(*) FROM sso_providers.provider_deletion_cascades d JOIN sso_providers.command_effects e ON e.command_id=d.command_id WHERE e.tenant_id=$1 AND e.organization_id=$2 AND e.provider_id=$3),
+ (SELECT count(*) FROM sso_providers.provider_deletion_consumers u WHERE u.cascade_id=p.deletion_cascade_id),
+ (SELECT count(*) FROM sso_providers.provider_deletion_consumers u WHERE u.cascade_id=p.deletion_cascade_id AND u.state='pending'),
+ (SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND action='identity.sso.provider.delete' AND outcome=1 AND subject_id=$3),
+ (SELECT count(*) FROM public.identity_outbox_bindings b JOIN identity.commands c USING(command_id) WHERE c.tenant_id=$1 AND c.purpose='identity.sso.provider.delete'),
+ (SELECT count(*) FROM public.outbox_messages WHERE topic='enterprise_provider.deleted.v1')
+ FROM sso_providers.providers p JOIN organization.organizations o USING(tenant_id,organization_id)
+ LEFT JOIN sso_providers.provider_deletion_cascades c ON c.cascade_id=p.deletion_cascade_id
+ WHERE p.tenant_id=$1 AND p.organization_id=$2 AND p.provider_id=$3`, otpTenant, org, provider).Scan(
+		&out.enabled, &out.version, &out.organizationVersion, &out.cascadeID, &out.generation, &out.cascadeState, &out.command,
+		&out.commands, &out.keys, &out.effects, &out.cascades, &out.consumers, &out.pending, &out.audits, &out.events, &out.terminal)
+	if err != nil {
+		t.Fatal("read exact pending provider-deletion state and atomic effects", err)
+	}
+	return out
+}

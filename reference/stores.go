@@ -155,6 +155,10 @@ type StoreConfiguration struct {
 	SSOProviderCredentials *SSOProviderCredentialsConfiguration
 	// HTTPSSOProviderCredentials separately selects the keyed browser operation.
 	HTTPSSOProviderCredentials *HTTPSSOProviderCredentialsConfiguration
+	// SSOProviderDeletion selects native pending cascade admission.
+	SSOProviderDeletion *SSOProviderDeletionConfiguration
+	// HTTPSSOProviderDeletion separately selects the browser admission route.
+	HTTPSSOProviderDeletion *HTTPSSOProviderDeletionConfiguration
 	// SSOProviderEnable selects native static OIDC or OAuth2 enablement for one
 	// configured tenant and organization.
 	SSOProviderEnable *SSOProviderEnableConfiguration
@@ -659,6 +663,11 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if c.DirectoryProviderSourceAdoption != nil && !profiles.directoryProviderSourceAdoption.valid() {
 		return StoreSet{}, invalidDirectoryRoleInventorySource()
 	}
+	if c.SSOProviderDeletion != nil && (profiles.directoryProviderSourceAdoption == DirectoryRoleInventoryExpand ||
+		profiles.directoryRoleInventory == DirectoryRoleInventoryExpand ||
+		DirectoryRoleInventorySchema(profiles.directoryMemberInventory) == DirectoryRoleInventoryExpand) {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_sso_provider_deletion_schema"}
+	}
 	if c.OAuthProxyPreview != nil && (c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.OTP == nil || c.OAuthWorkload != nil || c.ProviderDiscovery != nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_proxy_preview"}
 	}
@@ -1013,6 +1022,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
 		state.features.httpSSOProviderCredentials.close()
+		state.features.httpSSOProviderDeletion.close()
 		state.features.ssoProviderEnable.close()
 		state.features.ssoProviderRegisterOIDC.close()
 		state.features.ssoProviderRegisterOAuth.close()
