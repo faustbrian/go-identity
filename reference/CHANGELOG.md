@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to trusted Go-only pending device issuance from the original password
+  session. The native owner binds that session's subject without approval or
+  consent; existing HTTPS inspection, explicit confirmation and token exchange
+  remain required. Ordinary public and Basic device issuance is unchanged.
+
 - Opt in to safe trusted-device metadata in the existing MFA inventory.
   Reuse actual password/TOTP issuance and selected indexed revocation storage;
   defaults, session authorization and HTTP route selection stay unchanged.

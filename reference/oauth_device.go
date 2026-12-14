@@ -41,6 +41,10 @@ type OAuthDeviceConfiguration struct {
 	PolicyID              string
 	Counters              riskpg.Config
 	Device                devicepg.Config
+	// SubjectBoundSessions opts trusted in-process callers into pending issuance
+	// from an original current password session. It selects no HTTP route,
+	// approval or consent; the registered device client must still authenticate.
+	SubjectBoundSessions bool
 }
 
 // HTTPOAuthDeviceConfiguration enables the device authorization and consent
@@ -50,18 +54,19 @@ type OAuthDeviceConfiguration struct {
 type HTTPOAuthDeviceConfiguration struct{ Namespace string }
 
 type oauthDeviceState struct {
-	core       *oauth.Service
-	native     *device.Service
-	directory  *kernel.Repository
-	scope      kernel.DirectoryAuthorityQuery
-	cookie     session.CookiePolicy
-	crypto     *envelope.Service
-	keyRef     string
-	schema     string
-	issuer     string
-	maximum    time.Duration
-	transport  *HTTPOAuthDeviceConfiguration
-	rateBudget time.Duration
+	core                 *oauth.Service
+	native               *device.Service
+	directory            *kernel.Repository
+	scope                kernel.DirectoryAuthorityQuery
+	cookie               session.CookiePolicy
+	crypto               *envelope.Service
+	keyRef               string
+	schema               string
+	issuer               string
+	maximum              time.Duration
+	transport            *HTTPOAuthDeviceConfiguration
+	rateBudget           time.Duration
+	subjectBoundSessions bool
 }
 
 func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState) (*oauthDeviceState, error) {
@@ -152,7 +157,8 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	}
 	state := &oauthDeviceState{core: core, native: service, directory: directory, cookie: selected.Cookie, crypto: crypto,
 		scope:  kernel.DirectoryAuthorityQuery{GlobalAuthorityID: profile.Profile.GlobalAuthorityID, TenantID: p.Device.Policy.TenantID},
-		keyRef: p.ActiveEnvelopeKeyID, schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration}
+		keyRef: p.ActiveEnvelopeKeyID, schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration,
+		subjectBoundSessions: p.SubjectBoundSessions}
 	if c.HTTPOAuthDevice != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthDevice.Namespace == "" || !protocol.Discovery.Enabled {
 			return nil, identity.InvalidInputError{Field: "reference_http_oauth_device"}

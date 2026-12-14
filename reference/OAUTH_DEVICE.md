@@ -47,3 +47,33 @@ credentials. This Reference transport does not redeem refresh tokens.
 
 See the [PostgreSQL HTTPS consumer](oauth_device_integration_test.go) for the
 complete selected journey and its failure cases.
+
+## Trusted subject-bound pending issuance
+
+To pre-bind a pending request to the original signed-in human, explicitly set
+`OAuthDeviceConfiguration.SubjectBoundSessions = true` before composing stores.
+Obtain `features.OAuthDeviceSubjectBoundSessions()` and call its
+`Authorize(ctx, request, originalSession)` method with the native
+`device.DeviceRequest` and the original current password-session
+`auth.BearerCredential` (`go-authentication/v2`). Supply trusted network
+attribution and the registered client's normal public or Basic authentication.
+Do not substitute a user ID, a reconstructed session projection or a cached
+authority decision for the original credential.
+
+This trusted in-process companion reuses the configured native device owner.
+It binds only the subject, leaves the request pending and creates no consent.
+The same human must still inspect the canonical code and explicitly compare
+and approve it through the existing CSRF-protected browser flow before the
+device can exchange its code. Treat the returned reveal-once device code as
+secret custody belonging to the caller.
+
+The selector defaults to false and exports no companion when disabled. It adds
+no HTTP route and does not change `POST /oauth2/device_authorization`, which
+continues to authenticate only the OAuth client, without consuming human
+cookies or requiring CSRF. HTTP selection remains independent. The companion
+denies operations before initialization and after store closure, shares graph
+deadlines and cancellation, and preserves native durable command outcomes.
+
+The [subject-bound PostgreSQL HTTPS consumer](oauth_device_subject_bound_integration_test.go)
+proves pending issuance with original subject provenance and no consent, followed
+by same-human inspection, explicit approval and the existing token exchange.

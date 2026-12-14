@@ -563,6 +563,7 @@ type signupGraphExtensions struct {
 	sessionTransfer             bool
 	sessionAccountSets          bool
 	oauthDevice                 bool
+	oauthDeviceSubjectBound     bool
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
 	oauthConfidentialOIDC       bool
@@ -1494,6 +1495,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oauthDeviceSecret string
 	if extensions.oauthDevice {
 		configureReferenceDevice(t, &c, origin)
+		c.OAuthDevice.SubjectBoundSessions = extensions.oauthDeviceSubjectBound
 		if extensions.oauthDeviceConfidential {
 			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
 		}
@@ -5564,9 +5566,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.oauthDevice {
-		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if !readSession(cookies) {
 				t.Fatal("device browser lacks a genuine active password session")
+			}
+			if extensions.oauthDeviceSubjectBound {
+				proveReferenceDeviceSubjectBoundSessionHTTPS(t, ctx, features, f.pool, user, client, network.URL, origin, cookies, csrf)
+				return
 			}
 			if extensions.oauthDeviceConfidential {
 				proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
