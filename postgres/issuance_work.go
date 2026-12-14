@@ -191,7 +191,7 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 			return w.fail(w.state.ctx, invalidWork())
 		}
 	}
-	if w.state.binding.OperationID == "identity.account.link-start" || w.state.binding.OperationID == "identity.oauth.signin-start" || enterpriseSigninStartOperationID(w.state.binding.OperationID) {
+	if _, localRP := oauthRPOriginalOperation(w.state.binding.OperationID); localRP || enterpriseSigninStartOperationID(w.state.binding.OperationID) {
 		var err error
 		subject, err = oauthRPInitiationGrantSubject(w.state.binding, w.state.execution.reservation.plan.snapshot(), payload)
 		if err != nil {

@@ -101,3 +101,65 @@ func TestOAuthRPInitiationRetainsOriginalPreparation(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthRPReauthenticationStartBindsOnlyItsOriginalCallback(t *testing.T) {
+	b, original, final := oauthRPPreparationFixture(t, false)
+	op := OAuthRPReauthenticationStartOperation()
+	if op != (identity.FeatureOperation{
+		Owner: "identity/oauth", OperationID: "identity.oauth.reauthentication-start", SchemaID: "identity.oauth.reauthentication-start.rp-v1",
+		SchemaVersion: 1, SubjectRequirement: identity.FeatureSubjectUser, RecordRequirement: identity.FeatureRecordRequired,
+	}) || OAuthReauthenticationCallbackPurpose != "identity.oauth.reauthentication-callback" {
+		t.Fatal("reauthentication must use its own exact authenticated operation and callback purpose")
+	}
+	b.OperationID, b.SchemaID, b.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
+	original.Feature.Operation, final.Feature.Operation = op, op
+	original.CommandCounters = &CommandCounterPlan{PolicyVersion: 1, Fingerprint: [32]byte{6}}
+	final.CommandCounters = &CommandCounterPlan{PolicyVersion: 1, Fingerprint: [32]byte{6}}
+	original.Contributors = append(original.Contributors, ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1})
+	final.Contributors = append(append([]ContributorDescriptor(nil), original.Contributors...), final.CapabilityIssuance.Contributor)
+	final.CapabilityIssuance.Grants[0].Purpose = OAuthReauthenticationCallbackPurpose
+	if !oauthRPInitiationClaim(claimRequest{purpose: op.OperationID, feature: &op}) || !preparationFinalDeclaration(b, original, final) {
+		t.Fatal("the original reauthentication preparation refused its own callback issuance")
+	}
+	meta := final.CapabilityIssuance.Grants[0]
+	issued := meta.ExpiresAt.Add(-time.Minute)
+	payload := capability.Payload{
+		Version: 1, ID: meta.CapabilityID, Subject: string(b.UserID), Tenant: string(b.TenantID), Resource: b.RecordID,
+		Operation: OAuthReauthenticationCallbackPurpose, MaxUses: 1, IssuedAt: issued, NotBefore: issued, ExpiresAt: meta.ExpiresAt,
+		CorrelationID: b.CorrelationID,
+	}
+	if subject, err := oauthRPInitiationGrantSubject(b, final, payload); err != nil || subject != string(b.UserID) {
+		t.Fatal("callback capability did not retain the original authenticated user", err)
+	}
+	withoutCounters := final
+	withoutCounters.CommandCounters = nil
+	if validOAuthRPInitiation(b, withoutCounters) {
+		t.Fatal("reauthentication admitted an RP start without protected counters")
+	}
+	for name, edit := range map[string]func(*capability.Payload){
+		"legacy callback":  func(p *capability.Payload) { p.Operation = "identity.oauth.callback" },
+		"foreign scope":    func(p *capability.Payload) { p.Resource = "foreign-transaction" },
+		"foreign identity": func(p *capability.Payload) { p.Subject = "foreign-user" },
+		"correlation":      func(p *capability.Payload) { p.CorrelationID = "other-correlation" },
+		"multi-use":        func(p *capability.Payload) { p.MaxUses = 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := payload
+			edit(&candidate)
+			if subject, err := oauthRPInitiationGrantSubject(b, final, candidate); err == nil || subject != "" {
+				t.Fatal("reauthentication accepted a substituted original callback")
+			}
+		})
+	}
+	final.CapabilityIssuance.Grants[0].Purpose = "identity.oauth.callback"
+	if preparationFinalDeclaration(b, original, final) {
+		t.Fatal("reauthentication attached the ordinary sign-in/link grant")
+	}
+	for _, anonymous := range []bool{false, true} {
+		legacy, _, legacyFinal := oauthRPPreparationFixture(t, anonymous)
+		legacyFinal.CapabilityIssuance.Grants[0].Purpose = OAuthReauthenticationCallbackPurpose
+		if validOAuthRPInitiation(legacy, legacyFinal) {
+			t.Fatal("sign-in or link accepted a reauthentication callback grant")
+		}
+	}
+}

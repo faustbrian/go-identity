@@ -40,6 +40,10 @@ func reservePreparationJournal(ctx context.Context, tx pgx.Tx, q claimRequest, d
 	if expectedProfile < 1 || expectedProfile > 6 {
 		return preparationReservation{}, invalidPreparation()
 	}
+	if oauthReauthenticationPreparationOnly(q.purpose) && (expectedProfile != 3 && expectedProfile != 4 ||
+		!oauthRPReauthenticationStartClaim(q) && !oauthRPReauthenticationClaim(q)) {
+		return preparationReservation{}, invalidPreparation()
+	}
 	if expectedProfile == 5 && (q.purpose != "identity.account.link-token" || q.feature != nil) {
 		return preparationReservation{}, invalidPreparation()
 	}
@@ -86,6 +90,7 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 	preparedUnlink := expectedProfile == 6 && q.purpose == "identity.account.unlink" && q.feature == nil
 	preparedRefresh := (expectedProfile == 2 || expectedProfile == 4) && oauthProviderRefreshPreparationClaim(q)
 	erasureProfile := expectedProfile <= 4 && oauthRPInitiationClaim(q) || preparedLink || preparedUnlink || preparedRefresh ||
+		(expectedProfile == 3 || expectedProfile == 4) && oauthRPReauthenticationClaim(q) ||
 		expectedProfile == 4 && (oneTapStartClaim(q) || oneTapCallbackClaim(q) || oauthProxyForwardClaim(q) || oauthProxyStartClaim(q) || ssoEnterpriseStartClaim(q) || ssoEnterpriseCallbackClaim(q) || ssoEnterpriseGrantRefreshClaim(q) || ssoSAMLLogoutRelayIssueClaim(q))
 	erasedOutput := erasureProfile && (state == "committed" || state == "aborted") && started != nil && output == nil && provenance == nil
 	if state == "committed" && profile != nil && *profile == expectedProfile && plan != nil && started != nil && output == nil && provenance == nil {

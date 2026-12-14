@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Admit a separate prepared OAuth reauthentication start and one-use callback
+  without mixing either with ordinary signin or account linking. Keep the
+  original command and grant, and clear temporary prepared custody only on a
+  definitive outcome. Install the optional forward erasure migration.
+
 - Find known-custody TOTP enrollments with retained preattachment output in
   bounded subject pages. A current hold returns no original IDs or progress.
   Discovery does not settle a lease or dispose of output; those operations

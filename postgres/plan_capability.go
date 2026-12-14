@@ -47,6 +47,13 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 	if plan == nil {
 		return nil
 	}
+	if op := identity.OAuthReauthenticationOperation(); binding.OperationID == op.OperationID {
+		if !validProviderConsumptionBinding(binding, op) || plan.Purpose != OAuthReauthenticationCallbackPurpose || !validCapabilityConsumptionInput(*plan) ||
+			plan.ExpiresAt.Location() != time.UTC || plan.ExpiresAt.Nanosecond() != 0 {
+			return invalidPlan()
+		}
+		return nil
+	}
 	mfa := mfaCompletionPurpose(binding.OperationID) && plan.Purpose == "identity.mfa.complete"
 	if !mfa && plan.Purpose != capability.Purpose(binding.OperationID) || !validCapabilityConsumptionInput(*plan) {
 		return invalidPlan()

@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 
-	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -19,6 +18,14 @@ import (
 type OAuthSigninContributor interface {
 	FeatureCommitContributor
 	ValidateOAuthSigninConsumption(identity.Command, CapabilityPlan) error
+}
+
+// OAuthReauthenticationContributor owns the authenticated RP callback and its
+// proof effect, not signin or link. It must match all original custody before
+// preparation and recheck current provider, account, factors and session in Work.
+type OAuthReauthenticationContributor interface {
+	FeatureCommitContributor
+	ValidateOAuthReauthenticationConsumption(identity.Command, CapabilityPlan) error
 }
 
 // OneTapCallbackContributor owns native Google One Tap completion. It binds the
@@ -94,6 +101,14 @@ const (
 )
 
 func validateProviderSigninConsumption(owner FeatureExecutionContributor, command identity.Command, plan CommandPlan) error {
+	if plan.Feature != nil && plan.Feature.Operation == identity.OAuthReauthenticationOperation() {
+		feature, present := command.OAuthReauthenticationFeature()
+		native, selected := owner.(OAuthReauthenticationContributor)
+		if !present || !selected || !providerSigninPreparation(plan) || !validProviderConsumptionBinding(feature.Binding, plan.Feature.Operation) {
+			return invalidPlan()
+		}
+		return native.ValidateOAuthReauthenticationConsumption(command, *plan.Capability)
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOSAMLIDPConfirmationOperation() {
 		feature, present := command.SAMLIDPConfirmationFeature()
 		native, selected := owner.(SSOSAMLIDPConfirmationContributor)
@@ -161,6 +176,13 @@ func (w Work) OAuthSigninConsumption(owner FeatureExecutionContributor) (Capabil
 	return w.providerSigninConsumption(owner, oauthSigninAccountOperation())
 }
 
+// OAuthReauthenticationConsumption returns the exact provisionally consumed
+// state during the selected native callback's synchronous Apply. It exposes no
+// code, bearer or proof bytes and grants no provider or session authority.
+func (w Work) OAuthReauthenticationConsumption(owner FeatureExecutionContributor) (CapabilityReservationBinding, error) {
+	return w.providerSigninConsumption(owner, identity.OAuthReauthenticationOperation())
+}
+
 // OneTapCallbackConsumption exposes only the exact provisionally consumed
 // browser grant during the registered native callback's synchronous Apply.
 // It cannot be used from a generic callback, final check or recovery, and
@@ -205,7 +227,8 @@ func (w Work) providerSigninConsumption(owner FeatureExecutionContributor, opera
 		return CapabilityReservationBinding{}, invalidWork()
 	}
 	plan := w.state.execution.reservation.plan
-	if plan.feature == nil || plan.feature.Operation != operation || plan.capability == nil || plan.capability.Purpose != capability.Purpose(operation.OperationID) || plan.capability.MaxUses != 1 {
+	profile, selected := providerSigninProfile(operation)
+	if !selected || plan.feature == nil || plan.feature.Operation != operation || plan.capability == nil || plan.capability.Purpose != profile.purpose(operation) || plan.capability.MaxUses != 1 {
 		return CapabilityReservationBinding{}, invalidWork()
 	}
 	return CapabilityReservationBinding{Command: binding, Plan: *plan.capability, Fingerprint: fingerprint, Generation: generation}, nil

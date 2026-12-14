@@ -195,6 +195,11 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 				return claimRequest{}, err
 			}
 		}
+		if s.Operation == identity.OAuthReauthenticationOperation() {
+			if err := encodeOAuthReauthenticationCustody(c, key, payload); err != nil {
+				return claimRequest{}, err
+			}
+		}
 		if code, ok := c.OneTimeCode(); ok {
 			// Opaque custody is separate from scalar metadata. The fixed path
 			// cannot collide with feature.<name>; retained-key replay recomputes
@@ -382,11 +387,12 @@ func isUserAnonymize(c identity.Command) bool {
 	return ok
 }
 
-// Explicit native selection is necessary: the legacy Feature accessor denies
-// password custody so older coordinators cannot silently omit its fingerprint.
-// The authenticated variant additionally binds every original hash/bearer/proof
-// field; this selection does not replace native policy validation/consumption.
+// Select the explicit native variants whose protected values cannot be
+// represented or fingerprinted by the legacy feature projection.
 func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.OAuthReauthenticationFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.PasswordFirstSetFeature(); ok {
 		return s, true
 	}
@@ -406,7 +412,7 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return s, true
 	}
 	if s, ok := c.Feature(); ok {
-		if s.Operation.OperationID == "identity.password.set" {
+		if s.Operation.OperationID == "identity.password.set" || s.Operation.OperationID == identity.OAuthReauthenticationOperation().OperationID {
 			return identity.FeatureCommandSpec{}, false
 		}
 		// Signin's scalar metadata alone cannot stand in for the paired

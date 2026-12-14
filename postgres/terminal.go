@@ -45,6 +45,12 @@ func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journa
 		// token ciphertext just to check a journal flag.
 		e = tx.QueryRow(ctx, oauthProviderRefreshTerminalFenceSQL, id, string(q.tenant), q.purpose,
 			strconv.FormatUint(r.generation, 10), owner[:]).Scan(&matched, &eraseRetainedPreparation)
+	} else if oauthRPReauthenticationStartClaim(q) || oauthRPReauthenticationClaim(q) {
+		// Both protected RP paths can use the native locked admission without
+		// the optional external precheck. End custody on the definitive receipt
+		// for either actual preparation profile, but never for an ordinary row.
+		e = tx.QueryRow(ctx, oauthReauthenticationTerminalFenceSQL, id, string(q.tenant), q.purpose,
+			strconv.FormatUint(r.generation, 10), owner[:]).Scan(&matched, &eraseRetainedPreparation)
 	} else if oneTapCallbackClaim(q) || oauthProxyForwardClaim(q) || oauthProxyStartClaim(q) || ssoEnterpriseCallbackClaim(q) || ssoEnterpriseGrantRefreshClaim(q) {
 		// These selected external-admission profiles can retain temporary native
 		// credentials. That custody ends only with their definitive receipt.
@@ -72,7 +78,7 @@ func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journa
 	// detection uses row metadata so ordinary schemas need no optional columns;
 	// scope-only recovery does not require the original request's secret input.
 	preparationErasure := ""
-	if oauthRPInitiationClaim(q) || oneTapStartClaim(q) || ssoEnterpriseStartClaim(q) || eraseRetainedPreparation {
+	if oauthRPInitiationClaim(q) && !oauthRPReauthenticationStartClaim(q) || oneTapStartClaim(q) || ssoEnterpriseStartClaim(q) || eraseRetainedPreparation {
 		preparationErasure = ",preparation_ciphertext=NULL,preparation_ciphertext_generation=NULL"
 	}
 	// Ordinary installations need not select the optional preparation schema.
@@ -95,6 +101,10 @@ const oauthProviderRefreshTerminalFenceSQL = `SELECT state='pending' AND generat
 
 const ssoEnterpriseCallbackTerminalFenceSQL = `SELECT state='pending' AND generation=$4::numeric AND lease_owner=$5,
  coalesce(preparation_profile=4, false)
+ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR UPDATE`
+
+const oauthReauthenticationTerminalFenceSQL = `SELECT state='pending' AND generation=$4::numeric AND lease_owner=$5
+ AND coalesce(preparation_profile IN (3,4), false), true
  FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR UPDATE`
 
 const optionalCommandPreparationTerminalFenceSQL = `SELECT state='pending' AND generation=$4::numeric AND lease_owner=$5,

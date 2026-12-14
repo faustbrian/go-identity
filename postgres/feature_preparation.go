@@ -293,6 +293,11 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	if ssoSAMLIDPConfirmationClaim(q) && !sameSSOSAMLIDPConfirmationCustody(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
+	if oauthReauthenticationPreparationOnly(q.purpose) && generated != original {
+		// Generation returns sealed output, not a replacement original. Keep
+		// the exact caller custody in the native command through terminal Work.
+		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
+	}
 	if oauthProxyStartClaim(q) && !sameOAuthProxyStartCustody(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
@@ -369,6 +374,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	}()
 	s, ok := commandFeature(original)
 	if !ok || p.Feature == nil || p.Feature.Operation != s.Operation || p.Delivery != nil || preparationProtected(p) || p.SubjectType == "" || validateOrganizationInvitationOriginCommand(original, p) != nil {
+		return q, nil, nil, invalidPreparation()
+	}
+	if s.Operation == OAuthRPReauthenticationStartOperation() && !validOAuthRPInitiation(s.Binding, p) {
 		return q, nil, nil, invalidPreparation()
 	}
 	if sessionProofGeneration(s.Operation) && !validSessionProofGenerationPlan(s.Binding, p) {

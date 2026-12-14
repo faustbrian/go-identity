@@ -12,17 +12,33 @@ import (
 )
 
 type providerSigninConsumptionProfile struct {
-	Contrib          ContributorDescriptor
-	SubjectType      string
-	AuditEvent       string
-	AuditRetention   string
-	WireTag          string
-	Lifecycle        LifecyclePlan
-	ExternalRiskOnly bool
+	Contrib                  ContributorDescriptor
+	SubjectType              string
+	AuditEvent               string
+	AuditRetention           string
+	WireTag                  string
+	Lifecycle                LifecyclePlan
+	ExternalRiskOnly         bool
+	CapabilityPurpose        capability.Purpose
+	RequireProtectedCounters bool
+}
+
+func (p providerSigninConsumptionProfile) purpose(op identity.FeatureOperation) capability.Purpose {
+	if p.CapabilityPurpose != "" {
+		return p.CapabilityPurpose
+	}
+	return capability.Purpose(op.OperationID)
 }
 
 func providerSigninProfile(op identity.FeatureOperation) (providerSigninConsumptionProfile, bool) {
 	switch op {
+	case identity.OAuthReauthenticationOperation():
+		return providerSigninConsumptionProfile{
+			Contrib:     ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.reauthentication", Version: 1},
+			SubjectType: "proof", AuditEvent: "identity.oauth.handle_callback", AuditRetention: "protected",
+			WireTag: "identity-oauth-reauthentication-consumption-v1", Lifecycle: LifecyclePlan{EventType: "oauth.reauthenticated.v1", AfterVersion: 1},
+			CapabilityPurpose: OAuthReauthenticationCallbackPurpose, RequireProtectedCounters: true,
+		}, true
 	case OAuthProxyForwardOperation():
 		return providerSigninConsumptionProfile{
 			Contrib: OAuthProxyForwardDescriptor(), SubjectType: "oauth_proxy_transaction",
@@ -83,7 +99,7 @@ func providerSigninConsumptionOperation(op identity.FeatureOperation) bool {
 }
 
 func providerSigninBindingOperation(b identity.CommandBinding) (identity.FeatureOperation, bool) {
-	for _, op := range [...]identity.FeatureOperation{oauthSigninAccountOperation(), OneTapCallbackOperation(), ssoOIDCSigninOperation(), SSOOAuth2SigninOperation(), SSOSAMLSigninOperation(), SSOSAMLIDPConfirmationOperation(), SSOOIDCExplicitLinkCallbackOperation(), OAuthProxyForwardOperation()} {
+	for _, op := range [...]identity.FeatureOperation{oauthSigninAccountOperation(), OneTapCallbackOperation(), ssoOIDCSigninOperation(), SSOOAuth2SigninOperation(), SSOSAMLSigninOperation(), SSOSAMLIDPConfirmationOperation(), SSOOIDCExplicitLinkCallbackOperation(), OAuthProxyForwardOperation(), identity.OAuthReauthenticationOperation()} {
 		if b.OperationID == op.OperationID && b.SchemaID == op.SchemaID {
 			return op, true
 		}
@@ -96,7 +112,8 @@ func providerSigninPreparation(p CommandPlan) bool {
 		return false
 	}
 	profile, ok := providerSigninProfile(p.Feature.Operation)
-	return ok && p.Feature.Contributor == profile.Contrib && p.Capability.Purpose == capability.Purpose(p.Feature.Operation.OperationID)
+	return ok && p.Feature.Contributor == profile.Contrib && p.Capability.Purpose == profile.purpose(p.Feature.Operation) &&
+		(!profile.RequireProtectedCounters || p.CommandCounters != nil)
 }
 
 // This fixed-depth envelope admits exact provider callback-state consumption.
@@ -151,6 +168,10 @@ func encodeProviderSigninConsumptionPlan(b identity.CommandBinding, fingerprint 
 }
 
 func validProviderConsumptionBinding(b identity.CommandBinding, operation identity.FeatureOperation) bool {
+	if operation == identity.OAuthReauthenticationOperation() {
+		return b.ValidateFor(operation) == nil && b.ActorKind == authorization.SubjectUser && b.ActorID == identity.ActorID(b.UserID) &&
+			b.RecordID == string(b.CommandID) && b.CorrelationID == string(b.CommandID)
+	}
 	if operation == OAuthProxyForwardOperation() {
 		return validOAuthProxyForwardBinding(b)
 	}
@@ -195,7 +216,7 @@ func decodeProviderSigninConsumptionPlan(b identity.CommandBinding, fingerprint 
 	r.consume(cborUint(1))
 	r.key("capability")
 	r.expect(5, 7)
-	proof := &CapabilityPlan{Purpose: capability.Purpose(op.OperationID)}
+	proof := &CapabilityPlan{Purpose: profile.purpose(op)}
 	r.key("purpose")
 	r.consume(cborText(string(proof.Purpose)))
 	r.key("max_uses")

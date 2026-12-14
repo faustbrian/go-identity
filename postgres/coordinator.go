@@ -194,7 +194,7 @@ func (Reservation) MarshalJSON() ([]byte, error) {
 // the call. A replay is rebound to its stored retained-key fingerprint inside
 // ReserveCommand, never assigned a new fingerprint after key rotation.
 func (c *Coordinator) PrepareCommandPlan(binding identity.CommandBinding, command identity.Command, plan CommandPlan) (CommandPlan, error) {
-	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID {
+	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID || oauthReauthenticationPreparationOnly(binding.OperationID) {
 		return CommandPlan{}, invalidPlan()
 	}
 	_, snapshot, _, err := c.prepare(binding, command, plan)
@@ -369,6 +369,11 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}
 	if binding.OperationID == oauthProxyStartPurpose || binding.OperationID == oauthProxyForwardPurpose || binding.OperationID == ssoSAMLSigninPurpose || binding.OperationID == ssoSAMLIDPConfirmationPurpose || binding.OperationID == oneTapStartPurpose {
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
+	if oauthReauthenticationPreparationOnly(binding.OperationID) {
+		// Only acknowledged original preparation can admit generation or reserve
+		// the original one-use state for these two operations.
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}
 	if authenticatedOperation(binding) {

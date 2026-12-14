@@ -603,6 +603,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	if p.Capability != nil {
 		if providerSigninConsumptionOperation(p.Feature.Operation) {
 			switch p.Feature.Operation {
+			case identity.OAuthReauthenticationOperation():
+				if _, ok := feature.contributor.(OAuthReauthenticationContributor); !ok {
+					return nil, invalidPlan()
+				}
 			case OAuthProxyForwardOperation():
 				if _, ok := feature.contributor.(OAuthProxyForwardContributor); !ok {
 					return nil, invalidPlan()
