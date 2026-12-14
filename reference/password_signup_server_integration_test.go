@@ -3747,6 +3747,14 @@ END $$`); err != nil {
 			t.Fatal("selected protected password routes missing")
 		}
 	}
+	if c.HTTPFirstPassword != nil {
+		wantOperations++
+		if !seen["identity.password.set"] {
+			t.Fatal("selected first-password route missing")
+		}
+	} else if seen["identity.password.set"] {
+		t.Fatal("native first-password implicitly exposed HTTP")
+	}
 	if extensions.organizationTransfer {
 		wantOperations++
 		if !seen["identity.password.verify"] || seen["identity.password.change"] {

@@ -447,6 +447,8 @@ type StoreConfiguration struct {
 	HTTPPasswordVerification *HTTPPasswordProtectionConfiguration
 	// HTTPPasswordChange independently selects native keyed replacement HTTP.
 	HTTPPasswordChange *HTTPPasswordProtectionConfiguration
+	// HTTPFirstPassword explicitly selects the keyed Email OTP bearer-only route.
+	HTTPFirstPassword *HTTPFirstPasswordConfiguration
 	// HTTPSession explicitly selects native session read/self-signout routes.
 	HTTPSession *HTTPSessionConfiguration
 	// HTTPPasswordReset independently selects request/completion routes. Native
@@ -1082,6 +1084,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpPasswordChange != nil {
 		state.features.httpPasswordChange.rate.Close()
+	}
+	if state.features != nil {
+		state.features.httpFirstPassword.close()
 	}
 	if state.features != nil && state.features.socialOAuth != nil && state.features.socialOAuth.unlinkHTTP != nil {
 		state.features.socialOAuth.unlinkHTTP.config.Rate.Close()

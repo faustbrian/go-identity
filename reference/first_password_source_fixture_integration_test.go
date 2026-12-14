@@ -28,9 +28,10 @@ import (
 // The account is created by the native signup-new magic-link transaction before
 // this fixture runs. Its magic-link session is never used as OTP authority.
 type referenceFirstPasswordSourceFixture struct {
-	configure   func(*testing.T, *reference.StoreConfiguration, *reference.ReferenceDependencies)
-	afterSignin func(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, <-chan string, referenceFirstPasswordSource)
-	proven      bool
+	configure       func(*testing.T, *reference.StoreConfiguration, *reference.ReferenceDependencies)
+	afterSignin     func(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, <-chan string, referenceFirstPasswordSource)
+	afterSigninHTTP func(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, <-chan string, referenceFirstPasswordSource, *http.Client, string)
+	proven          bool
 }
 
 // This private in-process handoff retains the original native OTP issuance and
@@ -216,6 +217,9 @@ WHERE i.tenant_id=$1 AND i.kind='email' AND i.canonical_value=$2 AND i.verified 
 	fixture.proven = true
 	if fixture.afterSignin != nil {
 		fixture.afterSignin(t, ctx, f, features, workers, messages, source)
+	}
+	if fixture.afterSigninHTTP != nil {
+		fixture.afterSigninHTTP(t, ctx, f, features, workers, messages, source, client, base)
 	}
 }
 

@@ -143,8 +143,12 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err := s.passwordProtectionHTTPConfig(network, f, &config); err != nil {
 		return nil, err
 	}
+	firstPassword, err := s.firstPasswordFeature(network, f)
+	if err != nil {
+		return nil, err
+	}
 	if config.ResetRequest == nil && config.ResetComplete == nil && config.Signin == nil && config.Signup == nil && config.Change == nil && config.CookieVerification == nil && config.BrowserDeviceBearerVerification == nil {
-		return nil, nil
+		return firstPassword, nil
 	}
 	var feature identityhttp.Feature
 	resetCaptcha := config.ResetRequest != nil && s.state.features.resetCaptcha
@@ -205,6 +209,9 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 		if id == "identity.password.verify" || id == "identity.password.change" {
 			ops[i].Handler = s.guardPasswordProtectionLifetime(ops[i].Handler, id)
 		}
+	}
+	if firstPassword != nil {
+		ops = append(ops, firstPassword.Operations()...)
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/password", Operations: ops})
 	return &feature, err

@@ -212,6 +212,7 @@ type featureState struct {
 	passwordChange                        *passwordChangeState
 	httpPasswordVerification              *passwordVerificationHTTPState
 	httpPasswordChange                    *passwordChangeHTTPState
+	httpFirstPassword                     *firstPasswordHTTPState
 	httpSession                           *sessionHTTPState
 	signupPreauth                         *session.PreAuthIssuer
 	passwordPreauth                       *session.PreAuthIssuer
@@ -1502,6 +1503,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			httpPasswordChange.rate.Close()
 		}
 	}()
+	httpFirstPassword, err := composeFirstPasswordHTTP(c, firstPasswordOwner, sessionOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpFirstPassword.close()
+		}
+	}()
 	httpSession, err := composeSessionHTTP(c, sessionOwner, s.httpRate)
 	if err != nil {
 		return err
@@ -1767,6 +1777,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.mfaListing = mfaListingOwner
 	s.features.httpPasswordVerification = httpPasswordVerification
 	s.features.httpPasswordChange = httpPasswordChange
+	s.features.httpFirstPassword = httpFirstPassword
 	s.features.httpSession = httpSession
 	s.features.signupPreauth = signupPreauthOwner
 	s.features.httpPasswordSignup = httpPasswordSignup
