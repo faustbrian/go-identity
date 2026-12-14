@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the explicitly selected stored-CSRF SSO credential rotation profile
+  use the original Idempotency-Key. The default catalog profile and other
+  provider operations retain their existing policy.
+
 - Use stored session CSRF and the existing shared secret-rate budgets on
   explicitly selected revoke-other and revoke-all operations.
 

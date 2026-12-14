@@ -462,6 +462,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
+		// Native browser credentials rotation binds the original Cookie, stored
+		// synchronizer and key together for execution and original recovery.
+		if ssoCredentialsRotationBrowser(r.OperationID, r.CSRFOrigin) {
+			csrfMatches = true
+			idempotencyMatches = r.Idempotency == "keyed"
+		}
 		// Administrative expiry uses the original session synchronizer in
 		// native Work, not the management bearer or generic aged-token profile.
 		if r.OperationID == "identity.apikey.delete-expired" {
@@ -669,6 +675,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 	}
 	prefix := "extension." + strings.ReplaceAll(string(owner), "/", ".") + "."
 	return strings.HasPrefix(r.OperationID, prefix) && len(r.OperationID) > len(prefix) && r.OpenAPIOperationID == r.OperationID && r.Owners[0] == owner && r.HandlerOwner == owner
+}
+
+func ssoCredentialsRotationBrowser(id string, csrf CSRFPolicy) bool {
+	return id == "identity.sso.provider.credentials-rotate" &&
+		csrf == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 }
 
 func apiKeyManagementOperation(id string) bool {

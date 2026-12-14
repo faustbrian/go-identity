@@ -39,6 +39,9 @@ import (
 // API-key create/rotate/delete/update additionally admit explicit bearer-only None
 // with keyed custody, matching the native management contracts. Those handlers
 // must reject cookie fallback and require the original Idempotency-Key.
+// SSO provider credential rotation may select the exact stored browser CSRF
+// profile with an original request key. It retains the catalog's authorization,
+// schemas, rate policy and default rotation profile.
 // MaximumSerializedBytes
 // bounds each schema summary (1..16MiB); it is not response-size enforcement.
 // Handler must be usable/concurrency-safe and own its declared security. Nil
@@ -74,7 +77,7 @@ func NewCanonicalOperation(c CanonicalOperationConfig) (OperationDescriptor, err
 	}
 	r := row.record()
 	r.CSRFOrigin = c.CSRF
-	if apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone {
+	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoCredentialsRotationBrowser(r.OperationID, c.CSRF) {
 		r.Idempotency = "keyed"
 	}
 	r.RequestSchema = schemaSummary(row.RequestSchema, row.RequestDigest)
