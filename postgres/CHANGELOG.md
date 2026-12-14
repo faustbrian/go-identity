@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Settle an authenticated definitive refusal from the exact native OAuth
+  reauthentication callback. Erase original preparation custody, release its
+  reservation and retain audited noncommit in one transaction. Unknown provider
+  responses still do not release custody or permit a second exchange.
+
 - Admit a separate prepared OAuth reauthentication start and one-use callback
   without mixing either with ordinary signin or account linking. Keep the
   original command and grant, and clear temporary prepared custody only on a

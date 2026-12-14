@@ -35,7 +35,18 @@ type SSOOAuth2PreparationRefusalContributor interface {
 	CleanupSSOOAuth2PreparationRefusal(context.Context, Work) error
 }
 
-func (c *Coordinator) finishSSOPreparationRefusal(ctx context.Context, original identity.Command, q claimRequest, plan *admittedKernelPlan, journal journalReservation, owner [16]byte, participant FeaturePreparationContributor, wire []byte) (identity.CommandResult, bool, error) {
+// OAuthReauthenticationPreparationRefusalContributor belongs only to the
+// registered native reauthentication callback. Restore authenticates a
+// definitive provider refusal against the original command and generation.
+// Cleanup erases that callback's original RP custody in fenced Work without
+// applying a callback, consuming state, or issuing proof or session material.
+type OAuthReauthenticationPreparationRefusalContributor interface {
+	FeaturePreparationContributor
+	RestoreOAuthReauthenticationPreparationRefusal(context.Context, identity.Command, uint64, []byte) (bool, error)
+	CleanupOAuthReauthenticationPreparationRefusal(context.Context, Work) error
+}
+
+func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, original identity.Command, q claimRequest, plan *admittedKernelPlan, journal journalReservation, owner [16]byte, participant FeaturePreparationContributor, wire []byte) (identity.CommandResult, bool, error) {
 	binding := plan.binding
 	unknown := func() (identity.CommandResult, bool, error) {
 		return featureOutcome(binding, q.feature, identity.CommitOutcomeUnknown, 0), true, identity.UnknownCommitError{CommandID: binding.CommandID}
@@ -60,6 +71,18 @@ func (c *Coordinator) finishSSOPreparationRefusal(ctx context.Context, original 
 		restore = refusalOwner.RestoreSSOOAuth2PreparationRefusal
 		cleanup = refusalOwner.CleanupSSOOAuth2PreparationRefusal
 		descriptor = ssoOAuth2SigninDescriptor()
+	case oauthRPReauthenticationClaim(q):
+		refusalOwner, ok := participant.(OAuthReauthenticationPreparationRefusalContributor)
+		if !ok {
+			return identity.CommandResult{}, false, nil
+		}
+		profile, ok := providerSigninProfile(*q.feature)
+		if !ok {
+			return unknown()
+		}
+		restore = refusalOwner.RestoreOAuthReauthenticationPreparationRefusal
+		cleanup = refusalOwner.CleanupOAuthReauthenticationPreparationRefusal
+		descriptor = profile.Contrib
 	default:
 		return identity.CommandResult{}, false, nil
 	}
@@ -110,7 +133,7 @@ func (c *Coordinator) finishSSOPreparationRefusal(ctx context.Context, original 
 	if err := configureKernelWork(ctx, w); err != nil {
 		return unknown()
 	}
-	if err := c.auditSSOPreparationRefusal(ctx, w, plan); err != nil {
+	if err := c.auditProviderPreparationRefusal(ctx, w, plan); err != nil {
 		return unknown()
 	}
 	w.state.featureInvocation = participant
@@ -137,7 +160,7 @@ func (c *Coordinator) finishSSOPreparationRefusal(ctx context.Context, original 
 	return result, true, identity.ForbiddenError{}
 }
 
-func (c *Coordinator) auditSSOPreparationRefusal(ctx context.Context, w Work, plan *admittedKernelPlan) error {
+func (c *Coordinator) auditProviderPreparationRefusal(ctx context.Context, w Work, plan *admittedKernelPlan) error {
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
