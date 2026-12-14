@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Set a first password over Reference HTTPS using one original keyed Email
+  OTP request and one private delivered-code capture. Keep explicit retries
+  caller-owned and return the native response unread.
+
 - Consume a genuine committed fresh-password primary-email change using one
   original keyed OTP Send and one private delivered-code capture. Preserve
   browser custody and the unread confirmation response without retries,
