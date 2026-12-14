@@ -27,7 +27,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-func proveReferenceOAuthSessionAccessHTTPS(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, user identity.UserID) {
+func proveReferenceOAuthSessionAccessHTTPS(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, user identity.UserID, f liveStores, toolkit bool) {
 	t.Helper()
 	const clientID = "reference-private-session"
 	const resource = "https://resource.example"
@@ -104,6 +104,27 @@ func proveReferenceOAuthSessionAccessHTTPS(t *testing.T, ctx context.Context, fe
 	consent := listed.Page.Items()[0]
 	if consent.ClientID() != clientID || !slices.Equal(consent.Scopes(), []string{scope}) {
 		t.Fatal("native approval did not retain the selected client and sole resource scope")
+	}
+	if toolkit {
+		withdraw := func(ctx context.Context) error {
+			command, err := oauth.NewConsentCommand(oauth.ConsentCommandSpec{
+				Operation: oauth.ConsentRemove, TenantID: otpTenant, Session: browser,
+				ID: consent.ID(), Version: consent.Version(), Origin: origin, CSRF: csrf, Network: "127.0.0.1",
+			})
+			if err != nil {
+				return err
+			}
+			removed, err := owner.ConsentDelete(ctx, oauth.ConsentDeleteRequest{Consent: command})
+			if err != nil {
+				return err
+			}
+			if !removed.Deleted || removed.Completion.Outcome != identity.CommitOutcomeCommitted {
+				return errors.New("native consent withdrawal did not commit")
+			}
+			return nil
+		}
+		proveReferenceOAuthSessionAccessToolkit(t, ctx, f, features, owner, client, origin, cookies[0], wireCSRF, user, withdraw)
+		return
 	}
 
 	post := func(path, requestKey string, body []byte) (referenceSessionAccessHTTPResponse, map[string]json.RawMessage) {

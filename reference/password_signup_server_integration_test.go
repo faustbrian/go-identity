@@ -556,6 +556,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCEmail  bool
 	oauthConfidentialOIDCLogout bool
 	oauthSessionAccess          bool
+	oauthSessionAccessToolkit   bool
 	enterpriseOIDC              bool
 	enterpriseOIDCRoles         bool
 	enterpriseOIDCJIT           bool
@@ -5580,7 +5581,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if !readSession(cookies) {
 				t.Fatal("private access requires a genuine current password session")
 			}
-			proveReferenceOAuthSessionAccessHTTPS(t, ctx, features, client, origin, cookies, csrf, user)
+			proveReferenceOAuthSessionAccessHTTPS(t, ctx, features, client, origin, cookies, csrf, user, f, extensions.oauthSessionAccessToolkit)
 		}
 	}
 	if extensions.oauthMembershipSessionAccess {

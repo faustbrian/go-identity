@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive the private native OAuth session-access HTTPS flow with the original
+  browser cookie, synchronizer and request keys. Return native responses
+  unread, without fallback authentication or implicit retries.
+
 - Set a first password over Reference HTTPS using one original keyed Email
   OTP request and one private delivered-code capture. Keep explicit retries
   caller-owned and return the native response unread.
