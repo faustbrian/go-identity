@@ -581,6 +581,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLSPLogout      string
 
 	enterpriseSAMLSignedAudienceRestrictions bool
+	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
 
 	socialNativeTokenOptionalExpiry bool
 
@@ -1536,6 +1537,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseLogoutRequests *atomic.Int32
 	if extensions.enterpriseOIDC {
 		enterpriseIssuer = configureReferenceEnterpriseOIDC(t, &c, origin)
+		if selected := extensions.enterpriseOIDCAuthorizationOptions; selected != nil {
+			selected.configure(t, &c, enterpriseIssuer)
+		}
 		if extensions.enterpriseOIDCLogout {
 			enterpriseLogoutRequests = configureReferenceEnterpriseOIDCLogout(t, &c, enterpriseIssuer, origin)
 		}

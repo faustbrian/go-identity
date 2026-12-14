@@ -189,6 +189,8 @@ type referenceEnterpriseIssuer struct {
 	roleGrant      atomic.Bool
 	jitMapping     bool
 	assertedClaims map[string]any
+
+	checkAuthorizationURL func(*testing.T, string)
 }
 
 type enterpriseGrant struct{ nonce, challenge string }
@@ -573,6 +575,9 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 		return out
 	}
 	original := start()
+	if provider.checkAuthorizationURL != nil {
+		provider.checkAuthorizationURL(t, original.AuthorizationURL)
+	}
 	if retry := start(); retry != original || provider.posts.Load() != previousPosts {
 		t.Fatal("keyed retry changed the original authorization or exchanged before callback")
 	}

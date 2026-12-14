@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Honor trusted prompts and login hints in managed enterprise OIDC
+  configuration. Retained browser retries use the original options; the
+  existing OIDC defaults and generic OAuth2 profiles stay unchanged.
+
 - Combine native browser refresh with the opt-in Valkey read projection.
   Rotation still consults PostgreSQL and does not renew the predecessor's
   original cache admission.

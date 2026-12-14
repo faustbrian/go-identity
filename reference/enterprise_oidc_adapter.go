@@ -47,6 +47,7 @@ func newEnterpriseOIDCStartAdapter(config ssopg.OIDCStartAdapterConfig) (sso.Pro
 		Profile:              config.Profile,
 		Mapping:              config.Mapping,
 		Authorization:        config.Authorization,
+		AuthorizationOptions: config.AuthorizationOptions,
 		CapabilityExpiresAt:  config.CapabilityExpiresAt,
 		Clock:                config.Clock,
 	})
