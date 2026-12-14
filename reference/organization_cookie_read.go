@@ -24,24 +24,28 @@ const (
 
 // OrganizationCookieReadConfiguration selects an existing organization read
 // surface using an explicitly selected passkey-only or social OAuth cookie.
+// ListOrganizations enables bounded current-self discovery; Get and MemberList
+// remain independently selected. False preserves the original read surface.
 // Core.Clock must be nil: the graph supplies its original session clock.
 type OrganizationCookieReadConfiguration struct {
 	Profile              OrganizationCookieReadProfile
 	Core                 organization.Config
 	Get, MemberList      bool
+	ListOrganizations    bool
 	SafeNamespace        string
 	EmergencyMaximumKeys int
 	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
 }
 
 // ComposeStoresWithOrganizationCookieReads composes the selected native session
-// reader and the existing organization and member-list HTTP routes. It does
+// reader and only the selected organization, member-list and current-self
+// organization-list HTTP routes. An empty operation selection is invalid. It does
 // not mount mutation or active-selection routes and cannot coexist with the
 // bearer organization configuration. Passkey uses the regular Reference
 // session graph; social OAuth must have its existing sign-in owner selected.
 func ComposeStoresWithOrganizationCookieReads(c StoreConfiguration, d ReferenceDependencies, selected OrganizationCookieReadConfiguration) (StoreSet, error) {
 	if c.Organization != nil || c.HTTPOrganization != nil || c.Session == nil || c.OTP == nil || c.HTTPRate == nil || d.PostgreSQL == nil ||
-		!selected.Get && !selected.MemberList || selected.Core.Clock != nil || c.Passkey != nil && c.Passkey.Standalone != nil {
+		!selected.ListOrganizations && !selected.Get && !selected.MemberList || selected.Core.Clock != nil || c.Passkey != nil && c.Passkey.Standalone != nil {
 		return StoreSet{}, invalidOrganizationCookieReads()
 	}
 	switch selected.Profile {
@@ -60,13 +64,14 @@ func ComposeStoresWithOrganizationCookieReads(c StoreConfiguration, d ReferenceD
 }
 
 type organizationCookieReadHTTPState struct {
-	passkey         *organization.PasskeyReader
-	oauth           *organization.OAuthReader
-	rate            *identityhttp.SafeRateLimiter
-	cookie          session.CookiePolicy
-	now             func() time.Time
-	maximum         time.Duration
-	get, memberList bool
+	passkey           *organization.PasskeyReader
+	oauth             *organization.OAuthReader
+	rate              *identityhttp.SafeRateLimiter
+	cookie            session.CookiePolicy
+	now               func() time.Time
+	maximum           time.Duration
+	get, memberList   bool
+	listOrganizations bool
 }
 
 func (s *organizationCookieReadHTTPState) close() {
@@ -98,7 +103,7 @@ func composeOrganizationCookieReadHTTP(c StoreConfiguration, d ReferenceDependen
 	validation.Clock = execution.Clock
 	state := &organizationCookieReadHTTPState{
 		cookie: native.Cookie, now: execution.Clock.Now, maximum: core.MaximumDuration,
-		get: selected.Get, memberList: selected.MemberList,
+		get: selected.Get, memberList: selected.MemberList, listOrganizations: selected.ListOrganizations,
 	}
 	var err error
 	switch selected.Profile {
@@ -150,21 +155,33 @@ func (s *Server) organizationCookieReadFeature(network identityhttp.NetworkConfi
 	var err error
 	switch {
 	case selected.passkey != nil:
-		feature, err = organizationhttp.NewPasskeyReadFeature(organizationhttp.PasskeyReadFeatureConfig{
-			Config: organizationhttp.PasskeyReadConfig{
-				Network: network, Sessions: sessions, Reader: selected.passkey, SafeRate: selected.rate,
-				Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
-			},
-			Get: selected.get, MemberList: selected.memberList,
-		})
+		config := organizationhttp.PasskeyReadConfig{
+			Network: network, Sessions: sessions, Reader: selected.passkey, SafeRate: selected.rate,
+			Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
+		}
+		if selected.listOrganizations {
+			feature, err = organizationhttp.NewPasskeySelfListFeature(organizationhttp.PasskeySelfListFeatureConfig{
+				Config: config, Lister: selected.passkey, Get: selected.get, MemberList: selected.memberList,
+			})
+		} else {
+			feature, err = organizationhttp.NewPasskeyReadFeature(organizationhttp.PasskeyReadFeatureConfig{
+				Config: config, Get: selected.get, MemberList: selected.memberList,
+			})
+		}
 	case selected.oauth != nil:
-		feature, err = organizationhttp.NewOAuthReadFeature(organizationhttp.OAuthReadFeatureConfig{
-			Config: organizationhttp.OAuthReadConfig{
-				Network: network, Sessions: sessions, Reader: selected.oauth, SafeRate: selected.rate,
-				Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
-			},
-			Get: selected.get, MemberList: selected.memberList,
-		})
+		config := organizationhttp.OAuthReadConfig{
+			Network: network, Sessions: sessions, Reader: selected.oauth, SafeRate: selected.rate,
+			Cookie: selected.cookie, Now: selected.now, MaximumDuration: selected.maximum,
+		}
+		if selected.listOrganizations {
+			feature, err = organizationhttp.NewOAuthSelfListFeature(organizationhttp.OAuthSelfListFeatureConfig{
+				Config: config, Lister: selected.oauth, Get: selected.get, MemberList: selected.memberList,
+			})
+		} else {
+			feature, err = organizationhttp.NewOAuthReadFeature(organizationhttp.OAuthReadFeatureConfig{
+				Config: config, Get: selected.get, MemberList: selected.memberList,
+			})
+		}
 	default:
 		return nil, invalidOrganizationCookieReads()
 	}

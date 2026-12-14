@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to current-self organization listing through a selected native
+  passkey or social OAuth cookie. Existing read selections are unchanged.
+
 - Let a retained directory worker find an explicitly withdrawn User on
   later native pages. The original child is still recovered first after
   uncertainty; the page limit does not attest to directory convergence.

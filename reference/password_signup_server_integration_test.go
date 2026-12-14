@@ -3951,6 +3951,7 @@ END $$`); err != nil {
 		selected := organizationCookieReadHTTP.selection()
 		for operation, enabled := range map[string]bool{
 			"identity.organization.get": selected.Get, "identity.organization.member.list": selected.MemberList,
+			"identity.organization.list": selected.ListOrganizations,
 		} {
 			if seen[operation] != enabled {
 				t.Fatal("cookie organization read selection differs from the Reference document", operation)
