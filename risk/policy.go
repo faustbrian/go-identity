@@ -158,6 +158,7 @@ type policyState struct {
 	usernameSignupCaptcha         bool
 	passwordResetRequestCaptcha   bool
 	magicLinkRequestCaptcha       bool
+	anonymousSigninCaptcha        bool
 	passwordSigninCaptcha         bool
 	phonePasswordSigninCaptcha    bool
 	usernamePasswordSigninCaptcha bool
@@ -193,6 +194,7 @@ const (
 	usernameSignupCaptchaAction         Action = "identity.username.signup"
 	passwordResetRequestCaptchaAction   Action = "identity.password.reset-request"
 	magicLinkRequestCaptchaAction       Action = "identity.magic-link.request"
+	anonymousSigninCaptchaAction        Action = "identity.anonymous.signin"
 	passwordSigninCaptchaAction         Action = "identity.password.signin"
 	phonePasswordSigninCaptchaAction    Action = "identity.phone.password-signin"
 	usernamePasswordSigninCaptchaAction Action = "identity.username.signin"
@@ -265,6 +267,15 @@ func (p Policy) WithMagicLinkRequestCaptcha() (Policy, error) {
 	return p.withAnonymousCaptcha(magicLinkRequestCaptchaAction)
 }
 
+// WithAnonymousSigninCaptcha requires authenticated one-use CAPTCHA for
+// anonymous signin only. Use this same immutable policy for counters and
+// evaluation, and call EvaluateAnonymousSigninWithCaptcha with the original
+// server-bound pre-auth flow. Counter identity, policy version and other
+// selections remain unchanged; ordinary Evaluate cannot supply this slot.
+func (p Policy) WithAnonymousSigninCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(anonymousSigninCaptchaAction)
+}
+
 // WithPasswordSigninCaptcha requires authenticated one-use CAPTCHA for the
 // exact password signin operation. Use this same immutable policy for counters
 // and evaluation, and call EvaluateSigninWithCaptcha with the server-bound
@@ -317,6 +328,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 		selected.passwordResetRequestCaptcha = true
 	case magicLinkRequestCaptchaAction:
 		selected.magicLinkRequestCaptcha = true
+	case anonymousSigninCaptchaAction:
+		selected.anonymousSigninCaptcha = true
 	case passwordSigninCaptchaAction:
 		selected.passwordSigninCaptcha = true
 	case phonePasswordSigninCaptchaAction:
@@ -334,6 +347,7 @@ func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
 		action == usernameSignupCaptchaAction && p.usernameSignupCaptcha ||
 		action == passwordResetRequestCaptchaAction && p.passwordResetRequestCaptcha ||
 		action == magicLinkRequestCaptchaAction && p.magicLinkRequestCaptcha ||
+		action == anonymousSigninCaptchaAction && p.anonymousSigninCaptcha ||
 		action == passwordSigninCaptchaAction && p.passwordSigninCaptcha ||
 		action == phonePasswordSigninCaptchaAction && p.phonePasswordSigninCaptcha ||
 		action == usernamePasswordSigninCaptchaAction && p.usernamePasswordSigninCaptcha

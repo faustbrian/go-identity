@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select authenticated, original-pre-auth CAPTCHA admission for
+  anonymous signin without changing evidence expiry, counters, MagicLink
+  selection or unselected operation profiles.
+
 - Opt in to action-bound, one-use CAPTCHA evidence for magic-link requests.
   Keep the original evidence deadline, counters and unselected policy.
 
