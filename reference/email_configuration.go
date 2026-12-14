@@ -71,6 +71,11 @@ type EmailManagementConfiguration struct {
 	Native   passwordpg.EmailManagementConfig
 	Primary  passwordpg.EmailPrimaryConfig
 	Counters riskpg.Config
+	// UseStoredLocale selects the original signed-in user's saved language
+	// for verification-link delivery. It requires the password-cookie
+	// profile and LocalePreferences. It does not select localized change
+	// notices, signup delivery, or OTP.
+	UseStoredLocale bool
 	// Keyed optionally enables original-input correlation on the same native
 	// journal. Nil exposes no keyed calls; unkeyed native calls stay unchanged.
 	// Request-key policy must use the graph's current query-policy revision.
@@ -123,6 +128,10 @@ func validateEmailSelection(c StoreConfiguration) error {
 	if (e.Verification != nil || e.Change != nil) && (c.PasswordVerification == nil || c.Delivery == nil) {
 		return invalid
 	}
+	if e.Change != nil && e.Change.UseStoredLocale || e.Verification != nil && e.Verification.UseStoredLocale &&
+		(c.LocalePreferences == nil || e.Verification.Primary.Transport != session.CredentialCookie) {
+		return invalid
+	}
 	if e.Removal != nil && (c.PasswordVerification == nil || c.PasswordSignin == nil || c.PasswordReset == nil) {
 		return invalid
 	}
@@ -132,7 +141,7 @@ func validateEmailSelection(c StoreConfiguration) error {
 	return nil
 }
 
-func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proof *passwordVerificationState, signin *passwordpg.SigninService, reset *passwordpg.ResetService, mfaOwner *mfaEnrollmentState) (*emailState, error) {
+func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proof *passwordVerificationState, signin *passwordpg.SigninService, reset *passwordpg.ResetService, mfaOwner *mfaEnrollmentState, locales *localePreferenceState) (*emailState, error) {
 	if c.Email == nil {
 		return nil, nil
 	}
@@ -165,7 +174,7 @@ func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk
 		}
 	}
 	var err error
-	state.verification, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Verification, "identity.email.verification-send", nil)
+	state.verification, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Verification, "identity.email.verification-send", nil, locales)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +192,7 @@ func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk
 			return nil, invalid
 		}
 	}
-	state.change, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Change, "identity.email.change-request", factor)
+	state.change, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Change, "identity.email.change-request", factor, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +265,7 @@ func composeEmailRemoval(c StoreConfiguration, d ReferenceDependencies, evaluati
 	return native, nil
 }
 
-func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proof *passwordVerificationState, selected *EmailManagementConfiguration, action string, factor *mfapg.EmailChangeFactorSource) (*passwordpg.EmailManagementService, error) {
+func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proof *passwordVerificationState, selected *EmailManagementConfiguration, action string, factor *mfapg.EmailChangeFactorSource, locales *localePreferenceState) (*passwordpg.EmailManagementService, error) {
 	if selected == nil {
 		return nil, nil
 	}
@@ -266,6 +275,15 @@ func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluati
 		return nil, invalid
 	}
 	p, n := selected.Primary, selected.Native
+	if n.PreferredLocale != nil {
+		return nil, invalid
+	}
+	if selected.UseStoredLocale {
+		if action != "identity.email.verification-send" || locales == nil || p.Transport != session.CredentialCookie {
+			return nil, invalid
+		}
+		n.PreferredLocale = locales.preferredEmailOTPLocale
+	}
 	if p.Action != "" || len(p.CSRFKeys) != 0 || n.Counters != nil || n.Risk.Evaluation != (risk.Evaluator{}) || len(n.Risk.Keys) != 0 || n.CounterPolicy != (risk.Policy{}) || n.Delivery.Owner != nil || n.Delivery.Renderer != nil || n.MaximumDuration > c.OTP.Timeout || n.Delivery.ProviderVersion != c.OTP.ProviderVersion || selected.Counters.Schema != c.Velocity.Schema || selected.Counters.CommandCounters == nil || selected.Counters.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion {
 		return nil, invalid
 	}

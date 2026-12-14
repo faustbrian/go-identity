@@ -2178,7 +2178,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	var emailUpgrade *reference.StoreConfiguration
-	if extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
+	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
+	if managedEmailLinkLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
@@ -2259,7 +2260,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				c.HTTPEmailRequests = &reference.HTTPEmailRequestsConfiguration{AddressRemove: true, AdministrativeRemovalTargets: extensions.administrativeEmailRemoval, Origin: origin, PolicyRevision: 9}
 			}
 		}
-		if extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
+		if managedEmailLinkLocale || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
 			keys, err := kernel.NewRequestKeyConfig("reference-managed-email", [32]byte{219}, c.OTP.RequestKeys.Policy)
 			if err != nil {
 				t.Fatal(err)
@@ -2554,6 +2555,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.emailChangeCase == localizedEmailOTPChangeMode {
 			configureReferenceLocalizedEmailOTPChange(&c)
+		}
+		if managedEmailLinkLocale {
+			configureReferenceManagedEmailLinkLocale(t, &c)
 		}
 	}
 	if extensions.directorySyncSCIMStart {
@@ -5238,6 +5242,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			f.config = c
 		}
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if managedEmailLinkLocale {
+				proveReferenceManagedEmailLinkLocale(t, ctx, f, features, workers, messages, origin, user, cookies, csrf, fresh)
+				return
+			}
 			managementConfig, managementFeatures := c, features
 			if emailUpgrade != nil {
 				managementConfig = *emailUpgrade

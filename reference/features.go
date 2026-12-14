@@ -1424,7 +1424,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			return err
 		}
 	}
-	emailOwner, err := composeEmail(c, d, evaluator, passwordVerificationOwner, passwordSigninOwner, resetOwner, mfaEnrollmentOwner)
+	emailOwner, err := composeEmail(c, d, evaluator, passwordVerificationOwner, passwordSigninOwner, resetOwner, mfaEnrollmentOwner, localePreferences)
 	if err != nil {
 		return err
 	}

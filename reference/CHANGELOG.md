@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to using the signed-in user's saved language when preparing a
+  managed verification email. Delayed delivery and exact retries keep the
+  original rendering, even if the user later changes their preference.
+
 - Opt in to bounded organization role retirement and signed receipt
   application for an original pending SSO provider deletion. Run the
   selected concurrent inventory index through the native migration runner
