@@ -134,6 +134,10 @@ func newPreparedSendContributor(store *Contributor, d *deliverypg.Contributor, c
 		frame = append(frame, []byte("otp-first-password-email-send-v1\x00")...)
 		frame = append(frame, store.firstPassword.configuration[:]...)
 	}
+	if store.phoneSignup != nil {
+		frame = append(frame, []byte("phone-signup-send-v1\x00")...)
+		frame = append(frame, store.phoneSignup.configuration[:]...)
+	}
 	copyOfStore := *store
 	copyOfStore.send = &preparedSendProfile{preparer: preparer, delivery: d, policy: c.preparation.Policy, template: c.preparation.TemplateID, templateVersion: c.preparation.TemplateVersion, provider: c.provider, contributors: append([]kernel.ContributorDescriptor(nil), c.contributors...), configuration: sha256.Sum256(frame), renderer: renderer, locales: append([]string(nil), c.preparation.LocaleChain...), publicAudit: c.publicAudit}
 	return &copyOfStore, nil
@@ -330,7 +334,7 @@ func (p *Contributor) sendPlan(command identity.Command, effect *kernel.Delivery
 		return kernel.CommandPlan{}, ErrInvalidCommand
 	}
 	spec, ok := command.Feature()
-	expectedOperation := issuanceOperation(spec.Operation.SubjectRequirement)
+	expectedOperation := p.sendOperation(spec.Operation.SubjectRequirement)
 	subjectType, eventType, target, afterVersion := "otp_challenge", "otp.sent.v1", spec.Binding.RecordID, uint64(1)
 	if suppressed {
 		expectedOperation = suppressedSendOperation(spec.Operation.SubjectRequirement)
@@ -351,6 +355,9 @@ func (p *Contributor) sendPlan(command identity.Command, effect *kernel.Delivery
 		if suppressed && b.UserID != "" {
 			subjectType = "user"
 		}
+	}
+	if p.phoneSignup != nil {
+		action = "identity.identifier.request_verification"
 	}
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	builder, err := audit.NewBuilder(audit.BuilderConfig{Clock: func() time.Time { return when }, IDGenerator: func() (string, error) { return "otp-binding-probe", nil }})
@@ -375,7 +382,7 @@ func (p *Contributor) sendPlan(command identity.Command, effect *kernel.Delivery
 			contributors = append(contributors, d)
 		}
 	}
-	return kernel.CommandPlan{Contributors: contributors, SubjectType: subjectType, Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: spec.Operation}, Lifecycle: &kernel.LifecyclePlan{EventType: eventType, AfterVersion: afterVersion}, Audits: []kernel.AuditPlan{{EventType: action, SchemaVersion: 1, BindingDigest: digest, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: retention}}, Delivery: effect}, nil
+	return kernel.CommandPlan{Contributors: contributors, SubjectType: subjectType, Feature: &kernel.FeatureRegistration{Contributor: p.sendDescriptor(), Operation: spec.Operation}, Lifecycle: &kernel.LifecyclePlan{EventType: eventType, AfterVersion: afterVersion}, Audits: []kernel.AuditPlan{{EventType: action, SchemaVersion: 1, BindingDigest: digest, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: retention}}, Delivery: effect, PhoneSignupRequestAcceptance: p.phoneSignup != nil}, nil
 }
 
 // ValidateFeaturePreparation performs bounded original-input and exact plan

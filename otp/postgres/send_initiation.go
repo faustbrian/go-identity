@@ -77,7 +77,7 @@ func initiationText(s string, max int) bool {
 // No timestamp is synthesized here, and no bearer enters envelope AAD/data.
 func (p *Contributor) sendInitiationAAD(b kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
 	f := b.Feature
-	if p == nil || p.send == nil || p.codec == nil || f.Contributor != p.Descriptor() || f.Operation != issuanceOperation(f.Operation.SubjectRequirement) || b.Scope.RouteID != f.Operation.OperationID || b.Scope.Method != "POST" || b.Admission.FingerprintKeyVersion == 0 || b.PolicyVersion == 0 || b.IntentDigest == ([32]byte{}) || !initiationText(b.Namespace, 128) || !initiationText(string(b.Scope.TenantID), 128) || !initiationText(string(b.Scope.ActorID), 128) {
+	if p == nil || p.send == nil || p.codec == nil || f.Contributor != p.sendDescriptor() || f.Operation != p.sendOperation(f.Operation.SubjectRequirement) || b.Scope.RouteID != f.Operation.OperationID || b.Scope.Method != "POST" || b.Admission.FingerprintKeyVersion == 0 || b.PolicyVersion == 0 || b.IntentDigest == ([32]byte{}) || !initiationText(b.Namespace, 128) || !initiationText(string(b.Scope.TenantID), 128) || !initiationText(string(b.Scope.ActorID), 128) {
 		return envelope.Context{}, ErrInvalidCommand
 	}
 	if _, err := identity.ParseCommandID(string(b.Admission.CommandID)); err != nil {
@@ -127,7 +127,8 @@ func readInitiationBinding(r *recordReader) identity.CommandBinding {
 }
 
 func encodeSendInitiation(request sendRequestRecord, b identity.CommandBinding, risk sendInitiationRisk, suppressed bool) ([]byte, error) {
-	if !validInitiationRisk(risk) || suppressed && request.recipient != nil || !suppressed && request.recipient == nil {
+	signup := phoneSignupSendBinding(b) && request.validatePhoneSignupSend(b) == nil
+	if !validInitiationRisk(risk) || suppressed && (request.recipient != nil || signup) || !suppressed && request.recipient == nil && !signup {
 		return nil, ErrInvalidCommand
 	}
 	record, err := encodeSendRequestRecord(request, b)
@@ -169,7 +170,8 @@ func decodeSendInitiation(wire []byte, k kernel.RequestKeyPreparationBinding) (s
 		return bad()
 	}
 	request, err := decodeSendRequestRecord(data, b)
-	if err != nil || tag == 1 && request.recipient != nil || tag == 0 && request.recipient == nil {
+	signup := phoneSignupSendBinding(b) && request.validatePhoneSignupSend(b) == nil
+	if err != nil || tag == 1 && (request.recipient != nil || signup) || tag == 0 && request.recipient == nil && !signup {
 		return bad()
 	}
 	return sendInitiationCustody{request: request, binding: b, risk: risk, attempt: string(k.Admission.CommandID), suppressed: tag == 1}, nil

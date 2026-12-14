@@ -273,9 +273,13 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 	}
 	caller := r.Caller.Clone()
 	caller.PolicyRevision = authorization.Revision(s.requestPolicyVersion)
-	caller.Request.Action = "identity.otp.send"
-	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.otp.send"}
-	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, Method: "POST", RouteID: "identity.otp.send"}
+	operationID := "identity.otp.send"
+	if s.owner.store.phoneSignup != nil {
+		operationID = phoneSignupSendOperation().OperationID
+	}
+	caller.Request.Action = authorization.Action(operationID)
+	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operationID)}
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, Method: "POST", RouteID: operationID}
 	request := sendInitiatingRequest{userID: r.UserID, flowKind: kind, flowID: id, purpose: r.Purpose, channel: r.Channel, destination: r.Destination, target: r.TargetID, network: r.Network, device: r.Device}
 	if email != nil {
 		request.addressID, request.addressVersion = email.AddressID, email.AddressVersion
@@ -288,7 +292,7 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 	if r.UserID == "" {
 		subject = identity.FeatureSubjectAnonymousFlow
 	}
-	feature := kernel.FeatureRegistration{Contributor: s.owner.Descriptor(), Operation: issuanceOperation(subject)}
+	feature := kernel.FeatureRegistration{Contributor: s.owner.Descriptor(), Operation: s.owner.store.sendOperation(subject)}
 	entered = true
 	binding, wire, err := s.coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, feature, s.owner)
 	if err != nil {

@@ -154,12 +154,25 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err := p.chargeSendWithoutIssuance(ctx, w, input.request, func() error {
+		return p.admitSuppressedSend(ctx, w, command)
+	}); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := a.Check(ctx); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	spec, _ := command.Feature()
+	return identity.FeatureReceipt{Operation: spec.Operation}, nil
+}
+
+func (p *authenticationSendContributor) chargeSendWithoutIssuance(ctx context.Context, w kernel.Work, request sendRequestRecord, recheck func() error) error {
 	// The exact same destination/purpose family is charged even when no
 	// recipient exists. Skipping cooldown or maximum sends here would make a
 	// fresh-key retry distinguish suppression from genuine issuance.
-	continuation, err := input.request.continuation.Bindings()
+	continuation, err := request.continuation.Bindings()
 	if err != nil {
-		return identity.FeatureReceipt{}, ErrInvalidCommand
+		return ErrInvalidCommand
 	}
 	query := func(ctx context.Context, sql string, args ...any) (challengeRows, error) {
 		return w.Query(ctx, sql, args...)
@@ -168,49 +181,42 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 	// family, predecessors. Taking different subsets would expose populated
 	// legacy state or allow reservation races to distinguish recipients.
 	if err := p.store.lockout.initializeLockouts(ctx, query, w.Exec, p.store.schema, continuation.Scope); err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
 	if _, _, err := p.store.lockout.loadLockouts(ctx, query, p.store.schema, continuation.Scope); err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
 	if err := p.store.lockout.initializeSendFamily(ctx, query, w.Exec, p.store.schema, continuation.Scope); err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
 	family, err := p.store.lockout.loadSendFamily(ctx, query, p.store.schema, continuation.Scope)
 	if err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
 	// SQL locks preserve identity, not original freshness or flow expiry.
-	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
-		return identity.FeatureReceipt{}, err
+	if err := recheck(); err != nil {
+		return err
 	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
-	profile, _, err := input.request.policy.Bindings()
+	profile, _, err := request.policy.Bindings()
 	if err != nil {
-		return identity.FeatureReceipt{}, ErrInvalidCommand
+		return ErrInvalidCommand
 	}
 	if _, err := admitSendPredecessors(ctx, query, family, continuation.Scope, profile, now); err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
-	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
-		return identity.FeatureReceipt{}, err
+	if err := recheck(); err != nil {
+		return err
 	}
 	now, err = w.DatabaseTime(ctx)
 	if err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
 	if err := persistSendWindow(ctx, w.Exec, family, mustIssueProfile(profile), now); err != nil {
-		return identity.FeatureReceipt{}, err
+		return err
 	}
-	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if err := a.Check(ctx); err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	spec, _ := command.Feature()
-	return identity.FeatureReceipt{Operation: spec.Operation}, nil
+	return recheck()
 }

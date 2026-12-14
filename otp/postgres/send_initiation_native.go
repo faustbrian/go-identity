@@ -83,7 +83,7 @@ func (p *Contributor) PrepareRequestKey(parent context.Context, k kernel.Request
 	if r.userID == "" {
 		subject = identity.FeatureSubjectAnonymousFlow
 	}
-	if k.Feature.Operation != issuanceOperation(subject) {
+	if k.Feature.Operation != p.sendOperation(subject) {
 		return nil, ErrInvalidCommand
 	}
 	profile, _, err := p.send.policy.Bindings()
@@ -96,6 +96,9 @@ func (p *Contributor) PrepareRequestKey(parent context.Context, k kernel.Request
 	}
 	if !initiationBindingMatches(b, k) {
 		return nil, ErrInvalidCommand
+	}
+	if p.phoneSignup != nil {
+		return p.preparePhoneSignupInitiation(ctx, aad, b, r)
 	}
 	if p.firstPassword != nil {
 		return p.prepareFirstPasswordInitiation(ctx, aad, b, r)

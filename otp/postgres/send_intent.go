@@ -128,7 +128,7 @@ func (r sendInitiatingRequest) valid() bool {
 // bearer. Restoration must independently verify the separately submitted
 // credential against the complete original session/pre-auth record.
 func (p *Contributor) sendRequestIntent(r sendInitiatingRequest, bearer auth.BearerCredential) (identity.RequestIntent, error) {
-	if p == nil || p.send == nil || p.initiation == nil || !r.valid() || (p.emailVerification != nil) != (r.addressID != "") {
+	if p == nil || p.send == nil || p.initiation == nil || !p.validInitiatingRequest(r) || (p.emailVerification != nil) != (r.addressID != "") {
 		return identity.RequestIntent{}, ErrInvalidCommand
 	}
 	if _, err := session.ParseToken(bearer.Token()); err != nil {
@@ -231,7 +231,7 @@ func (p *Contributor) readSendRequestIntent(intent identity.RequestIntent) (send
 			}
 		}
 	}
-	if !r.valid() || (p.emailVerification != nil) != (r.addressID != "") {
+	if !p.validInitiatingRequest(r) || (p.emailVerification != nil) != (r.addressID != "") {
 		return bad()
 	}
 	return r, nil

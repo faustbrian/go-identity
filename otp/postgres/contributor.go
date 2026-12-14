@@ -65,6 +65,7 @@ type Contributor struct {
 	emailChangeDomain         *emailVerificationProfile
 	phoneConfirmation         *phoneEnrollmentConfirmation
 	phoneSignin               *phoneSigninProfile
+	phoneSignup               *phoneSignupSendOwner
 	phoneRecovery             *phoneRecoveryProfile
 	firstPassword             *firstPasswordProfile
 	firstPasswordConfirmation *firstPasswordConfirmation

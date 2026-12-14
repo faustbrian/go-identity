@@ -119,6 +119,22 @@ password/session effects. Ambiguity stays with the original coordinator recovery
 do not prepare a replacement submission, release reservations or repeat
 comparisons locally.
 
+## Public phone signup SMS Send
+
+Select `NewPhoneSignupSendService` with `PhoneSignupSendConfig`, the pinned
+phone number policy, and the same normalization profile in the native phone
+domain. Supply the existing native Send, risk and delivery owners. Install the
+identifier and retirement, pre-auth, request preparation, OTP, audit, outbox
+and delivery histories before calling `Initialize`.
+
+The trusted initiation must canonicalize the number and bind it with
+`phone.SignupIdentifierBinding` when issuing the original
+`identity.phone.verify` pre-auth transaction. Keep its explicit remember
+choice and original deadline. Pass that state to `Send` and retain the same
+request key on retry. An accepted response does not imply delivery or number
+ownership: unavailable numbers receive neutral acceptance without a challenge
+or SMS. This Send profile creates no account, verified identifier or session.
+
 ## Existing-account phone SMS-code signin
 
 `NewPhoneSigninService` selects a separate `identity.phone.signin` workflow;

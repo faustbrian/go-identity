@@ -36,6 +36,9 @@ func encodeIssuanceRecord(challenge otp.Challenge) []byte {
 	if _, _, selected := b.Authorization.OTPFirstPasswordSession(); selected {
 		prefix = firstPasswordIssuanceRecordPrefix
 	}
+	if _, selected := phoneSignupContinuation(s.Continuation); selected {
+		prefix = phoneSignupIssuanceRecordPrefix
+	}
 	out := appendSelectedSendContinuation([]byte(prefix), s.Continuation)
 	if out == nil {
 		return nil
@@ -92,7 +95,8 @@ func decodeIssuanceRecord(data []byte) (otp.Challenge, error) {
 	csrfBound := bytes.HasPrefix(data, []byte(csrfIssuanceRecordPrefix))
 	mfaBound := bytes.HasPrefix(data, []byte(mfaIssuanceRecordPrefix))
 	firstPasswordBound := bytes.HasPrefix(data, []byte(firstPasswordIssuanceRecordPrefix))
-	if len(data) > 8192 || !csrfBound && !mfaBound && !firstPasswordBound && !bytes.HasPrefix(data, []byte(issuanceRecordPrefix)) {
+	phoneSignupBound := bytes.HasPrefix(data, []byte(phoneSignupIssuanceRecordPrefix))
+	if len(data) > 8192 || !csrfBound && !mfaBound && !firstPasswordBound && !phoneSignupBound && !bytes.HasPrefix(data, []byte(issuanceRecordPrefix)) {
 		return bad()
 	}
 	prefix := issuanceRecordPrefix
@@ -105,10 +109,15 @@ func decodeIssuanceRecord(data []byte) (otp.Challenge, error) {
 	if firstPasswordBound {
 		prefix = firstPasswordIssuanceRecordPrefix
 	}
+	if phoneSignupBound {
+		prefix = phoneSignupIssuanceRecordPrefix
+	}
 	r := recordReader{data: data[len(prefix):], ok: true}
 	var continuation otp.Continuation
 	var err error
-	if firstPasswordBound {
+	if phoneSignupBound {
+		continuation, err = readPhoneSignupSendContinuation(&r)
+	} else if firstPasswordBound {
 		continuation, err = readFirstPasswordSendContinuation(&r)
 	} else {
 		continuation, err = readSendContinuation(&r, csrfBound, mfaBound)

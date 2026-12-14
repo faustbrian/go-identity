@@ -132,7 +132,7 @@ func (p *issuanceContributor) applyPreparedIssuance(ctx context.Context, w kerne
 		if transition.EventType != "identifier.attached.v1" || registration.Contributor != (kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 			return bad(ErrInvalidCommand)
 		}
-	} else if op == phoneChangeSendOperation() || op == phoneResetSendOperation() {
+	} else if op == phoneChangeSendOperation() || op == phoneResetSendOperation() || op == phoneSignupSendOperation() {
 		if transition.EventType != "otp.sent.v1" || registration.Contributor != (kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 			return bad(ErrInvalidCommand)
 		}

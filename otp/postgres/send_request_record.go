@@ -48,6 +48,12 @@ func (s sendRequestRecord) validate(binding identity.CommandBinding) error {
 	if s.recipient != nil && validateSendRecipient(*s.recipient, b.Scope, binding) != nil {
 		return ErrInvalidCommand
 	}
+	if _, signup := phoneSignupContinuation(s.continuation); signup || op == phoneSignupSendOperation() {
+		if op != phoneSignupSendOperation() {
+			return ErrInvalidCommand
+		}
+		return s.validatePhoneSignupSend(binding)
+	}
 	if op == phoneResetSendOperation() {
 		return s.validatePhoneResetSend(binding)
 	}
@@ -104,6 +110,9 @@ func encodeSendRequestRecord(s sendRequestRecord, binding identity.CommandBindin
 	}
 	if _, _, selected := bindings.Authorization.OTPFirstPasswordSession(); selected {
 		prefix = firstPasswordSendRequestPrefix
+	}
+	if _, selected := phoneSignupContinuation(s.continuation); selected {
+		prefix = phoneSignupSendRequestPrefix
 	}
 	out := appendSelectedSendContinuation([]byte(prefix), s.continuation)
 	if out == nil {
@@ -165,12 +174,18 @@ func decodeSendRequestRecord(wire []byte, binding identity.CommandBinding) (send
 		prefix = firstPasswordSendRequestPrefix
 		data, authority, err = decodeAuthorityProfile(wire, binding, prefix)
 	}
+	if err != nil && phoneSignupSendBinding(binding) {
+		prefix = phoneSignupSendRequestPrefix
+		data, authority, err = decodeAuthorityProfile(wire, binding, prefix)
+	}
 	if err != nil || authority == nil || !bytes.HasPrefix(data, []byte(prefix)) {
 		return bad()
 	}
 	r := recordReader{data: data[len(prefix):], ok: true}
 	var continuation otp.Continuation
-	if prefix == firstPasswordSendRequestPrefix {
+	if prefix == phoneSignupSendRequestPrefix {
+		continuation, err = readPhoneSignupSendContinuation(&r)
+	} else if prefix == firstPasswordSendRequestPrefix {
 		continuation, err = readFirstPasswordSendContinuation(&r)
 	} else {
 		continuation, err = readSendContinuation(&r, prefix == csrfSendRequestPrefix || prefix == csrfSendRecipientRequestPrefix, prefix == mfaSendRecipientRequestPrefix)

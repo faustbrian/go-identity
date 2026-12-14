@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native SMS Send for public phone signup using its original
+  pre-auth transaction and remember choice. Retain neutral acceptance for
+  unavailable numbers without creating an account or session.
+
 - Add explicit saved-language selection for authenticated active MFA action
   email OTP. Validate original action/session and configured templates before
   lookup, freeze supported language before generation, and restore the same

@@ -28,6 +28,7 @@ type authenticationSendContributor struct {
 	evaluation    risk.Evaluator
 	custody       risk.AuthenticationAdmissionCustody
 	configuration string
+	phoneSignup   *phoneSignupSendInvocation
 }
 
 func (*authenticationSendContributor) Format(s fmt.State, _ rune) {
@@ -52,9 +53,15 @@ func newAuthenticationSendContributor(p *Contributor, c risk.AuthenticationAdmis
 }
 
 func (p *authenticationSendContributor) Descriptor() kernel.ContributorDescriptor {
+	if p != nil && p.store != nil && p.store.phoneSignup != nil {
+		return kernel.PhoneSignupSendRegistration().Contributor
+	}
 	return (*Contributor)(nil).Descriptor()
 }
 func (p *authenticationSendContributor) FeatureOperations() []identity.FeatureOperation {
+	if p != nil && p.store != nil && p.store.phoneSignup != nil {
+		return []identity.FeatureOperation{phoneSignupSendOperation()}
+	}
 	return []identity.FeatureOperation{issuanceOperation(identity.FeatureSubjectUser), issuanceOperation(identity.FeatureSubjectAnonymousFlow), suppressedSendOperation(identity.FeatureSubjectUser), suppressedSendOperation(identity.FeatureSubjectAnonymousFlow)}
 }
 
@@ -259,6 +266,9 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 	if ctx == nil || p == nil {
 		return nil, ErrInvalidCommand
 	}
+	if p.store.phoneSignup != nil && (p.phoneSignup == nil || !p.phoneSignup.observed) {
+		return nil, ErrInvalidCommand
+	}
 	ctx, stop := context.WithTimeout(ctx, p.store.codec.maximumDuration)
 	defer stop()
 	base, dims, err := p.original(ctx, command)
@@ -286,16 +296,21 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 			return nil, err
 		}
 	}
-	return &authenticationSendAdmission{owner: p, original: base, dimensions: dims, admission: admission, generates: true, preparer: preparer}, nil
+	a := &authenticationSendAdmission{owner: p, original: base, dimensions: dims, admission: admission, generates: true, preparer: preparer}
+	if p.store.phoneSignup != nil {
+		a.phoneSignupNeutral = !p.phoneSignup.available
+	}
+	return a, nil
 }
 
 type authenticationSendAdmission struct {
-	owner      *authenticationSendContributor
-	original   identity.Command
-	dimensions sendInitiationRisk
-	admission  risk.AuthenticationAdmission
-	generates  bool
-	preparer   *otp.SendPreparer
+	owner              *authenticationSendContributor
+	original           identity.Command
+	dimensions         sendInitiationRisk
+	admission          risk.AuthenticationAdmission
+	generates          bool
+	preparer           *otp.SendPreparer
+	phoneSignupNeutral bool
 }
 
 func (*authenticationSendAdmission) Format(s fmt.State, _ rune) {
@@ -320,7 +335,9 @@ func (a *authenticationSendAdmission) Generate(ctx context.Context, generation u
 	}
 	inner := []byte("IOAS1")
 	var err error
-	if !isSuppressedSend(a.original) {
+	if a.owner.store.phoneSignup != nil && a.phoneSignupNeutral {
+		inner = []byte(phoneSignupNeutralOutput)
+	} else if !isSuppressedSend(a.original) {
 		inner, err = a.owner.store.generateFeaturePreparation(ctx, a.original, generation, a.preparer)
 	}
 	if err != nil {
@@ -353,7 +370,8 @@ func (p *authenticationSendContributor) retained(ctx context.Context, original i
 		clear(inner)
 		return nil, nil, err
 	}
-	return &authenticationSendAdmission{owner: p, original: original, dimensions: dims, admission: admission}, inner, nil
+	return &authenticationSendAdmission{owner: p, original: original, dimensions: dims, admission: admission,
+		phoneSignupNeutral: p.store.phoneSignup != nil && bytes.Equal(inner, []byte(phoneSignupNeutralOutput))}, inner, nil
 }
 
 func (p *authenticationSendContributor) RestoreFeatureAdmission(ctx context.Context, command identity.Command, generation uint64, wire []byte) (kernel.FeaturePreparationAdmission, error) {
@@ -390,6 +408,9 @@ func (p *authenticationSendContributor) ValidateFeaturePreparation(command ident
 	return p.store.ValidateFeaturePreparation(base, plan)
 }
 func (p *authenticationSendContributor) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, command identity.Command) error {
+	if p.store.phoneSignup != nil {
+		return p.admitPhoneSignupPreparation(ctx, w, command)
+	}
 	if isSuppressedSend(command) {
 		return p.admitSuppressedSend(ctx, w, command)
 	}
@@ -422,6 +443,10 @@ func (p *authenticationSendContributor) RestoreFeaturePreparation(ctx context.Co
 	if a.dimensions != dims {
 		return identity.Command{}, kernel.CommandPlan{}, ErrInvalidCommand
 	}
+	if p.store.phoneSignup != nil && a.phoneSignupNeutral {
+		plan, err := p.store.preparedSendPlan(base, nil)
+		return base, plan, err
+	}
 	if isSuppressedSend(command) {
 		if !bytes.Equal(inner, []byte("IOAS1")) {
 			return identity.Command{}, kernel.CommandPlan{}, ErrInvalidCommand
@@ -432,6 +457,9 @@ func (p *authenticationSendContributor) RestoreFeaturePreparation(ctx context.Co
 	return p.store.RestoreFeaturePreparation(ctx, base, generation, inner)
 }
 func (p *authenticationSendContributor) ValidateFeatureCommand(command identity.Command, plan kernel.CommandPlan) error {
+	if p.store.phoneSignup != nil && phoneSignupOriginalCommand(command) {
+		return p.validatePhoneSignupNeutral(command, plan)
+	}
 	if isSuppressedSend(command) {
 		ctx, stop := context.WithTimeout(context.Background(), p.store.codec.maximumDuration)
 		defer stop()
@@ -440,6 +468,9 @@ func (p *authenticationSendContributor) ValidateFeatureCommand(command identity.
 	return p.store.validatePreparedSendExecution(command, plan)
 }
 func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
+	if p.store.phoneSignup != nil {
+		return p.applyPhoneSignupSend(ctx, w, command)
+	}
 	if isSuppressedSend(command) {
 		return p.applySuppressedSend(ctx, w, command)
 	}
@@ -481,6 +512,9 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 func (p *authenticationSendContributor) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
 	if p == nil || p.store == nil {
 		return ErrInvalidCommand
+	}
+	if p.store.phoneSignup != nil {
+		return p.checkPhoneSignupCommit(ctx, w, command)
 	}
 	if p.store.emailChange == nil && p.store.firstPassword == nil {
 		return nil

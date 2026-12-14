@@ -43,6 +43,12 @@ func phoneEnrollmentSendOperation() identity.FeatureOperation {
 }
 
 func boundIssuanceOperation(b identity.CommandBinding) (identity.FeatureOperation, error) {
+	if b.SchemaID == phoneSignupSendOperation().SchemaID {
+		if !phoneSignupSendBinding(b) {
+			return identity.FeatureOperation{}, ErrInvalidCommand
+		}
+		return phoneSignupSendOperation(), nil
+	}
 	subject := identity.FeatureSubjectUser
 	if b.UserID == "" {
 		subject = identity.FeatureSubjectAnonymousFlow
@@ -104,6 +110,10 @@ func issuanceScopeMatches(b identity.CommandBinding, scope otp.DigestScopeSpec) 
 	if scope.SubjectID != string(b.UserID) {
 		return false
 	}
+	if op == phoneSignupSendOperation() {
+		return scope.Purpose == otp.PurposePhoneVerification && scope.Channel == otp.ChannelSMS &&
+			scope.TargetID == "identity.phone.verify" && scope.ChallengeID == string(b.CommandID)
+	}
 	if op == phoneResetSendOperation() {
 		_, targetErr := identity.ParseIdentifierID(scope.TargetID)
 		return targetErr == nil && scope.Purpose == otp.PurposePasswordReset && scope.Channel == otp.ChannelSMS && scope.ChallengeID == string(b.CommandID)
@@ -164,12 +174,16 @@ func validIssuance(challenge otp.Challenge, spec identity.FeatureCommandSpec) bo
 		return false
 	}
 	b, err := s.Continuation.Bindings()
-	p, _, policyErr := s.Policy.Bindings()
+	p, checks, policyErr := s.Policy.Bindings()
 	if err != nil || policyErr != nil || p.TTL%1000 != 0 || p.ResendInterval%1000 != 0 || !issuanceScopeMatches(spec.Binding, b.Scope) {
 		return false
 	}
 	if op == phoneResetSendOperation() && !phoneResetSendFlow(spec.Binding, s.Continuation, s.IssuedAt, s.ExpiresAt) {
 		return false
+	}
+	if _, signup := phoneSignupContinuation(s.Continuation); signup || op == phoneSignupSendOperation() {
+		return op == phoneSignupSendOperation() && !checks.Enabled &&
+			phoneSignupSendFlow(spec.Binding, s.Continuation, s.IssuedAt, s.ExpiresAt)
 	}
 	if original, ok := b.Authorization.PreAuthTransaction(); ok {
 		if op == mfaEnrollmentSendOperation() || op == mfaActiveSendOperation() || op == mfaLoginSendOperation() || phoneSMSIssuance(op) {
@@ -211,6 +225,9 @@ func (c *AttemptCodec) mapIssuanceProfile(ctx context.Context, challenge otp.Cha
 	}
 	s, _ := challenge.Bindings()
 	b, _ := s.Continuation.Bindings()
+	if spec.Operation == phoneSignupSendOperation() && len(recipient) != 0 {
+		return bad(ErrInvalidCommand)
+	}
 	if spec.Operation == phoneResetSendOperation() {
 		if len(recipient) != 1 || (sendRequestRecord{continuation: s.Continuation, policy: s.Policy, authority: original, recipient: &recipient[0], issuedAt: s.IssuedAt, expiresAt: s.ExpiresAt}).validate(spec.Binding) != nil {
 			return bad(ErrInvalidCommand)
@@ -356,7 +373,13 @@ func (c *AttemptCodec) restoreIssuanceContext(parent context.Context, spec ident
 		return bad()
 	}
 	defer clear(plain)
-	record, authority, err := decodeBoundAuthorityRecord(plain, spec.Binding, true)
+	var record []byte
+	var authority *AttemptAuthority
+	if spec.Operation == phoneSignupSendOperation() {
+		record, authority, err = decodeAuthorityProfile(plain, spec.Binding, phoneSignupIssuanceRecordPrefix)
+	} else {
+		record, authority, err = decodeBoundAuthorityRecord(plain, spec.Binding, true)
+	}
 	if err != nil || authority == nil {
 		return bad()
 	}
@@ -364,9 +387,13 @@ func (c *AttemptCodec) restoreIssuanceContext(parent context.Context, spec ident
 		return bad()
 	}
 	committedScope := record[len(record)-32:]
-	issuance, recipient, err := unwrapRecipientIssuance(record[:len(record)-32])
-	if err != nil {
-		return bad()
+	issuance := record[:len(record)-32]
+	var recipient *kernel.RecipientRecord
+	if spec.Operation != phoneSignupSendOperation() {
+		issuance, recipient, err = unwrapRecipientIssuance(issuance)
+		if err != nil {
+			return bad()
+		}
 	}
 	challenge, err := decodeIssuanceRecord(issuance)
 	if err != nil || !validIssuance(challenge, spec) {
