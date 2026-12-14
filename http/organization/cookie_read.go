@@ -21,6 +21,7 @@ type cookieReadRequest struct {
 	OrganizationID      organization.ID
 	CorrelationID       string
 	Cursor              identity.UserID
+	TeamCursor          string
 	OrganizationsCursor organization.OrganizationCursor
 	Limit               uint32
 }
@@ -66,7 +67,8 @@ func newCookieReadOperations(c cookieReadConfig, selected []organization.Operati
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		if operation == organization.ListOrganizations {
+		switch operation {
+		case organization.ListOrganizations:
 			switch c.scheme {
 			case "OrganizationMFAPasswordCookie":
 				op.Wire = mfaSelfListWire(c.Cookie, len(operations) == 0)
@@ -77,7 +79,12 @@ func newCookieReadOperations(c cookieReadConfig, selected []organization.Operati
 			default:
 				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 			}
-		} else {
+		case organization.ListMyTeams:
+			if c.scheme != "OrganizationMFAPasswordCookie" {
+				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+			}
+			op.Wire = mfaTeamListWire(c.Cookie, len(operations) == 0)
+		default:
 			op.Wire = cookieReadWire(operation, c.Cookie, len(operations) == 0, c.scheme, c.profile)
 		}
 		operations = append(operations, op)
@@ -147,7 +154,7 @@ func newCookieReadHandler(c cookieReadConfig, op organization.Operation, m []ide
 			}
 			// Reuse the existing closed read projection without constructing a
 			// bearer. These selectors bind output only; native authority is above.
-			projection := &requestInput{op: op, auth: organization.Authentication{TenantID: s.request.TenantID}, org: s.request.OrganizationID, actor: s.actor, cursor: s.request.Cursor, limit: s.request.Limit}
+			projection := &requestInput{op: op, auth: organization.Authentication{TenantID: s.request.TenantID}, org: s.request.OrganizationID, actor: s.actor, cursor: s.request.Cursor, teamCursor: s.request.TeamCursor, limit: s.request.Limit}
 			var response any
 			var err error
 			if op == organization.ListOrganizations {
@@ -160,7 +167,11 @@ func newCookieReadHandler(c cookieReadConfig, op organization.Operation, m []ide
 				var view organization.View
 				view, err = c.read(r.Context(), s.request, op)
 				if err == nil {
-					response, err = readResponse(projection, view)
+					if op == organization.ListMyTeams {
+						response, err = teamListResponse(projection, view)
+					} else {
+						response, err = readResponse(projection, view)
+					}
 				}
 			}
 			if err != nil {
@@ -209,12 +220,19 @@ func decodeCookieRead(r *http.Request, op organization.Operation, cookie string,
 		return zero, identityhttp.ErrInvalidInput
 	}
 	input := cookieReadRequest{CorrelationID: string(op)}
-	if op == organization.ListOrganizations {
+	switch op {
+	case organization.ListOrganizations:
 		input.Limit, input.OrganizationsCursor, err = decodeOrganizationListQuery(query)
 		if err != nil {
 			return zero, err
 		}
-	} else {
+	case organization.ListMyTeams:
+		team := requestInput{op: op}
+		if err := decodeTeamQuery(&team, query); err != nil {
+			return zero, err
+		}
+		input.OrganizationID, input.Limit, input.TeamCursor = team.org, team.limit, team.teamCursor
+	default:
 		for name := range query {
 			if name != "organizationID" && (op != organization.ListMembers || name != "cursor" && name != "limit") {
 				return zero, identityhttp.ErrInvalidInput

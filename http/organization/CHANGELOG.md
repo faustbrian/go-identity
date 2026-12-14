@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select the existing current-self team list for a completed
+  password/MFA cookie. Preserve exact native membership authority, bounded
+  pagination, shared safe admission and original validity without bearer
+  conversion, CSRF mutation, session refresh or another route alias.
+
 - Charge exact SSO provider deletion and keyed retries to the shared
   administrative quotas, preserving exact denial attribution and bounded retries.
 
