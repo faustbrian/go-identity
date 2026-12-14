@@ -411,35 +411,47 @@ func (s *ReauthenticationService) open(ctx context.Context, aad envelope.Context
 }
 
 func (s *ReauthenticationService) checkOriginal(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, input reauthenticationStartInput, command identity.Command, bearer bearerauth.BearerCredential, csrf session.CSRFToken) error {
-	b, _, _, err := w.FeatureScope(owner)
-	original, e := input.original()
-	if err != nil || e != nil || b.TenantID != input.binding().TenantID || b.UserID != input.binding().UserID || !s.possesses(b.TenantID, bearer, csrf, original) {
-		return identity.ForbiddenError{}
-	}
-	directory, credential, policy, err := sessionpg.OriginalOAuthSessionAdmission(s.config.Session.Profile, original, b)
-	if err != nil || credential != kernel.CredentialAdmission(input.Account.Credential) {
-		return identity.ForbiddenError{}
-	}
-	if err := w.RequireActiveDirectoryAuthority(ctx, owner, directory); err != nil {
-		return err
-	}
-	if _, err := w.RequireActiveProviderAccount(ctx, owner, input.Account.native()); err != nil {
-		return err
-	}
-	if err := w.RequireActiveUserAuthorization(ctx, owner, policy); err != nil {
-		return err
-	}
-	if err := sessionpg.RequireSession(ctx, w, s.config.Session.Repository, original); err != nil {
+	original, err := s.checkOriginalSessionAuthority(ctx, w, owner, input, bearer, csrf)
+	if err != nil {
 		return err
 	}
 	if err := mfapg.RequireOAuthReauthenticationFactors(ctx, w, owner, original); err != nil {
 		return err
 	}
+	return s.checkOriginalProviderAuthority(ctx, w, input)
+}
+
+func (s *ReauthenticationService) checkOriginalSessionAuthority(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, input reauthenticationStartInput, bearer bearerauth.BearerCredential, csrf session.CSRFToken) (session.Session, error) {
+	b, _, _, err := w.FeatureScope(owner)
+	original, e := input.original()
+	if err != nil || e != nil || b.TenantID != input.binding().TenantID || b.UserID != input.binding().UserID || !s.possesses(b.TenantID, bearer, csrf, original) {
+		return session.Session{}, identity.ForbiddenError{}
+	}
+	directory, credential, policy, err := sessionpg.OriginalOAuthSessionAdmission(s.config.Session.Profile, original, b)
+	if err != nil || credential != kernel.CredentialAdmission(input.Account.Credential) {
+		return session.Session{}, identity.ForbiddenError{}
+	}
+	if err := w.RequireActiveDirectoryAuthority(ctx, owner, directory); err != nil {
+		return session.Session{}, err
+	}
+	if _, err := w.RequireActiveProviderAccount(ctx, owner, input.Account.native()); err != nil {
+		return session.Session{}, err
+	}
+	if err := w.RequireActiveUserAuthorization(ctx, owner, policy); err != nil {
+		return session.Session{}, err
+	}
+	if err := sessionpg.RequireSession(ctx, w, s.config.Session.Repository, original); err != nil {
+		return session.Session{}, err
+	}
+	return original, nil
+}
+
+func (s *ReauthenticationService) checkOriginalProviderAuthority(ctx context.Context, w kernel.Work, input reauthenticationStartInput) error {
 	provider := s.providers[input.Provider.ID]
 	if provider == nil || !reflect.DeepEqual(provider.Profile(), input.Provider) {
 		return identity.ForbiddenError{}
 	}
-	rows, err := w.Query(ctx, `SELECT version::text,profile_version::text,enabled FROM `+rpQuotedSchema(s.config.Schema)+`.provider_authorities WHERE tenant_id=$1 AND provider_id=$2 FOR SHARE`, string(b.TenantID), input.Provider.ID)
+	rows, err := w.Query(ctx, `SELECT version::text,profile_version::text,enabled FROM `+rpQuotedSchema(s.config.Schema)+`.provider_authorities WHERE tenant_id=$1 AND provider_id=$2 FOR SHARE`, string(input.binding().TenantID), input.Provider.ID)
 	if err != nil {
 		return err
 	}
