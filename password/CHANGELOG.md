@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the portable keyed OAuth first-password port. Carry the original
+  browser credential and proof without changing the existing Email OTP
+  port or granting authentication, screening or persistence authority.
+
 - Add passive adapter-neutral keyed first-password request/result types and
   separate Set/recovery ports, retaining exact native field types and borrowed
   custody without validation, authentication or persistence implementation.
