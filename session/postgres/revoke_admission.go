@@ -174,7 +174,7 @@ func (r *Repository) revokeRecordAdmission(record session.Session, b identity.Co
 		}
 		directory, credential, policy, err := sessionAdmissionBindings(*profile, record, b, s.SessionID, s.Version)
 		if profile.AuthenticationMethod == "oauth" {
-			directory, credential, policy, err = oauthSessionAdmissionBindings(*profile, record, b)
+			directory, credential, policy, err = OriginalOAuthSessionAdmission(*profile, record, b)
 			if err != nil {
 				return deny()
 			}

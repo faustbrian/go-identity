@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose the original single-factor OAuth session's provider credential and
+  directory/policy scope for native workflows. Reuse existing read and revoke
+  validation without granting possession, link authority or fresh proof.
+
 - Stage bounded OTP completion input erasure through retained native session
   issuance receipts. Reuse the full subject-order index, honor the current
   legal hold, and refuse a selected receipt without an exact native original.

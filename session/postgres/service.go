@@ -273,7 +273,7 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	binding := identity.CommandBinding{TenantID: spec.TenantID, UserID: spec.UserID, ActorID: identity.ActorID(spec.UserID), ActorKind: authorization.SubjectUser}
 	directory, credential, policy, err := sessionAdmissionBindings(r.profile, stored.Session, binding, spec.SessionID, spec.Version)
 	if r.profile.AuthenticationMethod == "oauth" {
-		directory, credential, policy, err = oauthSessionAdmissionBindings(r.profile, stored.Session, binding)
+		directory, credential, policy, err = OriginalOAuthSessionAdmission(r.profile, stored.Session, binding)
 	}
 	if r.mfaPassword {
 		directory, credential, policy, err = passwordMFASessionAdmission(r.profile, stored.Session, binding, spec.SessionID, spec.Version)

@@ -8,7 +8,19 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-func oauthSessionAdmissionBindings(profile IdentifierAdmissionConfig, record session.Session, b identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+// OriginalOAuthSessionAdmission derives the exact directory, OAuth-owned
+// provider credential and authorization expectations of an original
+// single-factor OAuth session. It requires the retained known-empty factor
+// scope, the same tenant and user actor, and the selected policy and audience.
+// A command target never substitutes for the original provider credential.
+//
+// This pure projection does not authenticate possession, select a linked
+// account, check live authority or prove fresh reauthentication. A consuming
+// owner must separately authenticate possession and fence this exact original
+// session and family, provider account and configuration, factor generation,
+// directory and policy on the primary before protected effects. Invalid or
+// unsupported profiles return zero expectations and a redacted Forbidden.
+func OriginalOAuthSessionAdmission(profile IdentifierAdmissionConfig, record session.Session, b identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
 	}
