@@ -56,6 +56,11 @@ type ReauthenticationConfig struct {
 	SigningKey                                ReauthenticationSigningKey
 	VerificationKeys                          map[string]ed25519.PublicKey
 	Issuer, Environment, Audience             string
+	// RetainFirstPasswordOrigin selects proof issuance for the native
+	// first-password consumer. Install ReauthenticationConsumptionMigrationSource
+	// before enabling it. This retains only the original transaction ID to
+	// allow bounded re-admission, not provider tokens or a renewable authority.
+	RetainFirstPasswordOrigin bool
 }
 
 // ReauthenticationStartRequest borrows exact current-session possession and an

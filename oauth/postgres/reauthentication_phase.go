@@ -222,7 +222,16 @@ func (p *reauthenticationPhase) ApplyFeature(ctx context.Context, w kernel.Work,
 	defer clear(payload)
 	b := p.binding()
 	id, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
-	n, err := w.Exec(ctx, `INSERT INTO `+rpQuotedSchema(p.service.config.Schema)+`.reauthentication_records(proof_id,tenant_id,user_id,command_id,purpose,record) VALUES($1,$2,$3,$4,'identity.oauth.reauthenticate',$5)`, b.RecordID, string(b.TenantID), string(b.UserID), id, payload)
+	table := rpQuotedSchema(p.service.config.Schema) + `.reauthentication_records`
+	var n int64
+	if p.service.config.RetainFirstPasswordOrigin {
+		// The exact original RP transaction was admitted above in this Work.
+		// Retain its identity, not a second copy of provider or PKCE custody.
+		origin := p.flow.binding.Input.binding().RecordID
+		n, err = w.Exec(ctx, `INSERT INTO `+table+`(proof_id,tenant_id,user_id,command_id,purpose,record,origin_transaction_id) VALUES($1,$2,$3,$4,'identity.oauth.reauthenticate',$5,$6)`, b.RecordID, string(b.TenantID), string(b.UserID), id, payload, origin)
+	} else {
+		n, err = w.Exec(ctx, `INSERT INTO `+table+`(proof_id,tenant_id,user_id,command_id,purpose,record) VALUES($1,$2,$3,$4,'identity.oauth.reauthenticate',$5)`, b.RecordID, string(b.TenantID), string(b.UserID), id, payload)
+	}
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Optionally retain the original completed relying-party transaction pointer
+  when issuing native reauthentication proof. Apply the nullable provenance
+  migration before enabling retention. Existing proofs are not backfilled;
+  retaining the pointer alone does not authorize a password write.
+
 - Select native generic OIDC reauthentication for an existing single-factor
   OAuth session. Preserve original session and MFA authority, bind one callback
   to its original state and issue only fresh action-bound signed evidence.
