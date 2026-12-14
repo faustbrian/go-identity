@@ -182,6 +182,7 @@ type featureState struct {
 	httpEmailOTPChange                    *emailOTPChangeHTTPState
 	passwordSignin                        *passwordpg.SigninService
 	passwordSignup                        *passwordpg.SignupService
+	firstPassword                         *firstPasswordState
 	username                              *usernameState
 	phone                                 *phoneState
 	phoneRemoval                          *phoneRemovalState
@@ -242,6 +243,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 }
 
 func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, profiles referenceWorkflowProfiles) error {
+	if err := validateFirstPasswordSelection(c); err != nil {
+		return err
+	}
 	resetCaptcha := profiles.resetCaptcha
 	signinCaptcha := profiles.signinCaptcha
 	phoneSigninCaptcha := profiles.phoneSigninCaptcha
@@ -648,6 +652,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	firstPasswordOwner, err := composeFirstPassword(c, d, otpConfig, crypto)
+	if err != nil {
+		return err
+	}
 	var signinOwner *otppg.SigninService
 	if o.Signin != nil {
 		signinConfig := *o.Signin
@@ -656,7 +664,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			// a permissive application authorizer cannot downgrade enrolled MFA.
 			signinConfig.RequireKnownEmptyFactors = true
 		}
-		migrationConfig.otpSigninFactors = signinConfig.RequireKnownEmptyFactors
+		migrationConfig.otpSigninFactors = signinConfig.RequireKnownEmptyFactors || firstPasswordOwner != nil
 		signinOwner, err = otppg.NewSigninService(otpOwner, signinConfig)
 		if err != nil {
 			return err
@@ -1661,6 +1669,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	s.features = &featureState{migrations: migrationConfig, otp: otpOwner, signin: signinOwner, reset: resetOwner, passwordSignin: passwordSigninOwner, passwordPreauth: passwordPreauthOwner, preauth: preauthOwner, delivery: deliveryOwner, sender: d.DeliverySender, timeout: o.Timeout, provider: o.ProviderVersion, deliverySlots: make(chan struct{}, int(capacity)), authorize: o.RequestKeys.Policy.Authorization, httpPreAuth: httpPreAuth, httpEmailSignin: httpEmailSignin, httpPasswordReset: httpPasswordReset, httpPasswordSignin: httpPasswordSignin}
 	s.features.passwordSignup = passwordSignupOwner
+	s.features.firstPassword = firstPasswordOwner
 	s.features.username = usernameOwner
 	s.features.phone = phoneOwner
 	s.features.phoneRemoval = phoneRemovalOwner
@@ -1948,6 +1957,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if s.features.firstPassword != nil {
+		if err := (StoreSet{state: s}).requireFirstPasswordMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.userAnonymization != nil {
 		if err := (StoreSet{state: s}).requireUserAnonymizationMigrations(w); err != nil {
 			return err
@@ -2020,6 +2034,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.otp != nil {
 		if err := s.features.otp.Initialize(w); err != nil {
+			return err
+		}
+	}
+	if owner := s.features.firstPassword; owner != nil {
+		if err := owner.issuer.Initialize(w); err != nil {
 			return err
 		}
 	}

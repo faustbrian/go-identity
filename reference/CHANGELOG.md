@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to Reference first-password creation using the genuine authenticated
+  Email OTP session. Send the original step-up, create the keyed initial
+  password and recover its outcome without mounting an HTTP route.
+
 - Discover retained attached TOTP enrollment denials for an exact admitted
   cascade without collecting original command IDs first. Holds and ambiguous
   custody withhold progress; erasure uses a separate primary transaction.

@@ -2724,6 +2724,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			t.Fatal("embedded native phone configuration did not reach the device-issuance selection guard", err)
 		}
 	}
+	if fixture := extensions.firstPasswordSource; fixture != nil && fixture.configure != nil {
+		fixture.configure(t, &c, &deps)
+	}
 	var stores reference.StoreSet
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}

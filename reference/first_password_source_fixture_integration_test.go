@@ -28,6 +28,7 @@ import (
 // The account is created by the native signup-new magic-link transaction before
 // this fixture runs. Its magic-link session is never used as OTP authority.
 type referenceFirstPasswordSourceFixture struct {
+	configure   func(*testing.T, *reference.StoreConfiguration, *reference.ReferenceDependencies)
 	afterSignin func(*testing.T, context.Context, liveStores, reference.FeatureSet, reference.WorkerSet, <-chan string, referenceFirstPasswordSource)
 	proven      bool
 }

@@ -3917,6 +3917,23 @@ Changing the stored language does not replace an already prepared email when
 the caller repeats its original request key. This does not enable HTTP or
 change the language of signup, recovery messages, or verification links.
 
+## Opt-in first-password creation
+
+Select `StoreConfiguration.FirstPassword` in a graph with native Email OTP
+sign-in, the matching session reader and delivery. Keep sign-in, first-password
+step-up Send and keyed Set in separate request-key namespaces under the graph's
+authorization policy. Apply the selected native migrations and initialize the
+graph before calling `FeatureSet.FirstPassword()`. This selection mounts no
+HTTP endpoint.
+
+Use the original authenticated Email OTP session in `Send` and retain the
+original committed Send command. After the step-up code is delivered, pass
+that command, original session, code and new password in keyed `Set`. A first
+commit creates credential version 1 without replacing or refreshing the source
+session. Use the same key and exact input for a retry, or use `Recover` with
+the original command identity and the current authorized caller. Recovery
+does not need the password, code or session bearer.
+
 ## Localized email password-signin errors
 
 Compose the existing `HTTPPasswordSignin` graph, then use

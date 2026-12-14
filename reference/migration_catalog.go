@@ -63,6 +63,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.firstPasswordMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.usernameMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
