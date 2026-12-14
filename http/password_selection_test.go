@@ -30,6 +30,10 @@ func TestPasswordChangeAllowsExplicitCredentialProfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, id := range []string{"identity.password.set", "identity.password.reset-complete"} {
+			if id == "identity.password.set" && policy.Mode == identityhttp.CSRFNone {
+				// Its distinct original Email OTP bearer profile has dedicated coverage.
+				continue
+			}
 			invalid := c
 			invalid.OperationID = id
 			if _, err := identityhttp.NewCanonicalOperation(invalid); err == nil {

@@ -19,6 +19,9 @@ import (
 // for strict bearer custody or SessionState with a configured valid header,
 // zero independent token age and denied Referer fallback for native protected
 // cookie custody. Factories own enforcement; selection issues no CSRF token.
+// First-password set additionally admits exactly None for the explicitly
+// selected original Email OTP bearer-only factory. It remains keyed; neither
+// cookie authentication nor reset/admin proof dispatch is selected by that arm.
 // Impersonation start/stop additionally admit SessionState with the exact
 // X-CSRF-Token header and no Referer fallback. Start binds the original actor
 // session; stop binds the derived child. The selected handler owns that check.
