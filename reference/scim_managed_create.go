@@ -63,6 +63,18 @@ type ManagedSCIMConnectionDeleteConfiguration struct {
 	TrustedOrigins []identityhttp.Origin
 }
 
+// ComposeStoresWithManagedSCIMTokenRevokeCookie selects the original browser
+// cookie and stored synchronizer for named SCIM token revocation. Managed
+// Create must enable token revocation so it returns the nonsecret token ID.
+// The cookie profile replaces the bearer profile at the same route; other
+// managed operations keep their original transports.
+func ComposeStoresWithManagedSCIMTokenRevokeCookie(c StoreConfiguration, d ReferenceDependencies, trustedOrigins []identityhttp.Origin) (StoreSet, error) {
+	if c.HTTPManagedSCIMCreate == nil || !c.HTTPManagedSCIMCreate.EnableTokenRevoke || len(trustedOrigins) == 0 || len(trustedOrigins) > 128 {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_managed_scim_token_revoke_cookie"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{managedSCIMTokenRevokeCookieOrigins: slices.Clone(trustedOrigins)})
+}
+
 // ManagedSCIMCreateAdminConfiguration supplies the stable deployment quota
 // identity and synchronous denial auditor when there is no organization HTTP
 // admin owner to borrow. The Reference PostgreSQL backend remains shared.
@@ -107,6 +119,8 @@ type managedSCIMCreateState struct {
 	rotateRate    *identityhttp.KeyedSecretRateLimiter
 	deletion      *scimpg.ManagedConnectionCookieDeleter
 	deleteOrigins []identityhttp.Origin
+	cookieRevoker *scimpg.ManagedConnectionCookieTokenRevoker
+	revokeOrigins []identityhttp.Origin
 }
 
 func (m *managedSCIMCreateState) close() {
@@ -121,7 +135,7 @@ func (m *managedSCIMCreateState) close() {
 	}
 }
 
-func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, org *organizationState, httpOrg *organizationHTTPState) (*managedSCIMCreateState, error) {
+func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, org *organizationState, httpOrg *organizationHTTPState, cookieRevocationOrigins []identityhttp.Origin) (*managedSCIMCreateState, error) {
 	if c.HTTPManagedSCIMCreate == nil {
 		return nil, nil
 	}
@@ -138,13 +152,15 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		return nil, invalid
 	}
 	state := &managedSCIMCreateState{native: native, limits: n.Provisioning.Limits, maximum: n.MaximumDuration, revoke: n.EnableTokenRevoke}
-	if n.MappingUpdate != nil || n.Rotation != nil || n.Deletion != nil {
+	if n.MappingUpdate != nil || n.Rotation != nil || n.Deletion != nil || len(cookieRevocationOrigins) != 0 {
 		field := "reference_http_managed_scim_connection_delete"
 		switch {
 		case n.MappingUpdate != nil:
 			field = "reference_http_managed_scim_mapping_update"
 		case n.Rotation != nil:
 			field = "reference_http_managed_scim_rotation"
+		case len(cookieRevocationOrigins) != 0:
+			field = "reference_http_managed_scim_token_revoke_cookie"
 		}
 		if c.Session == nil {
 			return nil, identity.InvalidInputError{Field: field}
@@ -153,6 +169,13 @@ func (s *storeState) composeManagedSCIMCreate(c StoreConfiguration, d ReferenceD
 		if _, err := state.cookie.DeletionAttributes(); err != nil {
 			return nil, identity.InvalidInputError{Field: field}
 		}
+	}
+	if len(cookieRevocationOrigins) != 0 {
+		state.cookieRevoker, err = scimpg.NewManagedConnectionCookieTokenRevoker(native, c.Session.CSRFKeys)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_managed_scim_token_revoke_cookie"}
+		}
+		state.revokeOrigins = slices.Clone(cookieRevocationOrigins)
 	}
 	if n.MappingUpdate != nil {
 		invalid := identity.InvalidInputError{Field: "reference_http_managed_scim_mapping_update"}
@@ -234,6 +257,12 @@ func (s *Server) managedSCIMCreateFeature(network identityhttp.NetworkConfig) (i
 func (s *Server) managedSCIMTokenRevokeFeature(network identityhttp.NetworkConfig) (identityhttp.Feature, error) {
 	f := s.state.features
 	selected := f.httpManagedSCIMCreate
+	if selected.cookieRevoker != nil {
+		return scimhttp.NewManagedTokenRevokeCookieFeature(scimhttp.ManagedTokenRevokeCookieConfig{
+			Network: network, Cookie: selected.cookie, TrustedOrigins: selected.revokeOrigins,
+			Revoker: selected.cookieRevoker, AdminRate: selected.rate, MaximumDuration: selected.maximum,
+		})
+	}
 	return scimhttp.NewManagedTokenRevokeFeature(scimhttp.ManagedTokenRevokeConfig{
 		Network: network, Sessions: f.session.reader, Revoker: selected.native,
 		AdminRate: selected.rate, Now: time.Now, MaximumDuration: selected.maximum,

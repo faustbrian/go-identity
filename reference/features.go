@@ -1032,7 +1032,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			managedSCIMRead.close()
 		}
 	}()
-	managedSCIMCreate, err := s.composeManagedSCIMCreate(c, d, sessionOwner, organizationOwner, httpOrganization)
+	managedSCIMCreate, err := s.composeManagedSCIMCreate(c, d, sessionOwner, organizationOwner, httpOrganization, profiles.managedSCIMTokenRevokeCookieOrigins)
 	if err != nil {
 		return err
 	}

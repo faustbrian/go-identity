@@ -16,6 +16,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -633,6 +634,8 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
+	managedSCIMTokenRevokeCookieOrigins []identityhttp.Origin
+
 	mfaReplacementOutputCleanup        *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup      *TOTPProvisioningOutputCleanupConfiguration
 	totpStepUpOutputCleanup            *TOTPStepUpOutputCleanupConfiguration

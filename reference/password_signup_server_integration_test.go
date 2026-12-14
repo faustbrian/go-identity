@@ -490,6 +490,8 @@ type signupGraphExtensions struct {
 	scimFinalization                 *referenceSCIMFinalizationJourney
 	scimStandalonePatchWriterRollout bool
 
+	scimManagedTokenRevokeCookie bool
+
 	scimBulk                    bool
 	scimManagedRead             bool
 	scimManagedCreate           bool
@@ -2807,6 +2809,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.usernameSigninCaptcha != nil {
 		captcha := extensions.usernameSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
+	} else if extensions.scimManagedTokenRevokeCookie {
+		stores, err = reference.ComposeStoresWithManagedSCIMTokenRevokeCookie(c, deps, []identityhttp.Origin{identityhttp.Origin(origin)})
 	} else if extensions.organizationMFAReadHTTP != nil {
 		compose := reference.ComposeStoresWithOrganizationMFAReads
 		if extensions.organizationMFATeamListHTTP {
@@ -4667,6 +4671,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedMappingUpdate {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedMappingUpdateHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimManagedTokenRevokeCookie {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedTokenRevokeCookieHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedTokenRevoke {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedTokenRevokeHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())

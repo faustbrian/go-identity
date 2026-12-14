@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to named SCIM token revocation with the original session cookie
+  and stored synchronizer. This selects a single browser route while
+  leaving other managed operations and the default bearer profile unchanged.
+
 - Opt in to listing the current actor's organization teams through the
   completed password/MFA cookie. The selected graph installs the native
   team history and mounts no sibling organization operations.
