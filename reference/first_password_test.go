@@ -13,6 +13,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -91,6 +92,12 @@ func TestFirstPasswordSelectionAndLifetime(t *testing.T) {
 		}
 		if _, err := owner.Recover(ctx, identity.RecoveryQuery{TenantID: tenant}, authorization.DecisionContext{}); !errors.Is(err, expected) {
 			t.Fatal("first-password Recover crossed graph lifetime or tenant admission", err)
+		}
+		if got, err := owner.SetFirstPassword(ctx, password.KeyedFirstPasswordRequest{TenantID: tenant}); got != (password.KeyedFirstPasswordResult{}) || !errors.Is(err, expected) {
+			t.Fatal("the portable Set bypassed native lifetime or tenant admission", err)
+		}
+		if got, err := owner.RecoverFirstPassword(ctx, identity.RecoveryQuery{TenantID: tenant}, authorization.DecisionContext{}); got != (password.KeyedFirstPasswordResult{}) || !errors.Is(err, expected) {
+			t.Fatal("the portable Recover bypassed native lifetime or tenant admission", err)
 		}
 		if state.active != 0 {
 			t.Fatal("first-password call leaked graph admission")

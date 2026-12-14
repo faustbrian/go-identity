@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use the selected Reference first-password owner through
+  `password.KeyedFirstPasswordService` without changing the existing native
+  methods, accepting different proof, or mounting an HTTP route.
+
 - Opt in to reconciling one known unattached TOTP enrollment and erasing
   its generated output through separate trusted Go calls. Retain the
   audited receipt and sealed input, and keep held custody unchanged.

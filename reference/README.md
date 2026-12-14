@@ -3950,6 +3950,10 @@ session. Use the same key and exact input for a retry, or use `Recover` with
 the original command identity and the current authorized caller. Recovery
 does not need the password, code or session bearer.
 
+Transport adapters can use the same handle as a `password.KeyedFirstPasswordService`.
+`SetFirstPassword` and `RecoverFirstPassword` delegate to the same native
+workflow and preserve its original outcomes and session policy.
+
 ## Localized email password-signin errors
 
 Compose the existing `HTTPPasswordSignin` graph, then use

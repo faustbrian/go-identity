@@ -13,6 +13,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -193,7 +194,8 @@ func proveReferenceComposedFirstPassword(t *testing.T, ctx context.Context, f li
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := owner.Set(ctx, passwordpg.KeyedFirstPasswordRequest{TenantID: otpTenant, UserID: source.user, SendCommandID: sent.CommandID, Flow: source.flow, Code: code, Password: secret, Caller: source.caller, Network: "127.0.0.1", IdempotencyKey: setKey})
+	var transport password.KeyedFirstPasswordService = owner
+	out, err := transport.SetFirstPassword(ctx, password.KeyedFirstPasswordRequest{TenantID: otpTenant, UserID: source.user, SendCommandID: sent.CommandID, Flow: source.flow, Code: code, Password: secret, Caller: source.caller, Network: "127.0.0.1", IdempotencyKey: setKey})
 	secret.Destroy()
 	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.CredentialVersion != 1 {
 		t.Fatal("composed original first-password Set did not commit initial version one", err, out.Outcome)
@@ -208,9 +210,13 @@ func proveReferenceComposedFirstPassword(t *testing.T, ctx context.Context, f li
 		t.Fatal("composed first-password changed original OTP accounting, screening or source session")
 	}
 	query := identity.RecoveryQuery{CommandID: out.CommandID, TenantID: otpTenant, UserID: source.user, RecordID: "password", ActorID: identity.ActorID(source.user), ActorKind: authorization.SubjectUser, OperationID: "identity.password.set"}
-	history, err := owner.Recover(ctx, query, source.caller)
+	history, err := transport.RecoverFirstPassword(ctx, query, source.caller)
 	if err != nil || history != out || screens.Load() != 1 || firstPasswordKeyedAttempt(t, ctx, f, sent.CommandID) != originalAttempt || firstPasswordKeyedVerifier(t, ctx, f, source.user, true) != originalVerifier || firstPasswordOriginalSessionSnapshot(t, ctx, f, source) != originalSession {
 		t.Fatal("composed secret-free Recover changed original metadata, material or source session", err)
+	}
+	nativeHistory, err := owner.Recover(ctx, query, source.caller)
+	if err != nil || password.KeyedFirstPasswordResult(nativeHistory) != out || screens.Load() != 1 {
+		t.Fatal("the native and portable surfaces must recover the same original command", err)
 	}
 	firstPasswordAssertMaterial(t, ctx, f, source.user, true)
 	login, err := primitive.NewSecret([]byte(candidate))

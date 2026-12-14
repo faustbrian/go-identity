@@ -19,6 +19,8 @@ import (
 // a replacement source session, bearer, challenge or password command.
 type FirstPasswordService struct{ state *storeState }
 
+var _ password.KeyedFirstPasswordService = (*FirstPasswordService)(nil)
+
 // FirstPassword returns the opt-in native workflow without IO or HTTP selection.
 // Obtaining the handle does not initialize storage or admit authentication.
 func (f FeatureSet) FirstPassword() (*FirstPasswordService, error) {
@@ -81,6 +83,20 @@ func (f *FirstPasswordService) Recover(ctx context.Context, q identity.RecoveryQ
 	}
 	defer done()
 	return owner.keyed.Recover(w, q, caller)
+}
+
+// SetFirstPassword adapts the portable first-password request to the same
+// selected native owner. It does not duplicate or take ownership of secrets.
+func (f *FirstPasswordService) SetFirstPassword(ctx context.Context, r password.KeyedFirstPasswordRequest) (password.KeyedFirstPasswordResult, error) {
+	result, err := f.Set(ctx, passwordpg.KeyedFirstPasswordRequest(r))
+	return password.KeyedFirstPasswordResult(result), err
+}
+
+// RecoverFirstPassword returns the same native recovery metadata via the
+// portable port, with no additional request, authority or reconciliation.
+func (f *FirstPasswordService) RecoverFirstPassword(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (password.KeyedFirstPasswordResult, error) {
+	result, err := f.Recover(ctx, q, caller)
+	return password.KeyedFirstPasswordResult(result), err
 }
 
 func (*FirstPasswordService) Format(s fmt.State, _ rune) {
