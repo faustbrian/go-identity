@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 	"time"
 
@@ -58,6 +61,40 @@ func TestReauthenticationNativeFirstPasswordCommitsOriginalProofAndVerifier(t *t
 	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("commit genuine original signed proof", err)
 	}
+	observedProof, err := producer.LookupFirstPasswordReauthentication(ctx, f.source.TenantID, f.source.UserID, f.source.SessionID, proof.Proof.Proof.ID)
+	if err != nil || observedProof.Proof != proof.Proof {
+		t.Fatal("scoped browser lookup lost genuine original signed metadata", err)
+	}
+	for _, scope := range []struct {
+		tenant  identity.TenantID
+		user    identity.UserID
+		session string
+	}{
+		{"different-tenant", f.source.UserID, f.source.SessionID},
+		{f.source.TenantID, "different-user", f.source.SessionID},
+		{f.source.TenantID, f.source.UserID, "different-session"},
+	} {
+		if _, err := producer.LookupFirstPasswordReauthentication(ctx, scope.tenant, scope.user, scope.session, proof.Proof.Proof.ID); !errors.Is(err, auth.ErrInvalidProof) {
+			t.Fatal("scoped lookup accepted different original browser ownership", err)
+		}
+	}
+	if _, err := f.service.LookupFirstPasswordReauthentication(ctx, f.source.TenantID, f.source.UserID, f.source.SessionID, proof.Proof.Proof.ID); !errors.Is(err, auth.ErrInvalidProof) {
+		t.Fatal("unselected first-password lookup exposed retained metadata", err)
+	}
+	callbackID, _ := base64.RawURLEncoding.Strict().DecodeString(string(proof.Proof.Proof.ID))
+	var lookupPlan []byte
+	if err := f.pool.Raw().QueryRow(ctx, "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+firstPasswordLookupSQL(producerConfig.Schema), string(proof.Proof.Proof.ID), string(f.source.TenantID), string(f.source.UserID), f.source.SessionID, callbackID, maximumOAuthReauthenticationRecordBytes).Scan(&lookupPlan); err != nil {
+		t.Fatal("explain exact native scoped lookup with real bindings", err)
+	}
+	var plan []struct {
+		Plan struct {
+			Rows float64 `json:"Actual Rows"`
+		}
+	}
+	if json.Unmarshal(lookupPlan, &plan) != nil || len(plan) != 1 || plan[0].Plan.Rows != 1 {
+		t.Fatal("scoped native lookup did not retain one exact committed original")
+	}
+	t.Logf("genuine scoped lookup instrumented plan (fixture population, not production-scale/cold-cache/contention proof): %s", lookupPlan)
 	providerCalls := f.provider.calls.Load()
 	policy := reauthenticationFirstPasswordRiskPolicy(t)
 	counterConfig := f.config.Counters
@@ -174,9 +211,17 @@ func TestReauthenticationNativeFirstPasswordCommitsOriginalProofAndVerifier(t *t
 		t.Fatal("persisted native verifier rejected the exact new password")
 	}
 	reauthenticationFirstPasswordEffects(t, f, proof.Proof.Proof.ID, commandID)
+	consumedProof, err := producer.LookupFirstPasswordReauthentication(ctx, f.source.TenantID, f.source.UserID, f.source.SessionID, proof.Proof.Proof.ID)
+	if err != nil || !reflect.DeepEqual(consumedProof, observedProof) {
+		t.Fatal("scoped lookup consumed, renewed or lost original signed metadata after native commitment", err)
+	}
 	repeated, err := keyed.Set(ctx, keyedRequest)
 	if err != nil || repeated != result || screened != 2 || f.provider.calls.Load() != providerCalls {
 		t.Fatal("exact prepared-key retry changed original metadata or repeated screening/provider work", err)
+	}
+	retriedProof, err := producer.LookupFirstPasswordReauthentication(ctx, f.source.TenantID, f.source.UserID, f.source.SessionID, proof.Proof.Proof.ID)
+	if err != nil || !reflect.DeepEqual(retriedProof, observedProof) {
+		t.Fatal("exact native retry changed original scoped proof clocks or signature", err)
 	}
 	reauthenticationFirstPasswordEffects(t, f, proof.Proof.Proof.ID, commandID)
 	changedCandidate, err := primitive.NewSecret([]byte(" another OAuth password with spaces "))

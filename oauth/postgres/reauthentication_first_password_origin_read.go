@@ -17,7 +17,7 @@ import (
 // Work and preserves the original binding through the protected commit. It does
 // not admit current session, credential, provider, link or MFA authority, consume
 // a proof, release PKCE, or contact a provider.
-func (s *ReauthenticationService) loadFirstPasswordOrigin(ctx context.Context, w oauthReauthenticationConsumptionWork, tenant identity.TenantID, user identity.UserID, origin string, callback identity.CommandID) (reauthenticationBinding, error) {
+func (s *ReauthenticationService) loadFirstPasswordOrigin(ctx context.Context, w oauthFirstPasswordOriginReader, tenant identity.TenantID, user identity.UserID, origin string, callback identity.CommandID) (reauthenticationBinding, error) {
 	if ctx == nil || w == nil || !s.ready() || s.envelopes == nil || s.verifiers == nil || !rpSchemaName(s.config.Schema) || tenant == "" || user == "" {
 		return reauthenticationBinding{}, identity.ForbiddenError{}
 	}

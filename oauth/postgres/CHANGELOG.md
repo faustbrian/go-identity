@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read the original signed OAuth first-password proof for an authenticated
+  tenant, user, and session scope. Keep the retained binding readable for
+  exact recovery without renewing or consuming it.
+
 - Consume an original signed OAuth reauthentication proof only inside the
   selected first-password Work. Recheck its current session, linked account,
   configured provider and known-empty factors before commit. No provider
