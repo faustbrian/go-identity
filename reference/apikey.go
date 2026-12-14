@@ -165,7 +165,11 @@ func (a *APIKeyService) VerifyAndConsume(ctx context.Context, r apikey.AtomicVer
 		return apikey.AtomicVerificationResult{}, err
 	}
 	defer done()
-	return n.native.VerifyAndConsume(w, r)
+	verifier, err := n.verifier(r.TenantID)
+	if err != nil {
+		return apikey.AtomicVerificationResult{}, err
+	}
+	return verifier.VerifyAndConsume(w, r)
 }
 
 // ReconcileVerifyAndConsume observes one exact original verification attempt.
@@ -176,7 +180,11 @@ func (a *APIKeyService) ReconcileVerifyAndConsume(ctx context.Context, r apikey.
 		return apikey.AtomicVerificationResult{}, err
 	}
 	defer done()
-	return n.native.ReconcileVerifyAndConsume(w, r)
+	verifier, err := n.verifier(r.TenantID)
+	if err != nil {
+		return apikey.AtomicVerificationResult{}, err
+	}
+	return verifier.ReconcileVerifyAndConsume(w, r)
 }
 func (APIKeyService) Format(s fmt.State, _ rune) {
 	io.WriteString(s, "reference.APIKeyService(redacted)")

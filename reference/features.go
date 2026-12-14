@@ -2129,6 +2129,20 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			}
 		}
 	}
+	var apiKeyCacheOwner *apiKeyValkeyState
+	if owner := s.features.apiKey; owner != nil {
+		apiKeyCacheOwner = owner.valkey
+	}
+	apiKeyCache, err := apiKeyCacheOwner.initialize(w)
+	if err != nil {
+		return err
+	}
+	var apiKeyCachePublished bool
+	defer func() {
+		if !apiKeyCachePublished {
+			apiKeyCache.Close()
+		}
+	}()
 	var cacheOwner *sessionCacheState
 	if owner := s.features.session; owner != nil {
 		cacheOwner = owner.cache
@@ -2179,6 +2193,10 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if cacheOwner != nil {
 		cacheOwner.native = cache
+	}
+	if apiKeyCacheOwner != nil {
+		apiKeyCacheOwner.native = apiKeyCache
+		apiKeyCachePublished = true
 	}
 	if cacheCleanup != nil {
 		cacheCleanup.worker = cacheWorker

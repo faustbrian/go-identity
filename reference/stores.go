@@ -989,11 +989,15 @@ func (s StoreSet) Close(ctx context.Context) error {
 	state.closed = true
 	state.cancel()
 	var sessionCache *sessionCacheState
+	var apiKeyCache *apiKeyValkeyState
 	var investigation *auditInvestigation
 	if state.features != nil && state.features.session != nil {
 		sessionCache = state.features.session.cache
 	}
 	if state.features != nil {
+		if owner := state.features.apiKey; owner != nil {
+			apiKeyCache = owner.valkey
+		}
 		investigation = state.features.auditInvestigation
 		state.features.oauthSessionAccess.close()
 		state.features.oauthConfidentialOIDC.closePublicRate()
@@ -1127,6 +1131,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		// The graph has canceled and joined every cache operation, including
 		// initialization. Closing its idle transport owner cannot outwait ctx.
 		sessionCache.close()
+		apiKeyCache.close()
 		investigation.close()
 		return ctx.Err()
 	case <-ctx.Done():

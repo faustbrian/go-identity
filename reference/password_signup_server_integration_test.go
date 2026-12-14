@@ -610,6 +610,7 @@ type signupGraphExtensions struct {
 	apiKey                      bool
 	apiKeyUpgrade               bool
 	apiKeyRequestAuthentication bool
+	apiKeyValkeyProjection      bool
 	apiKeyLegacy                bool
 	apiKeyLegacyNoExpiry        bool
 	apiKeyMetadata              bool
@@ -1261,6 +1262,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+		if extensions.apiKeyValkeyProjection {
+			configureReferenceAPIKeyValkeyQuota(t, &c)
+		}
 		if extensions.oauthUserAPIKeyExchange {
 			configureReferenceOAuthUserAPIKeySource(t, &c, origin)
 		}
@@ -4751,6 +4755,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.apiKeyValkeyProjection {
+				proveReferenceAPIKeyValkeyConsumer(t, ctx, f, c, deps, workerConfigs, origin, user, selectReferenceAPIKeyValkeyProjection)
+				return
+			}
 			if extensions.apiKeyRequestAuthentication {
 				proveReferenceAPIKeyRequestAuthenticationHTTP(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return

@@ -27,6 +27,9 @@ import (
 // envelope and risk key history must be retained for original pending commands.
 // Construction copies custody; MaximumDuration is positive and at most5s.
 type APIKeyConfiguration struct {
+	// Valkey selects a modern USER positive projection for exactly one tenant.
+	// Nil retains native verification. Transport is acquired only by Initialize.
+	Valkey *APIKeyValkeyConfiguration
 	// MetadataPaging selects the native additive owner paging indexes. Exact-key
 	// Get needs no extra schema; selected HTTP List requires this explicit choice.
 	MetadataPaging bool
@@ -58,6 +61,7 @@ type apiKeyState struct {
 	legacy         bool
 	organization   bool
 	metadataPaging bool
+	valkey         *apiKeyValkeyState
 }
 
 func (f *featureState) apiKeyStorage() *apiKeyState {
@@ -127,9 +131,13 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 			return nil, invalid
 		}
 	}
+	projection, err := composeAPIKeyValkey(c, n, selfOnly, nativeConfig.Clock)
+	if err != nil {
+		return nil, err
+	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {
