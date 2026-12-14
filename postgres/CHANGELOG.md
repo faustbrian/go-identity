@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select the prospective phone-signup schema under the existing verification
+  send operation. Check availability in the original preparation and write
+  transaction using the existing tenant and identifier-retirement policy.
+  No account, phone credential or delivery is issued by these checks.
+
 - Fence a known human password-session source during explicitly selected
   device authorization in the original Work. Preserve the client actor and
   anonymous device record; this source check does not grant consent.
