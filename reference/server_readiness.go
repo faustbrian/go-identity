@@ -103,6 +103,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
 		return deny("schema_unavailable")
 	}
+	if state.features.ssoProviderDeletionAudit != nil {
+		if err := stores.requireSSOProviderDeletionAuditStorage(bounded); err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if err := stores.requireSCIMDeletionStorage(bounded); err != nil {
 		return deny("schema_unavailable")
 	}

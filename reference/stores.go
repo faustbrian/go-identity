@@ -160,6 +160,9 @@ type StoreConfiguration struct {
 	HTTPSSOProviderCredentials *HTTPSSOProviderCredentialsConfiguration
 	// SSOProviderDeletion selects native pending cascade admission.
 	SSOProviderDeletion *SSOProviderDeletionConfiguration
+	// SSOProviderDeletionAudit separately selects the audit-only Go consumer.
+	// It requires SSOProviderDeletion and does not settle the cascade.
+	SSOProviderDeletionAudit *SSOProviderDeletionAuditConfiguration
 	// HTTPSSOProviderDeletion separately selects the browser admission route.
 	HTTPSSOProviderDeletion *HTTPSSOProviderDeletionConfiguration
 	// SSOProviderEnable selects native static OIDC or OAuth2 enablement for one

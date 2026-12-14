@@ -37,5 +37,13 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 	}); err != nil {
 		return nil, err
 	}
-	return append(catalog, history), nil
+	catalog = append(catalog, history)
+	if s.state.features.ssoProviderDeletionAudit != nil {
+		audit, err := ssoProviderDeletionAuditConsumerHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, audit)
+	}
+	return catalog, nil
 }

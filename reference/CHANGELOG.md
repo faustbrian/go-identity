@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to acknowledging and applying the audit receipt for an original
+  pending provider deletion through the native Go API. Both operations use
+  separately configured operator policies and retained signing keys. No HTTP
+  route is added, and applying the audit receipt leaves the cascade pending.
+
 - Opt in to submitting the first password over HTTPS from the original OAuth
   browser. This uses the private Go reauthentication flow, keeps the original
   cookie and synchronizer, and is separate from the Email OTP bearer route.
