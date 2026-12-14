@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"time"
 
-	bearer "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -47,19 +46,10 @@ func NewKeyedOAuthFirstPasswordConfig(keys kernel.RequestKeyConfig, intentKey [3
 // conflict before native execution. Secrets are borrowed only during Set. No raw
 // key, candidate, proof or cookie enters retained correlation. Destroy Password
 // afterward. Caller, Origin and Network require trusted transport provenance.
-type KeyedOAuthFirstPasswordRequest struct {
-	TenantID        identity.TenantID
-	UserID          identity.UserID
-	Session         bearer.BearerCredential
-	CSRFToken       session.CSRFToken
-	Proof           auth.ReauthenticationProof
-	Password        primitive.Secret
-	Caller          authorization.DecisionContext
-	Origin, Network string
-	IdempotencyKey  identity.IdempotencyKey
-}
+// This alias retains the native name while accepting the public portable input.
+type KeyedOAuthFirstPasswordRequest = password.KeyedOAuthFirstPasswordRequest
 
-func (r KeyedOAuthFirstPasswordRequest) native(id identity.CommandID) OAuthFirstPasswordRequest {
+func keyedOAuthFirstPasswordNativeRequest(r KeyedOAuthFirstPasswordRequest, id identity.CommandID) OAuthFirstPasswordRequest {
 	return OAuthFirstPasswordRequest{TenantID: r.TenantID, UserID: r.UserID, CommandID: id, Session: r.Session, CSRFToken: r.CSRFToken, Proof: r.Proof, Password: r.Password, Caller: r.Caller, Origin: r.Origin, Network: r.Network}
 }
 
@@ -74,6 +64,8 @@ type KeyedOAuthFirstPasswordService struct {
 	config  func() KeyedOAuthFirstPasswordConfig
 	profile [32]byte
 }
+
+var _ password.KeyedOAuthFirstPasswordService = (*KeyedOAuthFirstPasswordService)(nil)
 
 // NewKeyedOAuthFirstPasswordService enables the closed additive profile without
 // IO. Native explicit-command Set/Recover remain unchanged. Missing correlation
@@ -207,7 +199,7 @@ func (p *keyedOAuthFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k 
 		return nil, identity.ForbiddenError{}
 	}
 	binding := n.binding(k.Admission.CommandID, r.TenantID, r.UserID)
-	if _, _, err := n.prepareOriginal(ctx, r.native(k.Admission.CommandID), binding); err != nil {
+	if _, _, err := n.prepareOriginal(ctx, keyedOAuthFirstPasswordNativeRequest(r, k.Admission.CommandID), binding); err != nil {
 		return nil, err
 	}
 	return p.sealInput(ctx, k, keyedOAuthFirstPasswordInput{Schema: 1, Binding: binding, ProofID: r.Proof.Proof.ID})
@@ -361,7 +353,7 @@ func (s *KeyedOAuthFirstPasswordService) Set(ctx context.Context, r KeyedOAuthFi
 		return out, observeErr
 	}
 	out = OAuthFirstPasswordResult{CommandID: k.Admission.CommandID, Outcome: identity.CommitOutcomeUnknown}
-	result, err := s.native.Set(ctx, r.native(k.Admission.CommandID))
+	result, err := s.native.Set(ctx, keyedOAuthFirstPasswordNativeRequest(r, k.Admission.CommandID))
 	var conflict identity.ConflictError
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, &conflict) {
 		return s.recover(ctx, c, p, q, r.Caller)
@@ -475,15 +467,6 @@ func (KeyedOAuthFirstPasswordConfig) MarshalJSON() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
 func (KeyedOAuthFirstPasswordConfig) MarshalText() ([]byte, error) {
-	return nil, password.ErrSensitiveSerialization
-}
-func (KeyedOAuthFirstPasswordRequest) Format(s fmt.State, _ rune) {
-	_, _ = s.Write([]byte("passwordpostgres.KeyedOAuthFirstPasswordRequest(redacted)"))
-}
-func (KeyedOAuthFirstPasswordRequest) MarshalJSON() ([]byte, error) {
-	return nil, password.ErrSensitiveSerialization
-}
-func (KeyedOAuthFirstPasswordRequest) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
 func (KeyedOAuthFirstPasswordService) Format(s fmt.State, _ rune) {

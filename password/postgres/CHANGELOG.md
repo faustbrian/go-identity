@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Implement the public adapter-neutral OAuth first-password port with the native
+  keyed service. Retain the native request and result names as aliases, without
+  changing original proof, password, retry or recovery ownership.
+
 - Select native first-password creation using the original signed OAuth
   reauthentication proof and browser session. Keep initial material,
   proof consumption, protected counter, audit and lifecycle effects atomic.

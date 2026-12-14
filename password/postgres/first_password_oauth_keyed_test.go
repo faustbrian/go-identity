@@ -2,6 +2,7 @@ package passwordpostgres
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"reflect"
 	"testing"
@@ -17,6 +18,33 @@ import (
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
+
+func TestKeyedOAuthFirstPasswordImplementsPublicPort(t *testing.T) {
+	var _ password.KeyedOAuthFirstPasswordService = (*KeyedOAuthFirstPasswordService)(nil)
+	var _ func(context.Context, password.KeyedOAuthFirstPasswordRequest) (password.OAuthFirstPasswordResult, error) = (*KeyedOAuthFirstPasswordService)(nil).Set
+	var _ func(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (password.OAuthFirstPasswordResult, error) = (*KeyedOAuthFirstPasswordService)(nil).Recover
+	_, original := keyedOAuthFirstPasswordFixture(t)
+	var portable password.KeyedOAuthFirstPasswordRequest = original
+	var retained KeyedOAuthFirstPasswordRequest = portable
+	if retained.TenantID != original.TenantID || retained.UserID != original.UserID || retained.Session.Token() != original.Session.Token() || !reflect.DeepEqual(retained.Proof, original.Proof) || !reflect.DeepEqual(retained.Caller, original.Caller) || retained.Origin != original.Origin || retained.Network != original.Network {
+		t.Fatal("portable adoption changed original native request custody")
+	}
+	retained.Password.Destroy()
+	if original.Password.Len() != 0 {
+		t.Fatal("portable adoption copied original password ownership")
+	}
+	if _, err := original.CSRFToken.Reveal(); err != nil {
+		t.Fatal("portable adoption consumed original synchronizer custody")
+	}
+	if _, err := retained.CSRFToken.Reveal(); err == nil {
+		t.Fatal("portable adoption copied original synchronizer ownership")
+	}
+	var metadata password.OAuthFirstPasswordResult = OAuthFirstPasswordResult{CommandID: "original-command", Outcome: identity.CommitOutcomeUnknown}
+	var originalMetadata OAuthFirstPasswordResult = metadata
+	if originalMetadata.CommandID != "original-command" || originalMetadata.Outcome != identity.CommitOutcomeUnknown || originalMetadata.CredentialVersion != 0 {
+		t.Fatal("portable adoption changed original native durability metadata")
+	}
+}
 
 func keyedOAuthFirstPasswordFixture(t *testing.T) (*KeyedOAuthFirstPasswordService, KeyedOAuthFirstPasswordRequest) {
 	t.Helper()

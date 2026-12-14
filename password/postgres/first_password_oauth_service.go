@@ -84,11 +84,8 @@ type OAuthFirstPasswordRequest struct {
 // OAuthFirstPasswordResult contains original command durability only. Version
 // one requires an exact committed initial-password receipt. It grants no current
 // password/session authority and never contains a credential or renewed proof.
-type OAuthFirstPasswordResult struct {
-	CommandID         identity.CommandID
-	Outcome           identity.CommitOutcome
-	CredentialVersion uint64
-}
+// This alias retains the native name and original metadata-only contract.
+type OAuthFirstPasswordResult = password.OAuthFirstPasswordResult
 
 // OAuthFirstPasswordService composes the original native OAuth proof and initial
 // password material in one coordinator Work. It owns no journal, transaction,

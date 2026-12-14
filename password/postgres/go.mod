@@ -24,7 +24,7 @@ require (
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261214034005-d3c86839b275
 	github.com/faustbrian/go-identity/otp v0.0.0-20261213030546-04b258d5cfba
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261213124331-48b5f7a00922
-	github.com/faustbrian/go-identity/password v0.0.0-20261213155159-04e80d5130fb
+	github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4
 	github.com/faustbrian/go-identity/phone v0.0.0-20261212115503-7ae52a5fdc68
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261214034500-4cfb541b904c
 	github.com/faustbrian/go-identity/risk v0.0.0-20261214012133-490baf365a18
