@@ -136,8 +136,9 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
 	firstPassword := FirstPasswordRegistration()
-	if op.OperationID == firstPassword.Operation.OperationID || op.SchemaID == firstPassword.Operation.SchemaID {
-		return op == firstPassword.Operation && d == firstPassword.Contributor
+	oauthFirstPassword := OAuthFirstPasswordRegistration()
+	if op.OperationID == firstPassword.Operation.OperationID || op.SchemaID == firstPassword.Operation.SchemaID || op.SchemaID == oauthFirstPassword.Operation.SchemaID {
+		return op == firstPassword.Operation && d == firstPassword.Contributor || op == oauthFirstPassword.Operation && d == oauthFirstPassword.Contributor
 	}
 	if privacyArchiveHoldClaimed(op.OperationID, op.SchemaID) {
 		r := FeatureRegistration{Contributor: d, Operation: op}

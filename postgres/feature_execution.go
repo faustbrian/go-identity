@@ -973,7 +973,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if e = lockManagedEmailFamily(ctx, w, command); e != nil {
 		return result, e
 	}
-	if p.feature.Operation == FirstPasswordRegistration().Operation {
+	if initialPasswordOperation(p.feature.Operation) {
 		if e = prepareFirstPassword(ctx, w, command, phase); e != nil {
 			return result, e
 		}
@@ -1167,7 +1167,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != before || receipt.AfterVersion != after {
 		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_receipt"})
 	}
-	if p.feature.Operation == FirstPasswordRegistration().Operation && (w.state.firstPassword == nil || !w.state.firstPassword.created) {
+	if initialPasswordOperation(p.feature.Operation) && (w.state.firstPassword == nil || !w.state.firstPassword.created) {
 		return result, w.fail(ctx, invalidFirstPassword())
 	}
 	if p.passkeyRegistration != nil && w.state.registrationUser == nil {
@@ -1372,6 +1372,16 @@ func invokeFeature(p FeatureExecutionContributor, ctx context.Context, w Work, c
 		w.state.featureApplyCommand = nil
 		w.state.featureInvocation = nil
 	}()
+	if first := w.state.firstPassword; first != nil && first.oauth {
+		owner, ok := p.(OAuthFirstPasswordContributor)
+		if !ok || w.RequireOAuthFirstPasswordProofApply(ctx, owner, command) != nil {
+			return identity.FeatureReceipt{}, invalidFirstPassword()
+		}
+		if err := owner.ConsumeOAuthFirstPasswordProof(ctx, w, command); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		first.proofConsumed = true
+	}
 	if execution := w.state.execution; execution != nil && execution.reservation != nil && execution.reservation.plan != nil && execution.reservation.plan.apiKeyVerification != nil {
 		owner, ok := p.(APIKeyVerificationContributor)
 		if !ok || w.state.apiKeyVerification != nil {

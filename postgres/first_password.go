@@ -96,7 +96,7 @@ func decodeFirstPassword(s identity.FeatureCommandSpec) (FirstPasswordIntent, er
 		},
 	}
 	expected, err := FirstPasswordFields(i)
-	if err != nil || len(values) != len(expected) || s.Operation != FirstPasswordRegistration().Operation || s.Binding.ValidateFor(s.Operation) != nil {
+	if err != nil || len(values) != len(expected) || !initialPasswordOperation(s.Operation) || s.Binding.ValidateFor(s.Operation) != nil {
 		return FirstPasswordIntent{}, invalidFirstPassword()
 	}
 	if s.Binding.TenantID != i.Credential.TenantID || s.Binding.UserID != i.Credential.UserID || s.Binding.RecordID != string(i.Credential.ID) {
@@ -117,6 +117,12 @@ func decodeFirstPassword(s identity.FeatureCommandSpec) (FirstPasswordIntent, er
 func firstPasswordCommand(p FirstPasswordContributor, command identity.Command, plan CommandPlan) (FirstPasswordIntent, error) {
 	s, ok := commandFeature(command)
 	r := FirstPasswordRegistration()
+	if ok && s.Operation == identity.OAuthFirstPasswordOperation() {
+		r = OAuthFirstPasswordRegistration()
+		if _, ok := p.(OAuthFirstPasswordContributor); !ok || !validOAuthFirstPasswordPlan(plan) {
+			return FirstPasswordIntent{}, invalidFirstPassword()
+		}
+	}
 	if !ok || plan.Feature == nil || *plan.Feature != r || s.Operation != r.Operation || p.Descriptor() != r.Contributor {
 		return FirstPasswordIntent{}, invalidFirstPassword()
 	}
@@ -143,10 +149,12 @@ func firstPasswordCommand(p FirstPasswordContributor, command identity.Command, 
 }
 
 type firstPasswordProgress struct {
-	owner   FirstPasswordContributor
-	command identity.Command
-	intent  FirstPasswordIntent
-	created bool
+	owner         FirstPasswordContributor
+	command       identity.Command
+	intent        FirstPasswordIntent
+	oauth         bool
+	proofConsumed bool
+	created       bool
 }
 
 func prepareFirstPassword(ctx context.Context, w Work, command identity.Command, p FeatureExecutionContributor) error {
@@ -218,7 +226,7 @@ func prepareFirstPassword(ctx context.Context, w Work, command identity.Command,
 	if exists {
 		return w.fail(ctx, identity.ConflictError{})
 	}
-	w.state.firstPassword = &firstPasswordProgress{owner: native, command: command, intent: i}
+	w.state.firstPassword = &firstPasswordProgress{owner: native, command: command, intent: i, oauth: w.state.feature.Operation == identity.OAuthFirstPasswordOperation()}
 	return nil
 }
 
@@ -238,7 +246,7 @@ func (w Work) CreateFirstPasswordCredential(ctx context.Context, owner FeatureEx
 		return err
 	}
 	p := w.state.firstPassword
-	if p == nil || p.created || !sameParticipant(p.owner, owner) || p.command != command || p.intent != intent {
+	if p == nil || p.created || p.oauth && !p.proofConsumed || !sameParticipant(p.owner, owner) || p.command != command || p.intent != intent {
 		return w.fail(ctx, invalidFirstPassword())
 	}
 	c := intent.Credential
@@ -254,11 +262,11 @@ func (w Work) CreateFirstPasswordCredential(ctx context.Context, owner FeatureEx
 }
 
 func (w Work) checkFirstPasswordFinal() error {
-	if w.state.feature == nil || w.state.feature.Operation != FirstPasswordRegistration().Operation {
+	if w.state.feature == nil || !initialPasswordOperation(w.state.feature.Operation) {
 		return nil
 	}
 	p := w.state.firstPassword
-	if p == nil || !p.created {
+	if p == nil || !p.created || p.oauth && !p.proofConsumed {
 		return w.fail(w.state.ctx, invalidFirstPassword())
 	}
 	i := p.intent

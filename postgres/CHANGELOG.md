@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select a distinct protected OAuth first-password declaration. Keep the
+  original cookie, verifier and action proof in the keyed command, require
+  proof consumption before initial material creation, and keep final checks
+  in the same Work. The existing Email OTP declaration remains unchanged.
+
 - Settle an authenticated definitive refusal from the exact native OAuth
   reauthentication callback. Erase original preparation custody, release its
   reservation and retain audited noncommit in one transaction. Unknown provider

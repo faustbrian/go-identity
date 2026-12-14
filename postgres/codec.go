@@ -263,6 +263,11 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 				return claimRequest{}, err
 			}
 		}
+		if _, ok := c.OAuthFirstPasswordFeature(); ok {
+			if err := encodeOAuthFirstPasswordCustody(c, key, payload); err != nil {
+				return claimRequest{}, err
+			}
+		}
 		if _, ok := c.PasswordResetFeature(); ok {
 			if err := encodePasswordResetCustody(c, key, payload); err != nil {
 				return claimRequest{}, err
@@ -394,6 +399,9 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return s, true
 	}
 	if s, ok := c.PasswordFirstSetFeature(); ok {
+		return s, true
+	}
+	if s, ok := c.OAuthFirstPasswordFeature(); ok {
 		return s, true
 	}
 	if s, ok := c.SAMLIDPConfirmationFeature(); ok {
