@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to standalone TLS Valkey projection for modern organization-owned
+  API keys. Current native organization rules and quota still govern every
+  use. Removing the creator does not remove a key owned by the organization.
+
 - Opt in to current-self organization listing through a selected native
   passkey or social OAuth cookie. Existing read selections are unchanged.
 

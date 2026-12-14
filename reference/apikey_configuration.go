@@ -30,6 +30,9 @@ type APIKeyConfiguration struct {
 	// Valkey selects a modern USER positive projection for exactly one tenant.
 	// Nil retains native verification. Transport is acquired only by Initialize.
 	Valkey *APIKeyValkeyConfiguration
+	// OrganizationValkey independently selects modern organization metadata.
+	// OrganizationOwned is required; selecting Valkey at the same time is invalid.
+	OrganizationValkey *APIKeyOrganizationValkeyConfiguration
 	// MetadataPaging selects the native additive owner paging indexes. Exact-key
 	// Get needs no extra schema; selected HTTP List requires this explicit choice.
 	MetadataPaging bool
@@ -131,7 +134,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 			return nil, invalid
 		}
 	}
-	projection, err := composeAPIKeyValkey(c, n, selfOnly, nativeConfig.Clock)
+	projection, err := composeAPIKeyValkey(c, n, native, nativeConfig.Clock)
 	if err != nil {
 		return nil, err
 	}

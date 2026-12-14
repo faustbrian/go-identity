@@ -35,12 +35,16 @@ type APIKeyValkeyConfiguration struct {
 // Publication of native belongs to storeState.mu at the final readiness check.
 // The remaining fields are immutable after no-I/O composition.
 type apiKeyValkeyState struct {
-	config     apikeyvalkey.Config
-	projection apikey.PositiveProjectionConfig
-	native     *apikeyvalkey.Cache
+	config       apikeyvalkey.Config
+	projection   apikey.PositiveProjectionConfig
+	organization apikey.OrganizationProjectionAuthorityReader
+	native       *apikeyvalkey.Cache
 }
 
 func composeAPIKeyValkey(c StoreConfiguration, n APIKeyConfiguration, primary *apikeypg.Service, clock apikey.ProjectionClock) (*apiKeyValkeyState, error) {
+	if n.OrganizationValkey != nil {
+		return composeOrganizationAPIKeyValkey(c, n, primary, clock)
+	}
 	if n.Valkey == nil {
 		return nil, nil
 	}
@@ -87,7 +91,13 @@ func (s *apiKeyValkeyState) initialize(ctx context.Context) (*apikeyvalkey.Cache
 	if s == nil {
 		return nil, nil
 	}
-	cache, err := apikeyvalkey.New(ctx, s.config, s.projection)
+	var cache *apikeyvalkey.Cache
+	var err error
+	if s.organization != nil {
+		cache, err = apikeyvalkey.NewOrganization(ctx, s.config, s.projection, s.organization)
+	} else {
+		cache, err = apikeyvalkey.New(ctx, s.config, s.projection)
+	}
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
