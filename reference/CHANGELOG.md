@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to using the signed-in user's saved language for an email change
+  confirmation link. Retries keep the prepared link in its original
+  language; the old-address notice keeps its own configured language.
+
 - Honor trusted prompts and login hints in managed enterprise OIDC
   configuration. Retained browser retries use the original options; the
   existing OIDC defaults and generic OAuth2 profiles stay unchanged.

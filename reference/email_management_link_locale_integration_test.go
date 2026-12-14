@@ -30,9 +30,14 @@ const finnishManagedEmailLinkPrefix = "Vahvista sähköpostiosoitteesi: "
 const managedEmailLinkLocaleMode = "saved-link-locale"
 
 func TestReferencePostgresManagedEmailLinkSavedLocale(t *testing.T) {
+	var completed bool
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, emailManagementResend: true, emailChangeCase: managedEmailLinkLocaleMode, localePreferences: true,
+		emailVerificationLocale: &completed,
 	})
+	if !completed {
+		t.Fatal("the genuine managed verification-language consumer was not invoked")
+	}
 }
 
 func configureReferenceManagedEmailLinkLocale(t *testing.T, c *reference.StoreConfiguration) {

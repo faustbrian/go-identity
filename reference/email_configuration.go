@@ -72,9 +72,9 @@ type EmailManagementConfiguration struct {
 	Primary  passwordpg.EmailPrimaryConfig
 	Counters riskpg.Config
 	// UseStoredLocale selects the original signed-in user's saved language
-	// for verification-link delivery. It requires the password-cookie
-	// profile and LocalePreferences. It does not select localized change
-	// notices, signup delivery, or OTP.
+	// for the selected verification or new-address confirmation link. It
+	// requires the password-cookie profile and LocalePreferences. It does
+	// not change old-address notices, signup delivery, or OTP.
 	UseStoredLocale bool
 	// Keyed optionally enables original-input correlation on the same native
 	// journal. Nil exposes no keyed calls; unkeyed native calls stay unchanged.
@@ -128,9 +128,11 @@ func validateEmailSelection(c StoreConfiguration) error {
 	if (e.Verification != nil || e.Change != nil) && (c.PasswordVerification == nil || c.Delivery == nil) {
 		return invalid
 	}
-	if e.Change != nil && e.Change.UseStoredLocale || e.Verification != nil && e.Verification.UseStoredLocale &&
-		(c.LocalePreferences == nil || e.Verification.Primary.Transport != session.CredentialCookie) {
-		return invalid
+	for _, selected := range [2]*EmailManagementConfiguration{e.Verification, e.Change} {
+		if selected != nil && selected.UseStoredLocale &&
+			(c.LocalePreferences == nil || selected.Primary.Transport != session.CredentialCookie) {
+			return invalid
+		}
 	}
 	if e.Removal != nil && (c.PasswordVerification == nil || c.PasswordSignin == nil || c.PasswordReset == nil) {
 		return invalid
@@ -192,7 +194,7 @@ func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk
 			return nil, invalid
 		}
 	}
-	state.change, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Change, "identity.email.change-request", factor, nil)
+	state.change, err = composeManagedEmail(c, d, evaluation, proof, c.Email.Change, "identity.email.change-request", factor, locales)
 	if err != nil {
 		return nil, err
 	}
@@ -278,8 +280,16 @@ func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluati
 	if n.PreferredLocale != nil {
 		return nil, invalid
 	}
+	newService := passwordpg.NewEmailManagementService
 	if selected.UseStoredLocale {
-		if action != "identity.email.verification-send" || locales == nil || p.Transport != session.CredentialCookie {
+		if locales == nil || p.Transport != session.CredentialCookie {
+			return nil, invalid
+		}
+		switch action {
+		case "identity.email.verification-send":
+		case "identity.email.change-request":
+			newService = passwordpg.NewEmailChangePreferredLocaleService
+		default:
 			return nil, invalid
 		}
 		n.PreferredLocale = locales.preferredEmailOTPLocale
@@ -328,7 +338,7 @@ func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluati
 	n.Delivery.Owner, n.Delivery.Renderer = owner, renderer
 	n.Counters, n.CounterPolicy = counters, selected.Counters.CommandCounters.Policy
 	n.Risk.Evaluation, n.Risk.Keys = evaluation, slices.Clone(c.OTP.RiskKeys)
-	native, err := passwordpg.NewEmailManagementService(primary, n, keys)
+	native, err := newService(primary, n, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_email_workflow"}
 	}

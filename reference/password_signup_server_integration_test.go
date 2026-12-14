@@ -363,6 +363,9 @@ type organizationOAuthReadHTTPWitness interface {
 }
 
 type signupGraphExtensions struct {
+	emailChangeLocale       *referenceManagedEmailChangeLocaleWitness
+	emailVerificationLocale *bool
+
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
 	oauthMembershipSessionAccess            bool
@@ -2116,11 +2119,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			other:     nativeBrowserCodeSender{codes: messages},
 		}
 	}
+	managedEmailChangeLocale := extensions.emailChangeCase == managedEmailChangeLocaleMode ||
+		extensions.emailChangeCase == managedEmailChangeConfiguredLocaleMode
 	var noticeRecipients chan string
 	var changeDeliveries chan emailChangeDelivery
 	if extensions.emailManagementChange {
 		noticeRecipients = make(chan string, 4)
-		if strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
+		if managedEmailChangeLocale || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
 			changeDeliveries = make(chan emailChangeDelivery, 16)
 		}
 		deps.DeliverySender = emailChangeCaptureSender{messages: messages, recipients: noticeRecipients, deliveries: changeDeliveries}
@@ -2190,7 +2195,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var emailUpgrade *reference.StoreConfiguration
 	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
-	if managedEmailLinkLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
+	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
@@ -2271,7 +2276,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				c.HTTPEmailRequests = &reference.HTTPEmailRequestsConfiguration{AddressRemove: true, AdministrativeRemovalTargets: extensions.administrativeEmailRemoval, Origin: origin, PolicyRevision: 9}
 			}
 		}
-		if managedEmailLinkLocale || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
+		if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
 			keys, err := kernel.NewRequestKeyConfig("reference-managed-email", [32]byte{219}, c.OTP.RequestKeys.Policy)
 			if err != nil {
 				t.Fatal(err)
@@ -2569,6 +2574,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if managedEmailLinkLocale {
 			configureReferenceManagedEmailLinkLocale(t, &c)
+		}
+		if managedEmailChangeLocale {
+			configureReferenceManagedEmailChangeLocale(t, &c, extensions.emailChangeCase)
 		}
 	}
 	if extensions.directorySyncSCIMStart {
@@ -5268,6 +5276,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if managedEmailLinkLocale {
 				proveReferenceManagedEmailLinkLocale(t, ctx, f, features, workers, messages, origin, user, cookies, csrf, fresh)
+				if extensions.emailVerificationLocale != nil {
+					*extensions.emailVerificationLocale = true
+				}
+				return
+			}
+			if managedEmailChangeLocale {
+				proveReferenceManagedEmailChangeLocale(t, ctx, f, features, workers, messages, noticeRecipients, changeDeliveries, origin, user, cookies, csrf, fresh, extensions.emailChangeCase)
+				if extensions.emailChangeLocale != nil {
+					extensions.emailChangeLocale.completed = true
+				}
 				return
 			}
 			managementConfig, managementFeatures := c, features
@@ -5441,7 +5459,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode && extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil && extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
+	if extensions.localePreferences && !managedEmailLinkLocale && !managedEmailChangeLocale &&
+		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
+		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
+		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
