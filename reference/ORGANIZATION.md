@@ -32,6 +32,26 @@ the native profile and the existing organization policy. The Reference
 integration tests exercise both against committed sessions and current
 memberships. Selecting a native reader does not mount HTTP routes.
 
+For recipient-owned invitations, select
+`ComposeStoresWithOrganizationMFAPasswordInvitationReads(c, dependencies)` on
+the existing ordinary organization/invitation graph. Call
+`features.ListOwnMFAPasswordOrganizationInvitations(ctx, request)` with
+`organization.MFAPasswordInvitationListMineRequest`: the original completed
+password/MFA cookie credential, its tenant, a limit of 1–200, an unchanged
+returned cursor when continuing, and the correlation ID. The native owner
+derives the recipient; no organization membership or target-user input is
+required. Each page rechecks current verified identifier versions and native
+session/factor authority, and returns invitation metadata without proofs.
+
+The separately selected password/MFA issuer must share the invitation owner's
+primary, directory and native password-session authority. Initialize the
+ordinary writer on its supported migration prefix before applying the MFA
+issuer's append-only suffix; retain that initialized graph while using the
+original completed MFA credential. Install all selected MFA/session histories
+before reading. This Go-only option leaves the ordinary bearer invitation
+methods and HTTP routes unchanged; it does not select MFA issuance or add a
+recipient cookie route.
+
 To opt into those same read-only HTTPS routes for either of these cookie
 profiles, use `ComposeStoresWithOrganizationCookieReads` with
 `OrganizationReadPasskey` or `OrganizationReadSocialOAuth`, the existing

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to Go-only recipient invitation listing with the original completed
+  password/MFA cookie. Reuse the ordinary invitation owner's primary and
+  policy; no membership, bearer fallback or new HTTP route is selected.
+
 - Opt in to original-browser SP signing credential rotation for a disabled
   static SAML provider with a fixed trusted SP origin. Keep native keyed
   recovery, IdP pins, provider enablement and existing OIDC/OAuth2 defaults

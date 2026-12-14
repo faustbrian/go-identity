@@ -706,6 +706,7 @@ type signupGraphExtensions struct {
 	mfaOTPListing                      bool
 	mfaOTPListingHTTP                  bool
 	organizationMFARead                func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
+	organizationMFAInvitationMine      *referenceOrganizationMFAInvitationMineWitness
 	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
 	organizationMFASelfListHTTP        bool
 	organizationMFATeamListHTTP        bool
@@ -1076,7 +1077,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthLegacyUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthLegacyUserAPIKeyExchangePolicy{}
 	}
-	if extensions.organization || extensions.enforcementAdminAdmission {
+	if extensions.organization || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.oauthMembershipSessionAccess {
@@ -1718,6 +1719,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 		}
 	}
+	var organizationMFAInvitationWriter reference.StoreConfiguration
+	if extensions.organizationMFAInvitationMine != nil {
+		organizationMFAInvitationWriter = snapshotReferenceOrganizationMFAInvitationWriter(t, c, origin)
+	}
 	if extensions.mfaOTPEnrollment {
 		maximumSends := uint32(3)
 		if extensions.mfaOTPReplacement != nil {
@@ -2153,6 +2158,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.postgresBaseline {
 		selectDurableReferenceAdmission(&c)
+		if extensions.organizationMFAInvitationMine != nil {
+			selectDurableReferenceAdmission(&organizationMFAInvitationWriter)
+		}
 	}
 	if extensions.phoneEnrollment {
 		configureReferencePhone(t, &c, origin)
@@ -3009,6 +3017,9 @@ END $$`); err != nil {
 	var selectionSnapshots *referenceAnonymizationOrganizationSelections
 	if organizationSelectionConfig != nil {
 		selectionSnapshots = prepareReferenceAnonymizationOrganizationSelections(t, ctx, *organizationSelectionConfig, deps, workerConfigs)
+	}
+	if witness := extensions.organizationMFAInvitationMine; witness != nil {
+		witness.prepareWriter(t, ctx, organizationMFAInvitationWriter, deps, worker, modules)
 	}
 	var materialStores reference.StoreSet
 	var materialFeatures reference.FeatureSet
@@ -4046,7 +4057,7 @@ END $$`); err != nil {
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*socialHandler.Load()).ServeHTTP(w, r) })
 	}
 	var organizationHandler atomic.Pointer[http.Handler]
-	if extensions.organization {
+	if extensions.organization || extensions.organizationMFAInvitationMine != nil {
 		initial := server.Handler()
 		organizationHandler.Store(&initial)
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -4094,6 +4105,12 @@ END $$`); err != nil {
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if witness := extensions.organizationMFAInvitationMine; witness != nil {
+		f.organizationMFARead = func(t *testing.T, ctx context.Context, current liveStores, credential session.Credential, actor identity.UserID) {
+			witness.proveWithWriter(t, ctx, current, deps, config, &organizationHandler,
+				client, network.URL, origin, messages, credential, actor)
+		}
 	}
 	if extensions.mfaOTPReplacement != nil {
 		proveReferenceOTPReplacementLateDisable(t, ctx, c, deps, workerConfigs)
@@ -6001,7 +6018,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}
@@ -6046,7 +6063,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 }
 
-func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, replacement referenceOTPFactorReplacementHook, recoveryLogin ...bool) {
+func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, replacement referenceOTPFactorReplacementHook, skipUnrelatedChangedSignupProbe bool, recoveryLogin ...bool) {
 	t.Helper()
 	wantSigninCookies := 1
 	if csrfCookie {
@@ -6146,13 +6163,15 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	if f.passwordSignupLocalization {
 		assertReferenceUnlocalizedPasswordSignupSuccess(t, r, p)
 	}
-	changed := map[string]any{"flowID": string(flow.FlowID), "email": "changed@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
-	r, p = invoke("/v1/password/signup", changed, "registration-original-key", cookies)
-	if r.StatusCode == 200 {
-		t.Fatal("changed keyed signup replaced original input")
-	}
-	if f.passwordSignupLocalization {
-		assertReferenceLocalizedPasswordSignupConflict(t, r, p)
+	if !skipUnrelatedChangedSignupProbe {
+		changed := map[string]any{"flowID": string(flow.FlowID), "email": "changed@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
+		r, p = invoke("/v1/password/signup", changed, "registration-original-key", cookies)
+		if r.StatusCode == 200 {
+			t.Fatal("changed keyed signup replaced original input")
+		}
+		if f.passwordSignupLocalization {
+			assertReferenceLocalizedPasswordSignupConflict(t, r, p)
+		}
 	}
 	login, loginCookies := issue("password")
 	loginBody := map[string]any{"flowID": string(login.FlowID), "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}

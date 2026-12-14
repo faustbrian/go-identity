@@ -935,6 +935,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if profiles.organizationMFAInvitations {
+		if err := selectOrganizationMFAInvitations(c, organizationOwner); err != nil {
+			return err
+		}
+	}
 	impersonationOwner, err := composeImpersonation(c, d, sessionOwner, crypto)
 	if err != nil {
 		return err

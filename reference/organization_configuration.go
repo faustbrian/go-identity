@@ -149,6 +149,7 @@ type organizationState struct {
 	permissionConfig    organization.Config
 	directoryPermission *organization.Service
 	invitations         *organizationpg.InvitationService
+	mfaInvitations      *organizationpg.MFAPasswordInvitationReader
 	sender              *organizationpg.InvitationOperationService
 	limits              capability.Limits
 	maximum             time.Duration

@@ -652,6 +652,7 @@ type referenceWorkflowProfiles struct {
 	usernameSignupCaptcha        *PasswordSignupCaptchaConfiguration
 	organizationMFAReads         *OrganizationMFAReadConfiguration
 	organizationMFAReadProfile   organizationMFAReadProfile
+	organizationMFAInvitations   bool
 	organizationCookieReads      *OrganizationCookieReadConfiguration
 	oidcLogout                   *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise                 *oidc.SubjectPolicyConfig
