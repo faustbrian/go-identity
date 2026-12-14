@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the prepared generic OIDC reauthentication verifier separate from
+  sign-in and linking. Select only the full OIDC query/S256 profile and keep
+  the legacy verifier binding unchanged.
+
 - Select stored refresh for the exact Discord OAuth2 profile and explicit
   `identify` grant. Rotate confirmed successor custody through the existing
   versioned refresh journal without adding session or HTTP behavior.
