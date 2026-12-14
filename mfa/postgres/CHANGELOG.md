@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind the selected OAuth first-password write to the original session's
+  unchanged known-empty factor generation during Apply and final commit.
+
 - Require the original OAuth session's unchanged known-empty factor
   generation during the exact reauthentication start and callback. No new
   factor, proof or validity lease is created.
