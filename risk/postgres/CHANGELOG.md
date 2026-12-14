@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enable protected OAuth reauthentication counters for the exact start and
+  callback profiles. Retain the original bearer and joint callback custody
+  without refreshing time or allowance on retry.
+
 - Map and restore signed CAPTCHA custody for the original username
   registration command while preserving the separately selected email owner.
 

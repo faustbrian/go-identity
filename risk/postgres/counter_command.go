@@ -243,6 +243,13 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 		// custody. Counter preparation itself authenticates neither the bearer
 		// nor the proof; the protected native feature remains their authority.
 		mapped, e = identity.NewFeaturePasswordChangeCommand(s, hash, bearer, proof)
+	} else if callback, present := c.OAuthReauthenticationInput(); present {
+		bearer, bearerOK := c.SessionToken()
+		proof, proofOK := c.OAuthReauthenticationCapabilityProof()
+		if !bearerOK || !proofOK {
+			return fail()
+		}
+		mapped, e = identity.NewFeatureOAuthReauthenticationCommand(s, callback, bearer, proof)
 	} else if bearer, has := c.SessionToken(); has {
 		// Authenticated feature counters retain the original borrowed bearer.
 		// A scalar-only rebuild would strip the owning workflow's possession
@@ -261,16 +268,25 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 	return mapped, plan, nil
 }
 
-// First-password counters require the dedicated typed custody, never a generic
-// command with the same action. Existing feature and authenticated change
-// admission is unchanged; the separate hash-only profile remains closed.
+// Select exact compound credential custody before considering generic feature
+// metadata; a caller must not restore a selected action from fewer originals.
 func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 	if s, ok := c.PasswordFirstSetFeature(); ok {
 		return s, true
 	}
+	if s, ok := c.OAuthReauthenticationFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.Feature(); ok {
-		if s.Operation.OperationID == "identity.password.set" {
+		start := identitypostgres.OAuthRPReauthenticationStartOperation()
+		switch s.Operation.OperationID {
+		case "identity.password.set", identity.OAuthReauthenticationOperation().OperationID:
 			return identity.FeatureCommandSpec{}, false
+		case start.OperationID:
+			_, bearer := c.SessionToken()
+			if !bearer || s.Operation != start || s.Binding.ValidateFor(start) != nil || s.Binding.ActorKind != authorization.SubjectUser || s.Binding.ActorID != identity.ActorID(s.Binding.UserID) {
+				return identity.FeatureCommandSpec{}, false
+			}
 		}
 		return s, true
 	}
