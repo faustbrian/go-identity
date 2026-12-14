@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Consume an original signed OAuth reauthentication proof only inside the
+  selected first-password Work. Recheck its current session, linked account,
+  configured provider and known-empty factors before commit. No provider
+  exchange, replacement proof or new session occurs on password set.
+
 - Optionally retain the original completed relying-party transaction pointer
   when issuing native reauthentication proof. Apply the nullable provenance
   migration before enabling retention. Existing proofs are not backfilled;

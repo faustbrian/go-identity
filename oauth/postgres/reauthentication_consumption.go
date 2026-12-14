@@ -32,6 +32,10 @@ func consumeOAuthReauthenticationRecord(ctx context.Context, w oauthReauthentica
 	if err != nil {
 		return err
 	}
+	return markLockedOAuthReauthenticationRecord(ctx, w, schema, binding, record, origin, now)
+}
+
+func markLockedOAuthReauthenticationRecord(ctx context.Context, w oauthReauthenticationConsumptionWork, schema string, binding identity.CommandBinding, record auth.SignedReauthenticationRecord, origin string, now time.Time) error {
 	original, err := base64.RawURLEncoding.Strict().DecodeString(string(record.Proof.Proof.ID))
 	if err != nil {
 		return auth.ErrInvalidProof

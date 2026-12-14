@@ -13,17 +13,16 @@ import (
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
-// This private projection admits only the original joint first-set custody and
-// exact kernel intent. The protected owner separately establishes the original
-// session, fresh OTP/action, factor, risk and password-screening admission.
+// This private projection admits only an original closed first-set custody and
+// exact kernel intent. The selected protected owner separately establishes its
+// original session, proof/action, factor, risk and password-screening admission.
 func (r *Repository) firstPasswordMaterial(c identity.Command, intent kernel.FirstPasswordIntent) (primitive.EncodedHash, error) {
 	fail := func() (primitive.EncodedHash, error) { return primitive.EncodedHash{}, password.ErrPasswordWork }
 	if r == nil || r.policy.Algorithm() == "" {
 		return fail()
 	}
-	s, metadata := c.PasswordFirstSetFeature()
-	hash, _, _, custody := c.PasswordFirstSetCustody()
-	if !metadata || !custody || s.Operation != kernel.FirstPasswordRegistration().Operation || s.Binding.ValidateFor(s.Operation) != nil {
+	s, _, hash, custody := firstPasswordMaterialProfile(c)
+	if !custody || s.Binding.ValidateFor(s.Operation) != nil {
 		return fail()
 	}
 	b, ref := s.Binding, intent.Credential
@@ -66,9 +65,9 @@ func (r *Repository) firstPasswordMaterialScope(w kernel.Work, owner kernel.Feat
 	if err != nil {
 		return primitive.EncodedHash{}, err
 	}
-	s, _ := c.PasswordFirstSetFeature()
+	s, registration, _, _ := firstPasswordMaterialProfile(c)
 	b, feature, transition, err := w.FeatureScope(owner)
-	if err != nil || b != s.Binding || feature != kernel.FirstPasswordRegistration() || transition != (kernel.LifecyclePlan{EventType: "password.set.v1", AfterVersion: 1}) {
+	if err != nil || b != s.Binding || feature != registration || transition != (kernel.LifecyclePlan{EventType: "password.set.v1", AfterVersion: 1}) {
 		return primitive.EncodedHash{}, password.ErrPasswordWork
 	}
 	native, ok := owner.(kernel.FirstPasswordContributor)

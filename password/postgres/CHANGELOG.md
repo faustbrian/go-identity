@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Select native first-password creation using the original signed OAuth
+  reauthentication proof and browser session. Keep initial material,
+  proof consumption, protected counter, audit and lifecycle effects atomic.
+  Leave the source and sibling sessions unchanged. Keyed retries recover
+  original metadata rather than repeating admission or issuing a session.
+
 - Add keyed first-password creation using original native Email OTP authority.
   Exact retries recover the original metadata-only receipt without repeating
   admitted password or OTP work; changed input conflicts before providers.
