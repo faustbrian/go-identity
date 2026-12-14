@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require the original OAuth session's unchanged known-empty factor
+  generation during the exact reauthentication start and callback. No new
+  factor, proof or validity lease is created.
+
 - Discover bounded native TOTP enrollment output retained before attachment
   under the exact pending MFA admission. Settle and erase each original in
   separate transactions; retry the current page while an original remains live.
