@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select current-self organization listing for passkey and social OAuth
+  cookies without enabling either profile implicitly. Preserve the native
+  cookie, bounded list, safe disclosure checks and existing MFA profile.
+
 - Explicitly select existing current-self organization discovery for a completed
   password/MFA cookie, alone or with Get/member-list under one feature. Preserve
   the exact native credential and bounded page, shared safe admission, original

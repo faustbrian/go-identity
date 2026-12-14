@@ -67,7 +67,16 @@ func newCookieReadOperations(c cookieReadConfig, selected []organization.Operati
 			return identityhttp.Feature{}, err
 		}
 		if operation == organization.ListOrganizations {
-			op.Wire = mfaSelfListWire(c.Cookie, len(operations) == 0)
+			switch c.scheme {
+			case "OrganizationMFAPasswordCookie":
+				op.Wire = mfaSelfListWire(c.Cookie, len(operations) == 0)
+			case "OrganizationPasskeyCookie":
+				op.Wire = passkeySelfListWire(c.Cookie, len(operations) == 0)
+			case "OrganizationOAuthCookie":
+				op.Wire = oauthSelfListWire(c.Cookie, len(operations) == 0)
+			default:
+				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+			}
 		} else {
 			op.Wire = cookieReadWire(operation, c.Cookie, len(operations) == 0, c.scheme, c.profile)
 		}
