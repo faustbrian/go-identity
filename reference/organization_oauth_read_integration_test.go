@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -46,7 +47,7 @@ type organizationOAuthReadPolicy struct {
 	organizationVersion uint64
 	only                organization.Operation
 	calls               int
-	get, list           bool
+	get, list, selfList bool
 }
 
 func (p *organizationOAuthReadPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -60,12 +61,13 @@ func (p *organizationOAuthReadPolicy) Decide(ctx context.Context, c authorizatio
 		c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Subject.ID == authorization.SubjectID(p.actor) &&
 		c.Request.Tenant == authorization.TenantID(p.tenant) && c.Request.Resource.Type == "organization" &&
 		c.Request.Resource.ID == authorization.ResourceID(p.org) && version == strconv.FormatUint(p.organizationVersion, 10) &&
-		(action == organization.Get || action == organization.ListMembers) && (p.only == "" || p.only == action)
+		(action == organization.Get || action == organization.ListMembers || action == organization.ListOrganizations) && (p.only == "" || p.only == action)
 	if !allowed {
 		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 	}
 	p.get = p.get || action == organization.Get
 	p.list = p.list || action == organization.ListMembers
+	p.selfList = p.selfList || action == organization.ListOrganizations
 	return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 }
 
@@ -87,6 +89,21 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 	// The independent synthetic owner exists only for the membership foreign
 	// key and last-owner invariant. It never authenticates or receives a session.
 	installOrganizationMFAReadFixture(t, ctx, liveStores{pool: d.PostgreSQL, config: c}, org, actor, owner)
+	authorityScope, err := organizationpg.OrganizationAuthorityScope(otpTenant, org, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := d.PostgreSQL.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = initial.Rollback(ctx) }()
+	if _, err := authority.InitializeAuthority(ctx, initial, authorityScope, time.Second); err != nil {
+		t.Fatal("initialize fixture OAuth membership's native scoped epoch", err)
+	}
+	if err := initial.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	native := c.Session.Native
 	validation := native.Validation
@@ -122,6 +139,10 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 		TenantID: otpTenant, Credential: credential, OrganizationID: org,
 		CorrelationID: "organization-oauth-read",
 	}
+	selfListRequest := organization.OAuthListOrganizationsRequest{
+		TenantID: otpTenant, Credential: credential, Limit: 1,
+		CorrelationID: "organization-oauth-read",
+	}
 	assertCurrent := func(organizationVersion, memberVersion uint64) {
 		t.Helper()
 		view, err := reader.Get(ctx, request)
@@ -130,6 +151,10 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 			view.Actor.Role != organization.RoleMember || view.Actor.TenantID != otpTenant || view.Actor.OrganizationID != org ||
 			view.Actor.Version != memberVersion || view.Actor.AuthorizationVersion != memberVersion {
 			t.Fatal("genuine OAuth cookie did not receive the current organization and membership", err)
+		}
+		organizations, err := reader.ListOrganizations(ctx, selfListRequest)
+		if err != nil || !reflect.DeepEqual(organizations.Organizations, []organization.Organization{view.Organization}) || organizations.NextCursor != "" {
+			t.Fatal("genuine OAuth cookie did not list only its current fixture organization", err)
 		}
 		users := []string{string(actor), string(owner)}
 		sort.Strings(users)
@@ -157,8 +182,8 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 		}
 	}
 	assertCurrent(1, 1)
-	if !policy.get || !policy.list {
-		t.Fatal("both OAuth organization reads must reach their exact scoped policy")
+	if !policy.get || !policy.list || !policy.selfList {
+		t.Fatal("all OAuth organization reads must reach their exact scoped policy")
 	}
 	assertDenied := func(t *testing.T, r organization.OAuthReadRequest) {
 		t.Helper()
@@ -182,12 +207,20 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 			}
 			before := policy.calls
 			assertDenied(t, wrong)
+			if boundary == "tenant" {
+				listing := selfListRequest
+				listing.TenantID = wrong.TenantID
+				page, err := reader.ListOrganizations(ctx, listing)
+				if !errors.Is(err, organization.ErrForbidden) || !reflect.DeepEqual(page, organization.ListOrganizationsResult{}) {
+					t.Fatal("foreign tenant OAuth self-list disclosed an organization page", err)
+				}
+			}
 			if policy.calls != before {
 				t.Fatal("foreign tenant or organization membership reached OAuth read policy")
 			}
 		})
 	}
-	for _, allowed := range []organization.Operation{organization.Get, organization.ListMembers} {
+	for _, allowed := range []organization.Operation{organization.Get, organization.ListMembers, organization.ListOrganizations} {
 		t.Run(string(allowed)+" policy", func(t *testing.T) {
 			policy.only = allowed
 			defer func() { policy.only = "" }()
@@ -198,7 +231,7 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 					t.Fatal("Get-specific OAuth policy denied its admitted operation", err)
 				}
 			} else if !errors.Is(err, organization.ErrForbidden) || !reflect.DeepEqual(view, organization.View{}) {
-				t.Fatal("ListMembers-specific OAuth policy authorized Get", err)
+				t.Fatal("another OAuth operation's policy authorized Get", err)
 			}
 			listing := request
 			listing.Limit = 1
@@ -208,33 +241,53 @@ func proveOrganizationOAuthRead(t *testing.T, ctx context.Context, c reference.S
 					t.Fatal("ListMembers-specific OAuth policy denied its admitted operation", err)
 				}
 			} else if !errors.Is(err, organization.ErrForbidden) || !reflect.DeepEqual(view, organization.View{}) {
-				t.Fatal("Get-specific OAuth policy authorized ListMembers", err)
+				t.Fatal("another OAuth operation's policy authorized ListMembers", err)
 			}
-			if policy.calls != before+2 {
+			page, err := reader.ListOrganizations(ctx, selfListRequest)
+			if allowed == organization.ListOrganizations {
+				if err != nil || len(page.Organizations) != 1 || page.Organizations[0].ID != org || page.NextCursor != "" {
+					t.Fatal("ListOrganizations-specific OAuth policy denied its admitted operation", err)
+				}
+			} else if err != nil || len(page.Organizations) != 0 || page.NextCursor != "" {
+				t.Fatal("another OAuth operation's policy disclosed a self-list organization", err)
+			}
+			listDecisions := 1
+			if allowed == organization.ListOrganizations {
+				listDecisions = 2
+			}
+			if policy.calls != before+2+listDecisions {
 				t.Fatal("each OAuth organization operation must obtain a fresh policy decision")
 			}
 		})
 	}
-	removed, err := d.PostgreSQL.Raw().Exec(ctx, `WITH removed AS (
-UPDATE organization.memberships SET state='removed',version=version+1,authorization_version=authorization_version+1
-WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND state='active' RETURNING tenant_id,organization_id
-) UPDATE organization.organizations o SET member_count=member_count-1,version=version+1
-FROM removed r WHERE o.tenant_id=r.tenant_id AND o.organization_id=r.organization_id`, otpTenant, string(org), string(actor))
-	if err != nil || removed.RowsAffected() != 1 {
-		t.Fatal("withdraw synthetic current OAuth actor membership", err)
-	}
+	removeOrganizationMFASelfListMember(t, ctx, liveStores{pool: d.PostgreSQL, config: c}, org, actor)
 	before := policy.calls
 	assertDenied(t, request)
+	page, err := reader.ListOrganizations(ctx, selfListRequest)
+	if err != nil || len(page.Organizations) != 0 || page.NextCursor != "" {
+		t.Fatal("removed OAuth membership disclosed a self-list organization", err)
+	}
 	if policy.calls != before {
 		t.Fatal("removed OAuth actor membership reached organization policy")
 	}
-	restored, err := d.PostgreSQL.Raw().Exec(ctx, `WITH restored AS (
+	restoration, err := d.PostgreSQL.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restoration.Rollback(ctx) }()
+	restored, err := restoration.Exec(ctx, `WITH restored AS (
 UPDATE organization.memberships SET state='active',version=version+1,authorization_version=authorization_version+1
 WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND state='removed' RETURNING tenant_id,organization_id
 ) UPDATE organization.organizations o SET member_count=member_count+1,version=version+1
 FROM restored r WHERE o.tenant_id=r.tenant_id AND o.organization_id=r.organization_id`, otpTenant, string(org), string(actor))
 	if err != nil || restored.RowsAffected() != 1 {
 		t.Fatal("restore synthetic current OAuth actor membership", err)
+	}
+	if _, err := authority.AdvanceAuthority(ctx, restoration, authorityScope, 2, time.Second); err != nil {
+		t.Fatal("restore fixture OAuth membership's current scoped epoch", err)
+	}
+	if err := restoration.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	policy.organizationVersion = 3
 	assertCurrent(3, 3)
