@@ -53,8 +53,15 @@ type MFAEnrollmentConfiguration struct {
 	// selects neither HTTP routes nor device-based signin or rotation.
 	TrustedDeviceRevoke *mfapg.TrustedDeviceRevokeConfig
 	// Listing explicitly selects safe TOTP/recovery metadata through the graph's
-	// existing real session owner. It selects no HTTP route or trusted devices.
+	// existing real session owner. It selects no HTTP route or trusted devices
+	// unless TrustedDeviceListing is also selected.
 	Listing bool
+	// TrustedDeviceListing adds safe native device metadata to Listing. It
+	// requires password/TOTP device issuance and TrustedDeviceRevoke, whose
+	// selected storage history and active-scope index also gate initialization.
+	// OTP listing cannot be combined with this profile. No HTTP route or
+	// remembered-device authentication is selected by this field.
+	TrustedDeviceListing bool
 }
 
 type mfaEnrollmentState struct {
@@ -122,7 +129,7 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 		validation.Clock = c.Session.Native.Execution.Clock
 		trustedDeviceSelfRevoke := p.TrustedDeviceRevoke != nil && p.ActiveStepUp.TrustedDeviceRevoke && c.PasswordSignin != nil && c.PasswordSignin.TrustedDeviceUse != nil
 		primary, err := sessionpg.NewPasswordActiveTOTPPrimarySource(d.PostgreSQL, sessionpg.PasswordActiveTOTPPrimaryConfig{
-			Session: sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation},
+			Session:  sessionpg.SessionServiceConfig{Repository: c.PasswordVerification.Native.Session, Profile: c.PasswordVerification.Native.Profile, Validation: validation},
 			CSRFKeys: p.CSRFKeys, TrustedDeviceSelfRevoke: trustedDeviceSelfRevoke,
 		})
 		if err != nil {

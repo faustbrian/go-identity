@@ -1481,7 +1481,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 		userAnonymization.passwordChangeAbortedCustody = passwordChangeOwner.native
 	}
-	mfaListingOwner, err := composeMFAListing(c, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, sessionOwner)
+	mfaListingOwner, err := composeMFAListing(c, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, sessionOwner, passwordTOTP)
 	if err != nil {
 		return err
 	}

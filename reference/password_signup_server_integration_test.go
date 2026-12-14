@@ -454,6 +454,7 @@ type signupGraphExtensions struct {
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
 	trustedDeviceUse               *referenceTrustedDeviceUseFixture
 	trustedDeviceRevocation        *referenceTrustedDeviceRevokeFixture
+	trustedDeviceListing           *referenceTrustedDeviceListingFixture
 	enforcementAdminAdmission      bool
 	enforcementActivation          bool
 	enforcementCrossover           bool
@@ -1889,6 +1890,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.configure(t, &c, deps, worker)
 		ctx = context.WithValue(ctx, referenceTrustedDeviceRevokeContextKey{}, fixture)
+	}
+	if fixture := extensions.trustedDeviceListing; fixture != nil {
+		fixture.configure(t, &c)
+		ctx = context.WithValue(ctx, referenceTrustedDeviceListingContextKey{}, fixture)
 	}
 	if extensions.passwordMFALatePolicy != nil {
 		c.PasswordSignin.Native.SigninPolicy = extensions.passwordMFALatePolicy

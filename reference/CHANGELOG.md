@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to safe trusted-device metadata in the existing MFA inventory.
+  Reuse actual password/TOTP issuance and selected indexed revocation storage;
+  defaults, session authorization and HTTP route selection stay unchanged.
+
 - Opt in to using the signed-in user's saved language for an email change
   confirmation link. Retries keep the prepared link in its original
   language; the old-address notice keeps its own configured language.

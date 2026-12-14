@@ -9,7 +9,7 @@ import (
 
 func TestOTPListingRetainsSelectionAndGraphLifetime(t *testing.T) {
 	c := StoreConfiguration{MFAOTPEnrollment: &MFAOTPEnrollmentConfiguration{Listing: true}}
-	if _, err := composeMFAListing(c, nil, nil, nil); err == nil {
+	if _, err := composeMFAListing(c, nil, nil, nil, nil); err == nil {
 		t.Fatal("OTP listing invented missing native authority")
 	}
 	_, _, graph := serverFixture(t)

@@ -29,13 +29,27 @@ func mfaListingProfile(c StoreConfiguration) (*kernel.CommandQueryPolicy, time.D
 	return policy, budget
 }
 
-func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfaOTPEnrollmentState, sessions *sessionState) (*mfa.ListService, error) {
+func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfaOTPEnrollmentState, sessions *sessionState, passwordTOTP *magicLinkTOTPService) (*mfa.ListService, error) {
 	selectedTOTP := c.MFAEnrollment != nil && c.MFAEnrollment.Listing
 	selectedOTP := c.MFAOTPEnrollment != nil && c.MFAOTPEnrollment.Listing
+	selectedDevices := c.MFAEnrollment != nil && c.MFAEnrollment.TrustedDeviceListing
+	invalid := identity.InvalidInputError{Field: "reference_mfa_list"}
+	var deviceIssuer *mfapg.TrustedDeviceTOTPCompletionIssuer
+	if selectedDevices {
+		// The native reader supports the indexed TOTP profile only. Reuse its
+		// selected revoke owner's initialization gate instead of adding storage.
+		if !selectedTOTP || selectedOTP || owner == nil || owner.revoke == nil || passwordTOTP == nil || passwordTOTP.state == nil {
+			return nil, invalid
+		}
+		completion := passwordTOTP.state()
+		if completion == nil || completion.trustedDevice == nil || completion.trustedDevice.issuer == nil {
+			return nil, invalid
+		}
+		deviceIssuer = completion.trustedDevice.issuer
+	}
 	if !selectedTOTP && !selectedOTP {
 		return nil, nil
 	}
-	invalid := identity.InvalidInputError{Field: "reference_mfa_list"}
 	if sessions == nil || sessions.reader == nil || selectedTOTP && (owner == nil || owner.enable == nil) || selectedOTP && (otp == nil || otp.enable == nil) {
 		return nil, invalid
 	}
@@ -54,10 +68,15 @@ func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfa
 			reader, err = mfapg.NewOTPFactorManagementListReader(otp.enable, otp.manage, totp)
 		}
 	} else {
-		reader, err = mfapg.NewTOTPListReader(owner.enable)
+		var totp *mfapg.TOTPListReader
+		totp, err = mfapg.NewTOTPListReader(owner.enable)
 		if owner.manage != nil {
-			reader, err = mfapg.NewTOTPManagementListReader(owner.manage)
+			totp, err = mfapg.NewTOTPManagementListReader(owner.manage)
 		}
+		if err == nil && selectedDevices {
+			totp, err = mfapg.NewTrustedDeviceListReader(totp, deviceIssuer)
+		}
+		reader = totp
 	}
 	if err != nil {
 		return nil, invalid
@@ -73,7 +92,8 @@ func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfa
 	return listing, nil
 }
 
-// MFAListing returns explicitly selected native safe factor/recovery metadata.
+// MFAListing returns explicitly selected native safe factor/recovery metadata
+// and, when TrustedDeviceListing is selected, native safe device metadata.
 // It borrows the graph's actual session owner, requires graph initialization and
 // exact tenant selection on every call, and denies permanently after Close.
 // This selects no HTTP route, security-key listing or trusted-device issuance.

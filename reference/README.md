@@ -4493,7 +4493,16 @@ ordinary password/TOTP sign-in.
 Set `MFAEnrollmentConfiguration.Listing = true` for guarded native
 `FeatureSet.MFAListing()`. It reuses this graph's actual session reader and policy
 engine and the TOTP-only PostgreSQL metadata owner; graph startup/tenant/shutdown
-guards remain effective. Other MFA methods/devices remain outside this profile.
+guards remain effective. Trusted devices remain unselected by default.
+
+Also set `MFAEnrollmentConfiguration.TrustedDeviceListing = true` to include
+safe device IDs, expiry and versions in that same inventory. This bounded profile
+requires the graph's actual password/TOTP trusted-device issuance and selected
+`TrustedDeviceRevoke` storage, including its native active-scope index before
+initialization. It preserves any selected TOTP management labels, uses one native
+metadata snapshot and adds no HTTP route or device authentication. Combining this
+selection with OTP listing is rejected; other MFA methods remain outside this
+profile. No device credential, digest or fingerprint is disclosed.
 
 For a graph selecting `MFAOTPEnrollment`, set its `Listing = true` to compose
 the coherent native OTP/TOTP reader instead. The same public handle returns
