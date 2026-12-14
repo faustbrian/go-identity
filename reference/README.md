@@ -2211,6 +2211,20 @@ accept plaintext or enable the provider. A currently authorized retry with
 the exact same key and body can recover the original committed successor
 after the reference expires; a new rotation still requires fresh ingress.
 
+For SP signing credential rotation on a disabled static SAML provider, select
+both `SSOProviderCredentials` and `HTTPSSOProviderCredentials`, then call
+`ComposeStoresWithSAMLSSOProviderCredentials(c, deps, spOrigin)`. Supply the
+deployment-owned fixed HTTPS SP origin used by native registration, not a
+browser field or the IdP origin. Apply this graph's Reference migration plan
+before initialization; it adds the existing provider protocol histories,
+without selecting SAML login or replay storage.
+
+This selection uses native local registration and SP signing credential
+validators, retains current cookie/CSRF custody and fresh native authorization
+on every exact keyed retry, and changes no IdP pins or provider enablement.
+It performs no provider network I/O; ordinary OIDC and explicit OAuth2
+credential rotation remain unchanged.
+
 Select `SSOProviderDisable` with `Protocol: "saml"` and the dedicated native
 disable authorization owner. Apply the selected Reference migration plan and
 opt into `HTTPSSOProviderDisable` for `POST /v1/sso/provider/disable`. The

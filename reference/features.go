@@ -1081,7 +1081,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if profiles.ssoProviderCredentialsOAuth2 {
 		credentialsProtocol = "oauth2"
 	}
-	ssoProviderCredentials, err := composeSSOProviderCredentialsForProtocol(c, d, crypto, sessionOwner, organizationOwner, credentialsProtocol)
+	if profiles.ssoProviderCredentialsSAMLTrustedOrigin != "" {
+		credentialsProtocol = "saml"
+	}
+	ssoProviderCredentials, err := composeSSOProviderCredentialsForSelection(c, d, crypto, sessionOwner, organizationOwner, credentialsProtocol, profiles.ssoProviderCredentialsSAMLTrustedOrigin)
 	if err != nil {
 		return err
 	}

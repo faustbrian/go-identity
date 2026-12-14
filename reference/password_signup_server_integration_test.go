@@ -373,6 +373,7 @@ type signupGraphExtensions struct {
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderCredentialsHTTPS             bool
 	ssoProviderCredentialsOAuth2HTTPS       bool
+	ssoProviderCredentialsSAMLHTTPS         bool
 	ssoProviderDeletionHTTPS                bool
 	ssoProviderDeletionAudit                bool
 	ssoProviderDeletionOrganization         bool
@@ -1084,8 +1085,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderUpdateHTTPS {
 		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
 	}
-	if extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderCredentialsOAuth2HTTPS {
-		selectedAuthorization = referenceEnterpriseOIDCPolicy{allowOAuth2: extensions.ssoProviderCredentialsOAuth2HTTPS}
+	if extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderCredentialsOAuth2HTTPS || extensions.ssoProviderCredentialsSAMLHTTPS {
+		selectedAuthorization = referenceEnterpriseOIDCPolicy{
+			allowOAuth2: extensions.ssoProviderCredentialsOAuth2HTTPS,
+			allowSAML:   extensions.ssoProviderCredentialsSAMLHTTPS,
+		}
 	}
 	if extensions.ssoProviderDeletionHTTPS {
 		selectedAuthorization = referenceSSOProviderDeletionSetupPolicy{}
@@ -1307,7 +1311,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.enforcementAdminAdmission || extensions.anonymizeSSORecoverySessions {
 		enforcementOrganization = referenceEnforcementOrganizationConfiguration(t, c, origin)
 	}
-	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderCredentialsOAuth2HTTPS || extensions.ssoProviderDeletionHTTPS || extensions.ssoProviderDisableHTTPS != "" || extensions.ssoProviderEnableHTTPS || extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
+	if extensions.ssoProviderUpdateHTTPS || extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderCredentialsOAuth2HTTPS || extensions.ssoProviderCredentialsSAMLHTTPS || extensions.ssoProviderDeletionHTTPS || extensions.ssoProviderDisableHTTPS != "" || extensions.ssoProviderEnableHTTPS || extensions.ssoProviderRegisterOIDCHTTPS || extensions.ssoProviderRegisterOAuthHTTPS != "" || extensions.ssoProviderRegisterSAMLHTTPS != "" {
 		c.Organization = referenceOrganizationCore(t, c)
 	}
 	if extensions.ssoProviderDeletionOrganization {
@@ -4476,6 +4480,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderCredentialsOAuth2HTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderCredentialsOAuth2HTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
+		}
+	}
+	if extensions.ssoProviderCredentialsSAMLHTTPS {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSSOProviderCredentialsSAMLHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
 		}
 	}
 	if extensions.ssoProviderDeletionHTTPS {

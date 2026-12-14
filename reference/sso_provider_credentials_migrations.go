@@ -23,5 +23,8 @@ func (s StoreSet) ssoProviderCredentialsMigrationCatalog(ctx context.Context, ca
 	if s.state.features.ssoProviderCredentials.protocol == "oauth2" {
 		return ssoProviderOAuth2MigrationCatalog(ctx, catalog)
 	}
+	if s.state.features.ssoProviderCredentials.protocol == "saml" {
+		return appendSSOSAMLProviderProtocolHistory(ctx, catalog)
+	}
 	return catalog, nil
 }

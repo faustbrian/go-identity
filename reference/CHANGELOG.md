@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to original-browser SP signing credential rotation for a disabled
+  static SAML provider with a fixed trusted SP origin. Keep native keyed
+  recovery, IdP pins, provider enablement and existing OIDC/OAuth2 defaults
+  unchanged; rotation performs no provider calls.
+
 - Opt in to trusted Go-only pending device issuance from the original password
   session. The native owner binds that session's subject without approval or
   consent; existing HTTPS inspection, explicit confirmation and token exchange

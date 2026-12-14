@@ -87,6 +87,8 @@ func (s *Server) appendSSOProviderCredentialsFeature(contributions []identityhtt
 	build := ssohttp.NewProviderCredentialsRotateFeature
 	if native.protocol == "oauth2" {
 		build = ssohttp.NewProviderCredentialsRotateOAuth2Feature
+	} else if native.protocol == "saml" {
+		build = ssohttp.NewProviderCredentialsRotateSAMLFeature
 	}
 	feature, err := build(ssohttp.ProviderCredentialsRotateConfig{
 		Network: network, TrustedOrigins: transport.origins, Cookie: f.session.config.Cookie, Sessions: f.session.reader,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	ssohttp "github.com/faustbrian/go-identity/http/sso"
 	"github.com/faustbrian/go-identity/password"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -19,7 +20,8 @@ import (
 )
 
 // SSOProviderCredentialsConfiguration selects credential rotation for disabled
-// static OIDC providers in one trusted tenant and organization. Authorization
+// static providers in one trusted tenant and organization. The ordinary graph
+// selects OIDC; explicit composers select OAuth2 or SAML signing. Authorization
 // must observe current native org:sso-credentials authority, including its actor
 // epoch and exclusive deadline. IngressKeyID and MaximumReferenceLifetime bind
 // the original encrypted ingress, without renewal. Dependencies are borrowed,
@@ -45,12 +47,13 @@ func (SSOProviderCredentialsConfiguration) MarshalText() ([]byte, error) {
 }
 
 type ssoProviderCredentialsState struct {
-	scope    SSOProviderCredentialsConfiguration
-	pool     *database.Pool
-	provider ssopg.ProviderServiceConfig
-	crypto   *envelope.Service
-	csrf     []session.CSRFKey
-	protocol string
+	scope             SSOProviderCredentialsConfiguration
+	pool              *database.Pool
+	provider          ssopg.ProviderServiceConfig
+	crypto            *envelope.Service
+	csrf              []session.CSRFKey
+	protocol          string
+	samlTrustedOrigin identityhttp.Origin
 }
 
 // ComposeStoresWithOAuth2SSOProviderCredentials selects original-browser
@@ -85,7 +88,18 @@ func composeSSOProviderCredentials(c StoreConfiguration, d ReferenceDependencies
 }
 
 func composeSSOProviderCredentialsForProtocol(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, protocol string) (*ssoProviderCredentialsState, error) {
-	if protocol != "oidc" && protocol != "oauth2" {
+	return composeSSOProviderCredentialsForSelection(c, d, crypto, sessions, org, protocol, "")
+}
+
+func composeSSOProviderCredentialsForSelection(c StoreConfiguration, d ReferenceDependencies, crypto *envelope.Service, sessions *sessionState, org *organizationState, protocol string, samlOrigin identityhttp.Origin) (*ssoProviderCredentialsState, error) {
+	if protocol != "oidc" && protocol != "oauth2" && protocol != "saml" {
+		return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
+	}
+	if protocol == "saml" {
+		if !validReferenceSAMLProviderOrigin(samlOrigin) {
+			return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
+		}
+	} else if samlOrigin != "" {
 		return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
 	}
 	if err := validateSSOProviderCredentialsSelection(c); err != nil {
@@ -122,7 +136,7 @@ func composeSSOProviderCredentialsForProtocol(c StoreConfiguration, d ReferenceD
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	scope := *c.SSOProviderCredentials
-	return &ssoProviderCredentialsState{scope: scope, pool: d.PostgreSQL, crypto: crypto, csrf: slices.Clone(c.Session.CSRFKeys), protocol: protocol, provider: ssopg.ProviderServiceConfig{
+	return &ssoProviderCredentialsState{scope: scope, pool: d.PostgreSQL, crypto: crypto, csrf: slices.Clone(c.Session.CSRFKeys), protocol: protocol, samlTrustedOrigin: samlOrigin, provider: ssopg.ProviderServiceConfig{
 		Clock: execution.Clock, MaximumDuration: min(5*time.Second, org.maximum, c.Session.Native.MaximumDuration),
 		Sessions: sessions.reader, Session: execution.Repository, Profile: c.PasswordSignin.Native.Profile,
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
@@ -158,6 +172,9 @@ func (s *ssoProviderCredentialsState) RotateProviderCredentials(ctx context.Cont
 	}
 	request := ssopg.ProviderCredentialsBrowserRequest{ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion,
 		CredentialReference: r.CredentialReference, OverlapPolicy: r.OverlapPolicy, Key: r.Key}
+	if s.protocol == "saml" {
+		return s.rotateSAMLProviderCredentials(ctx, browser, request)
+	}
 	if s.protocol == "oauth2" {
 		native, err := ssopg.NewProviderCredentialsOAuth2BrowserService(s.pool, s.provider, browser)
 		if err != nil {
