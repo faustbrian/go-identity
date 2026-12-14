@@ -24,7 +24,7 @@ import (
 // impersonation-approve, impersonation-deny, impersonation-request,
 // impersonation-start, impersonation-revoke, impersonation-quorum, user-status,
 // session-administration, SSO provider-register-oidc/register-oauth/register-saml,
-// provider-update/enable/disable,
+// provider-update/enable/disable/credentials-rotate,
 // SSO enforcement-update,
 // audit-get, audit-list, audit-search, audit-retention-policy-update or privacy
 // archive hold place/release ID.
@@ -82,6 +82,7 @@ type adminRateState struct {
 // AdmitProviderUpdate selects only SSO provider update.
 // AdmitProviderEnable selects only SSO provider enable.
 // AdmitProviderDisable selects only SSO provider disable.
+// AdmitProviderCredentialsRotate selects only SSO provider credential rotation.
 // AdmitEnforcementUpdate selects only SSO enforcement update.
 // AdmitImpersonationApprove selects only impersonation approval,
 // AdmitImpersonationDeny selects only impersonation deny,
@@ -304,6 +305,33 @@ func (l *AdminRateLimiter) AdmitProviderEnable(ctx context.Context, facts identi
 // without broadening provider-update, organization or directory-sync admission.
 func (l *AdminRateLimiter) AdmitProviderDisable(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
 	if operationID != "identity.sso.provider.disable" {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
+// AdmitProviderCredentialsRotate admits only identity.sso.provider.credentials-rotate
+// through this owner's existing atomic actor, tenant and trusted full-IP budgets
+// selected by http/catalog.json's rate.admin. The caller must supply resolver-owned
+// HTTPS tenant facts and the actual current authenticated user; admission grants
+// no credential rotation authority. Each call charges a fresh attempt, including
+// a keyed retry. Nil error means admitted; an audited limit returns ErrRateLimited
+// and bounded ceiling seconds in retryAfter. Backend ambiguity or failed denial
+// auditing returns ErrRateUnavailable without a retry hint. Invalid inputs and
+// nil/closed owners return ErrInvalidInput before backend access. Denial audits
+// retain the exact credential rotation operation without broadening other admission.
+func (l *AdminRateLimiter) AdmitProviderCredentialsRotate(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
+	if operationID != "identity.sso.provider.credentials-rotate" {
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {

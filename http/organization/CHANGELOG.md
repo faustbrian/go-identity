@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge exact SSO provider credential rotations and keyed retries to the shared
+  administrative quotas, preserving exact denial attribution and bounded retries.
+
 - Select current-self organization listing for passkey and social OAuth
   cookies without enabling either profile implicitly. Preserve the native
   cookie, bounded list, safe disclosure checks and existing MFA profile.

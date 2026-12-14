@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select keyed HTTPS rotation for one disabled static OIDC provider. Preserve
+  original cookie, CSRF, key and authenticated encrypted reference; the
+  native owner handles fresh admission and retained recovery.
+
 - Allow the existing keyed browser enable route to select static SAML
   through trusted deployment configuration. Preserve the cookie, CSRF,
   administrative quota and exact native committed-result checks; the
