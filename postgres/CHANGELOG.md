@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Find known-custody TOTP enrollments with retained preattachment output in
+  bounded subject pages. A current hold returns no original IDs or progress.
+  Discovery does not settle a lease or dispose of output; those operations
+  require their own exact-original transactions.
+
 - Erase only the generated output of a known unattached TOTP enrollment
   after its audited noncommit, with exact MFA admission and original custody.
   Preserve sealed input, provenance and retryable receipts. Install the two
