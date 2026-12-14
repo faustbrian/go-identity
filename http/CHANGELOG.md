@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the explicitly selected OAuth-cookie first-password profile with the
+  original stored session synchronizer and no Referer fallback. The canonical
+  route, original request key, and existing Email OTP option stay unchanged.
+
 - Let the explicitly selected stored-CSRF SSO credential rotation profile
   use the original Idempotency-Key. The default catalog profile and other
   provider operations retain their existing policy.

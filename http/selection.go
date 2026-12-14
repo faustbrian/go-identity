@@ -508,12 +508,13 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.session.signout" || r.OperationID == "identity.password.change") && (r.CSRFOrigin.Mode == CSRFNone || r.CSRFOrigin.Mode == CSRFSessionState) {
 			csrfMatches = true
 		}
-		// The original Email OTP first-password factory accepts only the
-		// actual bearer source, never ambient cookie authentication. Preserve
-		// the catalog's generic profile and admit only this explicit variant;
-		// reset/admin and stored-session alternatives gain no exemption.
-		if r.OperationID == "identity.password.set" && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFNone}) {
-			csrfMatches = true
+		// The explicit first-password factories use distinct sources: Email
+		// OTP uses a bearer and OAuth uses the original stored synchronizer.
+		// Keep the catalog profile and leave reset and admin operations alone.
+		if r.OperationID == "identity.password.set" {
+			csrfMatches = csrfMatches ||
+				r.CSRFOrigin == (CSRFPolicy{Mode: CSRFNone}) ||
+				r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Refresh and browser label updates replace the original session's stored
 		// synchronizer with their versioned mutation. Neither wire profile accepts

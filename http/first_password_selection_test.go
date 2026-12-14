@@ -10,8 +10,8 @@ import (
 )
 
 // Core selection proves only exact descriptor admission/dispatch. The optional
-// password factory separately proves actual source custody and wire behavior.
-func TestFirstPasswordSelectsOnlyExplicitBearerProfile(t *testing.T) {
+// password factories separately prove actual source custody and wire behavior.
+func TestFirstPasswordSelectsExplicitBearerProfile(t *testing.T) {
 	calls := 0
 	c := identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.set", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) }), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384}
 	op, err := identityhttp.NewCanonicalOperation(c)
@@ -83,7 +83,6 @@ func TestFirstPasswordSelectionPreservesCatalogAndRejectsCookieAlternatives(t *t
 		{Mode: identityhttp.CSRFNone, TokenMaximumAge: time.Minute},
 		{Mode: identityhttp.CSRFNone, RefererFallback: identityhttp.RefererFallbackDeny},
 		{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
-		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 	} {
 		invalid := c
 		invalid.CSRF = policy
@@ -102,5 +101,44 @@ func TestFirstPasswordSelectionPreservesCatalogAndRejectsCookieAlternatives(t *t
 	c.Owner = "identity/session"
 	if _, err := identityhttp.NewCanonicalOperation(c); err == nil {
 		t.Fatal("foreign first-password owner admitted")
+	}
+}
+
+func TestFirstPasswordSelectsOnlyExactStoredCookiePolicy(t *testing.T) {
+	c := identityhttp.CanonicalOperationConfig{
+		Owner: "identity/password", OperationID: "identity.password.set",
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), MaximumSerializedBytes: 16384,
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+	}
+	cookie, err := identityhttp.NewCanonicalOperation(c)
+	if err != nil || cookie.Record.Idempotency != "keyed" || cookie.Record.RatePolicy != "rate.secret" ||
+		cookie.Record.CSRFOrigin != c.CSRF || cookie.Route.Path != "/v1/password/set" || cookie.Route.Method != http.MethodPost {
+		t.Fatal("stored synchronizer did not retain the canonical first-password operation", err)
+	}
+	if _, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: c.Owner, Operations: []identityhttp.OperationDescriptor{cookie}}); err != nil {
+		t.Fatal("explicit OAuth-cookie profile cannot be selected", err)
+	}
+	for _, mutate := range []func(*identityhttp.CanonicalOperationConfig){
+		func(v *identityhttp.CanonicalOperationConfig) { v.CSRF.TokenHeader = "X-Other-Token" },
+		func(v *identityhttp.CanonicalOperationConfig) { v.CSRF.TokenMaximumAge = time.Minute },
+		func(v *identityhttp.CanonicalOperationConfig) {
+			v.CSRF.RefererFallback = identityhttp.RefererFallbackSameOriginHTTPS
+		},
+		func(v *identityhttp.CanonicalOperationConfig) { v.OperationID = "identity.password.reset-complete" },
+		func(v *identityhttp.CanonicalOperationConfig) { v.OperationID = "identity.admin.user-password-set" },
+	} {
+		invalid := c
+		mutate(&invalid)
+		if _, err := identityhttp.NewCanonicalOperation(invalid); err == nil {
+			t.Fatal("stored synchronizer selection admitted a different policy or operation")
+		}
+	}
+	c.CSRF = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}
+	bearer, err := identityhttp.NewCanonicalOperation(c)
+	if err != nil {
+		t.Fatal("existing first-password bearer profile changed", err)
+	}
+	if _, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: c.Owner, Operations: []identityhttp.OperationDescriptor{bearer, cookie}}); err == nil {
+		t.Fatal("both first-password implementations were selected for one route")
 	}
 }
