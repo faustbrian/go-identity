@@ -234,6 +234,10 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 			recovery, _ := c.RecoveryCode()
 			mapped, e = identity.NewFeatureRecoveryCodePreAuthCommand(s, recovery, cookie)
 		}
+	} else if hash, cookie, proof, firstSet := c.OAuthFirstPasswordCustody(); firstSet {
+		// Keep the dedicated OAuth first-password verifier, original cookie and
+		// proof together without selecting OTP or callback reauthentication.
+		mapped, e = identity.NewFeatureOAuthFirstPasswordCommand(s, hash, cookie, proof)
 	} else if hash, code, bearer, firstSet := c.PasswordFirstSetCustody(); firstSet {
 		// First-password custody is disjoint from password change and generic
 		// features; keep the original typed verifier, OTP and bearer together.
@@ -271,6 +275,9 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 // Select exact compound credential custody before considering generic feature
 // metadata; a caller must not restore a selected action from fewer originals.
 func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.OAuthFirstPasswordFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.PasswordFirstSetFeature(); ok {
 		return s, true
 	}

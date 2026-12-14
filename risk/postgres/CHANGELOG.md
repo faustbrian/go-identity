@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve original OAuth proof, cookie and verifier custody when
+  preparing or restoring protected first-password counters. Existing
+  OTP and OAuth callback counter profiles remain separate.
+
 - Enable protected OAuth reauthentication counters for the exact start and
   callback profiles. Retain the original bearer and joint callback custody
   without refreshing time or allowance on retry.
