@@ -30,7 +30,7 @@ func (p *emailManagementPhase) deliveryLocales(ctx context.Context) (locales []s
 	if c.PreferredLocale == nil {
 		return slices.Clone(c.Delivery.Locales), nil
 	}
-	if err := validateEmailManagementPreferredLocales(c, p.link.Binding.OperationID); err != nil {
+	if err := validateEmailManagementDeliveryLocales(c, p.link.Binding.OperationID); err != nil {
 		return nil, err
 	}
 	original, err := p.primary.Original()
@@ -58,10 +58,20 @@ func (p *emailManagementPhase) deliveryLocales(ctx context.Context) (locales []s
 }
 
 func validateEmailManagementPreferredLocales(c EmailManagementConfig, action string) error {
+	if c.PreferredLocale != nil && action != "identity.email.verification-send" {
+		return password.ErrPasswordWork
+	}
+	return validateEmailManagementDeliveryLocales(c, action)
+}
+
+func validateEmailManagementDeliveryLocales(c EmailManagementConfig, action string) error {
 	if c.PreferredLocale == nil {
 		return nil
 	}
-	if action != "identity.email.verification-send" || len(c.Delivery.Locales) == 0 || len(c.Delivery.Locales) > 16 {
+	if action != "identity.email.verification-send" && action != "identity.email.change-request" {
+		return password.ErrPasswordWork
+	}
+	if len(c.Delivery.Locales) == 0 || len(c.Delivery.Locales) > 16 {
 		return password.ErrPasswordWork
 	}
 	for i, locale := range c.Delivery.Locales {

@@ -48,8 +48,11 @@ type EmailManagementConfig struct {
 	// Nil preserves existing behavior; version callback semantics in ConfigurationID.
 	VerificationHooks *email.VerificationHooks
 	// PreferredLocale optionally reads the original signed-in subject's saved
-	// language for verification-link delivery only. It receives the admitted
-	// tenant, user and original bearer during fresh preparation, must honor ctx
+	// language for verification-link delivery with NewEmailManagementService.
+	// NewEmailChangePreferredLocaleService separately selects only the fresh
+	// new-address confirmation link, never its old-address notification.
+	// It receives the admitted tenant, user and original bearer during fresh
+	// preparation, must honor ctx
 	// and support concurrent calls. Only canonical Delivery.Locales are eligible;
 	// absence or an unsupported preference selects their first configured default.
 	// Errors and panics fail closed with redacted unavailable errors; cancellation
@@ -112,15 +115,24 @@ type EmailManagementService struct {
 // NewEmailManagementService snapshots local composition without IO/callbacks.
 // Source must select verification-send or change-request. The existing native
 // password bundle supplies proof custody; email remains the feature owner.
+// PreferredLocale remains verification-only; the separate change constructor
+// explicitly selects saved-language delivery for a new-address confirmation.
 func NewEmailManagementService(primary *EmailPrimarySource, c EmailManagementConfig, keys *keyring.Provider) (*EmailManagementService, error) {
+	if primary == nil {
+		return nil, password.ErrPasswordWork
+	}
+	if err := validateEmailManagementPreferredLocales(c, primary.config.Action); err != nil {
+		return nil, err
+	}
+	return newEmailManagementService(primary, c, keys)
+}
+
+func newEmailManagementService(primary *EmailPrimarySource, c EmailManagementConfig, keys *keyring.Provider) (*EmailManagementService, error) {
 	if primary == nil || primary.source == nil || keys == nil || c.Counters == nil || c.ResendInterval != 0 && (c.ResendInterval < 30*time.Second || c.ResendInterval > 10*time.Minute) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || c.Lifetime <= 0 || c.Lifetime > 24*time.Hour || c.Lifetime%time.Second != 0 || c.Lifetime > c.Verification.MaximumLifetime || !reauthenticationText(c.PolicyID, 128) || !reauthenticationText(c.ConfigurationID, 128) || !reauthenticationText(c.ActiveEnvelopeKeyID, 128) || c.Issuer.Audience != c.Verification.Audience || c.Delivery.Owner == nil || c.Delivery.Renderer == nil || c.Delivery.Resolver == nil || c.Delivery.Resolver != c.Issuer.Crypto.Resolver || c.Delivery.ScopeKey == ([32]byte{}) || c.Delivery.TemplateVersion == 0 || c.Delivery.ProviderVersion == 0 || !reauthenticationText(c.Delivery.TemplateID, 128) || c.Delivery.Timeout <= 0 || c.Delivery.Timeout > 5*time.Second || len(c.Delivery.Locales) == 0 || len(c.Delivery.Locales) > 16 || !signinURLs([]string{c.Delivery.Endpoint}, false) {
 		return nil, password.ErrPasswordWork
 	}
 	if primary.config.Action != "identity.email.verification-send" && primary.config.Action != "identity.email.change-request" {
 		return nil, password.ErrPasswordWork
-	}
-	if err := validateEmailManagementPreferredLocales(c, primary.config.Action); err != nil {
-		return nil, err
 	}
 	if primary.config.Action == "identity.email.change-request" {
 		if c.Change == nil || c.Change.Validate() != nil || c.ChangeNotification == nil || c.ChangeNotification.validate() != nil {

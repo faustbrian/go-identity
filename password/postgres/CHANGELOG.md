@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to the admitted subject's saved language for the managed email
+  change confirmation link to the new address. Freeze the rendered locale
+  in the original delivery and leave the old-address notice unchanged.
+
 - Opt in to the admitted subject's saved language for managed-email verification
   links. Freeze the rendered locale in existing encrypted delivery custody;
   retries and recovery do not reread preferences. Keep address-change notices
