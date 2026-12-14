@@ -55,10 +55,14 @@ func (ProviderCredentialsRotateRequest) MarshalText() ([]byte, error) {
 // organization/key are immutable selected composition, never JSON selectors.
 // The outer RequestDecoder bounds the body and rejects duplicate object keys.
 func providerCredentialsRotateDecode(ctx context.Context, body map[string]json.RawMessage, key identity.IdempotencyKey, tenant identity.TenantID, organization, envelopeKey string, ingress ProviderCredentialsRotateIngress) (ProviderCredentialsRotateRequest, error) {
+	return providerCredentialsRotateDecodeForProtocol(ctx, body, key, tenant, organization, envelopeKey, "oidc", ingress)
+}
+
+func providerCredentialsRotateDecodeForProtocol(ctx context.Context, body map[string]json.RawMessage, key identity.IdempotencyKey, tenant identity.TenantID, organization, envelopeKey, protocol string, ingress ProviderCredentialsRotateIngress) (ProviderCredentialsRotateRequest, error) {
 	invalid := func() (ProviderCredentialsRotateRequest, error) {
 		return ProviderCredentialsRotateRequest{}, identityhttp.ErrInvalidInput
 	}
-	if ctx == nil || !configuredOwner(ingress) || key == (identity.IdempotencyKey{}) {
+	if ctx == nil || !configuredOwner(ingress) || key == (identity.IdempotencyKey{}) || !providerCredentialsRotationProtocol(protocol) {
 		return invalid()
 	}
 	if err := ctx.Err(); err != nil {
@@ -90,7 +94,7 @@ func providerCredentialsRotateDecode(ctx context.Context, body map[string]json.R
 	}
 	binding := sso.CredentialReferenceContext{
 		TenantID: string(tenant), OrganizationID: organization, ProviderID: request.ProviderID,
-		Protocol: "oidc", Purpose: "client-secret", Generation: successor, ProviderVersion: request.ExpectedVersion,
+		Protocol: protocol, Purpose: "client-secret", Generation: successor, ProviderVersion: request.ExpectedVersion,
 		Audience: providerCredentialsRotateOperation, EnvelopeKeyID: envelopeKey, IssuedAt: issuedAt, ExpiresAt: expiresAt,
 	}
 	if _, err := binding.EncryptionContext(); err != nil {

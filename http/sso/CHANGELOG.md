@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select generic OAuth2 browser credential rotation on the existing
+  canonical route. Keep protocol outside the closed request body and preserve
+  original cookie, CSRF, administrative quota, encrypted-reference binding and
+  native keyed recovery; the default static OIDC selection is unchanged.
+
 - Opt in to browser provider deletion admission under the shared admin budget.
   Return only the original pending cascade, without a caller key, rollback
   retry selector, or terminal cleanup projection.

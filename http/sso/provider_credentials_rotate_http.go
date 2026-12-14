@@ -77,11 +77,12 @@ type ProviderCredentialsRotateConfig struct {
 }
 
 type providerCredentialsRotateHTTP struct {
-	config  ProviderCredentialsRotateConfig
-	network *identityhttp.NetworkResolver
-	decoder *identityhttp.RequestDecoder
-	csrf    *identityhttp.CSRFDecoder
-	cookie  string
+	config   ProviderCredentialsRotateConfig
+	network  *identityhttp.NetworkResolver
+	decoder  *identityhttp.RequestDecoder
+	csrf     *identityhttp.CSRFDecoder
+	cookie   string
+	protocol string
 }
 type providerCredentialsRotateHTTPState struct {
 	facts      identityhttp.NetworkFacts
@@ -98,7 +99,15 @@ type providerCredentialsRotateHTTPState struct {
 // provider update, enablement, discovery, OAuth2 or SAML operation. The default
 // legacy rotate profile remains unchanged and is not selected by this factory.
 func NewProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig) (identityhttp.Feature, error) {
-	handler, err := newProviderCredentialsRotateHTTP(c)
+	return newProviderCredentialsRotateFeature(c, "oidc")
+}
+
+func providerCredentialsRotationProtocol(protocol string) bool {
+	return protocol == "oidc" || protocol == "oauth2"
+}
+
+func newProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig, protocol string) (identityhttp.Feature, error) {
+	handler, err := newProviderCredentialsRotateHTTPForProtocol(c, protocol)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -113,12 +122,16 @@ func NewProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig) (ide
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = providerCredentialsRotateWire(cookie.Name)
+	op.Wire = providerCredentialsRotateWire(cookie.Name, protocol)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
 func newProviderCredentialsRotateHTTP(c ProviderCredentialsRotateConfig) (http.Handler, error) {
-	if !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
+	return newProviderCredentialsRotateHTTPForProtocol(c, "oidc")
+}
+
+func newProviderCredentialsRotateHTTPForProtocol(c ProviderCredentialsRotateConfig, protocol string) (http.Handler, error) {
+	if !providerCredentialsRotationProtocol(protocol) || !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -141,7 +154,7 @@ func newProviderCredentialsRotateHTTP(c ProviderCredentialsRotateConfig) (http.H
 	if err != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	h := providerCredentialsRotateHTTP{c, network, decoder, csrf, cookie.Name}
+	h := providerCredentialsRotateHTTP{config: c, network: network, decoder: decoder, csrf: csrf, cookie: cookie.Name, protocol: protocol}
 	return identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[providerCredentialsRotateHTTPState]{
 		MaximumDuration: c.MaximumDuration, Reject: writeSigninError, Decode: h.decode,
 		Authenticate: func(r *http.Request, s providerCredentialsRotateHTTPState) (providerCredentialsRotateHTTPState, error) {
@@ -215,7 +228,7 @@ func (h providerCredentialsRotateHTTP) execute(w http.ResponseWriter, r *http.Re
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
-	request, err := providerCredentialsRotateDecode(r.Context(), s.body, s.key, s.browser.TenantID, h.config.TrustedOrganizationID, h.config.EnvelopeKeyID, h.config.Ingress)
+	request, err := providerCredentialsRotateDecodeForProtocol(r.Context(), s.body, s.key, s.browser.TenantID, h.config.TrustedOrganizationID, h.config.EnvelopeKeyID, h.protocol, h.config.Ingress)
 	if err != nil {
 		writeSigninError(w, r, err)
 		return

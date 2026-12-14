@@ -6,7 +6,11 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func providerCredentialsRotateWire(cookieName string) *identityhttp.WireOperation {
+func providerCredentialsRotateWire(cookieName, protocol string) *identityhttp.WireOperation {
+	profile, excluded := "OIDC", "OAuth2/SAML"
+	if protocol == "oauth2" {
+		profile, excluded = "OAuth2", "OIDC/SAML"
+	}
 	const version = `{"type":"integer","minimum":1,"maximum":18446744073709551614}`
 	const timestamp = `{"type":"string","format":"date-time","maxLength":27,"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{0,5}[1-9])?Z$","description":"Canonical UTC RFC3339Nano at whole-microsecond precision; original lifetime is never renewed."}`
 	const reference = `{"type":"object","additionalProperties":false,"required":["envelope","generation","issuedAt","expiresAt"],"properties":{"envelope":{"type":"string","minLength":2,"maxLength":43691,"pattern":"^[A-Za-z0-9_-]+$","description":"Canonical unpadded base64url encrypted envelope; at most 32768 decoded bytes."},"generation":{"type":"string","minLength":1,"maxLength":20,"pattern":"^[1-9][0-9]{0,19}$","description":"Canonical positive decimal uint64, at most 18446744073709551615."},"issuedAt":` + timestamp + `,"expiresAt":` + timestamp + `}}`
@@ -15,8 +19,8 @@ func providerCredentialsRotateWire(cookieName string) *identityhttp.WireOperatio
 	const result = `{"type":"object","additionalProperties":false,"required":["providerID","version","active","reconciliationRequired","completion"],"properties":{"providerID":` + directoryWireProvider + `,"version":` + directoryWireVersion + `,"active":{"const":true},"reconciliationRequired":{"const":false},"completion":` + directoryWireCompletion + `}}`
 	definition, err := json.Marshal(map[string]any{
 		"operationId": providerCredentialsRotateOperation,
-		"summary":     "Rotate encrypted credentials of a disabled static OIDC provider",
-		"description": "Requires original same-origin session cookie and synchronizer, fresh native org:sso-credentials authority, shared admin quota and exactly one original Idempotency-Key. Preserve the complete request and key on retry. Only encrypted-reference ingress and explicit no-overlap are selected. Tenant comes from the trusted host; organization and envelope key are bound configuration. Protocol oidc, purpose client-secret and credentials-rotate audience are fixed. Native current provider/version, key authority, lifetime and original command recovery remain authoritative. Active means credential activation, not provider enablement. Unresolved outcomes disclose no successor projection. No plaintext, caller command ID, identity override, OAuth2/SAML or provider network exchange is accepted.",
+		"summary":     "Rotate encrypted credentials of a disabled static " + profile + " provider",
+		"description": "Requires original same-origin session cookie and synchronizer, fresh native org:sso-credentials authority, shared admin quota and exactly one original Idempotency-Key. Preserve the complete request and key on retry. Only encrypted-reference ingress and explicit no-overlap are selected. Tenant comes from the trusted host; organization and envelope key are bound configuration. Protocol " + protocol + ", purpose client-secret and credentials-rotate audience are fixed. Native current provider/version, key authority, lifetime and original command recovery remain authoritative. Active means credential activation, not provider enablement. Unresolved outcomes disclose no successor projection. No plaintext, caller command ID, identity override, " + excluded + " or provider network exchange is accepted.",
 		"security":    json.RawMessage(`[{"SSOProviderCredentialsRotateSession":[],"SSOProviderCredentialsRotateCSRF":[]}]`),
 		"parameters":  json.RawMessage(`[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":256}}]`),
 		"requestBody": json.RawMessage(`{"required":true,"content":{"application/json":{"schema":` + body + `}}}`),
