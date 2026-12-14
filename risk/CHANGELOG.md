@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to action-bound, one-use CAPTCHA evidence for magic-link requests.
+  Keep the original evidence deadline, counters and unselected policy.
+
 - Select protected command counters for authenticated OAuth reauthentication
   start and completion. Both operations deny by default; ordinary OAuth keeps
   its existing profiles.
