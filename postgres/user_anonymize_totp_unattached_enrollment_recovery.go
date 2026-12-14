@@ -166,7 +166,8 @@ func (p *userAnonymizeTOTPUnattachedEnrollmentRecovery) observe(ctx context.Cont
 	if admission.Held {
 		return zero, errUserAnonymizeTOTPUnattachedEnrollmentHeld
 	}
-	var started, provenance, current string
+	var started, current string
+	var provenance *string
 	var output, noFactor bool
 	err = tx.QueryRow(ctx, lockTOTPUnattachedEnrollmentRecoverySQL, key, string(p.scope.TenantID)).Scan(
 		&observed.state, &observed.until, &observed.now, &observed.resultVersion, &observed.class, &observed.result,
@@ -179,10 +180,24 @@ func (p *userAnonymizeTOTPUnattachedEnrollmentRecovery) observe(ctx context.Cont
 	}
 	start, startErr := strconv.ParseUint(started, 10, 64)
 	generation, generationErr := strconv.ParseUint(current, 10, 64)
-	if observed.plan != nil || observed.preparationProfile == nil || *observed.preparationProfile != 4 || !output || !noFactor ||
-		startErr != nil || start == 0 || generationErr != nil || generation < start || provenance != started ||
+	if observed.plan != nil || observed.preparationProfile == nil || *observed.preparationProfile != 4 || !noFactor ||
+		startErr != nil || start == 0 || generationErr != nil || generation < start ||
 		observed.state == nil || (*observed.state != "pending" && (*observed.state != "aborted" || observed.class == nil || *observed.class != "dependency-failure")) {
 		return zero, identity.UnavailableError{}
+	}
+	if output {
+		if provenance == nil || *provenance != started {
+			return zero, identity.UnavailableError{}
+		}
+	} else {
+		// Only this admitted cascade's completed disposal can explain the absent
+		// generated output. Still authenticate the sealed original below.
+		if *observed.state != "aborted" || provenance != nil {
+			return zero, identity.UnavailableError{}
+		}
+		if err := requireMatchingTOTPUnattachedEnrollmentOutputDisposition(ctx, tx, p.scope, key); err != nil {
+			return zero, err
+		}
 	}
 	plan, err := decodeFeaturePlan(binding, [32]byte(observed.fingerprint), observed.declaration)
 	if err != nil || !validTOTPUnattachedEnrollmentPreparation(binding, plan) {

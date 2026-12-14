@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Erase only the generated output of a known unattached TOTP enrollment
+  after its audited noncommit, with exact MFA admission and original custody.
+  Preserve sealed input, provenance and retryable receipts. Install the two
+  optional journal phases before dispatch and honor current legal holds.
+
 - Settle an exact native TOTP enrollment with retained preparation output
   but no final attachment after its lease expires. Require authenticated
   original custody and an unheld MFA cascade. Preserve the retained output
