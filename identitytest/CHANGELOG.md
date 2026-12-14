@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Set a first password over Reference HTTPS using the original OAuth browser,
+  issued proof and request key. Keep retries caller-owned and return the
+  native response unread.
+
 - Drive the selected SSO credential rotation route with the original browser,
   request key and encrypted credential reference. Return native responses
   unread and leave any explicit retry with the caller.

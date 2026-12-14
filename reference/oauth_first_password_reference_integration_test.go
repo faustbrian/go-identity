@@ -63,10 +63,11 @@ func testReferencePostgresOAuthFirstPassword(t *testing.T, https bool) {
 }
 
 type referenceOAuthFirstPasswordFixture struct {
-	selected bool
-	https    bool
-	proven   bool
-	screens  *atomic.Int32
+	selected      bool
+	https         bool
+	proven        bool
+	screens       *atomic.Int32
+	toolkitBinary string
 }
 
 // The finite consumer policy supplies ordinary self/action authorization only.
@@ -447,7 +448,24 @@ func (fixture *referenceOAuthFirstPasswordFixture) proveSet(t *testing.T, ctx co
 	}
 	var transport password.KeyedOAuthFirstPasswordService = owner
 	var result password.OAuthFirstPasswordResult
-	if browser != nil {
+	if browser != nil && fixture.toolkitBinary != "" {
+		originalCSRF, csrfErr := original.csrf.Reveal()
+		if csrfErr != nil {
+			t.Fatal("original browser synchronizer unavailable for toolkit and native retry")
+		}
+		committed := proveReferenceOAuthFirstPasswordHTTPToolkit(t, ctx, fixture.toolkitBinary, browser.client,
+			browser.endpoint, origin, browser.original, originalCSRF, proof.Proof.Proof.ID, candidate, setKeyText)
+		response, native := invokeReferenceOAuthFirstPasswordHTTPS(t, ctx, browser.client, browser.endpoint,
+			origin, browser.original, originalCSRF, proof.Proof.Proof.ID, candidateBytes, setKeyText)
+		if response.StatusCode != http.StatusOK || native != committed {
+			t.Fatal("native retry after toolkit submission did not return the same durable result", response.StatusCode)
+		}
+		command, commandErr := identity.ParseCommandID(string(committed.CommandID))
+		if commandErr != nil {
+			t.Fatal("toolkit response omitted the original command")
+		}
+		result = password.OAuthFirstPasswordResult{CommandID: command, Outcome: identity.CommitOutcomeCommitted, CredentialVersion: committed.CredentialVersion}
+	} else if browser != nil {
 		result = proveReferenceOAuthFirstPasswordHTTPS(t, ctx, browser.client, browser.endpoint, origin, true, original, sibling, browser.original, browser.sibling, proof.Proof.Proof.ID, candidateBytes, setKeyText)
 	} else {
 		result, err = transport.Set(ctx, request)
