@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Select native generic OIDC reauthentication for an existing single-factor
+  OAuth session. Preserve original session and MFA authority, bind one callback
+  to its original state and issue only fresh action-bound signed evidence.
+  A definitive provider refusal retains a proof-free outcome; an uncertain
+  exchange remains unresolved. Recovery never repeats the exchange or returns
+  provider credentials. Apply the RP schema expansion and its separately
+  committed validation before enabling the native writer.
+
 - Keep the prepared generic OIDC reauthentication verifier separate from
   sign-in and linking. Select only the full OIDC query/S256 profile and keep
   the legacy verifier binding unchanged.

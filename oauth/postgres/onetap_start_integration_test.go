@@ -241,7 +241,7 @@ func oneTapStartInstallParticipants(t *testing.T, ctx context.Context, db *pgx.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `SET LOCAL search_path = public, pg_catalog`); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,25 @@ func oneTapStartInstallParticipants(t *testing.T, ctx context.Context, db *pgx.C
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := tx.Exec(ctx, strings.Split(string(data), "-- +migrations Down")[0]); err != nil {
+			up, _, _ := strings.Cut(string(data), "-- +migrations Down")
+			if strings.HasPrefix(up, "-- +migrations NoTransaction\n") {
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal("commit before nontransactional participant migration", entry.Name(), err)
+				}
+				if _, err := db.Exec(ctx, up); err != nil {
+					t.Fatal("install nontransactional participant migration", entry.Name(), err)
+				}
+				next, err := db.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tx = next
+				if _, err := tx.Exec(ctx, `SET LOCAL search_path = public, pg_catalog`); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if _, err := tx.Exec(ctx, up); err != nil {
 				t.Fatal("install actual participant", entry.Name(), err)
 			}
 		}

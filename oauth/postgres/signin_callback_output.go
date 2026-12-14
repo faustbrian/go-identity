@@ -116,7 +116,9 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err != nil {
 		return nil, err
 	}
-	factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, s.config.MaximumDuration)
+	// The narrower MFA owner accepts at most five seconds even when the
+	// enclosing OAuth callback is configured with a longer deadline.
+	factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
 	if err != nil {
 		return nil, err
 	}
