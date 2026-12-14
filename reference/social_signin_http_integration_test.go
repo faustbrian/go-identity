@@ -93,6 +93,20 @@ func proveReferenceSocialSigninHTTP(t *testing.T, ctx context.Context, base *htt
 
 func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, remember, denied bool, whileAuthenticated func(*http.Client, *http.Cookie) func(), unlinked ...bool) {
 	t.Helper()
+	var capture func(*http.Client, *http.Cookie, string) func()
+	if whileAuthenticated != nil {
+		capture = func(client *http.Client, cookie *http.Cookie, _ string) func() {
+			return whileAuthenticated(client, cookie)
+		}
+	}
+	proveReferenceSocialSigninHTTPWithSource(t, ctx, base, endpoint, origin, provider, user, remember, denied, capture, nil, "", unlinked...)
+}
+
+// Source consumers can retain original cookie/synchronizer custody during the
+// existing authenticated callback. Default witnesses preserve their original
+// key, provider subject and strict logout/replay behavior unchanged.
+func proveReferenceSocialSigninHTTPWithSource(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, remember, denied bool, whileAuthenticated func(*http.Client, *http.Cookie, string) func(), authorized func(string), idempotencyKey string, unlinked ...bool) {
+	t.Helper()
 	removed := len(unlinked) == 1 && unlinked[0]
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -135,6 +149,9 @@ func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context
 		if removed {
 			key = "reference-http-after-local-unlink"
 		}
+		if idempotencyKey != "" {
+			key = idempotencyKey
+		}
 		out := post("/v1/oauth/signin-start", string(body), map[string]string{"Idempotency-Key": key})
 		var result struct{ RedirectURI, TransactionID string }
 		err := json.NewDecoder(out.Body).Decode(&result)
@@ -159,6 +176,9 @@ func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context
 		t.Fatal("controlled provider did not navigate back", authorization.StatusCode)
 	}
 	callbackURL := authorization.Header.Get("Location")
+	if authorized != nil {
+		authorized(callbackURL)
+	}
 	callback, err := client.Get(callbackURL)
 	if err != nil {
 		t.Fatal(err)
@@ -253,8 +273,12 @@ func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context
 		if sessionCookie == nil {
 			t.Fatal("configured OAuth callback did not supply the original session cookie")
 		}
-		afterLogout = whileAuthenticated(&client, sessionCookie)
+		afterLogout = whileAuthenticated(&client, sessionCookie, csrf)
 	}
+	// Composed witnesses can authenticate another browser or reauthenticate
+	// while the original stays live. Callback replay must add no exchange beyond
+	// that completed, explicitly owned work.
+	completedExchanges := provider.exchanges.Load()
 	wrong := post("/v1/session/signout", `{}`, map[string]string{"X-CSRF-Token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
 	io.Copy(io.Discard, wrong.Body)
 	wrong.Body.Close()
@@ -278,7 +302,7 @@ func proveReferenceSocialSigninHTTPWithWitness(t *testing.T, ctx context.Context
 		t.Fatal(err)
 	}
 	replay.Body.Close()
-	if len(replay.Cookies()) != 0 || provider.exchanges.Load() != before+1 {
+	if len(replay.Cookies()) != 0 || provider.exchanges.Load() != completedExchanges {
 		t.Fatal("HTTP callback replay redisclosed credentials or exchanged again")
 	}
 }

@@ -364,6 +364,7 @@ type organizationOAuthReadHTTPWitness interface {
 
 type signupGraphExtensions struct {
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
+	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
 	oauthMembershipSessionAccess            bool
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
@@ -2745,6 +2746,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.firstPasswordSource; fixture != nil && fixture.configure != nil {
 		fixture.configure(t, &c, &deps)
 	}
+	if fixture := extensions.oauthFirstPassword; fixture != nil {
+		fixture.configure(t, &c, &deps)
+	}
 	if extensions.anonymizeReferenceTOTPUnattachedOutputs {
 		if !extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery || c.UserAnonymization == nil {
 			t.Fatal("the selected output fixture requires the genuine unattached producer and anonymization")
@@ -3052,7 +3056,7 @@ END $$`); err != nil {
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
 	resumeSelectedGraph := extensions.factorReplacement || extensions.passkeyTOTP || extensions.socialOIDCNativeStart != "" || extensions.socialOIDCNativeSignin || extensions.socialOIDCHTTPSignin || oneTapSelected || extensions.enterpriseOIDC || extensions.enterpriseOAuth2 || extensions.enterpriseSAML || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch
-	if (resumeSelectedGraph || extensions.auditList || extensions.auditSearch) && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown {
+	if (resumeSelectedGraph || extensions.oauthFirstPassword != nil || extensions.auditList || extensions.auditSearch) && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown {
 		// This larger selected graph can outlive the bounded operator call on a
 		// busy local database. Resume its durable exact prefix, never re-plan or
 		// widen the native authentication/read budgets to get the fixture ready.
@@ -4937,7 +4941,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 			}
-			proveReferenceSocialOIDC(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, readSession, extensions.socialOIDCPersistent, extensions.socialOIDCLinkOnly, accounts, rotate, extensions.socialOIDCCollision, extensions.socialOIDCFailure, awaitExpiry, extensions.socialOIDCConcurrent, extensions.socialOIDCHTTPSignin)
+			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.oauthFirstPassword != nil
+			proveReferenceSocialOIDC(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, readSession, extensions.socialOIDCPersistent, extensions.socialOIDCLinkOnly, accounts, rotate, extensions.socialOIDCCollision, extensions.socialOIDCFailure, awaitExpiry, extensions.socialOIDCConcurrent, signinEnabled)
+			if fixture := extensions.oauthFirstPassword; fixture != nil {
+				fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, deps, origin, socialIssuer, client, network.URL)
+			}
 			if proxyPreview != nil {
 				proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
 			}

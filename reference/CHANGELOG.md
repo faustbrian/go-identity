@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to setting a first password through the Go API after fresh OAuth
+  reauthentication. The original signed proof is consumed with the password
+  write, exact retries return the same result, and existing sessions stay
+  active. This option does not mount an HTTP route.
+
 - Opt in to browser provider deletion admission with the native provider,
   organization and shared administrative owners. The route returns the
   original pending cascade without claiming that cleanup has finished.

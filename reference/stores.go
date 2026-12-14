@@ -116,6 +116,9 @@ type StoreConfiguration struct {
 	// explicitly selected routes and metadata over those actual native owners.
 	SocialOAuth     *SocialOAuthConfiguration
 	HTTPSocialOAuth *HTTPSocialOAuthConfiguration
+	// OAuthFirstPassword independently selects reauthentication and first-
+	// password creation from an original OAuth session. It mounts no route.
+	OAuthFirstPassword *OAuthFirstPasswordConfiguration
 	// HTTPAccountList independently selects the current browser user's linked accounts.
 	HTTPAccountList *HTTPAccountListConfiguration
 	// OAuthProxyPreview selects native binding and completion on the preview

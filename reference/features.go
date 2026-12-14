@@ -99,6 +99,7 @@ type featureState struct {
 	sessionTransfer                       *sessionTransferState
 	providerDiscovery                     *providerDiscoveryState
 	socialOAuth                           *socialOAuthState
+	oauthFirstPassword                    *oauthFirstPasswordState
 	httpAccountList                       *accountListHTTPState
 	oauthProxyPreview                     *oauthProxyPreviewState
 	oneTap                                *oneTapState
@@ -848,6 +849,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		migrationConfig.preauthIssue = true
 	}
 	socialOAuthOwner, err := composeSocialOAuth(c, d, sessionOwner, evaluator)
+	if err != nil {
+		return err
+	}
+	oauthFirstPassword, err := composeOAuthFirstPassword(c, d, socialOAuthOwner)
 	if err != nil {
 		return err
 	}
@@ -1765,6 +1770,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.oauthOrganizationAPIKey = oauthOrganizationAPIKey
 	s.features.oauthOrganizationAPIKeyHistorySchema = oauthOrganizationAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
+	s.features.oauthFirstPassword = oauthFirstPassword
 	s.features.httpAccountList = httpAccountList
 	s.features.oauthProxyPreview = oauthProxyPreview
 	s.features.oneTap = oneTapOwner
@@ -2022,6 +2028,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
 	if s.features.firstPassword != nil {
 		if err := (StoreSet{state: s}).requireFirstPasswordMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.oauthFirstPassword != nil {
+		if err := (StoreSet{state: s}).requireOAuthFirstPasswordMigrations(w); err != nil {
 			return err
 		}
 	}

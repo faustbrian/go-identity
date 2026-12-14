@@ -100,6 +100,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if !present {
 		return deny("schema_incompatible")
 	}
+	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
+		return deny("schema_unavailable")
+	}
 	if err := stores.requireSCIMDeletionStorage(bounded); err != nil {
 		return deny("schema_unavailable")
 	}

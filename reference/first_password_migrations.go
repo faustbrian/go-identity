@@ -13,7 +13,7 @@ import (
 // shared by signup/signin/reset. It introduces no SQL, new ledger or session
 // purpose, and never requires selecting one of those other runtime workflows.
 func (s StoreSet) firstPasswordMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state == nil || s.state.features == nil || s.state.features.firstPassword == nil {
+	if s.state == nil || s.state.features == nil || s.state.features.firstPassword == nil && s.state.features.oauthFirstPassword == nil {
 		return catalog, nil
 	}
 	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_password" }) {
