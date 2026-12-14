@@ -110,6 +110,8 @@ type featureState struct {
 	directoryProviderSourceAdoptionSchema DirectoryRoleInventorySchema
 	directoryUserPreviewSchema            DirectoryUserPreviewSchema
 	ssoProviderUpdate                     *ssoProviderUpdateState
+	ssoProviderCredentials                *ssoProviderCredentialsState
+	httpSSOProviderCredentials            *httpSSOProviderCredentialsState
 	ssoProviderDisable                    *ssoProviderDisableState
 	ssoProviderEnable                     *ssoProviderEnableState
 	ssoProviderRegisterOIDC               *ssoProviderRegisterOIDCState
@@ -315,6 +317,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
 	if err := validateSSOProviderUpdateSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOProviderCredentialsSelection(c); err != nil {
+		return err
+	}
+	if err := validateHTTPSSOProviderCredentialsSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderDisableSelection(c); err != nil {
@@ -1054,6 +1062,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoProviderUpdate != nil && ssoProviderUpdate.admin != nil {
 		adminCandidates = append(adminCandidates, ssoProviderUpdate.admin)
 	}
+	ssoProviderCredentials, err := composeSSOProviderCredentials(c, d, crypto, sessionOwner, organizationOwner)
+	if err != nil {
+		return err
+	}
+	httpSSOProviderCredentials, err := composeHTTPSSOProviderCredentials(c, ssoProviderCredentials, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpSSOProviderCredentials.close()
+		}
+	}()
+	if httpSSOProviderCredentials != nil {
+		adminCandidates = append(adminCandidates, httpSSOProviderCredentials.admin)
+	}
 	ssoProviderDisable, err := composeSSOProviderDisable(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1728,6 +1752,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.directoryProviderSourceAdoption = providerSourceAdoption
 	s.features.directoryProviderSourceAdoptionSchema = profiles.directoryProviderSourceAdoption
 	s.features.ssoProviderUpdate = ssoProviderUpdate
+	s.features.ssoProviderCredentials = ssoProviderCredentials
+	s.features.httpSSOProviderCredentials = httpSSOProviderCredentials
 	s.features.ssoProviderDisable = ssoProviderDisable
 	s.features.ssoProviderEnable = ssoProviderEnable
 	s.features.ssoProviderRegisterOIDC = ssoProviderRegisterOIDC

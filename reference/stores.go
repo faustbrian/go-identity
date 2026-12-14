@@ -151,6 +151,10 @@ type StoreConfiguration struct {
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
 	// HTTPSSOProviderUpdate independently selects only the keyed update route.
 	HTTPSSOProviderUpdate *HTTPSSOProviderUpdateConfiguration
+	// SSOProviderCredentials selects native disabled static OIDC credential rotation.
+	SSOProviderCredentials *SSOProviderCredentialsConfiguration
+	// HTTPSSOProviderCredentials separately selects the keyed browser operation.
+	HTTPSSOProviderCredentials *HTTPSSOProviderCredentialsConfiguration
 	// SSOProviderEnable selects native static OIDC or OAuth2 enablement for one
 	// configured tenant and organization.
 	SSOProviderEnable *SSOProviderEnableConfiguration
@@ -1008,6 +1012,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
+		state.features.httpSSOProviderCredentials.close()
 		state.features.ssoProviderEnable.close()
 		state.features.ssoProviderRegisterOIDC.close()
 		state.features.ssoProviderRegisterOAuth.close()

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select native credential rotation for one disabled static OIDC provider and
+  opt into its separate HTTPS route. Reuse shared administrative admission;
+  exact original retries recover one committed successor without enabling the
+  provider or renewing an expired ingress reference.
+
 - Opt in to standalone TLS Valkey projection for modern organization-owned
   API keys. Current native organization rules and quota still govern every
   use. Removing the creator does not remove a key owned by the organization.

@@ -2196,6 +2196,20 @@ freshness data. Success exposes only the original committed provider ID,
 version, enabled flag and completion. Authorization withdrawal hides the
 outcome until a currently authorized retry.
 
+Select `SSOProviderCredentials` with the tenant, organization, credential
+ingress key and lifetime bound, and the fresh `org:sso-credentials` authorization
+owner. Apply the Reference migration plan before initialization. Select
+`HTTPSSOProviderCredentials` separately to expose
+`POST /v1/sso/provider/credentials-rotate` for disabled static OIDC providers,
+with trusted HTTPS origins and the shared administrative quota.
+
+Send the original cookie, CSRF synchronizer and `Idempotency-Key`. The body
+identifies the provider and expected version, carries its authenticated
+encrypted reference, and selects no overlap. The Reference server does not
+accept plaintext or enable the provider. A currently authorized retry with
+the exact same key and body can recover the original committed successor
+after the reference expires; a new rotation still requires fresh ingress.
+
 Select `SSOProviderDisable` with `Protocol: "saml"` and the dedicated native
 disable authorization owner. Apply the selected Reference migration plan and
 opt into `HTTPSSOProviderDisable` for `POST /v1/sso/provider/disable`. The
