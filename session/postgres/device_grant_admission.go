@@ -21,10 +21,24 @@ import (
 // Invalid, foreign or unsupported input returns zero expectations and Forbidden.
 // Concurrent immutable use is safe; no IO or resource ownership is introduced.
 func OriginalDeviceGrantAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	return originalDeviceSourceAdmission(profile, original, binding, "identity.oauth-server.device-token")
+}
+
+// OriginalDeviceIssuanceAdmission maps an authenticated issuance session to
+// its identity owner expectations without changing the client or anonymous
+// device command. The device-authorize purpose is separate from the approved
+// grant needed at polling: this mapping does not establish approval, consent
+// or fresh authority. The native caller must check the original session and
+// its deadline in the same Work using RequireOAuthDeviceIssuanceSource.
+func OriginalDeviceIssuanceAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	return originalDeviceSourceAdmission(profile, original, binding, "identity.oauth-server.device-authorize")
+}
+
+func originalDeviceSourceAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding, purpose string) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
 	}
-	op := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: "identity.oauth-server.device-token", SchemaID: "identity.oauth-server.device-token.native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+	op := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: purpose, SchemaID: purpose + ".native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 	s, err := original.Bindings()
 	if err != nil || binding.ValidateFor(op) != nil || binding.ActorKind != authorization.SubjectServiceAccount || binding.UserID != "" || binding.AnonymousFlowID != binding.RecordID || s.TenantID != binding.TenantID || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" || profile.AuthenticationMethod != "password" {
 		return deny()

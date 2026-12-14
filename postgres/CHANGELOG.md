@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence a known human password-session source during explicitly selected
+  device authorization in the original Work. Preserve the client actor and
+  anonymous device record; this source check does not grant consent.
+
 - Select a distinct protected OAuth first-password declaration. Keep the
   original cookie, verifier and action proof in the keyed command, require
   proof consumption before initial material creation, and keep final checks

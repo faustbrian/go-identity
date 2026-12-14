@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Map the original password session to its existing credential, directory
+  and authorization owners for device issuance. Polling still requires the
+  separate device-token operation and cannot reuse the issuance mapping.
+
 - Expose the original single-factor OAuth session's provider credential and
   directory/policy scope for native workflows. Reuse existing read and revoke
   validation without granting possession, link authority or fresh proof.

@@ -22,6 +22,19 @@ import (
 // SQL, errors and transaction lifetime retain the existing credential and
 // authorization owners; no transaction, cache or authority is created here.
 func (w Work) RequireOAuthDeviceGrantSource(ctx context.Context, owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission) (time.Time, error) {
+	return w.requireOAuthDeviceSource(ctx, owner, credential, policy, "identity.oauth-server.device-token")
+}
+
+// RequireOAuthDeviceIssuanceSource fences the original human credential and
+// policy in an explicitly selected device-authorize command. The OAuth
+// participant retains its client actor and anonymous record. This check is
+// not consent or grant approval. The caller still owns exact session and
+// directory checks in the same Work and the original evidence deadline.
+func (w Work) RequireOAuthDeviceIssuanceSource(ctx context.Context, owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission) (time.Time, error) {
+	return w.requireOAuthDeviceSource(ctx, owner, credential, policy, "identity.oauth-server.device-authorize")
+}
+
+func (w Work) requireOAuthDeviceSource(ctx context.Context, owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission, purpose string) (time.Time, error) {
 	if err := w.usable(); err != nil {
 		return time.Time{}, err
 	}
@@ -31,7 +44,7 @@ func (w Work) RequireOAuthDeviceGrantSource(ctx context.Context, owner FeatureEx
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, w.fail(ctx, err)
 	}
-	binding, err := w.oauthDeviceGrantSourceBinding(owner, credential, policy)
+	binding, err := w.oauthDeviceSourceBinding(owner, credential, policy, purpose)
 	if err != nil {
 		return time.Time{}, w.fail(ctx, err)
 	}
@@ -47,8 +60,16 @@ func (w Work) RequireOAuthDeviceGrantSource(ctx context.Context, owner FeatureEx
 }
 
 func (w Work) oauthDeviceGrantSourceBinding(owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission) (identity.CommandBinding, error) {
+	return w.oauthDeviceSourceBinding(owner, credential, policy, "identity.oauth-server.device-token")
+}
+
+func (w Work) oauthDeviceIssuanceSourceBinding(owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission) (identity.CommandBinding, error) {
+	return w.oauthDeviceSourceBinding(owner, credential, policy, "identity.oauth-server.device-authorize")
+}
+
+func (w Work) oauthDeviceSourceBinding(owner FeatureExecutionContributor, credential CredentialAdmission, policy UserAuthorizationAdmission, purpose string) (identity.CommandBinding, error) {
 	b, feature, _, err := w.FeatureScope(owner)
-	op := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: "identity.oauth-server.device-token", SchemaID: "identity.oauth-server.device-token.native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+	op := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: purpose, SchemaID: purpose + ".native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 	if err != nil || feature.Operation != op || feature.Contributor != (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) || b.ValidateFor(op) != nil || b.ActorKind != authorization.SubjectServiceAccount || b.UserID != "" || b.AnonymousFlowID != b.RecordID {
 		return identity.CommandBinding{}, invalidWork()
 	}
