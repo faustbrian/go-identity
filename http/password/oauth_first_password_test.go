@@ -38,6 +38,18 @@ type oauthFirstPasswordOwner struct {
 	onSet                    func()
 }
 
+type oauthFirstPasswordScopedOwner struct {
+	*oauthFirstPasswordOwner
+	tenant    identity.TenantID
+	user      identity.UserID
+	sessionID string
+}
+
+func (o *oauthFirstPasswordScopedOwner) LookupFirstPasswordReauthentication(ctx context.Context, tenant identity.TenantID, user identity.UserID, sessionID string, proof auth.ProofID) (auth.SignedReauthenticationRecord, error) {
+	o.tenant, o.user, o.sessionID = tenant, user, sessionID
+	return o.Reauthentication(ctx, proof)
+}
+
 func (o *oauthFirstPasswordOwner) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		panic("unbounded original proof lookup")
@@ -114,6 +126,27 @@ func serveOAuthFirstPassword(t *testing.T, c passwordhttp.OAuthFirstPasswordConf
 		t.Fatal("OAuth first-password response exposed credential channels")
 	}
 	return w
+}
+
+func TestOAuthFirstPasswordPassesPrimaryScopeToSelectedProofReader(t *testing.T) {
+	f, c, owner := newOAuthFirstPassword(t)
+	scoped := &oauthFirstPasswordScopedOwner{oauthFirstPasswordOwner: owner}
+	c.ScopedProofs = scoped
+	if _, err := passwordhttp.NewOAuthFirstPasswordHandler(c); err == nil {
+		t.Fatal("wire configuration accepted two independent proof readers")
+	}
+	c.Proofs = nil
+	if out := serveOAuthFirstPassword(t, c, oauthFirstPasswordRequest(f)); out.Code != http.StatusOK {
+		t.Fatal("the selected original browser did not reach the native owner", out.Code)
+	}
+	b, err := f.reader.observation.Session.Bindings()
+	if err != nil || scoped.tenant != b.TenantID || scoped.user != b.UserID || scoped.sessionID != b.SessionID || owner.reads != 1 || owner.calls != 1 {
+		t.Fatal("lookup did not use the exact primary tenant, user and original session", err)
+	}
+	owner.lookupErr = auth.ErrInvalidProof
+	if out := serveOAuthFirstPassword(t, c, oauthFirstPasswordRequest(f)); out.Code != http.StatusForbidden || owner.reads != 2 || owner.calls != 1 {
+		t.Fatal("missing scoped proof fell back or invoked native Set", out.Code)
+	}
 }
 
 func TestOAuthFirstPasswordHTTPOriginalCookieAndMetadataOnlyHandoff(t *testing.T) {

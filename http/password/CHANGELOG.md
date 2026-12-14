@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the OAuth first-password profile read its original proof through a
+  tenant-, user- and session-scoped owner. The existing proof source remains
+  separately selectable; the handler never falls back between sources.
+
 - Select the original OAuth-cookie profile for keyed first-password
   creation. Require the exact stored synchronizer and original proof;
   leave the Email OTP bearer profile separately selectable.

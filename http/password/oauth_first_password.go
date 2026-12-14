@@ -1,6 +1,7 @@
 package passwordhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +21,17 @@ import (
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
+// OAuthFirstPasswordScopedProofSource reads original signed metadata under
+// the subject and session observed by the primary session reader. A lookup
+// does not authorize or consume the proof.
+type OAuthFirstPasswordScopedProofSource interface {
+	LookupFirstPasswordReauthentication(context.Context, identity.TenantID, identity.UserID, string, auth.ProofID) (auth.SignedReauthenticationRecord, error)
+}
+
 // OAuthFirstPasswordConfig explicitly selects the original single-factor OAuth
-// browser profile. Sessions, Proofs and Service must use the same native primary
-// authority. Proofs only reads original signed metadata; Service independently
+// browser profile. Sessions, the selected proof source and Service must use
+// the same native primary authority. Select exactly one of ScopedProofs and
+// Proofs. Prefer ScopedProofs for native composition. The Service independently
 // authenticates its signature, original source, current authority, origin/CSRF,
 // freshness and one-use record, enforcing HIBP before atomic password creation.
 // Cookie and Origin are explicit trusted startup policy, never request-selected.
@@ -32,6 +41,7 @@ type OAuthFirstPasswordConfig struct {
 	Network         identityhttp.NetworkConfig
 	Sessions        *session.SessionService
 	Proofs          auth.ReauthenticationSource
+	ScopedProofs    OAuthFirstPasswordScopedProofSource
 	Service         password.KeyedOAuthFirstPasswordService
 	Rate            *identityhttp.KeyedSecretRateLimiter
 	Cookie          session.CookiePolicy
@@ -128,7 +138,8 @@ func NewOAuthFirstPasswordHandler(c OAuthFirstPasswordConfig) (http.Handler, err
 // call. Original validity is rechecked after hooks, rate and lookup without
 // refreshing it. There is no automatic retry, recovery, issuance or fallback.
 func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	if !c.Sessions.Configured() || nilOwner(c.Proofs) || nilOwner(c.Service) || !c.Rate.Configured() || c.PolicyRevision == 0 || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	legacyProof, scopedProof := !nilOwner(c.Proofs), !nilOwner(c.ScopedProofs)
+	if !c.Sessions.Configured() || legacyProof == scopedProof || nilOwner(c.Service) || !c.Rate.Configured() || c.PolicyRevision == 0 || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	cookie, err := c.Cookie.DeletionAttributes()
@@ -282,13 +293,22 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			record, err := c.Proofs.Reauthentication(r.Context(), s.proofID)
+			b, err := s.read.Session.Bindings()
+			if err != nil {
+				reject(w, r, failure{status: 403, code: "denied"})
+				return
+			}
+			var record auth.SignedReauthenticationRecord
+			if scopedProof {
+				record, err = c.ScopedProofs.LookupFirstPasswordReauthentication(r.Context(), s.facts.TenantID(), s.user, b.SessionID, s.proofID)
+			} else {
+				record, err = c.Proofs.Reauthentication(r.Context(), s.proofID)
+			}
 			if r.Context().Err() != nil || err != nil && !errors.Is(err, auth.ErrInvalidProof) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			b, bindingErr := s.read.Session.Bindings()
-			if err != nil || bindingErr != nil {
+			if err != nil {
 				reject(w, r, failure{status: 403, code: "denied"})
 				return
 			}
