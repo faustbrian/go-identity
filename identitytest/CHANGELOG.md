@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive a single own-team page from the original completed-MFA browser
+  session, retaining the native team cursor and response without bearer
+  fallback or automatic pagination.
+
 - Drive discoverable passkey login without an identifier and verify the
   original resulting session. The session-get helper can use the configured
   Reference Host while retaining the verified local TLS endpoint and cookie.
