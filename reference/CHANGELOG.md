@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Find genuine unattached TOTP enrollments in bounded pages without
+  supplying an original ID. Process each original through separate
+  recovery and erasure before advancing; holds disclose no progress.
+
 - Use the selected Reference first-password owner through
   `password.KeyedFirstPasswordService` without changing the existing native
   methods, accepting different proof, or mounting an HTTP route.

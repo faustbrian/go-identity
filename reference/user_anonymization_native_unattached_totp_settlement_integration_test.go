@@ -26,7 +26,7 @@ func TestReferencePostgresUserAnonymizationTOTPUnattachedEnrollmentRecovery(t *t
 	}, true)
 }
 
-func TestReferencePostgresUserAnonymizationTOTPUnattachedEnrollmentOutputErasure(t *testing.T) {
+func TestReferencePostgresUserAnonymizationTOTPUnattachedEnrollmentOutputDiscoveryAndErasure(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, anonymizeNativeTOTPUnattachedEnrollmentRecovery: true, anonymizeReferenceTOTPUnattachedOutputs: true,
@@ -110,6 +110,10 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 		t.Fatal("a current hold must disclose no original receipt and change no enrollment or admission custody")
 	}
 	if worker != nil {
+		held, err := worker.Discover(ctx, scope, "", 16)
+		if err != nil || !held.Held || len(held.Originals) != 0 || held.More || held.NextAfter != "" || observe(f.pool.Raw()) != before {
+			t.Fatal("held discovery must return no original or cursor and must not affect custody", err)
+		}
 		if held, err := worker.Erase(ctx, scope, original); err != nil || !held.Held || observe(f.pool.Raw()) != before {
 			t.Fatal("held output erasure must leave the genuine original unchanged", err)
 		}
@@ -120,6 +124,14 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 	}
 	pending.holdVersion++
 	if worker != nil {
+		page, err := worker.Discover(ctx, scope, "", 16)
+		if err != nil || page.Held || page.More || page.NextAfter != "" || len(page.Originals) != 1 || page.Originals[0] != original || observe(f.pool.Raw()) != before {
+			t.Fatal("discover only the genuine unattached original, not the finished enrollment", err)
+		}
+		original = page.Originals[0]
+		if page, err := worker.Discover(ctx, scope, "not-a-command", 16); err == nil || page.Held || page.More || len(page.Originals) != 0 || page.NextAfter != "" {
+			t.Fatal("a malformed cursor must not return any original or progress")
+		}
 		if _, err := worker.Erase(ctx, scope, original); err == nil || observe(f.pool.Raw()) != before {
 			t.Fatal("erasure reached the still-unsettled original", err)
 		}
@@ -205,6 +217,9 @@ func proveReferenceNativeTOTPUnattachedSettlement(t *testing.T, ctx context.Cont
 	if err != nil || result.Held || !reflect.DeepEqual(result.Receipt, firstReceipt) ||
 		observeReferenceNativeTOTPUnattachedSettlement(t, ctx, f.pool.Raw(), scope, command, true) != erased {
 		t.Fatal("credential-free recovery after erasure must still return the exact original terminal receipt", err)
+	}
+	if page, err := worker.Discover(ctx, scope, "", 16); err != nil || page.Held || page.More || page.NextAfter != "" || len(page.Originals) != 0 {
+		t.Fatal("retained original history must not rediscover output already erased", err)
 	}
 	assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
 }

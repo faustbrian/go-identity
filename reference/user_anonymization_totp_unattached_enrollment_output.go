@@ -44,6 +44,25 @@ func (f FeatureSet) UserAnonymizationTOTPUnattachedEnrollmentOutputs() (*UserAno
 	}, nil
 }
 
+// Discover authenticates one bounded page of retained preattachment output
+// under the selected native owner. Start with an empty after and a limit
+// of 1–16. Holds return neither originals nor a cursor. When More is true,
+// NextAfter advances past examined mappings, even on a page with no matches.
+// Retain that cursor only after every returned original has been recovered
+// and erased in separate transactions. Retry the current page if any original
+// remains InProgress or its disposition is uncertain. Discovery does not
+// settle enrollments, grant erasure authority or acknowledge MFA cleanup.
+func (w *UserAnonymizationTOTPUnattachedEnrollmentOutputWorker) Discover(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, limit int) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates, error) {
+	if w == nil || w.owner == nil {
+		return kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates{}, identity.UnavailableError{}
+	}
+	return runSelectedUserAnonymizationCleanup(ctx, w.service, scope,
+		(*userAnonymizationState).totpUnattachedEnrollmentOutputCleanupEnabled,
+		func(ctx context.Context, tx pgx.Tx, state *userAnonymizationState) (kernel.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates, error) {
+			return w.owner.ListUnattachedEnrollmentOutputCandidates(ctx, tx, scope, state.totpUnattachedOutputSelection, after, limit)
+		})
+}
+
 // Recover settles only the exact known original after its lease expires. A
 // live lease remains in progress; a current hold returns no receipt. Recovery
 // does not erase output. Call Erase separately once NotCommitted is known.
