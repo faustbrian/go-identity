@@ -35,6 +35,29 @@ func organizationBaseMigrationHistory(ctx context.Context) (migrationHistory, er
 	return history, nil
 }
 
+// Team readers and writers use the same forward history. Enabling either
+// after organization lifecycle or invitations cannot insert into their prefix.
+func organizationTeamMigrationHistory(ctx context.Context, lifecycle bool) (migrationHistory, error) {
+	history := migrationHistory{namespace: "identity_organization_teams", owners: map[migrations.Version]ModuleID{}}
+	for _, step := range []struct {
+		source migrations.Source
+		guard  migrationGuard
+	}{
+		{organizationpg.TeamMigrationSource{Version: 1}, migrationGuard{version: 1, schema: "organization", tables: []string{"teams", "team_memberships", "organization_team_mine"}}},
+		{organizationpg.TeamMemberOperationLookupMigrationSource{Version: 2}, migrationGuard{version: 2, schema: "organization", columns: []string{"command_effects.remove_team_id", "command_effects.remove_team_version", "command_effects.remove_org_member_version", "command_effects.remove_membership_version"}, tables: []string{"organization_repeat_team_member_removal"}, constraints: []string{"command_effects.organization_team_member_removal_scope"}}},
+		{organizationpg.TeamLifecycleMigrationSource{Version: 3}, migrationGuard{version: 3, schema: "organization", tables: []string{"team_identities"}, functions: []string{"guard_team_identity_insert"}, constraints: []string{"teams.organization_team_identity", "team_memberships.organization_team_member_identity"}}},
+		{organizationpg.TeamDeleteOperationLookupMigrationSource{Version: 4}, migrationGuard{version: 4, schema: "organization", columns: []string{"command_effects.delete_team_id", "command_effects.delete_team_version"}, tables: []string{"organization_repeat_team_delete"}, constraints: []string{"command_effects.organization_team_delete_operation_scope"}}},
+	} {
+		if !lifecycle && step.guard.version > 2 {
+			break
+		}
+		if err := appendEnterpriseMigration(ctx, &history, "organization/postgres", step.source, step.guard); err != nil {
+			return migrationHistory{}, err
+		}
+	}
+	return history, nil
+}
+
 // New selections append independent native histories; installed baseline, risk
 // and session prefixes are unchanged. Invitation suffixes follow membership's
 // repeat-removal index so enabling invitations later cannot insert old steps.
@@ -43,14 +66,23 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return catalog, nil
 	}
 	if s.state.features.organization == nil {
-		if s.state.features.httpOrganizationMFAReads == nil && s.state.features.httpOrganizationCookieReads == nil {
+		mfa := s.state.features.httpOrganizationMFAReads
+		if mfa == nil && s.state.features.httpOrganizationCookieReads == nil {
 			return catalog, nil
 		}
 		history, err := organizationBaseMigrationHistory(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return append(catalog, history), nil
+		catalog = append(catalog, history)
+		if mfa != nil && mfa.profile == organizationMFATeamList {
+			teams, err := organizationTeamMigrationHistory(ctx, mfa.teamLifecycle)
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, teams)
+		}
+		return catalog, nil
 	}
 	var err error
 	catalog, err = s.organizationActionMigrationCatalog(ctx, catalog)
@@ -155,33 +187,9 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 	leave := migrationHistory{namespace: "identity_organization_leave", history: leaveSteps, owners: map[migrations.Version]ModuleID{1: "organization/postgres"}, guards: []migrationGuard{{version: 1, schema: "organization", tables: []string{"organization_repeat_leave"}}}}
 	catalog = append(catalog, history, leave)
 	if s.state.features.organization.teams {
-		// Keep teams in a separate forward history: enabling them after local
-		// lifecycle or invitations must not insert into either installed prefix.
-		teams, err := (organizationpg.TeamMigrationSource{Version: 1}).Load(ctx)
+		history, err := organizationTeamMigrationHistory(ctx, s.state.features.organization.teamLifecycle)
 		if err != nil {
 			return nil, err
-		}
-		lookup, err := (organizationpg.TeamMemberOperationLookupMigrationSource{Version: 2}).Load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		history := migrationHistory{namespace: "identity_organization_teams", history: append(teams, lookup...), owners: map[migrations.Version]ModuleID{1: "organization/postgres", 2: "organization/postgres"}, guards: []migrationGuard{{version: 1, schema: "organization", tables: []string{"teams", "team_memberships", "organization_team_mine"}}, {version: 2, schema: "organization", columns: []string{"command_effects.remove_team_id", "command_effects.remove_team_version", "command_effects.remove_org_member_version", "command_effects.remove_membership_version"}, tables: []string{"organization_repeat_team_member_removal"}, constraints: []string{"command_effects.organization_team_member_removal_scope"}}}}
-		if s.state.features.organization.teamLifecycle {
-			for _, suffix := range []struct {
-				source migrations.Source
-				guard  migrationGuard
-			}{
-				{organizationpg.TeamLifecycleMigrationSource{Version: 3}, migrationGuard{version: 3, schema: "organization", tables: []string{"team_identities"}, functions: []string{"guard_team_identity_insert"}, constraints: []string{"teams.organization_team_identity", "team_memberships.organization_team_member_identity"}}},
-				{organizationpg.TeamDeleteOperationLookupMigrationSource{Version: 4}, migrationGuard{version: 4, schema: "organization", columns: []string{"command_effects.delete_team_id", "command_effects.delete_team_version"}, tables: []string{"organization_repeat_team_delete"}, constraints: []string{"command_effects.organization_team_delete_operation_scope"}}},
-			} {
-				steps, err := suffix.source.Load(ctx)
-				if err != nil {
-					return nil, err
-				}
-				history.history = append(history.history, steps...)
-				history.owners[suffix.guard.version] = "organization/postgres"
-				history.guards = append(history.guards, suffix.guard)
-			}
 		}
 		catalog = append(catalog, history)
 	}

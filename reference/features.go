@@ -971,7 +971,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	httpOrganizationMFAReads, err := composeOrganizationMFAReadHTTP(c, d, profiles.organizationMFAReads, sessionOwner, s.httpRate, profiles.organizationMFASelfList)
+	httpOrganizationMFAReads, err := composeOrganizationMFAReadHTTP(c, d, profiles.organizationMFAReads, sessionOwner, s.httpRate, profiles.organizationMFAReadProfile)
 	if err != nil {
 		return err
 	}

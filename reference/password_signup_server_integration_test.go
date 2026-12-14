@@ -697,6 +697,7 @@ type signupGraphExtensions struct {
 	organizationMFARead                func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
 	organizationMFASelfListHTTP        bool
+	organizationMFATeamListHTTP        bool
 	organizationPasskeyRead            func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
 	organizationPasskeyReadHTTP        organizationPasskeyReadHTTPWitness
 	organizationOAuthReadHTTP          organizationOAuthReadHTTPWitness
@@ -2808,7 +2809,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithUsernameSigninCaptcha(c, deps, captcha)
 	} else if extensions.organizationMFAReadHTTP != nil {
 		compose := reference.ComposeStoresWithOrganizationMFAReads
-		if extensions.organizationMFASelfListHTTP {
+		if extensions.organizationMFATeamListHTTP {
+			compose = reference.ComposeStoresWithOrganizationMFATeamListReads
+		} else if extensions.organizationMFASelfListHTTP {
 			compose = reference.ComposeStoresWithOrganizationMFASelfListReads
 		}
 		stores, err = compose(c, deps, extensions.organizationMFAReadHTTP.selection())
@@ -3966,7 +3969,8 @@ END $$`); err != nil {
 		selected := witness.selection()
 		for operation, enabled := range map[string]bool{
 			"identity.organization.get": selected.Get, "identity.organization.member.list": selected.MemberList,
-			"identity.organization.list": extensions.organizationMFASelfListHTTP,
+			"identity.organization.list":           extensions.organizationMFASelfListHTTP,
+			"identity.organization.team.list-mine": extensions.organizationMFATeamListHTTP,
 		} {
 			if seen[operation] != enabled {
 				t.Fatal("MFA organization read selection differs from the Reference document", operation)

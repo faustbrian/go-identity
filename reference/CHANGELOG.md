@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to listing the current actor's organization teams through the
+  completed password/MFA cookie. The selected graph installs the native
+  team history and mounts no sibling organization operations.
+
 - Close the original directory Group's ordinary team contribution when the
   selected member-inventory scan no longer finds that Group. Leave the user's
   organization membership, local team grants and other directory sources intact.
