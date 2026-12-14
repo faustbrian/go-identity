@@ -744,6 +744,8 @@ type signupGraphExtensions struct {
 	scimManagedServiceProviderConfig       bool
 	oauthOrganizationAPIKeyExchange        bool
 	oauthOrganizationAPIKeyExchangeUpgrade bool
+
+	directoryDiscoveredGroupWithdrawal bool
 }
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
@@ -4770,7 +4772,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal(err)
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner)
+					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal)
 				}
 				if extensions.directoryGroupRoleApply {
 					sessions, err := selected.Sessions()

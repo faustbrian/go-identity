@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Close the original directory Group's ordinary team contribution when the
+  selected member-inventory scan no longer finds that Group. Leave the user's
+  organization membership, local team grants and other directory sources intact.
+
 - Opt in to using the signed-in user's saved language when preparing a
   managed verification email. Delayed delivery and exact retries keep the
   original rendering, even if the user later changes their preference.

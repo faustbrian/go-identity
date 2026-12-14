@@ -56,7 +56,7 @@ func (p referenceRetainedMemberInventoryPolicy) ObserveDirectoryGroupAuthorizati
 // Run only after the unchanged original Group journey and its effect assertions.
 func proveReferenceMemberInventoryInstallation(t *testing.T, ctx context.Context, f liveStores,
 	serverConfig reference.ReferenceConfig, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
-	workerConfigs []deliverypg.WorkerConfig, original reference.FeatureSet, human organizationTestHuman) {
+	workerConfigs []deliverypg.WorkerConfig, original reference.FeatureSet, human organizationTestHuman, groupWithdrawal bool) {
 	t.Helper()
 	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil ||
 		c.DirectorySync.GroupSource.Apply != nil || c.DirectorySync.GroupSource.Roles != nil || c.DirectorySync.GroupSource.Mixed != nil {
@@ -151,7 +151,7 @@ func proveReferenceMemberInventoryInstallation(t *testing.T, ctx context.Context
 		}
 	}
 	provider, version, mapping := prepareReferenceMemberInventoryProvider(t, ctx, f, c, deps, original, human)
-	proveReferenceRetainedMemberInventory(t, ctx, f, c, deps, workerConfigs, original, human, provider, version, mapping)
+	proveReferenceRetainedMemberInventory(t, ctx, f, c, deps, workerConfigs, original, human, provider, version, mapping, groupWithdrawal)
 	var legacyAfter string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT to_jsonb(p)::text FROM sso_providers.providers p WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`,
 		otpTenant, referenceDirectoryOrganization, referenceDirectoryProvider).Scan(&legacyAfter); err != nil || legacyAfter != legacyBefore {
@@ -336,7 +336,7 @@ func prepareReferenceMemberInventoryProvider(t *testing.T, ctx context.Context, 
 
 func proveReferenceRetainedMemberInventory(t *testing.T, ctx context.Context, f liveStores,
 	c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig,
-	original reference.FeatureSet, human organizationTestHuman, provider sso.ProviderID, providerVersion, mappingVersion uint64) {
+	original reference.FeatureSet, human organizationTestHuman, provider sso.ProviderID, providerVersion, mappingVersion uint64, groupWithdrawal bool) {
 	t.Helper()
 	const connection = "reference-member-inventory-source"
 	policy := referenceDirectoryPolicy{}
@@ -625,5 +625,8 @@ func proveReferenceRetainedMemberInventory(t *testing.T, ctx context.Context, f 
 		if snapshot() != before || observeAccess() != accessBefore {
 			t.Fatal("member preview changed checkpoint, exact grant, independent local access, receipts, claims, audit or events")
 		}
+	}
+	if groupWithdrawal {
+		proveReferenceDiscoveredGroupWithdrawal(t, ctx, f, c, deps, workerConfigs, source, mapping, generation, granted.Checkpoint, entry, organizations, admin, human)
 	}
 }

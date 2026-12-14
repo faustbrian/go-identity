@@ -118,10 +118,11 @@ func newReferenceDirectoryMixedMapper(apply DirectoryMixedApplyConfiguration) (s
 // DirectoryMixedApplyService is the direct Go worker handle for a single
 // configured source. Copies share the initialized graph and its shutdown.
 type DirectoryMixedApplyService struct {
-	state    *storeState
-	tenant   identity.TenantID
-	executor *ssopg.DirectoryMixedSyncService
-	retained bool
+	state                  *storeState
+	tenant                 identity.TenantID
+	executor               *ssopg.DirectoryMixedSyncService
+	retained               bool
+	groupWithdrawalEnabled bool
 }
 
 // DirectoryMixedApply returns the explicitly selected mixed executor. It does
@@ -141,7 +142,10 @@ func (f FeatureSet) DirectoryMixedApply() (*DirectoryMixedApplyService, error) {
 		return nil, identity.UnavailableError{}
 	}
 	mixed := native.groups.mixed
-	return &DirectoryMixedApplyService{state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained}, nil
+	return &DirectoryMixedApplyService{
+		state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained,
+		groupWithdrawalEnabled: native.memberInventorySchema == DirectoryMemberInventoryValidate,
+	}, nil
 }
 
 // Apply runs or recovers the exact ordered generation request. Keep the
@@ -211,6 +215,23 @@ func (s *DirectoryMixedApplyService) ApplyDiscoveredWithdrawalPages(ctx context.
 	}
 	defer done()
 	return s.executor.ApplyDiscoveredWithdrawalPages(bounded, provider, budget, maximumPages)
+}
+
+// ApplyDiscoveredGroupWithdrawal selects or resumes one ordinary contribution
+// backed by an absent direct Group edge. Use a retained mixed graph with
+// validated member inventory. The native owner verifies current authority,
+// exact provenance and its original command; this does not withdraw other
+// grants or certify that the directory has converged.
+func (s *DirectoryMixedApplyService) ApplyDiscoveredGroupWithdrawal(ctx context.Context, provider sso.ProviderID, limit uint16) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	if !s.groupWithdrawalEnabled {
+		return sso.DirectoryApplyResult{}, sso.ErrForbidden
+	}
+	return s.executor.ApplyDiscoveredGroupWithdrawal(bounded, provider, limit)
 }
 
 func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
