@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind phone-signup session issuance to the original verification and
+  remember policy. Release credentials only for the committed new account.
+
 - Prepare the original password/TOTP administrator cookie and stored CSRF
   for the selected API-key expiry operation without renewing its deadline.
 

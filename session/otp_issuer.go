@@ -10,6 +10,7 @@ import (
 type otpPreparationState struct {
 	binding identity.CommandBinding
 	record  Session
+	signup  bool
 	bound   atomic.Bool
 }
 
@@ -17,6 +18,7 @@ type otpIssueRequestState struct {
 	command identity.Command
 	record  Session
 	binding identity.CommandBinding
+	signup  bool
 }
 
 // NewOTPSessionIssuer selects consuming OTP issuance, without fabricating an
@@ -59,15 +61,23 @@ func NewOTPSessionIssuerWithCSRF(executor IssueExecutor, c IssuerConfig, key CSR
 // No IO or reservation occurs. Issue rejects this unbound preparation; use its
 // Session projection to map the complete native intent, then BindOTP once.
 func (s *SessionIssuer) PrepareOTP(b identity.CommandBinding, spec SessionSpec, metadata OTPAuthentication) (out PreparedIssuance, err error) {
+	return s.prepareOTP(b, spec, metadata, false)
+}
+
+func (s *SessionIssuer) prepareOTP(b identity.CommandBinding, spec SessionSpec, metadata OTPAuthentication, signup bool) (out PreparedIssuance, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = PreparedIssuance{}, ErrIssuerUnavailable
 		}
 	}()
-	if s == nil || !s.otp || spec.Lookup != (TokenDigest{}) || spec.Version != 1 || !spec.LastActivityAt.Equal(spec.IssuedAt) {
+	if s == nil || !s.otp || s.phoneSignup != signup || spec.Lookup != (TokenDigest{}) || spec.Version != 1 || !spec.LastActivityAt.Equal(spec.IssuedAt) {
 		return out, ErrInvalidIssuance
 	}
-	frozen, e := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: otpSigninOperation(b)})
+	operation := otpSigninOperation(b)
+	if signup {
+		operation = phoneSignupOperation()
+	}
+	frozen, e := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: operation})
 	if e != nil {
 		return out, ErrInvalidIssuance
 	}
@@ -85,11 +95,14 @@ func (s *SessionIssuer) PrepareOTP(b identity.CommandBinding, spec SessionSpec, 
 	if e = validateOTPIssuanceAt(record, s.config.Clock.Now()); e != nil {
 		return out, e
 	}
+	if signup && validatePhoneSignupRecord(record) != nil {
+		return out, ErrInvalidIssuance
+	}
 	token, record, csrf, e := s.prepareTokenRecord(record)
 	if e != nil {
 		return out, e
 	}
-	return PreparedIssuance{state: &preparedIssuanceState{owner: s, token: token, csrf: csrf, otp: &otpPreparationState{binding: b, record: record}}}, nil
+	return PreparedIssuance{state: &preparedIssuanceState{owner: s, token: token, csrf: csrf, otp: &otpPreparationState{binding: b, record: record, signup: signup}}}, nil
 }
 
 // BindOTP freezes the exact native consuming command before the authoritative
@@ -102,7 +115,11 @@ func (s *SessionIssuer) PrepareOTP(b identity.CommandBinding, spec SessionSpec, 
 // successful bind every further bind returns ErrIssuanceAlreadyBound. Keep the
 // returned preparation for one Issue, not code-bearing restart recovery.
 func (s *SessionIssuer) BindOTP(p PreparedIssuance, command identity.Command) (PreparedIssuance, error) {
-	if s == nil || !s.otp || p.state == nil || p.state.owner != s || p.state.otp == nil {
+	return s.bindOTP(p, command, false)
+}
+
+func (s *SessionIssuer) bindOTP(p PreparedIssuance, command identity.Command, signup bool) (PreparedIssuance, error) {
+	if s == nil || !s.otp || s.phoneSignup != signup || p.state == nil || p.state.owner != s || p.state.otp == nil || p.state.otp.signup != signup {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
 	if p.state.request.state != nil {
@@ -112,13 +129,17 @@ func (s *SessionIssuer) BindOTP(p PreparedIssuance, command identity.Command) (P
 	_, code := command.OneTimeCode()
 	_, preauth := command.PreAuthCookie()
 	_, authenticatedSession := command.SessionToken()
-	if !ok || !code || !preauth || authenticatedSession || f.Binding != p.state.otp.binding || f.Operation != otpSigninOperation(f.Binding) {
+	operation := otpSigninOperation(f.Binding)
+	if signup {
+		operation = phoneSignupOperation()
+	}
+	if !ok || !code || !preauth || authenticatedSession || f.Binding != p.state.otp.binding || f.Operation != operation {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
 	if !p.state.otp.bound.CompareAndSwap(false, true) {
 		return PreparedIssuance{}, ErrIssuanceAlreadyBound
 	}
-	r := IssueRequest{state: &issueRequestState{otp: &otpIssueRequestState{command: command, record: p.state.otp.record, binding: f.Binding}}}
+	r := IssueRequest{state: &issueRequestState{otp: &otpIssueRequestState{command: command, record: p.state.otp.record, binding: f.Binding, signup: signup}}}
 	return PreparedIssuance{state: &preparedIssuanceState{owner: s, request: r, token: p.state.token, csrf: p.state.csrf, otp: p.state.otp}}, nil
 }
 
@@ -171,7 +192,7 @@ func (p PreparedIssuance) Session() (Session, bool) {
 // exact original intent and current state atomically. Never persist/serialize
 // the opaque command or use it for recovery; restart recovery must be code-free.
 func (r IssueRequest) OTPCommand() (identity.Command, Session, bool) {
-	if r.state == nil || r.state.otp == nil {
+	if r.state == nil || r.state.otp == nil || r.state.otp.signup {
 		return identity.Command{}, Session{}, false
 	}
 	return r.state.otp.command, r.state.otp.record, true
@@ -258,6 +279,9 @@ func (r IssueRequest) issuanceScope() (identity.CommandBinding, identity.Feature
 	}
 	if r.state.otp != nil {
 		p := r.state.otp
+		if p.signup {
+			return p.binding, phoneSignupOperation(), p.record, true
+		}
 		return p.binding, otpSigninOperation(p.binding), p.record, true
 	}
 	i, ok := r.state.command.Issue()
@@ -350,6 +374,12 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		return ErrInvalidIssuance
 	}
 	if s.otp {
+		if s.phoneSignup != r.state.otp.signup {
+			return ErrInvalidIssuance
+		}
+		if s.phoneSignup && validatePhoneSignupRecord(r.state.otp.record) != nil {
+			return ErrInvalidIssuance
+		}
 		return validateOTPIssuanceAt(r.state.otp.record, now)
 	}
 	return r.Validate(s.config.Authority, now)

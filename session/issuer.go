@@ -85,6 +85,7 @@ type SessionIssuer struct {
 	csrfKey          CSRFKey
 	bearer           bool
 	otp              bool
+	phoneSignup      bool
 	password         bool
 	signup           bool
 	magicLink        bool
