@@ -577,6 +577,7 @@ type signupGraphExtensions struct {
 	passwordTOTPSessionRefresh  bool
 	passwordTOTPPersistent      bool
 	passwordOTPRotation         *referencePasswordOTPRotationWitness
+	passwordOTPRefresh          *referencePasswordOTPRefreshWitness
 	sessionSelfDeviceList       bool
 	sessionSelfRevoke           bool
 	sessionSelfRevokeSet        bool
@@ -797,7 +798,7 @@ type signupGraphExtensions struct {
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
-		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck
+		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil
 	budget := 60 * time.Second
 	if refreshConfigured || extensions.passwordOTPRotation != nil {
 		budget = 120 * time.Second
@@ -831,6 +832,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	defer cancel()
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
+	}
+	if witness := extensions.passwordOTPRefresh; witness != nil {
+		ctx = context.WithValue(ctx, referencePasswordOTPRefreshContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
@@ -1272,7 +1276,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
-	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRotation != nil {
+	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRotation != nil || extensions.passwordOTPRefresh != nil {
 		// Signin and cookie refresh require independent authorization.
 		// Preserve the genuine signin policy when adding refresh.
 		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
@@ -2936,6 +2940,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
 	} else if extensions.passwordTOTPSessionRefresh {
 		stores, err = reference.ComposeStoresWithPasswordTOTPSessionRefresh(c, deps)
+	} else if witness := extensions.passwordOTPRefresh; witness != nil && witness.selected {
+		stores, err = reference.ComposeStoresWithPasswordOTPSessionRefresh(c, deps)
 	} else if extensions.phoneSigninCaptcha != nil {
 		captcha := extensions.phoneSigninCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPhoneSigninCaptcha(c, deps, captcha)

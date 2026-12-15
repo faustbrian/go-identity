@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into HTTPS refresh for the original completed password and OTP
+  session. Rotate only through its native factor and leave the default
+  refresh profile unchanged.
+
 - Opt into paged Role-only withdrawal using retained role attribution.
   Preserve original recovery without requiring ordinary member storage.
 
