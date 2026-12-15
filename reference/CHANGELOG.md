@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let saved-language GET explicitly use a native OTP or passkey session.
+  The selected profile is read-only and never falls back to another
+  session type or persists a negotiated default.
+
 - Opt in to browser SSO break-glass recovery with an isolated original
   flow cookie. Redeem the original grant once without creating ordinary
   sign-in authority or delivering recovery credentials on replay.

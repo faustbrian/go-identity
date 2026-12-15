@@ -263,6 +263,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := validateFirstPasswordSelection(c); err != nil {
 		return err
 	}
+	if c.LocalePreferenceReadOnly != nil && (c.ProviderDiscovery != nil || c.OAuthWorkload != nil ||
+		c.Passkey != nil && c.Passkey.Standalone != nil || c.OTP == nil || c.Delivery == nil) {
+		return identity.InvalidInputError{Field: "reference_locale_preference_read_only"}
+	}
 	resetCaptcha := profiles.resetCaptcha
 	magicLinkCaptcha := profiles.magicLinkCaptcha
 	signinCaptcha := profiles.signinCaptcha
@@ -1723,7 +1727,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	httpLocalePreferences, err := composeLocalePreferencesHTTP(c, localePreferences, sessionOwner, s.httpRate, httpSession, httpMFAList, httpEmailAddresses, httpPasskey, httpAPIKey)
+	localeReadOnly, err := composeLocalePreferenceReadOnly(c, d, c.LocalePreferenceReadOnly, sessionOwner, passkeyAuthority)
+	if err != nil {
+		return err
+	}
+	httpLocalePreferences, err := composeLocalePreferencesHTTP(c, localePreferences, sessionOwner, s.httpRate, httpSession, httpMFAList, httpEmailAddresses, httpPasskey, httpAPIKey, localeReadOnly)
 	if err != nil {
 		return err
 	}
@@ -1880,7 +1888,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	s.features.session = sessionOwner
 	s.features.localePreferences = localePreferences
-	s.features.retainLocalePreferenceHistory = c.RetainLocalePreferenceHistory || localePreferences != nil
+	s.features.retainLocalePreferenceHistory = c.RetainLocalePreferenceHistory || localePreferences != nil || localeReadOnly != nil
 	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
 	s.features.oauthDevice = oauthDevice

@@ -548,6 +548,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLoginHTTP bool
 	localePreferences           bool
 	localePreferencesHTTP       bool
+	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
 	phoneChangeLocale           *phoneVerificationLocaleFixture
 	localeEmailDenial           bool
@@ -2580,6 +2581,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.localePreferences {
 		configureReferenceLocalePreferences(t, &c)
+		if fixture := extensions.localePreferenceReadOnly; fixture != nil {
+			fixture.configure(t, &c)
+		}
 		if phoneChangeUpgrade != nil && extensions.phoneChangeLocale != nil {
 			phoneChangeUpgrade.LocalePreferences = c.LocalePreferences
 		}
@@ -4009,6 +4013,11 @@ END $$`); err != nil {
 		if !seen["identity.i18n.get"] || !seen["identity.i18n.set"] {
 			t.Fatal("selected locale preference operations missing")
 		}
+	} else if extensions.localePreferenceReadOnly != nil {
+		wantOperations++
+		if !seen["identity.i18n.get"] || seen["identity.i18n.set"] {
+			t.Fatal("native locale selection must expose only the existing GET operation")
+		}
 	}
 	if extensions.apiKeyDeleteExpiredHTTPS {
 		wantOperations++
@@ -5164,6 +5173,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					loginConsumer = os.Getenv(referencePasskeyLoginToolkitBinary)
 				}
 				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer)
+			} else if fixture := extensions.localePreferenceReadOnly; fixture != nil {
+				fixture.prepare(t, ctx, selected, user, cookies, csrf)
+				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {
+						cookie, err := selectedConfig.Session.Native.Cookie.DeletionAttributes()
+						if err != nil || credential.Kind() != session.CredentialCookie {
+							t.Fatal("locale GET requires the original passkey cookie", err)
+						}
+						cookie.Value = wire
+						return fixture.prove(t, ctx, client, network.URL, []*http.Cookie{&cookie})
+					})
 			} else if witness := extensions.organizationPasskeyReadHTTP; witness != nil {
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
 					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {
@@ -5188,6 +5208,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.phoneEnrollment {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if fixture := extensions.localePreferenceReadOnly; fixture != nil {
+				fixture.prepare(t, ctx, features, user, cookies, csrf)
+			}
 			var afterVerified func()
 			if extensions.phonePassword && extensions.phoneTrustedDeviceIssuance == nil && extensions.phoneRemoval == "" && !extensions.phoneChange {
 				afterVerified = func() {
@@ -5223,7 +5246,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						return
 					}
 					var afterSignin func([]*http.Cookie, string, string)
-					if extensions.phoneOTPRefreshCheck {
+					if fixture := extensions.localePreferenceReadOnly; fixture != nil {
+						afterSignin = func(cookies []*http.Cookie, proof, _ string) {
+							fixture.provePhoneAndLogout(t, ctx, client, network.URL, origin, cookies, proof)
+						}
+					} else if extensions.phoneOTPRefreshCheck {
 						afterSignin = func(cookies []*http.Cookie, csrf, sessionID string) {
 							proveReferencePhoneOTPRefresh(t, ctx, features, client, network.URL, origin, c.HTTPSession.Refresh.CSRFCookie, cookies, csrf, sessionID, remember, extensions.phoneOTPSessionRefresh)
 						}
@@ -5507,7 +5534,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && !managedEmailLinkLocale && !managedEmailChangeLocale &&
+	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {

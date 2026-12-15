@@ -52,6 +52,8 @@ type StoreConfiguration struct {
 	// LocalePreferences selects native saved-language preferences for ordinary
 	// password cookie sessions. It does not expose any HTTP routes.
 	LocalePreferences *LocalePreferenceConfiguration
+	// LocalePreferenceReadOnly selects the native session profile for saved-language GET.
+	LocalePreferenceReadOnly *LocalePreferenceReadOnlyConfiguration
 	// HTTPLocalePreferences optionally mounts saved-language read and/or set on
 	// the native password-cookie owner. Native selection alone remains private.
 	HTTPLocalePreferences *HTTPLocalePreferencesConfiguration

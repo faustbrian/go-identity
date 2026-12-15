@@ -3939,6 +3939,17 @@ The native selection alone adds no HTTP routes. To turn it off without
 discarding the installed history, clear both `LocalePreferences` and
 `HTTPLocalePreferences` and set `RetainLocalePreferenceHistory`.
 
+To read a saved language with a native OTP or passkey session, select
+`LocalePreferenceReadOnly.Profile` as `LocalePreferenceReadOTP` or
+`LocalePreferenceReadPasskey`, and set `HTTPLocalePreferences.Get` without
+`Set`. Use a retained Reference delivery graph with the matching native
+session issuer and apply the `identity/i18n` history. Send the original
+ordinary session cookie to `GET /v1/i18n/preference`. The selected route
+returns `404` when no preference is stored and never treats a language header
+or cookie as a saved preference. It does not expose PUT or fall back to a
+different session type. To turn the profile off, also clear
+`LocalePreferenceReadOnly`.
+
 For admitted account anonymization, select
 `UserAnonymization.LocalePreferences` with its active and retained evidence
 keys. Keep ordinary locale preferences enabled or retain their base history.

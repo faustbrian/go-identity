@@ -18,8 +18,10 @@ import (
 )
 
 // HTTPLocalePreferencesConfiguration selects saved-language GET and/or PUT for
-// the original password-session cookie. PUT requires exact HTTPS origins; GET
-// alone accepts no mutation configuration. No locale hint cookie is changed.
+// the original password-session cookie by default. LocalePreferenceReadOnly
+// separately selects a native OTP or passkey cookie for GET alone. PUT requires
+// exact HTTPS origins; GET alone accepts no mutation configuration. No locale
+// hint cookie is changed.
 // When no other HTTP feature owns the rate.safe limiter, configure StandaloneRate.
 type HTTPLocalePreferencesConfiguration struct {
 	Get, Set       bool
@@ -55,6 +57,7 @@ type localePreferencesHTTPState struct {
 	sessions            *session.SessionService
 	cookieName          string
 	now                 func() time.Time
+	readOnly            *localePreferenceReadOnlyState
 }
 
 func (s *localePreferencesHTTPState) close() {
@@ -65,6 +68,7 @@ func (s *localePreferencesHTTPState) close() {
 
 func composeLocalePreferencesHTTP(c StoreConfiguration, locales *localePreferenceState, sessions *sessionState, shared *httpRateState,
 	httpSession *sessionHTTPState, mfa *mfaListHTTPState, email *emailAddressesHTTPState, passkey *passkeyHTTPState, apiKey *apiKeyHTTPState,
+	readOnly *localePreferenceReadOnlyState,
 ) (*localePreferencesHTTPState, error) {
 	selection := c.HTTPLocalePreferences
 	if selection == nil {
@@ -72,7 +76,13 @@ func composeLocalePreferencesHTTP(c StoreConfiguration, locales *localePreferenc
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_locale_preferences"}
 	if (!selection.Get && !selection.Set) || selection.Set != (len(selection.TrustedOrigins) > 0) ||
-		locales == nil || sessions == nil || sessions.reader == nil || c.Session == nil || shared == nil || c.HTTPRate == nil {
+		sessions == nil || sessions.reader == nil || c.Session == nil || shared == nil || c.HTTPRate == nil {
+		return nil, invalid
+	}
+	if locales == nil && readOnly == nil {
+		return nil, invalid
+	}
+	if readOnly != nil && (!selection.Get || selection.Set || readOnly.sessions == nil || readOnly.reader == nil) {
 		return nil, invalid
 	}
 	attributes, err := sessions.config.Cookie.DeletionAttributes()
@@ -81,7 +91,7 @@ func composeLocalePreferencesHTTP(c StoreConfiguration, locales *localePreferenc
 	}
 	s := &localePreferencesHTTPState{
 		get: selection.Get, set: selection.Set, origins: slices.Clone(selection.TrustedOrigins),
-		sessions: sessions.reader, cookieName: attributes.Name, now: c.Session.Native.Execution.Clock.Now,
+		sessions: sessions.reader, cookieName: attributes.Name, now: c.Session.Native.Execution.Clock.Now, readOnly: readOnly,
 	}
 	// Other selected safe routes must share the same limiter, including its
 	// emergency allocation. Borrow the first owner already in the graph.
@@ -127,8 +137,12 @@ func (s *Server) localePreferenceFeature(network identityhttp.NetworkConfig, f F
 	duration := s.state.features.timeout
 	ops := make([]identityhttp.OperationDescriptor, 0, 2)
 	if owner.get {
+		var getNative sessionhttp.LocalePreferenceGetNative = native
+		if owner.readOnly != nil {
+			getNative = localePreferenceReadOnlyHTTPNative{features: f, owner: owner, selected: owner.readOnly}
+		}
 		op, err := sessionhttp.NewLocalePreferenceGetOperation(sessionhttp.LocalePreferenceGetConfig{
-			Network: network, OriginalCookieName: owner.cookieName, Native: native, MaximumDuration: duration,
+			Network: network, OriginalCookieName: owner.cookieName, Native: getNative, MaximumDuration: duration,
 		})
 		if err != nil {
 			return nil, err
