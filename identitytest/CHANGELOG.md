@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive one managed SCIM connection dry-run over verified Reference HTTPS
+  using the original browser session and request key. Return the native
+  response unread and keep explicit retries caller-owned.
+
 - Set or explicitly clear one browser session's active team over verified
   Reference HTTPS with the original cookie jar, synchronizer and request key.
   Preserve the native current-selection response unread and keep retries
