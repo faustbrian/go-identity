@@ -45,6 +45,9 @@ type SocialOAuthConfiguration struct {
 	Signin                                    *SocialOAuthSigninConfiguration
 	Unlink                                    *SocialOAuthUnlinkConfiguration
 	Refresh                                   *SocialOAuthRefreshConfiguration
+	// AccessTokenRate explicitly enables native stored-token disclosure. The
+	// borrowed policy is required for every direct invocation, including retry.
+	AccessTokenRate oauthpg.ProviderAccessTokenRateAdmission
 	// RetainRefreshHistory preserves installed migration histories when the
 	// refresh service is disabled. It adds no Go or HTTP refresh surface.
 	RetainRefreshHistory bool
@@ -57,12 +60,18 @@ type SocialOAuthConfiguration struct {
 // ordinary OAuth2 providers already configured on the same link owner.
 type SocialOAuthRefreshConfiguration struct{ ProviderIDs []string }
 
-// HTTPSocialOAuthConfiguration independently selects initiation, callback, refresh and provider info.
+// HTTPSocialOAuthConfiguration independently selects initiation, callback,
+// refresh, provider metadata, and stored-only access-token disclosure.
 // The current query-only HTTP profile binds one configured provider to its
 // exact callback URL. SigninStart requires the selected native Signin profile,
 // original-flow/device HTTP issuance and Callback. Callback completes explicitly
 // selected native workflows; nil Signin retains linking-only behavior.
-type HTTPSocialOAuthConfiguration struct{ LinkStart, SigninStart, Callback, Refresh, ProviderInfo bool }
+type HTTPSocialOAuthConfiguration struct {
+	LinkStart, SigninStart, Callback, Refresh, ProviderInfo bool
+	// AccessToken requires the native access-token selection. The HTTP
+	// request consumes its own provider/IP admission without a second debit.
+	AccessToken bool
+}
 
 type socialOAuthState struct {
 	owner                   *oauthpg.LinkService
@@ -80,6 +89,7 @@ type socialOAuthState struct {
 	unlinkRevocationHistory bool
 	refresh                 *oauthpg.ProviderRefreshService
 	refreshHistory          bool
+	accessToken             *oauthpg.ProviderAccessTokenService
 	sessionNow              func() time.Time
 }
 
@@ -102,13 +112,16 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
-		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo || len(n.Providers) != 1 || c.HTTPRate == nil {
+		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo && !h.AccessToken || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
 		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
 			return nil, invalid
 		}
 		if h.Refresh && (n.Refresh == nil || len(n.Refresh.ProviderIDs) != 1) {
+			return nil, invalid
+		}
+		if h.AccessToken && n.AccessTokenRate == nil {
 			return nil, invalid
 		}
 	}
@@ -138,6 +151,12 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	s.unlinkRevocationHistory = n.RetainUnlinkRevocationHistory || n.Unlink != nil && n.Unlink.ProviderRevocation != nil
 	if n.Refresh != nil {
 		s.refresh, err = oauthpg.NewProviderRefreshService(owner, n.Refresh.ProviderIDs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if n.AccessTokenRate != nil {
+		s.accessToken, err = oauthpg.NewProviderAccessTokenService(owner, n.AccessTokenRate)
 		if err != nil {
 			return nil, err
 		}

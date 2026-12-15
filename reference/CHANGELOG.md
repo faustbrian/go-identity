@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to stored provider access-token retrieval for a freshly authenticated
+  owner in Go or over HTTPS, without refreshing the token at the provider.
+
 - Expose selected role-backed Group withdrawal to the direct Go directory
   worker, with validated role inventory and retained original recovery.
 

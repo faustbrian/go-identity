@@ -625,6 +625,8 @@ type signupGraphExtensions struct {
 	socialProviderRefresh              string
 	socialDiscordRefresh               *referenceDiscordRefreshFixture
 	socialProviderRefreshHTTPS         bool
+	socialProviderAccessToken          bool
+	socialProviderAccessTokenHTTPS     bool
 	socialProviderInfoHTTPS            bool
 	socialProviderUnlinkRemote         string
 	oneTapPopup                        bool
@@ -1271,12 +1273,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var refreshFixture *referenceProviderRefreshFixture
 	if extensions.socialProviderRefresh != "" || extensions.socialProviderUnlinkRemote != "" {
 		refreshFixture = configureReferenceProviderRefresh(t, &c, origin, extensions.socialProviderRefresh, extensions.socialProviderUnlinkRemote)
-		if extensions.socialProviderUnlinkRemote == "" && (!extensions.socialProviderInfoHTTPS || extensions.socialProviderRefreshHTTPS) {
+		if extensions.socialProviderUnlinkRemote == "" && !extensions.socialProviderAccessToken && !extensions.socialProviderAccessTokenHTTPS &&
+			(!extensions.socialProviderInfoHTTPS || extensions.socialProviderRefreshHTTPS) {
 			c.SocialOAuth.Refresh = &reference.SocialOAuthRefreshConfiguration{ProviderIDs: []string{refreshFixture.provider.ID()}}
 		}
-		if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {
+		if extensions.socialProviderAccessTokenHTTPS {
+			c.SocialOAuth.AccessTokenRate = referenceDenyDirectProviderAccessTokenRate{}
+		} else if extensions.socialProviderAccessToken {
+			c.SocialOAuth.AccessTokenRate = &referenceProviderAccessTokenRate{}
+		}
+		if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS || extensions.socialProviderAccessTokenHTTPS {
 			c.HTTPSocialOAuth = &reference.HTTPSocialOAuthConfiguration{
-				Refresh: extensions.socialProviderRefreshHTTPS, ProviderInfo: extensions.socialProviderInfoHTTPS,
+				Refresh: extensions.socialProviderRefreshHTTPS, ProviderInfo: extensions.socialProviderInfoHTTPS, AccessToken: extensions.socialProviderAccessTokenHTTPS,
 			}
 		}
 	}
@@ -3407,6 +3415,12 @@ END $$`); err != nil {
 	if extensions.socialProviderRefreshHTTPS {
 		wantOperations++
 	}
+	if seen["identity.account.access-token"] != extensions.socialProviderAccessTokenHTTPS {
+		t.Fatal("stored provider access-token OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.socialProviderAccessTokenHTTPS {
+		wantOperations++
+	}
 	if seen["identity.account.list"] != extensions.linkedAccountList {
 		t.Fatal("linked account list OpenAPI differs from explicit HTTP selection")
 	}
@@ -4946,6 +4960,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						proveReferenceProviderUnlinkDispatch(t, ctx, deps, features, refreshFixture, user)
 					})
 				})
+				return
+			}
+			if extensions.socialProviderAccessToken {
+				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh,
+					&referenceProviderRefreshEndpoint{accessOnly: true})
+				return
+			}
+			if extensions.socialProviderAccessTokenHTTPS {
+				proveReferenceProviderRefresh(t, ctx, c, deps, features, refreshFixture, user, cookies, csrf, fresh,
+					&referenceProviderRefreshEndpoint{accessHTTPS: true, client: client, base: network.URL, origin: origin})
 				return
 			}
 			if extensions.socialProviderRefreshHTTPS || extensions.socialProviderInfoHTTPS {

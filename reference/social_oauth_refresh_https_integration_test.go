@@ -28,6 +28,8 @@ type referenceProviderRefreshEndpoint struct {
 	base, origin         string
 	providerInfo         bool
 	infoOnly             bool
+	accessOnly           bool
+	accessHTTPS          bool
 	externalProviderInfo func(context.Context, identity.AccountID, uint64)
 }
 

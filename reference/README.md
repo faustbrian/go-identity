@@ -2629,6 +2629,22 @@ retry and authorized recovery. It also demonstrates that a failed audit
 does not consume the proof or delete the vault, and that the old session
 and provider login no longer work after a committed unlink.
 
+## Optional stored OAuth2 access token
+
+Configure `SocialOAuth.AccessTokenRate` with the deployment's direct rate
+policy to enable `FeatureSet.SocialProviderAccessToken`. The native service
+requires fresh cookie/CSRF possession and current ownership. It returns only
+the current stored access credential with its exact scopes and original
+expiry. Use and destroy the owned result; no provider call or refresh occurs.
+
+Select `HTTPSocialOAuth.AccessToken` separately for `POST /v1/account/access-token`.
+Submit `accountID`, a canonical scope selection and `refresh: "stored_only"`
+with one `Idempotency-Key` header and the current CSRF token. The HTTPS
+route charges its own trusted provider/IP budget once and hands that admission
+to the native owner for the same request; it does not also debit the direct
+policy. A committed retry can return only the same still-eligible generation.
+The provider metadata and refresh routes remain independently selected.
+
 ## Optional stored OAuth2 provider refresh
 
 Select `SocialOAuth.Refresh` with the IDs of configured ordinary OAuth2

@@ -54,6 +54,16 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 			PolicyRevision: n.version, Now: n.sessionNow, MaximumDuration: n.duration,
 		}
 	}
+	if n.http.AccessToken {
+		if n.accessToken == nil || n.sessionNow == nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_social_access_token"}
+		}
+		selection.AccessToken = &oauthhttp.ProviderAccessTokenConfig{
+			Network: network, ProviderID: n.profile.ID, Service: providerAccessTokenHTTP{owner: n.owner},
+			Sessions: f.session.reader, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie,
+			Origin: identityhttp.Origin(n.origin), PolicyRevision: n.version, Now: n.sessionNow, MaximumDuration: n.duration,
+		}
+	}
 	feature, err := oauthhttp.NewFeature(selection)
 	if err != nil {
 		return nil, err

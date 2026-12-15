@@ -41,6 +41,7 @@ type referenceProviderRefreshFixture struct {
 	provider    *oauth.OAuth2UserInfoProvider
 	challenge   atomic.Pointer[string]
 	sends       atomic.Int32
+	requests    atomic.Int32
 	mode        string
 	revokeMode  string
 	revokeSends atomic.Int32
@@ -78,6 +79,7 @@ func configureReferenceProviderRefresh(t *testing.T, c *reference.StoreConfigura
 }
 
 func (f *referenceProviderRefreshFixture) serve(w http.ResponseWriter, r *http.Request) {
+	f.requests.Add(1)
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/userinfo" && r.Method == http.MethodGet && r.Header.Get("Authorization") == "Bearer fixture-initial-access":
@@ -257,6 +259,14 @@ func proveReferenceProviderRefresh(t *testing.T, ctx context.Context, c referenc
 		return
 	}
 	if endpoint != nil {
+		if endpoint.accessHTTPS {
+			proveReferenceStoredProviderAccessTokenHTTPS(t, ctx, f, account.AccountID, user, endpoint.client, endpoint.base, endpoint.origin, fresh)
+			return
+		}
+		if endpoint.accessOnly {
+			proveReferenceNativeStoredProviderAccessToken(t, ctx, c, d, features, account.AccountID, user, f, fresh)
+			return
+		}
 		if endpoint.infoOnly {
 			current, _ := fresh()
 			endpoint.proveProviderInfo(t, ctx, account.AccountID, current, 1)
