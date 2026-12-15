@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add portable, separately selected phone-signup verification and code-free
+  source contracts without a persistence-adapter dependency. Source custody
+  retains separate original pre-auth, Send and challenge identities with exact
+  issued/expiry instants and signup/SMS provenance, never a user, destination or
+  authority lease. Verification and recovery retain the existing OTP result
+  and original-attempt recovery model; these contracts enable no backend or route.
+
 - Bind a public signup flow to the tenant's canonical phone number using
   the signup-specific pre-auth commitment. Signin and reset commitments
   remain unchanged; the binding does not establish phone possession.

@@ -6,6 +6,38 @@ authentication, risk decisions, signup, signin or recovery. Those composing
 owners must enforce their own tenant scope, uniqueness and transactional proofs.
 It requires Go 1.27.0 or later.
 
+## Portable signup verification contract
+
+`SignupVerifier` separately selects public phone-signup `Verify`, code-free
+`RecoverVerify` and `ResolvePhoneSignupVerifySource`; it implements no backend
+and enables no route. `SignupVerifyRequest` retains the exact original Send
+command, actual pre-auth cookie flow, trusted service-account caller for
+`identity.phone.verify` and opaque code. It accepts no replacement number,
+user, remember policy, attempt identity or session-suppression choice. Input
+validation checks structure, not cookie authenticity or code validity. Do not
+mutate Caller collections while calling the workflow.
+
+`SignupVerifySourceRequest` selects that same original scope without a code.
+The native reader must authenticate original cookie/Send custody and current
+primary authority without comparing a code, charging an attempt or creating
+a command. Its immutable `SignupVerifySource` exposes only tenant, original
+pre-auth ID, original Send command and separate original challenge ID, exact
+issued/expiry instants and explicit signup/phone-verification/SMS provenance.
+There is no destination or user projection. `NewSignupVerifySource` validates
+structural provenance and a positive microsecond-precision window, normalizing
+times to UTC without changing or renewing their instants. Construction cannot
+establish authenticity, present validity or an authority lease; only the
+native original-custody reader can establish the observation. `Verify` must
+independently recheck current authority and atomically consume the challenge.
+The reader is an internal admission seam, never a discovery HTTP endpoint.
+
+Results and recovery reuse `otp.SigninResult` and `otp.SigninRecoveryRequest`:
+retain original recovery correlation after an ambiguous submission and call
+`RecoverVerify` without another code. Recovery discloses authorized history,
+never recreates credentials or renews the flow. Request and source diagnostics
+redact and implicit JSON/text serialization is denied; explicit source
+`Bindings` projections are sensitive, not logging or response payloads.
+
 ## Explicit phone-password recovery contracts
 
 `PasswordResetService` is a separately selected workflow port, not an enabled
