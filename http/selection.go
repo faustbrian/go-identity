@@ -481,7 +481,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		}
 		// These browser SCIM profiles fence the original stored synchronizer
 		// in native Work, without a separate age or Referer fallback.
-		if (r.OperationID == "identity.scim.connection-update" || r.OperationID == "identity.scim.connection-rotate" || r.OperationID == "identity.scim.connection-delete" || r.OperationID == "identity.scim.connection-token-revoke") &&
+		if (r.OperationID == "identity.scim.connection-update" || r.OperationID == "identity.scim.connection-rotate" || r.OperationID == "identity.scim.connection-delete" || r.OperationID == "identity.scim.connection-token-revoke" || r.OperationID == "identity.scim.connection-reconcile") &&
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}

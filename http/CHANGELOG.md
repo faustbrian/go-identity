@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow selected managed SCIM reconciliation to use the original stored
+  session synchronizer and its existing request key.
+
 - Admit the explicitly selected keyed SSO break-glass issuance route using
   the original stored browser synchronizer. The default profile is unchanged.
 
