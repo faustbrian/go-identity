@@ -59,6 +59,10 @@ func (fixture *referenceEnforcementAdminFixture) proveReferenceOriginalBreakGlas
 		BrowserLookupKeys: map[uint32]session.DigestKey{41: browserKey}, BrowserLookupKeyVersion: 41,
 		RecoveryLookupKey: recoveryKey, RecoveryCSRFKey: csrfKey,
 	}
+	if consume := fixture.breakGlass.httpsConsume; consume != nil {
+		consume(ctx, stores, c, issueConfig, authentication)
+		return
+	}
 	compose := func(configuration reference.StoreConfiguration) (reference.StoreSet, reference.FeatureSet) {
 		t.Helper()
 		graph, err := reference.ComposeStores(configuration, deps)

@@ -466,6 +466,7 @@ type signupGraphExtensions struct {
 	ssoEnforcementUpdateHTTPS      bool
 	ssoBreakGlassIssueHTTPS        bool
 	ssoBreakGlassConsumeReference  bool
+	ssoBreakGlassConsumeHTTPS      bool
 	breakGlassIssue                bool
 	impersonation                  bool
 	impersonationDirect            bool
@@ -5994,6 +5995,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.breakGlassIssue {
 			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
+			if extensions.ssoBreakGlassConsumeHTTPS {
+				fixture.breakGlass.httpsConsume = func(ctx context.Context, stores liveStores, selected reference.StoreConfiguration, nativeConfig ssopg.BreakGlassIssueConfig, browser ssopg.EnforcementAdminRequest) {
+					fixture.proveReferenceBreakGlassConsumeHTTPS(t, ctx, stores, selected, deps, config, workerConfigs, nativeConfig, browser)
+				}
+			}
 			if extensions.ssoBreakGlassIssueHTTPS {
 				fixture.breakGlass.httpsIssue = func(ctx context.Context, stores liveStores, nativeConfig ssopg.BreakGlassIssueConfig, browser ssopg.EnforcementAdminRequest) {
 					if extensions.ssoBreakGlassConsumeReference {

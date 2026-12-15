@@ -38,6 +38,7 @@ type referenceBreakGlassFixture struct {
 	onConsumed     func(identity.CommandID, identity.CommandResult, func(context.Context) (identity.CommandResult, error))
 	onBrowserFlows func(redeemed, unredeemed identity.PreAuthTransactionID)
 	httpsIssue     func(context.Context, liveStores, ssopg.BreakGlassIssueConfig, ssopg.EnforcementAdminRequest)
+	httpsConsume   func(context.Context, liveStores, reference.StoreConfiguration, ssopg.BreakGlassIssueConfig, ssopg.EnforcementAdminRequest)
 }
 
 type referenceBreakGlassAuthorization struct {

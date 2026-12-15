@@ -206,6 +206,8 @@ type StoreConfiguration struct {
 	HTTPSSOBreakGlassIssue *HTTPSSOBreakGlassIssueConfiguration
 	// SSOBreakGlassConsume selects the restricted native SSO recovery owner.
 	SSOBreakGlassConsume *SSOBreakGlassConsumeConfiguration
+	// HTTPSSOBreakGlassConsume selects scoped browser initiation and consumption.
+	HTTPSSOBreakGlassConsume *HTTPSSOBreakGlassConsumeConfiguration
 	// SSOProviderInventory selects safe native provider Get/List custody and
 	// its installed histories without exposing an HTTP operation.
 	SSOProviderInventory *SSOProviderInventoryConfiguration
@@ -1082,6 +1084,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.ssoProviderDisable.close()
 		state.features.ssoEnforcementUpdate.close()
 		state.features.ssoBreakGlassIssue.close()
+		state.features.httpSSOBreakGlassConsume.close()
 		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
 		state.features.httpOrganizationMFAReads.close()

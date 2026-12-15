@@ -127,6 +127,7 @@ type featureState struct {
 	ssoEnforcementUpdate                  *ssoEnforcementUpdateState
 	ssoBreakGlassIssue                    *ssoBreakGlassIssueState
 	ssoBreakGlassConsume                  *ssoBreakGlassConsumeState
+	httpSSOBreakGlassConsume              *httpSSOBreakGlassConsumeState
 	ssoProviderInventory                  *ssoProviderInventoryState
 	scimBulk                              *scimBulkState
 	httpManagedSCIMRead                   *managedSCIMReadState
@@ -367,6 +368,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOBreakGlassConsumeSelection(c); err != nil {
+		return err
+	}
+	if err := validateHTTPSSOBreakGlassConsumeSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderInventorySelection(c); err != nil {
@@ -1267,6 +1271,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoBreakGlassIssue != nil && ssoBreakGlassIssue.admin != nil {
 		adminCandidates = append(adminCandidates, ssoBreakGlassIssue.admin)
 	}
+	ssoBreakGlassConsume, err := composeSSOBreakGlassConsume(c, d)
+	if err != nil {
+		return err
+	}
+	httpSSOBreakGlassConsume, err := composeHTTPSSOBreakGlassConsume(c, crypto, ssoBreakGlassConsume, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpSSOBreakGlassConsume.close()
+		}
+	}()
+	if httpSSOBreakGlassConsume != nil {
+		adminCandidates = append(adminCandidates, httpSSOBreakGlassConsume.admin)
+	}
 	adminSessionList, err := composeAdminSessionList(c, d, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1280,10 +1300,6 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		adminCandidates = append(adminCandidates, adminSessionList.admin)
 	}
 	adminSessionRevoke, err := composeAdminSessionRevoke(c, d, s.httpRate, adminCandidates)
-	ssoBreakGlassConsume, err := composeSSOBreakGlassConsume(c, d)
-	if err != nil {
-		return err
-	}
 	if err != nil {
 		return err
 	}
@@ -1901,6 +1917,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderRegisterSAML = ssoProviderRegisterSAML
 	s.features.ssoEnforcementUpdate = ssoEnforcementUpdate
 	s.features.ssoBreakGlassIssue = ssoBreakGlassIssue
+	s.features.ssoBreakGlassConsume = ssoBreakGlassConsume
+	s.features.httpSSOBreakGlassConsume = httpSSOBreakGlassConsume
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk
 	s.features.scimDeletionHistory = c.SCIMDeletionHistory
@@ -1914,7 +1932,6 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpAPIKeyVerify = c.HTTPAPIKeyVerify
 	s.features.organization = organizationOwner
 	s.features.httpOrganization = httpOrganization
-	s.features.ssoBreakGlassConsume = ssoBreakGlassConsume
 	s.features.httpOrganizationMFAReads = httpOrganizationMFAReads
 	s.features.httpOrganizationCookieReads = httpOrganizationCookieReads
 	s.features.impersonation = impersonationOwner

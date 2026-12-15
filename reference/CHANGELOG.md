@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to browser SSO break-glass recovery with an isolated original
+  flow cookie. Redeem the original grant once without creating ordinary
+  sign-in authority or delivering recovery credentials on replay.
+
 - Let Reference select the native SSO break-glass recovery owner without
   mounting an HTTP route. Keep its flow and recovery session isolated.
 

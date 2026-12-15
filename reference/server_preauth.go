@@ -163,6 +163,9 @@ func (s *Server) preAuthFeature(network identityhttp.NetworkConfig, f FeatureSet
 		return nil, err
 	}
 	c := sessionhttp.PreAuthConfig{Network: network, Service: owner, Rate: s.state.httpRate.limiter, Cookie: h.deployment.Cookie, Lifetime: h.lifetime, Origin: identityhttp.Origin(h.deployment.Origin), Action: h.action, CallbackURL: h.deployment.CallbackURL, PolicyID: h.policy, PolicyVersion: h.version, Now: time.Now, MaximumDuration: s.state.features.timeout}
+	if err := s.configureSSOBreakGlassRecoveryPreAuth(&c); err != nil {
+		return nil, err
+	}
 	if transfer := s.state.features.sessionTransfer; transfer != nil {
 		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "transfer-target", Service: composedPreAuth{state: s.state, issuer: transfer.opener}, Purpose: session.PreAuthSessionTransfer, Origin: transfer.target,
 			Action: session.SessionTransferConsumeAction, PolicyID: transfer.policy, PolicyVersion: transfer.policyVersion})

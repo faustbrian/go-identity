@@ -33,14 +33,14 @@ require (
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261204114509-5b9f8790f30b
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261212174647-9fc7c2c3ea57
-	github.com/faustbrian/go-identity/http/organization v0.0.0-20261215133256-edc059a1cd9e
+	github.com/faustbrian/go-identity/http/organization v0.0.0-20261215144822-bd8f254a78ed
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261130100206-37ef49012e02
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261214050638-9e353a6dcf88
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261215144937-fc4f60987e12
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261214074116-8c44c4dfefd2
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261213061349-4f33e19ed19d
-	github.com/faustbrian/go-identity/http/sso v0.0.0-20261215133143-3c56f4150af7
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261215145625-4bd574fd4e37
+	github.com/faustbrian/go-identity/http/sso v0.0.0-20261215150600-ae647ee53794
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261213140220-c4b21f5324bf
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261130022610-bd61ce6a057a
@@ -92,7 +92,7 @@ require (
 	github.com/faustbrian/go-sso v0.0.0-20261212191918-e5a0f9b0e5ef
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261214064542-c9eefcba70e2
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261215140723-ea2f61ec8c18
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261215150723-3022744605b7
 	github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261215113233-5ce9325acc1c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2

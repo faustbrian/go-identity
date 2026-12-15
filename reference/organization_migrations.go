@@ -75,7 +75,7 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return catalog, nil
 	}
 	if s.state.features.organization == nil {
-		if s.state.features.ssoBreakGlassIssue != nil {
+		if s.state.features.ssoBreakGlassIssue != nil || s.state.features.httpSSOBreakGlassConsume != nil {
 			expiry, err := s.organizationRequestKeyExpiryHistory(ctx)
 			if err != nil {
 				return nil, err

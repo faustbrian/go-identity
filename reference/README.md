@@ -2274,6 +2274,22 @@ Send the exact current revision. On retry, keep the same key and payload:
 success returns that command's original successor, not the current policy.
 The route never issues a recovery grant or accepts caller-selected exclusions.
 
+To opt into browser break-glass recovery, select `SSOBreakGlassConsume`,
+`HTTPSSOBreakGlassConsume`, and the ordinary `HTTPPreAuth` on the same
+trusted HTTPS origin. Give the HTTP selection a distinct retained request-key
+namespace for original command correlation. Reuse an existing administrator
+limiter or configure its shared rate policy. Apply the selected Reference
+migration plan before serving.
+
+With an original unused grant, call `POST /v1/session/preauth-issue` with
+`method: "sso-recovery"`, the organization ID, policy version, and `proof`.
+Send the resulting isolated flow cookie, `preAuthID`, matching organization ID
+and policy version, and original `capability` to
+`POST /v1/sso/break-glass/consume` at that same origin. Do not send a
+caller-generated command ID or idempotency key. A fresh redemption returns
+only bounded recovery credentials; retries do not return them again. This
+does not create an ordinary session or change the enforcement policy.
+
 Set `EnterpriseOIDC.StandaloneStart` to render the committed authorization
 redirect with the standalone OIDC adapter. The browser flow and native callback,
 session, linking, JIT, and role policies do not change. Leave it unset for the
