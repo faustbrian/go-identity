@@ -25,7 +25,8 @@ import (
 // sole journal. The full command is retained inside authenticated ciphertext;
 // no email, primary bearer, browser cookie or input digest is needed for AAD.
 func requestOriginOutputAAD(b identity.CommandBinding, generation uint64, profile [32]byte) (envelope.Context, error) {
-	if b.ValidateFor(requestOperation()) != nil || generation == 0 || profile == ([32]byte{}) {
+	validRequest := b.ValidateFor(requestOperation()) == nil || b.ValidateFor(kernel.MagicLinkRequestCaptchaOperation()) == nil
+	if !validRequest || generation == 0 || profile == ([32]byte{}) {
 		return envelope.Context{}, invalid()
 	}
 	frame, err := json.Marshal(struct {
@@ -200,7 +201,7 @@ func (s *RequestService) readOriginOutput(ctx context.Context, binding identity.
 	}
 	canonical, err := json.Marshal(out)
 	defer clear(canonical)
-	if err != nil || !bytes.Equal(plain, canonical) || out.Schema != 2 || out.Global == 0 || out.Tenant == 0 || out.RequestSpec == nil || out.RequestSpec.Binding != binding || out.RequestSpec.Operation != requestOperation() {
+	if err != nil || !bytes.Equal(plain, canonical) || out.Schema != 2 || out.Global == 0 || out.Tenant == 0 || out.RequestSpec == nil || out.RequestSpec.Binding != binding || out.RequestSpec.Operation != s.operation() {
 		clear(out.IssuanceWire)
 		clear(out.DeliveryWire)
 		return storedOutput{}, identity.UnavailableError{}

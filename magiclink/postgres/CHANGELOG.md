@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add optional required CAPTCHA for native link requests through
+  `NewRequestServiceWithCaptcha`. The original acknowledged preparation owns
+  verification and encrypted signed use custody; final request/delivery consumes
+  evidence atomically, including suppressed recipients. Exact retries and recovery
+  repeat neither provider work nor delivery. The ordinary profile stays unchanged.
+
 - Verify queued delivery erasure for a real held and later unheld existing
   recipient against the published Capability and delivery adapters. Cleanup
   does not send another message or alter the original request receipt.

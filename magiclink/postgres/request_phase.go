@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -35,6 +36,8 @@ type requestPhase struct {
 	selected             requestSelection
 	execution            *requestExecution
 	prospectiveAvailable bool
+	captchaToken         []byte
+	captchaIntent        [32]byte
 }
 type requestSelection struct {
 	recipient              kernel.RecipientRecord
@@ -50,32 +53,40 @@ func (s requestSelection) delivers() bool {
 }
 
 type requestExecution struct {
-	selected   requestSelection
-	admission  risk.AuthenticationAdmission
-	issuance   issuerpg.PreparedIssuance
-	delivery   deliverypg.PreparedDelivery
-	generation uint64
-	digest     [32]byte
+	selected    requestSelection
+	admission   risk.AuthenticationAdmission
+	issuance    issuerpg.PreparedIssuance
+	delivery    deliverypg.PreparedDelivery
+	generation  uint64
+	digest      [32]byte
+	command     identity.Command
+	captchaPlan *kernel.CaptchaEvidencePlan
 }
 
 func (*requestPhase) Descriptor() kernel.ContributorDescriptor { return descriptor() }
-func (*requestPhase) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{requestOperation()}
+func (p *requestPhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{p.operation()}
 }
-func (*requestPhase) registration() kernel.FeatureRegistration {
-	return kernel.FeatureRegistration{Contributor: descriptor(), Operation: requestOperation()}
+func (p *requestPhase) registration() kernel.FeatureRegistration {
+	return kernel.FeatureRegistration{Contributor: descriptor(), Operation: p.operation()}
 }
 
 func (p *requestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error) {
-	spec, ok := p.original.Feature()
+	command := p.original
+	if final {
+		command = p.execution.command
+	}
+	spec, ok := command.Feature()
 	if !ok || p.coordinator == nil || p.registry == nil {
 		return kernel.CommandPlan{}, invalid()
 	}
-	contributors := p.registry.Descriptors()[:4]
+	contributors := slices.Clone(p.registry.Descriptors()[:4])
 	if final && p.execution != nil && p.execution.selected.delivers() {
 		contributors = p.registry.Descriptors()
+	} else if final && p.service.captcha != nil {
+		contributors = append(contributors, p.service.captcha.Repository.Descriptor())
 	}
-	plan, err := requestAuditDeclaration(spec.Binding, contributors, at)
+	plan, err := requestAuditDeclarationFor(spec.Binding, p.operation(), contributors, at)
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
@@ -99,7 +110,8 @@ func (p *requestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error
 		plan.Delivery = &message
 	}
 	if final {
-		return p.coordinator.PrepareCommandPlan(spec.Binding, p.original, plan)
+		plan.CaptchaEvidence = p.execution.captchaPlan
+		return p.coordinator.PrepareCommandPlan(spec.Binding, command, plan)
 	}
 	return p.coordinator.PrepareFeaturePreparationPlan(p.original, plan)
 }
@@ -108,12 +120,24 @@ func (p *requestPhase) ValidateFeatureCommand(c identity.Command, plan kernel.Co
 	if p == nil || plan.MagicLinkRequestAcceptance != (p.request.Intent == magiclink.SignupIfAllowed) {
 		return invalid()
 	}
-	if p == nil || p.service == nil || c != p.original || c == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "magic-link.requested.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
+	if p == nil || p.service == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "magic-link.requested.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
 		return invalid()
 	}
-	return nil
+	if c == p.original && plan.CaptchaEvidence == nil {
+		return nil
+	}
+	if p.execution != nil && c == p.execution.command {
+		expected := p.execution.captchaPlan
+		if plan.CaptchaEvidence == nil && expected == nil || plan.CaptchaEvidence != nil && expected != nil && *plan.CaptchaEvidence == *expected {
+			return nil
+		}
+	}
+	return invalid()
 }
 func (p *requestPhase) ValidateFeaturePreparation(c identity.Command, plan kernel.CommandPlan) error {
+	if c != p.original {
+		return invalid()
+	}
 	return p.ValidateFeatureCommand(c, plan)
 }
 
@@ -185,17 +209,16 @@ func (p *requestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 	if c != p.original {
 		return nil, invalid()
 	}
+	admission := &requestAdmission{owner: p, captchaPending: p.service.captcha != nil}
+	if !admission.captchaPending {
+		a, err := p.evaluateAdmission(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		admission.admission = a
+	}
 	spec, _ := c.Feature()
 	b := spec.Binding
-	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
-	evaluation, err := p.service.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
-	if err != nil {
-		return nil, identity.UnavailableError{}
-	}
-	a, err := p.service.custody.Prepare(ctx, evaluation, scope, p.subject)
-	if err != nil {
-		return nil, err
-	}
 	d, err := p.service.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.service.config().GlobalAuthorityID, TenantID: b.TenantID})
 	if err != nil {
 		return nil, err
@@ -204,18 +227,41 @@ func (p *requestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 		return nil, identity.ForbiddenError{}
 	}
 	p.selected.global, p.selected.tenant = d.GlobalVersion, d.TenantVersion
-	admission := &requestAdmission{owner: p, admission: a}
 	return admission, admission.Check(ctx)
 }
 
+func (p *requestPhase) evaluateAdmission(ctx context.Context, read func(context.Context, risk.Context) (risk.CaptchaEvidenceUse, error)) (risk.AuthenticationAdmission, error) {
+	spec, _ := p.original.Feature()
+	b := spec.Binding
+	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
+	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}
+	evaluator := p.service.config().Risk.Evaluation
+	var evaluation risk.EvaluateResult
+	var err error
+	if read != nil {
+		evaluation, err = evaluator.EvaluateMagicLinkRequestWithCaptcha(ctx, request, read)
+	} else {
+		evaluation, err = evaluator.Evaluate(ctx, request)
+	}
+	if err != nil {
+		return risk.AuthenticationAdmission{}, identity.UnavailableError{}
+	}
+	return p.service.custody.Prepare(ctx, evaluation, scope, p.subject)
+}
+
 type requestAdmission struct {
-	owner     *requestPhase
-	admission risk.AuthenticationAdmission
+	owner          *requestPhase
+	admission      risk.AuthenticationAdmission
+	captcha        *requestCaptchaCheckpoint
+	captchaPending bool
 }
 
 func (a *requestAdmission) Check(ctx context.Context) error {
 	if a == nil || a.owner == nil || ctx == nil {
 		return invalid()
+	}
+	if a.captchaPending {
+		return ctx.Err()
 	}
 	return a.admission.CheckAt(ctx, time.Now().UTC())
 }
@@ -224,6 +270,22 @@ func (a *requestAdmission) Generate(ctx context.Context, generation uint64) ([]b
 		return nil, err
 	}
 	p := a.owner
+	if a.captchaPending {
+		var use risk.CaptchaEvidenceUse
+		admission, err := p.evaluateAdmission(ctx, func(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+			var err error
+			use, err = p.issueCaptchaUse(ctx, scope)
+			return use, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		checkpoint, err := p.prepareCaptchaCheckpoint(use)
+		if err != nil {
+			return nil, err
+		}
+		a.admission, a.captcha, a.captchaPending = admission, checkpoint, false
+	}
 	if p.selected.recipient.Validate() != nil {
 		return nil, invalid()
 	}
@@ -242,7 +304,7 @@ func (a *requestAdmission) Generate(ctx context.Context, generation uint64) ([]b
 		defer clear(artifacts.issuanceWire)
 		defer clear(artifacts.deliveryWire)
 	}
-	return p.sealOutput(ctx, generation, p.selected, a.admission, artifacts)
+	return p.sealOutputWithCaptcha(ctx, generation, p.selected, a.admission, artifacts, a.captcha)
 }
 func (*requestPhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
 	return nil, invalid()
@@ -268,11 +330,11 @@ func (p *requestPhase) RestoreFeaturePreparation(ctx context.Context, c identity
 		at = time.Now().UTC()
 	}
 	plan, err := p.plan(at, true)
-	return c, plan, err
+	return e.command, plan, err
 }
 
 func (p *requestPhase) checkCurrent(ctx context.Context, w kernel.Work, c identity.Command) (bool, error) {
-	if p.execution == nil || c != p.original {
+	if p.execution == nil || c != p.execution.command {
 		return false, invalid()
 	}
 	e := p.execution
@@ -368,10 +430,10 @@ func (p *requestPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identi
 			return identity.FeatureReceipt{}, err
 		}
 	}
-	return identity.FeatureReceipt{Operation: requestOperation()}, nil
+	return identity.FeatureReceipt{Operation: p.operation()}, nil
 }
 func (p *requestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
-	if p.execution == nil || c != p.original {
+	if p.execution == nil || c != p.execution.command {
 		return invalid()
 	}
 	b, f, _, err := w.FeatureScope(p)
@@ -405,6 +467,10 @@ func (p *requestPhase) RecoverParticipant(ctx context.Context, w kernel.Recovery
 }
 
 func requestAuditDeclaration(b identity.CommandBinding, contributors []kernel.ContributorDescriptor, at time.Time) (kernel.CommandPlan, error) {
+	return requestAuditDeclarationFor(b, requestOperation(), contributors, at)
+}
+
+func requestAuditDeclarationFor(b identity.CommandBinding, operation identity.FeatureOperation, contributors []kernel.ContributorDescriptor, at time.Time) (kernel.CommandPlan, error) {
 	kind := audit.ActorService
 	if b.ActorKind == authorization.SubjectUser {
 		kind = audit.ActorHuman
@@ -417,11 +483,11 @@ func requestAuditDeclaration(b identity.CommandBinding, contributors []kernel.Co
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, requestOperation(), "user", seed)
+	digest, err := kernel.FeatureAuditBindingDigest(b, operation, "user", seed)
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	return kernel.CommandPlan{Contributors: contributors, Feature: &kernel.FeatureRegistration{Contributor: descriptor(), Operation: requestOperation()}, SubjectType: "user", Lifecycle: &kernel.LifecyclePlan{EventType: "magic-link.requested.v1", BeforeVersion: 0, AfterVersion: 0}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}, nil
+	return kernel.CommandPlan{Contributors: contributors, Feature: &kernel.FeatureRegistration{Contributor: descriptor(), Operation: operation}, SubjectType: "user", Lifecycle: &kernel.LifecyclePlan{EventType: "magic-link.requested.v1", BeforeVersion: 0, AfterVersion: 0}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}, nil
 }
 
 var _ kernel.FeatureAdmissionPreparationContributor = (*requestPhase)(nil)

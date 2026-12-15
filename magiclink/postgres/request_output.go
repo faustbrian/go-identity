@@ -57,11 +57,12 @@ type storedOutput struct {
 	IssuanceWire, DeliveryWire []byte
 	Prospective                *storedProspective           `json:",omitempty"`
 	RequestSpec                *identity.FeatureCommandSpec `json:",omitempty"`
+	Captcha                    *requestCaptchaCheckpoint    `json:",omitempty"`
 }
 
 func (p *requestPhase) outputAAD(generation uint64, prospective bool) (envelope.Context, error) {
 	spec, ok := p.original.Feature()
-	if !ok || spec.Operation != requestOperation() || spec.Binding.ValidateFor(spec.Operation) != nil || generation == 0 {
+	if !ok || spec.Operation != p.operation() || spec.Binding.ValidateFor(spec.Operation) != nil || generation == 0 {
 		return envelope.Context{}, invalid()
 	}
 	if prospective {
@@ -91,6 +92,13 @@ func (p *requestPhase) legacyOutputAAD(generation uint64) (envelope.Context, err
 }
 
 func (p *requestPhase) sealOutput(ctx context.Context, generation uint64, s requestSelection, a risk.AuthenticationAdmission, d requestArtifacts) ([]byte, error) {
+	return p.sealOutputWithCaptcha(ctx, generation, s, a, d, nil)
+}
+
+func (p *requestPhase) sealOutputWithCaptcha(ctx context.Context, generation uint64, s requestSelection, a risk.AuthenticationAdmission, d requestArtifacts, captcha *requestCaptchaCheckpoint) ([]byte, error) {
+	if (p.service.captcha != nil) != (captcha != nil) {
+		return nil, invalid()
+	}
 	aad, err := p.outputAAD(generation, s.prospective != nil)
 	if err != nil {
 		return nil, err
@@ -101,6 +109,7 @@ func (p *requestPhase) sealOutput(ctx context.Context, generation uint64, s requ
 	}
 	r := s.recipient
 	stored := storedOutput{Schema: 1, Recipient: storedRecipient{Query: storedRecipientQuery(r.Query), Suppressed: r.Suppressed, User: r.User, Identifier: r.Identifier, Verification: r.Verification, UserAuthorityVersion: r.UserAuthorityVersion, IdentifierAuthorityVersion: r.IdentifierAuthorityVersion, CredentialAuthorityVersion: r.CredentialAuthorityVersion}, Global: s.global, Tenant: s.tenant, Factor: s.factor, Issued: s.issued, Expires: s.expires, Flow: flow, Admission: storedAdmission(a.Prepared()), IssuanceWire: d.issuanceWire, DeliveryWire: d.deliveryWire}
+	stored.Captcha = captcha
 	spec, ok := p.original.Feature()
 	if !ok {
 		return nil, invalid()
@@ -255,7 +264,11 @@ func (p *requestPhase) restoreOutput(ctx context.Context, generation uint64, wir
 	if err != nil {
 		return nil, invalid()
 	}
-	e := &requestExecution{selected: selection, admission: a, generation: generation, digest: sha256.Sum256(wire)}
+	command, captchaPlan, err := p.restoreCaptchaCheckpoint(out.Captcha)
+	if err != nil {
+		return nil, err
+	}
+	e := &requestExecution{selected: selection, admission: a, generation: generation, digest: sha256.Sum256(wire), command: command, captchaPlan: captchaPlan}
 	if !selection.delivers() {
 		if out.Factor != 0 || !out.Issued.IsZero() || !out.Expires.IsZero() || out.Issuance.Contributor != (kernel.ContributorDescriptor{}) || out.Issuance.User != "" || len(out.Issuance.Grants) != 0 || len(out.IssuanceWire) != 0 || len(out.DeliveryWire) != 0 {
 			return nil, invalid()

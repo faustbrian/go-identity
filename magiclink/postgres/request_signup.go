@@ -55,7 +55,7 @@ func (p *requestPhase) prepareProspective(ctx context.Context, generation uint64
 	}
 	c := p.service.config().Signup
 	original, ok := p.original.Feature()
-	if c == nil || !ok || original.Operation != requestOperation() || p.canonical != p.selected.recipient.Query.CanonicalValue {
+	if c == nil || !ok || original.Operation != p.operation() || p.canonical != p.selected.recipient.Query.CanonicalValue {
 		return invalid()
 	}
 	user, err := identity.NewSubjectID()

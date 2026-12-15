@@ -256,6 +256,10 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	if err != nil {
 		t.Fatal("public composition", err)
 	}
+	if os.Getenv("IDENTITY_TEST_MAGICLINK_CAPTCHA") == "1" {
+		testNativeMagicLinkRequestCaptcha(t, ctx, pool, config, keys, crypto, flowKey, preparation)
+		return
+	}
 	var public magiclink.RequestService = service
 	workerHistoryInstalled := false
 	run := func(mode string) {

@@ -50,12 +50,13 @@ func (p *consumePhase) checkProspectiveScope(now time.Time) error {
 		return identity.ForbiddenError{}
 	}
 	b := original.Creation.Binding
-	b.OperationID, b.UserID, b.AnonymousFlowID = requestOperation().OperationID, "", string(p.request.PreAuthID)
-	b.SchemaID, b.SchemaVersion = requestOperation().SchemaID, requestOperation().SchemaVersion
+	operation := p.service.request.operation()
+	b.OperationID, b.UserID, b.AnonymousFlowID = operation.OperationID, "", string(p.request.PreAuthID)
+	b.SchemaID, b.SchemaVersion = operation.SchemaID, operation.SchemaVersion
 	if b.CommandID != p.origin {
 		return identity.ForbiddenError{}
 	}
-	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: requestOperation()})
+	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: operation})
 	if err != nil {
 		return err
 	}

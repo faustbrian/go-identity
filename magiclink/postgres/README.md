@@ -16,6 +16,36 @@ share the existing coordinator transaction. The caller receives a neutral
 acknowledgement, not a bearer or selected account. A configured delivery worker
 sends only committed encrypted custody through the consumer's bounded sender.
 
+### Optional request CAPTCHA
+
+Use `NewRequestServiceWithCaptcha(pool, config, keys, captcha)` to require
+action-bound one-use evidence for `identity.magic-link.request`.
+`RequestCaptchaConfig` supplies a versioned configuration ID, the native risk
+repository with matching retained original CAPTCHA custody, and verifier-only
+`risk.CaptchaEvidenceIssuerConfig`; leave its `Executor` nil. Select the same
+`Policy.WithMagicLinkRequestCaptcha()` for the issuer replay policy, counters
+and request risk evaluator. Install the existing kernel counter-preparation and
+risk CAPTCHA, scope, use and selected counter histories before enabling it.
+Use compatible kernel/risk readers for the selected `magic-link-request-captcha`
+schema; construction runs no migration or provider callback.
+
+Call `RequestWithCaptcha(ctx, magiclink.CaptchaRequest{Request: request,
+CaptchaToken: response})`. The response is borrowed for one bounded call,
+copied before use and cleared afterwards. The selected instance rejects ordinary
+`Request`; missing, rejected or unavailable challenges never fall back. The
+native original generation alone may verify and issue evidence. Its signed,
+token-free use checkpoint stays in the existing encrypted preparation, and the
+final transaction consumes it together with request, issuance and delivery.
+Suppressed recipients consume evidence with the same neutral acknowledgement
+without a link or message. No raw provider response enters journal custody.
+
+Exact in-flight retries retain the original command, and committed retries or
+`RecoverRequest` retain its acknowledgement without another provider call,
+issuance, render or message. Changed opaque input conflicts with the original
+request key. `NewRequestService` remains default off with unchanged profile and
+request bytes. CAPTCHA protection belongs to requesting a link only; consume
+and signin retain their independent policies and original lifetimes.
+
 ### Optional request email language
 
 Set `RequestConfig.Delivery.RequestLocales` to accept the transport's

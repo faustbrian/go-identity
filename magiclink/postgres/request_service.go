@@ -121,6 +121,7 @@ type RequestService struct {
 	configuration [32]byte
 	config        func() RequestConfig
 	registration  *kernel.MagicLinkRegistrationDomain
+	captcha       *RequestCaptchaConfig
 }
 
 func invalid() error { return identity.InvalidInputError{Field: "magiclink_work"} }
@@ -148,6 +149,10 @@ func secureURL(raw string, origin bool) bool {
 // MFA authority, capability issuance, delivery, audit and lifecycle histories
 // first. Missing/inactive primary authority denies, never implies empty state.
 func NewRequestService(pool *database.Pool, c RequestConfig, keys *keyring.Provider) (*RequestService, error) {
+	return newRequestService(pool, c, keys, nil)
+}
+
+func newRequestService(pool *database.Pool, c RequestConfig, keys *keyring.Provider, captcha *RequestCaptchaConfig) (*RequestService, error) {
 	d := c.Delivery
 	if pool == nil || pool.Raw() == nil || keys == nil || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !visible(c.ConfigurationID, 128) || !visible(c.PolicyID, 128) || !visible(c.GlobalAuthorityID, 128) || !secureURL(c.IssuerURL, true) || c.Lifetime < time.Second || c.Lifetime > 24*time.Hour || c.Lifetime%time.Second != 0 || len(c.Origins) == 0 || len(c.Origins) > 32 || len(c.Callbacks) == 0 || len(c.Callbacks) > 32 || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy == nil || c.RequestKeys.Policy.PolicyVersion != c.Coordinator.AdmissionPolicy.PolicyVersion || c.IntentKey == ([32]byte{}) || !visible(c.ActiveEnvelopeKeyID, 256) || len(c.CookieKeys) == 0 || len(c.CookieKeys) > 16 || d.Owner == nil || d.Renderer == nil || !secureURL(d.Endpoint, false) || !visible(d.TemplateID, 128) || d.TemplateVersion == 0 || d.ProviderVersion == 0 || d.ScopeKey == ([32]byte{}) || d.Timeout <= 0 || d.Timeout > 5*time.Second || len(d.Locales) == 0 || len(d.Locales) > 16 {
 		return nil, invalid()
@@ -237,7 +242,14 @@ func NewRequestService(pool *database.Pool, c RequestConfig, keys *keyring.Provi
 	}
 	digest := sha256.Sum256(frame)
 	clear(frame)
-	s := &RequestService{pool: pool, directory: directory, issuer: issuer, codec: codec, crypto: crypto, custody: custody, configuration: digest, config: func() RequestConfig { return c }, registration: registration}
+	if captcha != nil {
+		mac := sha256.New()
+		_, _ = mac.Write([]byte("identity-magic-link-request-captcha-profile-v1\x00"))
+		_, _ = mac.Write(digest[:])
+		_, _ = mac.Write([]byte(captcha.ConfigurationID))
+		copy(digest[:], mac.Sum(nil))
+	}
+	s := &RequestService{pool: pool, directory: directory, issuer: issuer, codec: codec, crypto: crypto, custody: custody, configuration: digest, config: func() RequestConfig { return c }, registration: registration, captcha: captcha}
 	if _, _, e = s.coordinator(&requestPhase{service: s}); e != nil {
 		return nil, e
 	}
@@ -260,7 +272,14 @@ func (s *RequestService) coordinator(p *requestPhase) (*kernel.Coordinator, *ker
 	if e != nil {
 		return nil, nil, e
 	}
-	r, e := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, a, o, p, s.issuer, s.config().Delivery.Owner})
+	contributors := []kernel.Contributor{s.directory, a, o, p}
+	if s.captcha != nil {
+		// CAPTCHA is part of the base plan. The optional issuance and delivery
+		// envelopes append their owners in that order.
+		contributors = append(contributors, s.captcha.Repository)
+	}
+	contributors = append(contributors, s.issuer, s.config().Delivery.Owner)
+	r, e := kernel.NewContributorRegistry(contributors)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -276,6 +295,13 @@ func (s *RequestService) coordinator(p *requestPhase) (*kernel.Coordinator, *ker
 // selections have identical acknowledgements. No bearer or selected user leaves
 // this call; ambiguity never triggers automatic regeneration or a sender.
 func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest) (out magiclink.RequestResult, err error) {
+	if s == nil || s.captcha != nil {
+		return out, invalid()
+	}
+	return s.request(ctx, r, nil)
+}
+
+func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest, captchaToken []byte) (out magiclink.RequestResult, err error) {
 	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil {
 		return out, invalid()
 	}
@@ -320,11 +346,14 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 	if err != nil {
 		return out, err
 	}
+	if s.captcha != nil {
+		fields = append(fields, requestCaptchaTokenField(s.configuration, c.IntentKey, captchaToken))
+	}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
 		return out, err
 	}
-	p := &requestPhase{service: s, request: r, canonical: address.Canonical().Record().Value, flow: flow}
+	p := &requestPhase{service: s, request: r, canonical: address.Canonical().Record().Value, flow: flow, captchaToken: captchaToken}
 	// Discovery uses the pool before any coordinator transaction takes locks.
 	// The protected Work later fences these exact primary versions; this read
 	// cannot authorize issuance by itself.
@@ -344,7 +373,14 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 	if err != nil {
 		return out, err
 	}
-	op := requestOperation()
+	p.request.Caller = caller
+	if s.captcha != nil {
+		p.captchaIntent, err = requestCaptchaIntent(scope, fields, c.IntentKey)
+		if err != nil {
+			return out, err
+		}
+	}
+	op := p.operation()
 	b := identity.CommandBinding{CommandID: key.CommandID, TenantID: r.TenantID, AnonymousFlowID: string(r.PreAuthID), ActorID: scope.ActorID, ActorKind: scope.ActorKind, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: 1, PolicyID: c.PolicyID, PolicyVersion: c.RequestKeys.Policy.PolicyVersion, CorrelationID: string(key.CommandID)}
 	p.original, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 	if err != nil {
@@ -358,7 +394,7 @@ func (s *RequestService) Request(ctx context.Context, r magiclink.RequestRequest
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
-	return requestReceipt(key.CommandID, result, err)
+	return requestReceiptFor(p.operation(), key.CommandID, result, err)
 }
 
 func (s *RequestService) admitFlow(r magiclink.RequestRequest, flow session.PreAuthTransaction, now time.Time) error {
@@ -398,14 +434,18 @@ func (s *RequestService) RecoverRequest(ctx context.Context, q identity.Recovery
 	caller.PolicyRevision = authorization.Revision(s.config().Coordinator.QueryPolicy.PolicyVersion)
 	caller.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(q.AnonymousFlowID)}
 	r, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
-	return requestReceipt(q.CommandID, r, err)
+	return requestReceiptFor(s.operation(), q.CommandID, r, err)
 }
 
 func requestReceipt(id identity.CommandID, r identity.CommandResult, err error) (magiclink.RequestResult, error) {
+	return requestReceiptFor(requestOperation(), id, r, err)
+}
+
+func requestReceiptFor(operation identity.FeatureOperation, id identity.CommandID, r identity.CommandResult, err error) (magiclink.RequestResult, error) {
 	// Accepted describes known durable processing, not successful disclosure.
 	// An accompanying error cannot undo an authenticated committed receipt.
 	out := magiclink.RequestResult{CommandID: id, Outcome: r.Outcome, Accepted: r.Outcome == identity.CommitOutcomeCommitted}
-	if r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.Operation != requestOperation()) {
+	if r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.Operation != operation) {
 		return magiclink.RequestResult{}, identity.UnavailableError{}
 	}
 	if out.Validate() != nil {

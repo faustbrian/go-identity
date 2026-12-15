@@ -25,7 +25,8 @@ import (
 // Historical signin ciphertext/context is unchanged. Neither scope nor output
 // is a reusable creation/possession proof or a new durable authority.
 func prospectiveOutputAAD(b identity.CommandBinding, generation uint64, profile [32]byte) (envelope.Context, error) {
-	if b.ValidateFor(requestOperation()) != nil || generation == 0 || profile == ([32]byte{}) {
+	validRequest := b.ValidateFor(requestOperation()) == nil || b.ValidateFor(kernel.MagicLinkRequestCaptchaOperation()) == nil
+	if !validRequest || generation == 0 || profile == ([32]byte{}) {
 		return envelope.Context{}, invalid()
 	}
 	frame, err := json.Marshal(struct {
@@ -102,7 +103,7 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 	defer clear(out.DeliveryWire)
 	canonical, e := json.Marshal(out)
 	defer clear(canonical)
-	if e != nil || !bytes.Equal(plain, canonical) || out.Schema != 1 || out.RequestSpec == nil || out.Prospective == nil || out.Factor != 0 || out.Global == 0 || out.Tenant == 0 || !out.Recipient.Suppressed || out.RequestSpec.Binding != observed.Record.Binding || out.RequestSpec.Operation != requestOperation() {
+	if e != nil || !bytes.Equal(plain, canonical) || out.Schema != 1 || out.RequestSpec == nil || out.Prospective == nil || out.Factor != 0 || out.Global == 0 || out.Tenant == 0 || !out.Recipient.Suppressed || out.RequestSpec.Binding != observed.Record.Binding || out.RequestSpec.Operation != p.operation() {
 		return deny()
 	}
 	p.original, e = identity.NewFeatureCommand(*out.RequestSpec)
