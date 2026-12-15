@@ -828,6 +828,13 @@ and does not revive an expired child or renew session evidence. Directory,
 verified identifier and policy fences remain separately mandatory. Public
 reference integration exercises this owner with protected rollback and recovery.
 
+`RequireMFAPasswordLocaleSessionFactors` selects only the existing native
+self-owned locale preference mutation with an original completed password/TOTP
+session. The locale owner still authenticates the original credential, checks
+its CSRF and live directory, password, authorization and session authority, and
+enforces the original deadline. Use the same factor fence in Apply and final
+checks. It neither consumes a factor attempt nor changes the session.
+
 `RecordMissingTOTPAttemptDenial` handles an authenticated missing/ineligible
 factor candidate in the exact live native attempt callback. The native owner
 supplies the original command-bound factor selection after browser, primary,

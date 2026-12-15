@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the original confirmed password/TOTP factor and generation for the
+  exact native self-owned locale mutation. Do not extend the existing MFA
+  authorization or renew the original session.
+
 - Preserve the original known-empty passkey session factor generation for the
   exact native self-user locale preference mutation.
 
