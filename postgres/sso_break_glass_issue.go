@@ -1,8 +1,10 @@
 package postgres
 
 import (
+	"encoding/base64"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -21,6 +23,7 @@ const (
 	ssoBreakGlassIssuedAt              = "sso.break-glass.issued-at"
 	ssoBreakGlassReasonDigest          = "sso.break-glass.reason-digest"
 	ssoBreakGlassLifetime              = 15 * time.Minute
+	ssoBreakGlassKeyedIssuePrefix      = "sso-issue-keyed-v1_"
 )
 
 // SSOBreakGlassIssueOperation selects issuance only. The command record is an
@@ -65,6 +68,31 @@ func SSOBreakGlassIssueFields(intent SSOBreakGlassIssueIntent) ([]identity.Featu
 func validSSOBreakGlassIssueBinding(b identity.CommandBinding) bool {
 	return b.ValidateFor(SSOBreakGlassIssueOperation()) == nil && b.ActorKind == authorization.SubjectUser &&
 		b.AnonymousFlowID == "" && queryScopeText(b.RecordID)
+}
+
+// SSOBreakGlassIssueGrantCorrelation returns the correlation to sign for a
+// native break-glass issuance. Keyed requests keep their full custody marker
+// in the journal binding, while the grant must name the original command that
+// consumption reads. Ordinary issuance retains its existing correlation. This
+// checks the binding's shape only; it does not authenticate keyed custody or
+// authorize issuing a grant.
+func SSOBreakGlassIssueGrantCorrelation(b identity.CommandBinding) (string, error) {
+	if !validSSOBreakGlassIssueBinding(b) {
+		return "", invalidPlan()
+	}
+	suffix, keyed := strings.CutPrefix(b.CorrelationID, ssoBreakGlassKeyedIssuePrefix)
+	if !keyed {
+		return b.CorrelationID, nil
+	}
+	var digest [32]byte
+	if len(suffix) != base64.RawURLEncoding.EncodedLen(len(digest)) {
+		return "", invalidPlan()
+	}
+	n, err := base64.RawURLEncoding.Strict().Decode(digest[:], []byte(suffix))
+	if err != nil || n != len(digest) || digest == ([32]byte{}) {
+		return "", invalidPlan()
+	}
+	return string(b.CommandID), nil
 }
 
 func breakGlassIssueSelected(f *FeatureRegistration) bool {
@@ -139,8 +167,12 @@ func validSSOBreakGlassIssueCommand(command identity.Command, plan CommandPlan) 
 }
 
 func validSSOBreakGlassIssueGrant(b identity.CommandBinding, intent SSOBreakGlassIssueIntent, p capability.Payload) bool {
+	correlation, err := SSOBreakGlassIssueGrantCorrelation(b)
+	if err != nil {
+		return false
+	}
 	return p.Version == 1 && p.Operation == ssoBreakGlassConsumeID && p.Resource == b.RecordID && p.Subject == string(b.UserID) &&
-		p.Tenant == string(b.TenantID) && p.CorrelationID == b.CorrelationID && !p.Bearer && p.MaxUses == 1 &&
+		p.Tenant == string(b.TenantID) && p.CorrelationID == correlation && !p.Bearer && p.MaxUses == 1 &&
 		len(p.Audiences) == 1 && p.Audiences[0] == ssoBreakGlassAudience &&
 		p.IssuedAt == intent.IssuedAt && p.NotBefore == intent.IssuedAt && p.ExpiresAt == intent.IssuedAt.Add(ssoBreakGlassLifetime) &&
 		len(p.Caveats) == 1 && p.Caveats[ssoBreakGlassPolicyVersion] == strconv.FormatUint(intent.PolicyVersion, 10)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep keyed SSO break-glass issuance bound to its retained request while
+  requiring the signed grant to name the original command for consumption.
+
 - Offer an online first-install history for identifier normalization. Add
   constant defaults and immediate checks without scanning under the exclusive
   lock, then validate retained identifiers separately. Legacy SQL is unchanged.

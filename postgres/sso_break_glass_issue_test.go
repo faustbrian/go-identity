@@ -1,6 +1,8 @@
 package postgres
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +156,34 @@ func TestSSOBreakGlassIssueGrantPreservesTheNamedOriginalAuthority(t *testing.T)
 				t.Fatal("scope substitution accepted")
 			}
 		})
+	}
+}
+
+func TestSSOBreakGlassKeyedIssueGrantUsesCanonicalOrigin(t *testing.T) {
+	binding, intent, _, _ := breakGlassIssueFixture(t)
+	digest := [32]byte{1}
+	const prefix = "sso-issue-keyed-v1_"
+	binding.CorrelationID = prefix + base64.RawURLEncoding.EncodeToString(digest[:])
+	signed := capability.Payload{
+		Version: 1, Tenant: string(binding.TenantID), Subject: string(binding.UserID), Resource: binding.RecordID,
+		Audiences: []string{"identity.sso.break-glass"}, Operation: "identity.sso.break-glass.consume",
+		CorrelationID: string(binding.CommandID), IssuedAt: intent.IssuedAt, NotBefore: intent.IssuedAt,
+		ExpiresAt: intent.IssuedAt.Add(15 * time.Minute), MaxUses: 1,
+		Caveats: map[string]string{"sso.break-glass.policy-version": "7"},
+	}
+	if !validSSOBreakGlassIssueGrant(binding, intent, signed) {
+		t.Fatal("original keyed grant did not accept its canonical command origin")
+	}
+	noncanonical := signed
+	noncanonical.CorrelationID = binding.CorrelationID
+	if validSSOBreakGlassIssueGrant(binding, intent, noncanonical) {
+		t.Fatal("keyed journal correlation substituted for the signed command origin")
+	}
+	for _, suffix := range []string{"", strings.Repeat("A", 43), strings.Repeat("B", 43), strings.Repeat("A", 42)} {
+		invalid := binding
+		invalid.CorrelationID = prefix + suffix
+		if validSSOBreakGlassIssueGrant(invalid, intent, signed) {
+			t.Fatal("an invalid reserved correlation admitted the canonical origin")
+		}
 	}
 }
