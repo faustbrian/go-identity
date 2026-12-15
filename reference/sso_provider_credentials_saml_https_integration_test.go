@@ -222,6 +222,8 @@ func proveReferenceSSOProviderCredentialsSAMLHTTPS(t *testing.T, ctx context.Con
 	if status, _ := post(originalClient, originalBase, origin, key); status != http.StatusNotFound || !reflect.DeepEqual(state(), before) {
 		t.Fatal("unselected graph exposed SAML signing rotation", status)
 	}
+	proveReferenceSSOProviderCredentialsSAMLToolkit(t, ctx, f, client, api.URL, string(selectedOrigin), cookies[0], csrf, actor.UserID,
+		actor.SessionID, string(created.OrganizationID), provider, key, replacement, before)
 	status, first := post(client, api.URL, string(selectedOrigin), key)
 	var reply struct {
 		ProviderID             string `json:"providerID"`
