@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an explicit CAPTCHA signin-verification handler that requires the
+  same native owner and retains the original browser and rate admission.
+  Default verification and signin options do not accept a CAPTCHA token.
+
 - Use authentication v3 signed proof sources and session proof validation.
   Stable v2 bearer custody, explicit passkey profiles, original proof and
   ceremony expiry, response custody and failure mapping remain unchanged.

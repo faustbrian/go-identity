@@ -2,9 +2,11 @@ package passkeyhttp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
@@ -41,6 +43,29 @@ func (SigninState) MarshalJSON() ([]byte, error) { return nil, session.ErrSecret
 // MarshalText denies implicit original browser-custody export.
 func (SigninState) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
+// SigninCaptchaService is an optional completion capability of the same native
+// SigninConfig.Service. It preserves the original completion request and owns
+// CAPTCHA verification, original-flow binding, risk and atomic one-use consume.
+// The token is borrowed only until the call returns; implementations must
+// not retain it, must honor bounded contexts and support concurrent calls.
+// Selecting this port never falls back to ordinary completion after a denial.
+type SigninCaptchaService interface {
+	SigninWithCaptcha(context.Context, passkey.SigninCompletion, []byte) (passkey.SigninResult, error)
+	DiscoverableSigninWithCaptcha(context.Context, passkey.DiscoverableSigninCompletion, []byte) (passkey.SigninResult, error)
+}
+
+// Match the existing explicit HTTP CAPTCHA profiles: an opaque, unnormalized
+// provider response is bounded to 8192 UTF-8 bytes before native verification.
+const signinCaptchaMaximumTokenBytes = 8192
+
+func decodeSigninCaptcha(raw json.RawMessage) ([]byte, error) {
+	var token string
+	if json.Unmarshal(raw, &token) != nil || len(token) == 0 || len(token) > signinCaptchaMaximumTokenBytes || !utf8.ValidString(token) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return []byte(token), nil
+}
+
 // NewSigninOptionsHandler selects only POST /v1/passkey/signin-options.
 // Exact keyed admission belongs to native ownership. Matching retries return
 // metadata only, never another challenge. No route is globally registered.
@@ -51,7 +76,7 @@ func NewSigninOptionsHandler(c SigninConfig) (http.Handler, error) {
 // NewSigninOptionsHandlerWithMiddleware exposes bounded real owner phases;
 // middleware cannot replace frozen browser input or reveal-once response bytes.
 func NewSigninOptionsHandlerWithMiddleware(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newSigninHandler(c, m, false)
+	return newSigninHandler(c, m, false, nil)
 }
 
 // NewSigninVerifyHandler selects only POST /v1/passkey/signin-verify. A genuine
@@ -64,10 +89,30 @@ func NewSigninVerifyHandler(c SigninConfig) (http.Handler, error) {
 // NewSigninVerifyHandlerWithMiddleware preserves original flow/mode/remember,
 // native one-use semantics and conservative response-custody validity.
 func NewSigninVerifyHandlerWithMiddleware(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newSigninHandler(c, m, true)
+	return newSigninHandler(c, m, true, nil)
 }
 
-func newSigninHandler(c SigninConfig, m []identityhttp.MiddlewareDescriptor, complete bool) (http.Handler, error) {
+// NewSigninVerifyHandlerWithCaptcha explicitly selects CAPTCHA for only
+// POST /v1/passkey/signin-verify. The same Service must implement
+// SigninCaptchaService. Its closed JSON input additionally requires the
+// write-only captchaToken string of 1..8192 UTF-8 bytes without normalization.
+// Options and default verification do not accept that field. This raw transport
+// does not compose a feature or supply native CAPTCHA/risk authority.
+func NewSigninVerifyHandlerWithCaptcha(c SigninConfig) (http.Handler, error) {
+	return NewSigninVerifyHandlerWithCaptchaAndMiddleware(c, nil)
+}
+
+// NewSigninVerifyHandlerWithCaptchaAndMiddleware preserves the existing source,
+// rate and middleware stages. The token is not part of immutable hook state.
+func NewSigninVerifyHandlerWithCaptchaAndMiddleware(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	captcha, ok := c.Service.(SigninCaptchaService)
+	if !ok || absent(captcha) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return newSigninHandler(c, m, true, captcha)
+}
+
+func newSigninHandler(c SigninConfig, m []identityhttp.MiddlewareDescriptor, complete bool, captcha SigninCaptchaService) (http.Handler, error) {
 	if absent(c.Service) || !complete && !c.OptionsRate.Configured() || complete && !c.VerificationRate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || !visible(c.Audience, 256) {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -117,7 +162,7 @@ func newSigninHandler(c SigninConfig, m []identityhttp.MiddlewareDescriptor, com
 	h, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[SigninState]{MaximumDuration: c.MaximumDuration, Middleware: m, Reject: reject,
 		Decode: func(r *http.Request) (SigninState, error) {
 			var s SigninState
-			facts, body, key, err := i.decode(r, operation, false)
+			facts, body, key, err := i.decodeProfile(r, operation, false, captcha != nil)
 			if err != nil {
 				return s, err
 			}
@@ -215,7 +260,7 @@ func newSigninHandler(c SigninConfig, m []identityhttp.MiddlewareDescriptor, com
 				return
 			}
 			if complete {
-				signinComplete(c, w, r, s)
+				signinComplete(c, w, r, s, captcha)
 				return
 			}
 			var out passkey.KeyedAssertionOptionsResult
@@ -290,14 +335,26 @@ func signinFresh(c SigninConfig, s SigninState) bool {
 	return !now.IsZero() && !now.Before(s.started) && now.Before(s.started.Add(min(c.MaximumDuration, 20*time.Second))) && now.Before(s.device.ExpiresAt())
 }
 
-func signinComplete(c SigninConfig, w http.ResponseWriter, r *http.Request, s SigninState) {
+func signinComplete(c SigninConfig, w http.ResponseWriter, r *http.Request, s SigninState, captcha SigninCaptchaService) {
 	var out passkey.SigninResult
 	var err error
 	if s.body.discoverable {
-		out, err = c.Service.DiscoverableSignin(r.Context(), passkey.DiscoverableSigninCompletion{DiscoverableSigninRequest: discoveryRequest(s.request), CeremonyID: s.body.ceremonyID, Response: s.body.response})
+		completion := passkey.DiscoverableSigninCompletion{DiscoverableSigninRequest: discoveryRequest(s.request), CeremonyID: s.body.ceremonyID, Response: s.body.response}
+		if captcha != nil {
+			out, err = captcha.DiscoverableSigninWithCaptcha(r.Context(), completion, requestDelivery(r).captcha)
+		} else {
+			out, err = c.Service.DiscoverableSignin(r.Context(), completion)
+		}
 	} else {
-		out, err = c.Service.Signin(r.Context(), passkey.SigninCompletion{SigninRequest: s.request, CeremonyID: s.body.ceremonyID, Response: s.body.response})
+		completion := passkey.SigninCompletion{SigninRequest: s.request, CeremonyID: s.body.ceremonyID, Response: s.body.response}
+		if captcha != nil {
+			out, err = captcha.SigninWithCaptcha(r.Context(), completion, requestDelivery(r).captcha)
+		} else {
+			out, err = c.Service.Signin(r.Context(), completion)
+		}
 	}
+	clear(requestDelivery(r).captcha)
+	requestDelivery(r).captcha = nil
 	if out.Challenge != nil {
 		// Returning native child custody transfers cleanup ownership even when
 		// the borrowed service also reports an error or invalid observation.

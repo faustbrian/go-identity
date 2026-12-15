@@ -190,9 +190,16 @@ func newIngress(c identityhttp.NetworkConfig, origin identityhttp.Origin) (*ingr
 }
 
 func (i *ingress) decode(r *http.Request, operation string, csrf bool) (identityhttp.NetworkFacts, requestBody, identity.IdempotencyKey, error) {
+	return i.decodeProfile(r, operation, csrf, false)
+}
+
+func (i *ingress) decodeProfile(r *http.Request, operation string, csrf, signinCaptcha bool) (identityhttp.NetworkFacts, requestBody, identity.IdempotencyKey, error) {
 	var facts identityhttp.NetworkFacts
 	var body requestBody
 	var key identity.IdempotencyKey
+	if signinCaptcha && operation != "signin-verify" {
+		return facts, body, key, identityhttp.ErrInvalidInput
+	}
 	pathOperation := operation
 	if operation == "session-update" {
 		pathOperation = "update"
@@ -239,7 +246,16 @@ func (i *ingress) decode(r *http.Request, operation string, csrf bool) (identity
 		}
 		return facts, body, key, identityhttp.ErrInvalidInput
 	}
+	var captcha json.RawMessage
+	if signinCaptcha {
+		captcha = fields["captchaToken"]
+		defer clear(captcha)
+		delete(fields, "captchaToken")
+	}
 	body, err = decodeBody(operation, fields)
+	if err == nil && signinCaptcha {
+		requestDelivery(r).captcha, err = decodeSigninCaptcha(captcha)
+	}
 	return facts, body, key, err
 }
 
@@ -248,6 +264,7 @@ func (i *ingress) decode(r *http.Request, operation string, csrf bool) (identity
 // cannot commit cookies, extend original delivery validity or append/replace
 // a fresh owned challenge/session response. No streaming profile is selected.
 type delivery struct {
+	captcha      []byte
 	payload      []byte
 	status       int
 	cookie, csrf string
@@ -323,7 +340,7 @@ func (p *protectedPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if inbound, ok := r.Context().Deadline(); ok && inbound.Before(deadline) {
 		deadline = inbound
 	}
-	defer func() { clear(d.payload); d.cookie, d.csrf, d.challenge = "", "", "" }()
+	defer func() { clear(d.captcha); clear(d.payload); d.cookie, d.csrf, d.challenge = "", "", "" }()
 	r = r.WithContext(context.WithValue(r.Context(), deliveryKey{}, d))
 	b := &boundedResponse{header: make(http.Header)}
 	p.pipeline.ServeHTTP(b, r)
