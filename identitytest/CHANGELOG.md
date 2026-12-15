@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add verified loopback clients for phone signup, password reset and
+  replacement, verification recovery, and keyed SSO break-glass issuance.
+  Preserve original request custody and caller-owned response handling.
+
 - Verify a modern API key against the selected local HTTPS endpoint. Return
   the native response unread, without cookies or a replacement attempt.
 
