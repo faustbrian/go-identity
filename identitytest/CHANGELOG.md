@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive privacy export cancellation with the original browser session and
+  exact job version. Return the native response unread without treating
+  cancellation as completed object erasure.
+
 - Drive selected organization team and custom role creation, update and
   deletion with the original bearer. Preserve caller-owned retry keys,
   exact versions and unread native responses.
