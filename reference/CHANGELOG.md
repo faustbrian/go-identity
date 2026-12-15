@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to one-use CAPTCHA for passkey sign-in in Reference. Verify
+  the original browser flow and signed assertion before binding evidence,
+  and preserve selected TOTP continuation and replay rules.
+
 - Let saved-language GET explicitly use a native OTP or passkey session.
   The selected profile is read-only and never falls back to another
   session type or persists a negotiated default.

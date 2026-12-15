@@ -25,6 +25,7 @@ import (
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	passkeypg "github.com/faustbrian/go-passkey/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -659,6 +660,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			return err
 		}
 		anonymousSigninCaptchaNative = selected
+		migrationConfig.captchaSchema = captcha.Schema
+	}
+	var passkeySigninCaptchaNative *passkeypg.SigninCaptchaConfig
+	if captcha := profiles.passkeySigninCaptcha; captcha != nil {
+		if migrationConfig.captchaSchema != "" && migrationConfig.captchaSchema != captcha.Schema {
+			return invalidPasskeySigninCaptcha()
+		}
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := captcha.compose(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		passkeySigninCaptchaNative = &selected
 		migrationConfig.captchaSchema = captcha.Schema
 	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
@@ -1441,7 +1458,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			return err
 		}
 	}
-	passkeyOwner, err := composePasskey(c, d, passwordVerificationOwner, evaluator, &counters, passkeyAuthority, resetOwner, signupEvaluation)
+	passkeyOwner, err := composePasskey(c, d, passwordVerificationOwner, evaluator, &counters, passkeyAuthority, resetOwner, signupEvaluation, passkeySigninCaptchaNative)
 	if err != nil {
 		return err
 	}

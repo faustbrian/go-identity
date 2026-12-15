@@ -666,6 +666,7 @@ type referenceWorkflowProfiles struct {
 	magicLinkCaptcha             *MagicLinkRequestCaptchaConfiguration
 	anonymousSigninCaptcha       *AnonymousSigninCaptchaConfiguration
 	signinCaptcha                *PasswordSigninCaptchaConfiguration
+	passkeySigninCaptcha         *PasskeySigninCaptchaConfiguration
 	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
 	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
 	usernameSignupCaptcha        *PasswordSignupCaptchaConfiguration
@@ -806,6 +807,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if profiles.anonymousSigninCaptcha != nil {
 		c, err = selectAnonymousSigninCaptchaRisk(c, originalCounterPolicy)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
+	if profiles.passkeySigninCaptcha != nil {
+		c, err = selectPasskeySigninCaptchaRisk(c, originalCounterPolicy)
 		if err != nil {
 			return StoreSet{}, err
 		}

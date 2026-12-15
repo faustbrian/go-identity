@@ -683,6 +683,7 @@ type signupGraphExtensions struct {
 	passkey                            bool
 	passkeyUpgrade                     bool
 	passkeyDiscovery                   bool
+	passkeySigninCaptcha               *referencePasskeySigninCaptchaJourney
 	passkeySessionHTTP                 bool
 	passkeyKeyed                       bool
 	passkeyHTTP                        bool
@@ -991,6 +992,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	selectedReset := c.PasswordReset
 	selectedResetHTTP := c.HTTPPasswordReset
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
+	if journey := extensions.passkeySigninCaptcha; journey != nil {
+		selectedAuthorization = referencePasskeySigninCaptchaPolicy{checks: &journey.checks}
+	}
 	if extensions.resetCaptcha != nil {
 		selectedAuthorization = referenceResetCaptchaPolicy{checks: &extensions.resetCaptcha.checks}
 	}
@@ -2867,6 +2871,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = compose(c, deps, extensions.organizationMFAReadHTTP.selection())
 	} else if organizationCookieReadHTTP != nil {
 		stores, err = reference.ComposeStoresWithOrganizationCookieReads(c, deps, organizationCookieReadHTTP.selection())
+	} else if journey := extensions.passkeySigninCaptcha; journey != nil {
+		stores, err = reference.ComposeStoresWithPasskeySigninCaptcha(c, deps, journey.configure(t, &c))
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -5148,7 +5154,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					proveReferencePasskeySignupReadiness(t, ctx, selectedServer, deps.PostgreSQL)
 				}
 			}
-			if extensions.passkeyTOTP {
+			if journey := extensions.passkeySigninCaptcha; journey != nil {
+				journey.prove(t, ctx, f, selected, selectedConfig, client, network.URL, origin, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument)
+			} else if extensions.passkeyTOTP {
 				var whileAuthenticated func(*http.Client, *http.Cookie, string)
 				if passkeyAuditExport {
 					whileAuthenticated = func(browser *http.Client, cookie *http.Cookie, proof string) {

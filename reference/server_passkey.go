@@ -87,6 +87,19 @@ func (s *Server) passkeyFeature(network identityhttp.NetworkConfig, f FeatureSet
 		return nil, err
 	}
 	for i := range ops {
+		if h.signinCaptcha && ops[i].Record.OperationID == "identity.passkey.signin-verify" {
+			if config.Signin == nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_passkey"}
+			}
+			ops[i].Handler, err = passkeyhttp.NewSigninVerifyHandlerWithCaptcha(*config.Signin)
+			if err != nil {
+				return nil, err
+			}
+			ops[i].Wire, err = passkeySigninCaptchaWire(ops[i].Wire)
+			if err != nil {
+				return nil, err
+			}
+		}
 		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "passkey", Operations: ops})

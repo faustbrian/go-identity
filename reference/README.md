@@ -595,6 +595,23 @@ Passkey refresh can coexist with explicitly selected email OTP and magic-link
 refresh. It does not enable standalone passkey refresh, MFA, organization
 sessions or credential continuations.
 
+### Passkey sign-in CAPTCHA
+
+Use `ComposeStoresWithPasskeySigninCaptcha` with the retained browser
+passkey graph, its native OTP and delivery owners, and a bounded CAPTCHA
+provider configuration. Apply the selected Reference migration plan first.
+The existing passkey options call is unchanged. With `HTTPPasskey.Signin`
+selected, submit the provider token as `captchaToken` together with the
+original flow and signed assertion at `POST /v1/passkey/signin-verify`.
+The token is write-only and is not part of registration or option requests.
+
+The configured provider evidence is bound to the exact original flow and
+assertion and consumed with the protected operation. If TOTP is selected,
+completing CAPTCHA and the passkey still does not issue a session without the
+required factor. Denial never falls back to passkey-only completion, and
+recovering a prior result does not call the provider or disclose credentials
+again. Ordinary `ComposeStores` keeps the prior behavior.
+
 ## Production OAuth preview callback
 
 Use `NewOAuthProxyProduction` with a dedicated production PostgreSQL pool,

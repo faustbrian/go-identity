@@ -105,7 +105,7 @@ func (s *storeState) composeStandalonePasskeys(c StoreConfiguration, d Reference
 	if err != nil {
 		return err
 	}
-	passkeys, err := composePasskey(c, d, nil, evaluation, &counters, authority, nil, signupEvaluation)
+	passkeys, err := composePasskey(c, d, nil, evaluation, &counters, authority, nil, signupEvaluation, nil)
 	if err != nil {
 		return err
 	}

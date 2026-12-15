@@ -79,16 +79,17 @@ func (HTTPPasskeyConfiguration) MarshalText() ([]byte, error) {
 }
 
 type passkeyHTTPState struct {
-	config       HTTPPasskeyConfiguration
-	verification *identityhttp.ChallengeVerificationRateLimiter
-	secret       *identityhttp.KeyedSecretRateLimiter
-	safe         *identityhttp.SafeRateLimiter
-	ownedSafe    bool
-	native       PasskeyConfiguration
-	device       session.BrowserDeviceConfig
-	now          func() time.Time
-	address      email.AddressParser
-	csrf         []session.CSRFKey
+	config        HTTPPasskeyConfiguration
+	signinCaptcha bool
+	verification  *identityhttp.ChallengeVerificationRateLimiter
+	secret        *identityhttp.KeyedSecretRateLimiter
+	safe          *identityhttp.SafeRateLimiter
+	ownedSafe     bool
+	native        PasskeyConfiguration
+	device        session.BrowserDeviceConfig
+	now           func() time.Time
+	address       email.AddressParser
+	csrf          []session.CSRFKey
 }
 
 func (h *passkeyHTTPState) close() {
@@ -127,7 +128,7 @@ func composePasskeyHTTP(c StoreConfiguration, owner *passkeyState, sessions *ses
 	if h.Registration && (n.OptionsPrimary.Transport != session.CredentialCookie || n.RegistrationPrimary.Transport != session.CredentialCookie) {
 		return nil, invalid
 	}
-	out := &passkeyHTTPState{config: h, native: n, now: c.Session.Native.Execution.Clock.Now, csrf: slices.Clone(c.Session.CSRFKeys)}
+	out := &passkeyHTTPState{config: h, signinCaptcha: owner.signinCaptcha, native: n, now: c.Session.Native.Execution.Clock.Now, csrf: slices.Clone(c.Session.CSRFKeys)}
 	defer func() {
 		if err != nil {
 			out.close()

@@ -191,6 +191,7 @@ type passkeyState struct {
 	signup            *native.SignupService
 	enrollment        *native.EnrollmentService
 	signin            *native.SigninService
+	signinCaptcha     bool
 	inventory         *native.InventoryService
 	management        *native.ManagementService
 	sessionManagement *native.SessionManagementService
@@ -218,7 +219,7 @@ func composePasskeySessionAuthority(c StoreConfiguration, d ReferenceDependencie
 	return authority, nil
 }
 
-func composePasskey(c StoreConfiguration, d ReferenceDependencies, proofs *passwordVerificationState, evaluation risk.Evaluator, counters *risk.CounterCoordinator, authority *native.SessionAuthority, reset *passwordpg.ResetService, signupEvaluation risk.Evaluator) (*passkeyState, error) {
+func composePasskey(c StoreConfiguration, d ReferenceDependencies, proofs *passwordVerificationState, evaluation risk.Evaluator, counters *risk.CounterCoordinator, authority *native.SessionAuthority, reset *passwordpg.ResetService, signupEvaluation risk.Evaluator, captcha *native.SigninCaptchaConfig) (*passkeyState, error) {
 	if c.Passkey == nil {
 		return nil, nil
 	}
@@ -319,9 +320,17 @@ func composePasskey(c StoreConfiguration, d ReferenceDependencies, proofs *passw
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_passkey_totp"}
 		}
-		signin, err = native.NewMFASigninService(d.PostgreSQL, signinConfig, challenge)
+		if captcha != nil {
+			signin, err = native.NewMFASigninServiceWithCaptcha(d.PostgreSQL, signinConfig, challenge, *captcha)
+		} else {
+			signin, err = native.NewMFASigninService(d.PostgreSQL, signinConfig, challenge)
+		}
 	} else {
-		signin, err = native.NewSigninService(d.PostgreSQL, signinConfig)
+		if captcha != nil {
+			signin, err = native.NewSigninServiceWithCaptcha(d.PostgreSQL, signinConfig, *captcha)
+		} else {
+			signin, err = native.NewSigninService(d.PostgreSQL, signinConfig)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reference: passkey signin composition: %w", err)
@@ -473,5 +482,5 @@ func composePasskey(c StoreConfiguration, d ReferenceDependencies, proofs *passw
 	if err != nil {
 		return nil, err
 	}
-	return &passkeyState{totp: totp, standalone: standalone, tenant: n.Protocol.TenantID, signup: signup, enrollment: enrollment, signin: signin, inventory: inventory, management: management, sessionManagement: sessionManagement, sessionEnrollment: sessionEnrollment, sessionDeletion: sessionDeletion, deletion: deletion, reader: reader, logout: logout, revoke: revoke, schema: e.Repository.Schema, predecessor: n.SessionPredecessor}, nil
+	return &passkeyState{totp: totp, standalone: standalone, tenant: n.Protocol.TenantID, signup: signup, enrollment: enrollment, signin: signin, signinCaptcha: captcha != nil, inventory: inventory, management: management, sessionManagement: sessionManagement, sessionEnrollment: sessionEnrollment, sessionDeletion: sessionDeletion, deletion: deletion, reader: reader, logout: logout, revoke: revoke, schema: e.Repository.Schema, predecessor: n.SessionPredecessor}, nil
 }
