@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the original completed password/OTP factor for exact native session
+  refresh Work. Retain the current verified recipient, enrollment and factor
+  generation without changing incumbent OTP and TOTP operations.
+
 - Fence the original confirmed password/TOTP factor and generation for the
   exact native self-owned locale mutation. Do not extend the existing MFA
   authorization or renew the original session.

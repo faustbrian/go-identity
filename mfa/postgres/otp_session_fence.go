@@ -37,6 +37,12 @@ func RequireOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if _, err := identity.ParseCommandID(factorID); err != nil {
 		return invalidAuthority()
 	}
+	return requireOTPSessionFactor(ctx, w, b, user, factorID, expected)
+}
+
+// Callers establish their own exact consumer scope before sharing these native
+// locks. This does not broaden RequireOTPSessionFactor's action allowlist.
+func requireOTPSessionFactor(ctx context.Context, w kernel.Work, b identity.CommandBinding, user identity.UserID, factorID string, expected OTPSessionFactorState) error {
 	rows, err := w.Query(ctx, `SELECT user_id FROM identity.users WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`, string(b.TenantID), string(user))
 	if err != nil {
 		return identity.UnavailableError{}
