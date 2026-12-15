@@ -45,3 +45,13 @@ raw language header or persist a preference. Native composition must explicitly
 enable this selection and restrict it to its configured canonical locales;
 an empty chain retains the configured order. It never changes authentication
 scope, link lifetime or consumption policy. See the [native composition](postgres/README.md).
+
+## Optional request CAPTCHA
+
+`CaptchaRequest` pairs the unchanged original request with a borrowed opaque
+`CaptchaToken` of 1..8192 UTF-8 bytes. Validation does not normalize or verify
+the response. Keep it immutable during the call and never log or serialize its
+field projections. An explicitly configured `CaptchaRequester` binds evidence
+to the original tenant, action, pre-auth flow and request, consumes it with the
+enumeration-safe outcome, and cannot fall back to ordinary `Request` when the
+challenge is missing.

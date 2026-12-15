@@ -144,3 +144,50 @@ type RequestService interface {
 	Request(context.Context, RequestRequest) (RequestResult, error)
 	RecoverRequest(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (RequestResult, error)
 }
+
+// CaptchaRequest selects CAPTCHA-protected link delivery. CaptchaToken borrows
+// the bounded original provider response; keep it immutable during the call.
+// It is not evidence or browser authority. Native composition authenticates its
+// exact original request/pre-auth scope and consumes issued evidence atomically
+// with the enumeration-safe request outcome.
+type CaptchaRequest struct {
+	Request      RequestRequest
+	CaptchaToken []byte
+}
+
+// Validate checks original request and opaque challenge bounds without parsing,
+// normalizing, invoking a provider, issuing evidence or discovering an account.
+func (r CaptchaRequest) Validate() error {
+	if r.Request.Validate() != nil || len(r.CaptchaToken) == 0 || len(r.CaptchaToken) > 8192 || !utf8.Valid(r.CaptchaToken) {
+		return identity.InvalidInputError{Field: "magiclink_request"}
+	}
+	return nil
+}
+
+// CaptchaRequester is the opt-in request port. A selected service must deny the
+// ordinary Request entry point, not fall back when evidence is missing. Exact
+// retries and proof-free recovery retain original command and delivery custody;
+// eligible and suppressed recipients keep identical acknowledgements.
+type CaptchaRequester interface {
+	RequestWithCaptcha(context.Context, CaptchaRequest) (RequestResult, error)
+}
+
+// Format hides provider response and original request custody.
+func (CaptchaRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("magiclink.CaptchaRequest(redacted)"))
+}
+
+// MarshalJSON prevents implicit export of borrowed opaque input.
+func (CaptchaRequest) MarshalJSON() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: "magiclink_serialization"}
+}
+
+// MarshalText prevents implicit text export of borrowed opaque input.
+func (CaptchaRequest) MarshalText() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: "magiclink_serialization"}
+}
+
+// LogValue redacts provider response and request scope.
+func (CaptchaRequest) LogValue() slog.Value {
+	return slog.StringValue("magiclink.CaptchaRequest(redacted)")
+}

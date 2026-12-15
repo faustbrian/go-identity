@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add bounded opaque `CaptchaRequest` and the explicitly selected
+  `CaptchaRequester` port for native action-bound request protection. Ordinary
+  request inputs, enumeration-safe acknowledgements and consumption are unchanged.
+
 - Add bounded pre-negotiated request delivery locales. Native composition must
   explicitly enable and admit the selection; link scope and consumption stay
   unchanged, and an empty selection retains configured delivery.
