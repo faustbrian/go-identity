@@ -46,7 +46,7 @@ func composePhoneChange(c StoreConfiguration, d ReferenceDependencies, evaluatio
 		return nil, invalid
 	}
 	n := *c.PhoneChange
-	if n.Issuance.UseStoredLocale && locales == nil {
+	if n.Issuance.UseStoredLocale && !locales.hasPasswordStore() {
 		return nil, invalid
 	}
 	notice := n.Native.Notice.Delivery

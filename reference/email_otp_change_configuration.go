@@ -32,7 +32,7 @@ func composeEmailOTPChange(c StoreConfiguration, d ReferenceDependencies, base o
 	}
 	selected := otppg.EmailChangeConfig{Send: base, Domain: n.Domain, Source: e.change, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, AllowInitialPrimary: c.Email.OTPChangeInitialPrimary, VerificationHooks: n.VerificationHooks}
 	if n.UseStoredLocale {
-		if locales == nil {
+		if !locales.hasPasswordStore() {
 			return nil, identity.InvalidInputError{Field: "reference_email_otp_change"}
 		}
 		return otppg.NewEmailChangeServiceWithPreferredLocale(d.PostgreSQL, selected, crypto, locales.preferredEmailOTPLocale)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native and HTTPS saved-language writes with email or phone OTP.
+  Keep the original command on replay and retain the password profile for
+  existing password-authenticated delivery consumers.
+
 - Opt in to stored provider access-token retrieval for a freshly authenticated
   owner in Go or over HTTPS, without refreshing the token at the provider.
 

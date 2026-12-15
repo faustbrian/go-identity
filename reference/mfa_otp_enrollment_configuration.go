@@ -73,7 +73,7 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 		return nil, invalid
 	}
 	p, o := c.MFAOTPEnrollment, c.OTP
-	if p.UseStoredLocale && locales == nil {
+	if p.UseStoredLocale && !locales.hasPasswordStore() {
 		return nil, invalid
 	}
 	n := p.Native

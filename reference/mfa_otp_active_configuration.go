@@ -53,7 +53,7 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 	if native.Primary != nil || native.Issuance != nil {
 		return invalid
 	}
-	if p.ActiveStepUp.UseStoredLocale && locales == nil {
+	if p.ActiveStepUp.UseStoredLocale && !locales.hasPasswordStore() {
 		return invalid
 	}
 	validation := c.Session.Native.Validation

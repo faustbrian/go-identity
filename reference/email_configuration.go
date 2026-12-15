@@ -282,7 +282,7 @@ func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluati
 	}
 	newService := passwordpg.NewEmailManagementService
 	if selected.UseStoredLocale {
-		if locales == nil || p.Transport != session.CredentialCookie {
+		if !locales.hasPasswordStore() || p.Transport != session.CredentialCookie {
 			return nil, invalid
 		}
 		switch action {

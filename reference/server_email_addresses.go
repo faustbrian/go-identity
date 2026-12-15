@@ -72,7 +72,7 @@ func composeEmailAddressesHTTP(c StoreConfiguration, owner *emailState, sessions
 		return nil, invalid
 	}
 	if p.LocalizeGetDenial {
-		if !p.Get || p.AdministrativeTargets || locales == nil {
+		if !p.Get || p.AdministrativeTargets || !locales.hasPasswordStore() {
 			return nil, invalid
 		}
 		display, err := locales.resolver.Resolve(context.Background(), i18n.ResolveInput{
@@ -147,7 +147,7 @@ func (emailAddressGetDenied) SafeParameters() []i18n.SafeParameter {
 }
 
 func (f FeatureSet) localizeEmailAddressGetDenial(ctx context.Context, req emailhttp.AddressGetDenialLocalizationRequest) (emailhttp.AddressGetDenialLocalization, error) {
-	prefs, err := f.LocalePreferences(i18npg.PreferenceCredentials{Bearer: req.Bearer})
+	prefs, err := f.passwordLocalePreferences(i18npg.PreferenceCredentials{Bearer: req.Bearer})
 	if err != nil {
 		return emailhttp.AddressGetDenialLocalization{}, err
 	}

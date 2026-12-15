@@ -18,6 +18,17 @@ import (
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
+// LocalePreferenceSessionProfile chooses the native session owner for saved
+// preferences. A request never falls back to another authentication method.
+type LocalePreferenceSessionProfile uint8
+
+const (
+	// LocalePreferenceSessionPassword preserves the default password cookie.
+	LocalePreferenceSessionPassword LocalePreferenceSessionProfile = iota
+	// LocalePreferenceSessionOTP selects the original email or phone OTP cookie.
+	LocalePreferenceSessionOTP
+)
+
 // LocalePreferenceConfiguration selects translations and the current notice
 // for native authenticated preferences. Catalogs define the permitted locale
 // values. Fallbacks must be nonempty; its first locale is the default when the
@@ -28,6 +39,7 @@ type LocalePreferenceConfiguration struct {
 	Catalogs             []i18n.Catalog
 	Fallbacks            []i18n.Locale
 	CurrentNoticeVersion uint64
+	SessionProfile       LocalePreferenceSessionProfile
 	// Cookie optionally enables issuing and reading the separate, advisory
 	// browser language hint. It grants no session or account authority.
 	Cookie *LocalePreferenceCookieConfiguration
@@ -35,9 +47,15 @@ type LocalePreferenceConfiguration struct {
 
 type localePreferenceState struct {
 	store         *i18npg.PreferenceStoreFactory
+	otpStore      *i18npg.PreferenceStoreFactory
 	resolver      *i18n.DefaultResolver
 	defaultLocale string
 	cookie        *localePreferenceCookie
+	profile       LocalePreferenceSessionProfile
+}
+
+func (s *localePreferenceState) hasPasswordStore() bool {
+	return s != nil && s.store != nil
 }
 
 func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, native *sessionState, crypto *envelope.Service) (*localePreferenceState, error) {
@@ -46,16 +64,10 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_locale_preferences"}
-	p := c.PasswordSignin
-	if len(n.Fallbacks) == 0 || c.Session == nil || p == nil || native == nil || !native.reader.Configured() {
+	if len(n.Fallbacks) == 0 || c.Session == nil || native == nil || !native.reader.Configured() {
 		return nil, invalid
 	}
 	e := c.Session.Native.Execution
-	login := p.Native
-	if login.Transport != password.CookieSignin || login.Username != nil || login.Phone != nil ||
-		login.Session != e.Repository || !passwordSessionIssuanceMatches(*c.Session, login) {
-		return nil, invalid
-	}
 	catalogs, err := i18n.NewCatalogStore(n.Catalogs)
 	if err != nil {
 		return nil, err
@@ -78,23 +90,56 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	}
 	validation := c.Session.Native.Validation
 	validation.Clock = e.Clock
-	// Keep the native password-only reader even when signin also offers MFA.
-	// The graph's multi-method session reader is not a locale credential source.
-	factory, err := i18npg.NewPreferenceStoreFactory(d.PostgreSQL, i18npg.PreferenceStoreConfig{
-		Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
-		PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,
-		Authorization: e.Authorization, Clock: e.Clock, CSRFKey: login.CSRFKey, Coordinator: e.Coordinator,
-		Session: sessionpg.SessionServiceConfig{Repository: e.Repository, Profile: login.Profile, Validation: validation},
-		Audit:   audit, Lifecycle: outbox,
-	})
-	if err != nil {
-		return nil, err
+	if n.SessionProfile != LocalePreferenceSessionPassword && n.SessionProfile != LocalePreferenceSessionOTP {
+		return nil, invalid
+	}
+	var passwordStore, otpStore *i18npg.PreferenceStoreFactory
+	if c.PasswordSignin != nil {
+		login := c.PasswordSignin.Native
+		compatible := login.Transport == password.CookieSignin && login.Username == nil && login.Phone == nil &&
+			login.Session == e.Repository && passwordSessionIssuanceMatches(*c.Session, login)
+		if compatible {
+			// Incumbent password-authenticated delivery callbacks use this
+			// owner even when direct preference access selects OTP.
+			passwordStore, err = i18npg.NewPreferenceStoreFactory(d.PostgreSQL, i18npg.PreferenceStoreConfig{
+				Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
+				PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,
+				Authorization: e.Authorization, Clock: e.Clock, CSRFKey: login.CSRFKey, Coordinator: e.Coordinator,
+				Session: sessionpg.SessionServiceConfig{Repository: e.Repository, Profile: login.Profile, Validation: validation},
+				Audit:   audit, Lifecycle: outbox,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if n.SessionProfile == LocalePreferenceSessionPassword && passwordStore == nil {
+		return nil, invalid
+	}
+	if n.SessionProfile == LocalePreferenceSessionOTP {
+		if c.OTP == nil || c.OTP.Signin == nil || c.LocalePreferenceReadOnly != nil {
+			return nil, invalid
+		}
+		admission, selectionErr := sessionAdmissionSelection(c)
+		if selectionErr != nil || admission.OTP == nil {
+			return nil, invalid
+		}
+		otpStore, err = i18npg.NewOTPPreferenceStoreFactory(d.PostgreSQL, i18npg.OTPPreferenceStoreConfig{
+			Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
+			PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,
+			Authorization: e.Authorization, Clock: e.Clock, CSRFKey: c.OTP.Signin.CSRFKey, Coordinator: e.Coordinator,
+			Session: sessionpg.OTPSessionServiceConfig{Repository: e.Repository, Profile: *admission.OTP, Validation: validation},
+			Audit:   audit, Lifecycle: outbox,
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	resolver, err := i18n.NewConfiguredResolver(i18n.ResolverConfig{Registry: n.Registry, Catalogs: catalogs, Fallbacks: n.Fallbacks})
 	if err != nil {
 		return nil, err
 	}
-	return &localePreferenceState{store: factory, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie}, nil
+	return &localePreferenceState{store: passwordStore, otpStore: otpStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
 }
 
 // LocalePreferenceService borrows a Reference graph and one request's original
@@ -117,10 +162,19 @@ func (LocalePreferenceService) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
-// LocalePreferences binds the selected feature to the original password
+// LocalePreferences binds the selected feature to the original configured
 // session cookie and optional synchronizer (required for writes). Binding does
 // not authenticate; each operation checks the current session and exact subject.
 func (f FeatureSet) LocalePreferences(credentials i18npg.PreferenceCredentials) (*LocalePreferenceService, error) {
+	return f.bindLocalePreferences(credentials, nil)
+}
+
+func (f FeatureSet) passwordLocalePreferences(credentials i18npg.PreferenceCredentials) (*LocalePreferenceService, error) {
+	profile := LocalePreferenceSessionPassword
+	return f.bindLocalePreferences(credentials, &profile)
+}
+
+func (f FeatureSet) bindLocalePreferences(credentials i18npg.PreferenceCredentials, override *LocalePreferenceSessionProfile) (*LocalePreferenceService, error) {
 	if f.state == nil {
 		return nil, identity.UnavailableError{}
 	}
@@ -131,7 +185,18 @@ func (f FeatureSet) LocalePreferences(credentials i18npg.PreferenceCredentials) 
 	}
 	selected := f.state.features.localePreferences
 	f.state.mu.Unlock()
-	bound, err := selected.store.ForSession(credentials)
+	profile := selected.profile
+	if override != nil {
+		profile = *override
+	}
+	factory := selected.store
+	if profile == LocalePreferenceSessionOTP {
+		factory = selected.otpStore
+	}
+	if factory == nil {
+		return nil, identity.UnavailableError{}
+	}
+	bound, err := factory.ForSession(credentials)
 	if err != nil {
 		return nil, err
 	}

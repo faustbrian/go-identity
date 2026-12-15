@@ -3967,10 +3967,15 @@ email-change callbacks.
 
 Set `StoreConfiguration.LocalePreferences` with typed error registrations,
 catalogs and a nonempty fallback list. Set `CurrentNoticeVersion` to the
-version the user must accept before saving. This profile requires the same
-verified-email, single-factor password cookie session used by the Reference
-session owner. Include `identity/i18n` alongside the baseline owners in
-`ReferenceMigrationApply` before using the feature.
+version the user must accept before saving. By default the feature uses the
+same verified-email, single-factor password cookie session as the Reference
+session owner. Set `LocalePreferences.SessionProfile` to
+`LocalePreferenceSessionOTP` to use the graph's already selected native
+email or phone OTP issuer instead. This does not enable OTP sign-in and
+cannot be combined with `LocalePreferenceReadOnly`. Existing
+password-authenticated delivery callbacks retain their own password
+preference reader. Include `identity/i18n` alongside the baseline owners
+in `ReferenceMigrationApply` before using the feature.
 
 The current policy must authorize `identity.i18n.get` and
 `identity.i18n.set` on the authenticated user's own `locale_preference`
@@ -3979,7 +3984,8 @@ same `identity.user` for native command admission and recovery.
 
 Set `StoreConfiguration.HTTPLocalePreferences` to explicitly select GET,
 PUT, or both at `/v1/i18n/preference`. The endpoints use only the original
-password-session cookie and derive the subject and tenant on the server.
+cookie of the selected session profile and derive the subject and tenant
+on the server. They do not try another session method after denial.
 GET returns the saved locale, not the negotiated fallback; a valid session
 without a saved preference receives `404 preference_absent`. PUT also needs
 the exact configured HTTPS `Origin`, the original `X-CSRF-Token` and an

@@ -91,7 +91,7 @@ func composePhone(c StoreConfiguration, d ReferenceDependencies, evaluator risk.
 	store.Codec, store.PreAuth, store.PreAuthCookieKeys = codec, sessionpg.Config{}, nil
 	issuance := otppg.PhoneEnrollmentIssuerConfig{Store: store, Session: otppg.SessionAdmissionConfig{Store: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, RetainedTokenKeys: n.Issuance.SessionKeys, FreshnessLimit: n.Issuance.FreshnessLimit}, Delivery: delivery, Policy: n.Issuance.Policy, TemplateID: n.Issuance.TemplateID, TemplateVersion: n.Issuance.TemplateVersion, ProviderVersion: n.Issuance.ProviderVersion, LocaleChain: n.Issuance.LocaleChain, Templates: c.Delivery.Templates}
 	if n.Issuance.UseStoredLocale {
-		if locales == nil {
+		if !locales.hasPasswordStore() {
 			return nil, invalid
 		}
 		issuance.PreferredLocale = locales.preferredPhoneVerificationLocale

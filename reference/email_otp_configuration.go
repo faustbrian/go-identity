@@ -59,7 +59,7 @@ func composeEmailOTPVerification(c StoreConfiguration, d ReferenceDependencies, 
 	}
 	selected := otppg.EmailVerificationConfig{Send: base, Domain: n.Domain, CurrentAttemptKeyVersion: n.CurrentAttemptKeyVersion, VerificationHooks: n.VerificationHooks}
 	if n.UseStoredLocale {
-		if locales == nil {
+		if !locales.hasPasswordStore() {
 			return nil, invalid
 		}
 		selected.PreferredLocale = locales.preferredEmailOTPLocale

@@ -18,7 +18,8 @@ import (
 )
 
 // HTTPLocalePreferencesConfiguration selects saved-language GET and/or PUT for
-// the original password-session cookie by default. LocalePreferenceReadOnly
+// the original password-session cookie by default. LocalePreferences can
+// explicitly select an OTP writer and reader instead. LocalePreferenceReadOnly
 // separately selects a native OTP or passkey cookie for GET alone. PUT requires
 // exact HTTPS origins; GET alone accepts no mutation configuration. No locale
 // hint cookie is changed.
@@ -58,6 +59,7 @@ type localePreferencesHTTPState struct {
 	cookieName          string
 	now                 func() time.Time
 	readOnly            *localePreferenceReadOnlyState
+	profile             LocalePreferenceSessionProfile
 }
 
 func (s *localePreferencesHTTPState) close() {
@@ -92,6 +94,9 @@ func composeLocalePreferencesHTTP(c StoreConfiguration, locales *localePreferenc
 	s := &localePreferencesHTTPState{
 		get: selection.Get, set: selection.Set, origins: slices.Clone(selection.TrustedOrigins),
 		sessions: sessions.reader, cookieName: attributes.Name, now: c.Session.Native.Execution.Clock.Now, readOnly: readOnly,
+	}
+	if locales != nil {
+		s.profile = locales.profile
 	}
 	// Other selected safe routes must share the same limiter, including its
 	// emergency allocation. Borrow the first owner already in the graph.
@@ -211,7 +216,8 @@ func (s localePreferenceHTTPNative) admit(ctx context.Context, facts identityhtt
 		}
 		observed, readErr = s.owner.sessions.Get(ctx, session.GetRequest{TenantID: facts.TenantID(), Credential: credential})
 		if readErr == nil && observed.Authenticated && observed.ValidateAt(s.owner.now()) == nil {
-			if authenticated, err := observed.Session.Bindings(); err == nil && authenticated.TenantID == facts.TenantID() {
+			if authenticated, err := observed.Session.Bindings(); err == nil && authenticated.TenantID == facts.TenantID() &&
+				(s.owner.profile != LocalePreferenceSessionOTP || authenticated.Authentication.Kind == session.AuthenticationOTP) {
 				caller = authenticated.UserID
 			}
 		}
@@ -231,7 +237,7 @@ func (s localePreferenceHTTPNative) admit(ctx context.Context, facts identityhtt
 		return i18n.PreferenceKey{}, sessionhttp.LocalePreferenceDeniedError{}
 	}
 	// The first read identifies only the rate subject. The bound preference
-	// owner independently rechecks the exact password profile and policy.
+	// owner independently rechecks the exact selected session profile and policy.
 	return i18n.PreferenceKey{TenantID: facts.TenantID(), SubjectID: caller}, nil
 }
 

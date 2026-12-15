@@ -49,13 +49,14 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
-	// LocalePreferences selects native saved-language preferences for ordinary
-	// password cookie sessions. It does not expose any HTTP routes.
+	// LocalePreferences selects native saved-language preferences for the
+	// default password cookie or an explicit OTP session profile. It does not
+	// expose any HTTP routes.
 	LocalePreferences *LocalePreferenceConfiguration
 	// LocalePreferenceReadOnly selects the native session profile for saved-language GET.
 	LocalePreferenceReadOnly *LocalePreferenceReadOnlyConfiguration
 	// HTTPLocalePreferences optionally mounts saved-language read and/or set on
-	// the native password-cookie owner. Native selection alone remains private.
+	// the selected native session owner. Native selection alone remains private.
 	HTTPLocalePreferences *HTTPLocalePreferencesConfiguration
 	// RetainLocalePreferenceHistory preserves installed migration history when
 	// the native feature is disabled.
