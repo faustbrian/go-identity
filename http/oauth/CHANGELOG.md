@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to stored access-token disclosure over HTTPS. Require original
+  cookie/CSRF, one request key and one shared provider admission; return
+  an access-only, no-store response.
+
 - A separately selected revocation owner lets an unlink request explicitly
   schedule provider revocation. The original response reports pending, not
   provider acknowledgement. The local-only profile is unchanged.

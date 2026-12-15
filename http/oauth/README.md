@@ -232,6 +232,20 @@ or proof factories. Native owners retain all current user, credential, factor,
 policy, session, one-use, vault and rollback authority. HTTP rate attribution is
 not authentication or permission to exchange a code.
 
+## Stored provider access tokens
+
+Select `FeatureConfig.AccessToken` for `POST /v1/account/access-token`. Use
+the current password-session cookie, exact Origin, synchronizer header and
+exactly one `Idempotency-Key` header. The request names `accountID`, a scope
+set, and `refresh: "stored_only"`. The successful no-store response contains
+only the access token, original expiry, granted scopes and completion.
+
+The handler charges the shared provider/IP budget once, before session lookup.
+The native adapter must consume that request's admission against its own
+authenticated account scope. It must still authorize the current account and
+grant and must not contact the provider to satisfy the read. The access-token
+selection does not enable provider refresh or provider metadata routes.
+
 ## Security and adoption
 
 The callback provider is selected by deployment, never inbound issuer or Host.
