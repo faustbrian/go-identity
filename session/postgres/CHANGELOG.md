@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Authorize one bearer continuation from the original password-browser
+  session, its stored synchronizer, and the scoped bearer permission.
+  Release the continuation only after commit; do not issue a bearer here.
+
 - Derive the original directory, verified email and policy admission for a
   selected single-factor magic-link session without granting or renewing
   authority. Protected consumers still own live authentication and checks.
