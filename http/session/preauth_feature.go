@@ -53,6 +53,9 @@ func preAuthFeatureOptions(h http.Handler, device, accounts bool, config PreAuth
 		return identityhttp.Feature{}, err
 	}
 	op.Wire = preAuthWireOptions(device, !preAuthNil(config.IdentifierBinder), accounts, config.Purpose, config.Methods...)
+	if config.SSORecovery != nil {
+		op.Wire = ssoRecoveryPreAuthWire(op.Wire)
+	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/session", Operations: []identityhttp.OperationDescriptor{op}})
 }
 

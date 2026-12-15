@@ -71,6 +71,9 @@ type PreAuthConfig struct {
 	// each borrowed owner must enforce its own fixed original intent. The slice
 	// is copied at construction. No method, action or policy is auto-registered.
 	Methods []PreAuthMethod
+	// SSORecovery explicitly enables only the grant-bound sso-recovery method.
+	// It never becomes the default and does not use the ordinary flow owner.
+	SSORecovery *SSORecoveryPreAuthConfig
 }
 
 // PreAuthMethod binds a public selection name to one trusted original-flow
@@ -158,6 +161,7 @@ type PreAuthState struct {
 	// Closure custody prevents enclosing diagnostic wrappers from traversing
 	// the raw target while transport middleware observes the opaque state.
 	identifier func() string
+	recovery   func() SSORecoveryPreAuthRequest
 }
 
 // Attempt returns detached safe metadata. True means Handle entered, not that
@@ -181,7 +185,7 @@ func (PreAuthState) MarshalJSON() ([]byte, error) { return nil, session.ErrSecre
 func (PreAuthState) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
 // NewPreAuthHandler constructs only POST /v1/session/preauth-issue, with no
-// registration or IO. Without Methods or IdentifierBinder, strict JSON accepts
+// registration or IO. Without Methods, IdentifierBinder or SSORecovery, strict JSON accepts
 // only optional boolean remember;
 // absence selects configured default and null is invalid. Query, trailers,
 // Idempotency-Key and Authorization are forbidden. Ambient cookies confer no
@@ -199,6 +203,10 @@ func (PreAuthState) MarshalText() ([]byte, error) { return nil, session.ErrSecre
 // Unknown names or malformed selection deny before rate debit or owner work.
 // Explicit IdentifierBinder profiles additionally require bounded identifier;
 // unbound profiles forbid it. Binding runs after IP admission before Prepare.
+// Explicit SSORecovery enables only method sso-recovery with the original proof,
+// organizationID and expected enforcement policyVersion. Its native grant-bound
+// owner bypasses generic preparation and emits only the isolated Strict recovery
+// flow cookie; it never falls back to login or issues device/session custody.
 func NewPreAuthHandler(c PreAuthConfig) (http.Handler, error) {
 	return NewPreAuthHandlerWithMiddleware(c, nil)
 }
@@ -287,10 +295,21 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 	if !validProfile(base) || len(c.Methods) > 16 {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var recovery *SSORecoveryPreAuthConfig
+	if c.SSORecovery != nil {
+		copy := *c.SSORecovery
+		if !validSSORecoveryPreAuthConfig(copy, c.Origin, stamp) {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		recovery = &copy
+	}
 	profiles := make(map[string]PreAuthMethod, len(c.Methods))
 	var targetOrigin identityhttp.Origin
 	var targetGuard *identityhttp.OriginGuard
 	for _, p := range c.Methods {
+		if recovery != nil && p.Name == "sso-recovery" {
+			return nil, identityhttp.ErrInvalidInput
+		}
 		if p.Origin == "" {
 			p.Origin = c.Origin
 		} else {
@@ -394,8 +413,20 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			// JSON member/map iteration order cannot change target admission.
 			if raw, present := input["method"]; present {
 				var method string
-				if len(profiles) == 0 || json.Unmarshal(raw, &method) != nil {
+				if json.Unmarshal(raw, &method) != nil {
 					return s, identityhttp.ErrInvalidInput
+				}
+				if method == "sso-recovery" && recovery != nil {
+					if target || facts.Origin() != string(c.Origin) {
+						return s, getFailure{status: http.StatusForbidden, code: "origin_denied"}
+					}
+					request, err := decodeSSORecoveryPreAuth(input)
+					if err != nil {
+						return s, err
+					}
+					request.TenantID, request.Origin = facts.TenantID(), facts.Origin()
+					s.facts, s.recovery = facts, func() SSORecoveryPreAuthRequest { return request }
+					return s, nil
 				}
 				profile, ok := profiles[method]
 				if !ok {
@@ -477,6 +508,10 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			profile := s.profile
 			a.attempted = true
 			a.ctx = r.Context()
+			if s.recovery != nil {
+				handleSSORecoveryPreAuth(w, r, a, s.recovery(), *recovery, c.Now, reject)
+				return
+			}
 			var identifierBinding [32]byte
 			if !preAuthNil(profile.IdentifierBinder) {
 				var err error

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into grant-bound SSO recovery on the existing preauth endpoint.
+  Only fresh native issuance writes the isolated recovery flow cookie;
+  ordinary preauth methods and session cookies remain unchanged.
+
 - Add separately selected browser revoke-other and revoke-all operations.
   Preserve the native command outcome and clear the original cookie only
   after a committed revoke-all that explicitly includes the current session.
