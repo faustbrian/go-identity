@@ -257,6 +257,7 @@ func proveReferenceSCIMManagedMappingUpdateHTTPS(t *testing.T, ctx context.Conte
 	if preserved() != before {
 		t.Fatal("denied browser update changed the predecessor, original records or bearer")
 	}
+	proveReferenceSCIMManagedMappingUpdateToolkit(t, ctx, f, client, base, origin, human, created.Connection, mappings, key)
 	updatedWire := call(http.MethodPost, route, "", encoded, http.StatusOK, browser)
 	var updated struct {
 		Connection scimhttp.ManagedConnectionView `json:"connection"`

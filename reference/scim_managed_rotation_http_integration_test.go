@@ -240,6 +240,10 @@ func proveReferenceSCIMManagedRotationHTTPS(t *testing.T, ctx context.Context, f
 	policy.base.denyWrite.Store(false)
 	readConnection(1)
 	readUser(created.Bearer, priorUser)
+	if proveReferenceSCIMManagedRotationToolkit(t, ctx, client, base, origin, human, created.Connection, created.TokenID, created.Bearer, priorUser.ID) {
+		readConnection(2)
+		return
+	}
 	rotatedWire := call(http.MethodPost, rotate, "", input, http.StatusOK, browser)
 	var rotated struct {
 		issuedConnection

@@ -303,7 +303,11 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 	if preserved() != before || connectionState() != beforeConnection {
 		t.Fatal("denied browser deletion changed records, credentials, connection version or cascade state")
 	}
+	toolkitWire := proveReferenceSCIMManagedConnectionDeleteToolkit(t, ctx, client, base, origin, human, created[0].Connection, sessionCookie)
 	deletedWire := call(http.MethodPost, route, "", input, http.StatusOK, browser)
+	if toolkitWire != nil && !bytes.Equal(toolkitWire, deletedWire) {
+		t.Fatal("native original deletion repeat changed the external consumer's pending cascade bytes")
+	}
 	var result struct {
 		Deletion struct {
 			LocalAuthorityDenied bool `json:"localAuthorityDenied"`
