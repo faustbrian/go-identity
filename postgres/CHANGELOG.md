@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain the original opted-in anonymous-signin CAPTCHA use through native
+  preparation. Preserve the original anonymous request and checked session
+  output while enlisting the existing risk owner in the protected commit.
+
 - Retain the original opted-in magic-link CAPTCHA request through gated
   preparation. Bind its accepted proof to distinct original issuance and
   preserve recipient acceptance, request fields and ordinary request bytes.

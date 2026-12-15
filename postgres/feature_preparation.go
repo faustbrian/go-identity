@@ -309,6 +309,9 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	if err != nil {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
+	if anonymousSigninCaptchaSelected(final) && !sameAnonymousSigninCaptchaIntent(original, generated) {
+		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
+	}
 	reservation, err := c.attachFeaturePreparation(ctx, q, executionRequest, snapshot, r, owner, wire)
 	if err != nil {
 		if denied, ok := err.(preparationAttachmentDenied); ok {
@@ -630,6 +633,13 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 		withoutIssuance.CaptchaEvidence = nil
 	}
+	anonymousSigninCaptcha := anonymousSigninCaptchaSelected(final)
+	if anonymousSigninCaptcha {
+		if !validAnonymousSigninCaptchaPlan(b, final) {
+			return false
+		}
+		withoutIssuance.CaptchaEvidence = nil
+	}
 	if i := final.CapabilityIssuance; i != nil {
 		if !validCapabilityIssuancePlan(i) {
 			return false
@@ -696,7 +706,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	if addedEnrollmentOTP {
 		expected++
 	}
-	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha {
 		expected++
 	}
 	if len(final.Contributors) != expected {
@@ -708,7 +718,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 	}
 	i := len(original.Contributors)
-	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha {
 		if final.Contributors[i] != (ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}) {
 			return false
 		}
