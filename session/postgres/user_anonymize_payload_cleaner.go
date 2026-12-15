@@ -69,7 +69,8 @@ func NewAnonymizedSessionPayloadCleaner(pool *database.Pool, config Config, cont
 // transaction. Scope is trusted worker dispatch, not a public request. No
 // session cache, acknowledgement or terminal user state is changed. Following
 // an uncertain commit or a remaining result, repeat the same scope rather
-// than reporting deletion from an unacknowledged count.
+// than reporting deletion from an unacknowledged count. Installed optional
+// bearer lookup payloads share this cap; immutable effect commitments remain.
 func (s *AnonymizedSessionPayloadCleaner) Sweep(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, limit int) (SessionPayloadSweepResult, error) {
 	var zero SessionPayloadSweepResult
 	if s == nil || s.repository == nil || ctx == nil || limit < 1 || limit > 32 {

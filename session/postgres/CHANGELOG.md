@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Issue a target-bound bearer from the original authorized browser
+  continuation. Retain recovery without releasing a second credential,
+  and dispose of expired or anonymized lookup payloads in bounded batches.
+
 - Authorize a privacy export request from its original password session.
   Keep the original command and recover its outcome without disclosing
   job details when current proof or policy refuses the retry.

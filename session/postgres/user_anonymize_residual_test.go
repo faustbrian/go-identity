@@ -145,6 +145,9 @@ func (r *sessionResidualReader) QueryRow(ctx context.Context, query string, args
 	r.calls++
 	deadline, bounded := ctx.Deadline()
 	r.bounded = bounded && time.Until(deadline) <= time.Second
+	if query == bearerAliasInstalledSQL {
+		return sessionResidualRow{value: false}
+	}
 	if !strings.Contains(query, "pg_catalog") {
 		r.residualQueries = append(r.residualQueries, query)
 		r.residualArgs = append([]any(nil), args...)

@@ -808,6 +808,10 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 					csrfKey, makeStrict := newStrictBrowser(t)
 					testNativeBearerAuthorization(t, ctx, pool, ownedConfig, config, csrfKey, makeStrict)
 				})
+				t.Run("bearer issuance", func(t *testing.T) {
+					csrfKey, makeStrict := newStrictBrowser(t)
+					testNativeBearerIssuance(t, ctx, pool, ownedConfig, config, csrfKey, makeStrict)
+				})
 				t.Run("native account set enrollment and receipt", func(t *testing.T) {
 					const second identity.UserID = "issue-account-b"
 					if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('issue','issue-account-b','active',1);

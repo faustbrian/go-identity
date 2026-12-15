@@ -26,6 +26,29 @@ func (r *Repository) pruneAnonymizedSessionPayloads(ctx context.Context, tx pgx.
 	if err := tx.QueryRow(ctx, anonymizedSessionPayloadTransferInstalledSQL, r.schema+".session_transfer_links").Scan(&transferInstalled); err != nil {
 		return 0, false, readError(ctx, err)
 	}
+	aliasesInstalled, err := bearerAliasInstalled(ctx, tx, r.schema)
+	if err != nil {
+		return 0, false, err
+	}
+	aliasRemoved := 0
+	if aliasesInstalled {
+		if err := tx.QueryRow(ctx, bearerAliasAnonymizeDisposeSQL(r.schema), string(tenant), string(subject), int32(limit)).Scan(&aliasRemoved); err != nil || aliasRemoved < 0 || aliasRemoved > limit {
+			return 0, false, readError(ctx, err)
+		}
+		if aliasRemoved == limit {
+			var next string
+			err := tx.QueryRow(ctx, anonymizedSessionPayloadRemainingSQL(r.schema), string(tenant), string(subject)).Scan(&next)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return 0, false, readError(ctx, err)
+			}
+			aliasesRemain, aliasErr := hasBearerAliasPayloads(ctx, tx, r.schema, string(tenant), string(subject))
+			if aliasErr != nil {
+				return 0, false, aliasErr
+			}
+			return aliasRemoved, err == nil || aliasesRemain, nil
+		}
+		limit -= aliasRemoved
+	}
 	rows, err := tx.Query(ctx, anonymizedSessionPayloadCandidatesSQL(r.schema), string(tenant), string(subject), int32(limit))
 	if err != nil {
 		return 0, false, readError(ctx, err)
@@ -93,7 +116,14 @@ func (r *Repository) pruneAnonymizedSessionPayloads(ctx context.Context, tx pgx.
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, readError(ctx, err)
 	}
-	return len(ids), err == nil, nil
+	aliasesRemain := false
+	if aliasesInstalled {
+		aliasesRemain, err = hasBearerAliasPayloads(ctx, tx, r.schema, string(tenant), string(subject))
+		if err != nil {
+			return 0, false, err
+		}
+	}
+	return aliasRemoved + len(ids), next != "" || aliasesRemain, nil
 }
 
 func anonymizedSessionPayloadLockSQL(schema string) string {

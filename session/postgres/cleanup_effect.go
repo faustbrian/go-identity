@@ -45,8 +45,16 @@ func (r *Repository) applyCleanup(ctx context.Context, w kernel.Work, command id
 		return identity.FeatureReceipt{}, session.ErrUnavailable
 	}
 	cutoff := now.UTC().Format(storedTimeLayout)
+	aliasConsidered, aliasLag, err := r.disposeExpiredBearerAliases(ctx, w, b, now, limit)
+	if err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	// Deleted retains its published session-only meaning. Optional alias
+	// disposal consumes the same bounded work quota, not an extra hidden batch.
+	// Busy SKIP LOCKED candidates still consume this command's work quota.
+	sessionLimit := limit - aliasConsidered
 	sql := `WITH candidates AS MATERIALIZED (SELECT session_id FROM ` + r.schema + `.sessions WHERE tenant_id=$1 AND user_id=$2 AND expires_at<=$3 ORDER BY expires_at,session_id LIMIT $4), locked AS MATERIALIZED (SELECT s.session_id FROM ` + r.schema + `.sessions s JOIN candidates c USING(session_id) JOIN ` + r.schema + `.token_claims t ON t.tenant_id=s.tenant_id AND t.session_id=s.session_id AND t.digest_version=s.digest_version AND t.digest=s.digest WHERE s.tenant_id=$1 AND s.user_id=$2 AND s.expires_at<=$3 ORDER BY s.session_id FOR UPDATE OF s SKIP LOCKED), deleted AS (DELETE FROM ` + r.schema + `.sessions s USING locked l WHERE s.tenant_id=$1 AND s.user_id=$2 AND s.session_id=l.session_id AND s.expires_at<=$3 RETURNING s.session_id) SELECT count(*) FROM deleted`
-	rows, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID), cutoff, int64(limit))
+	rows, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID), cutoff, int64(sessionLimit))
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -85,6 +93,7 @@ func (r *Repository) applyCleanup(ctx context.Context, w kernel.Work, command id
 			lag = maximumCleanupLag
 		}
 	}
+	lag = max(lag, aliasLag)
 	stored := cleanupEvidence{limit: limit, count: uint32(count), observed: now.UTC(), lag: lag}
 	id, digest := cleanupBindingDigest(b, stored)
 	n, err := w.Exec(ctx, `INSERT INTO `+r.schema+`.cleanup_results(tenant_id,command_id,purpose,user_id,considered_limit,deleted_count,observed_at,remaining_lag_ns,binding_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, string(b.TenantID), id, b.OperationID, string(b.UserID), int64(limit), count, cutoff, int64(lag), digest[:])

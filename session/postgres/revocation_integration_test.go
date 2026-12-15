@@ -746,7 +746,11 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		migrate(append(withGeneration, lastLogin...))
+		aliases, e := (BearerAliasMigrationSource{Schema: "session_store", Version: 3300}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		migrate(append(append(withGeneration, lastLogin...), aliases...))
 		testNativeIssueIntegration(t, ctx, pool)
 		t.Run("native session authentication", func(t *testing.T) { testNativeSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session authentication", func(t *testing.T) { testNativeOTPSessionAuthentication(t, ctx, pool) })

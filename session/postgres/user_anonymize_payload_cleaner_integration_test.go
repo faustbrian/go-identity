@@ -10,6 +10,14 @@ import (
 )
 
 func TestAnonymizedSessionPayloadCleanerHonorsLockedHold(t *testing.T) {
+	testAdmittedSessionPayloadDisposition(t, false)
+}
+
+func TestBearerAliasAnonymizationDispositionHonorsLockedHold(t *testing.T) {
+	testAdmittedSessionPayloadDisposition(t, true)
+}
+
+func testAdmittedSessionPayloadDisposition(t *testing.T, withBearerAliases bool) {
 	ctx, pool, repo := anonymizedSessionPayloadDatabase(t)
 	base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
 	privacy := kernel.PrivacyExportMigrationSource{Base: base, Version: 40}
@@ -31,6 +39,22 @@ func TestAnonymizedSessionPayloadCleanerHonorsLockedHold(t *testing.T) {
 	const cascade = "AgICAgICAgICAgICAgICAg"
 	const event = "04bb28b72e0979cb0af85f72f0e1c515c40346d80896f9371902d39005978389"
 	payload := storeAnonymizedSessionPayload(t, ctx, pool, tenant, subject, "target-live-session", "active")
+	if withBearerAliases {
+		history, err := (BearerAliasMigrationSource{Schema: "session_store", Version: 35}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range history {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, seed := range []string{"own-a", "own-b", "own-c"} {
+			seedBearerAliasDispositionPayload(t, ctx, pool, tenant, subject, payload.SessionID, seed)
+		}
+		seedBearerAliasDispositionPayload(t, ctx, pool, tenant, "other", payload.SessionID, "other-user")
+		seedBearerAliasDispositionPayload(t, ctx, pool, "other-tenant", subject, payload.SessionID, "other-tenant")
+	}
 	// This fixture represents the already committed coordinator output. The
 	// kernel integration separately establishes actual authenticated admission.
 	const seed = `UPDATE identity.users SET status='suspended',version=2,authority_version=2,privacy_epoch=2,
@@ -74,12 +98,40 @@ WITH claim AS (
 	if _, err := repo.Get(ctx, tenant, payload.SessionID); err != nil {
 		t.Fatal("held payload was changed", err)
 	}
+	if withBearerAliases {
+		var count int
+		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM session_store.bearer_alias_payloads`).Scan(&count); err != nil || count != 5 {
+			t.Fatal("held alias lookup payload changed", count, err)
+		}
+	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=3
  WHERE tenant_id=$1 AND user_id=$2 AND legal_hold AND legal_hold_version=2`, tenant, subject); err != nil {
 		t.Fatal("release only the exact disposable hold", err)
 	}
-	if got, err := worker.Sweep(ctx, scope, 1); err != nil || got != (SessionPayloadSweepResult{Removed: 1, State: SessionPayloadsDrained}) {
+	expectedState := SessionPayloadsDrained
+	if withBearerAliases {
+		expectedState = SessionPayloadsRemaining
+	}
+	if got, err := worker.Sweep(ctx, scope, 1); err != nil || got != (SessionPayloadSweepResult{Removed: 1, State: expectedState}) {
 		t.Fatal("unheld worker did not drain the original payload", err)
+	}
+	if withBearerAliases {
+		for batch := range 3 {
+			state := SessionPayloadsRemaining
+			if batch == 2 {
+				state = SessionPayloadsDrained
+			}
+			if got, err := worker.Sweep(ctx, scope, 1); err != nil || got != (SessionPayloadSweepResult{Removed: 1, State: state}) {
+				t.Fatal("alias and source did not share bounded admitted cap", batch, got, err)
+			}
+		}
+		var own, foreign, effects int
+		if err := pool.Raw().QueryRow(ctx, `SELECT
+(SELECT count(*) FROM session_store.bearer_alias_payloads WHERE tenant_id=$1 AND user_id=$2),
+(SELECT count(*) FROM session_store.bearer_alias_payloads),
+(SELECT count(*) FROM session_store.bearer_aliases)`, tenant, subject).Scan(&own, &foreign, &effects); err != nil || own != 0 || foreign != 2 || effects != 5 {
+			t.Fatal("admitted alias disposition crossed scope or erased effect commitments", own, foreign, effects, err)
+		}
 	}
 	if got, err := worker.Sweep(ctx, scope, 1); err != nil || got != (SessionPayloadSweepResult{State: SessionPayloadsDrained}) {
 		t.Fatal("repeat sweep recreated or removed another payload", err)

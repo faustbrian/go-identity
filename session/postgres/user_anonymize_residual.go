@@ -39,8 +39,18 @@ func hasAnonymizedSessionResidue(ctx context.Context, reader snapshotSweepStorag
 	if err := requireSSOPreAuthSweepStorage(call, reader, config.Schema); err != nil {
 		return false, err
 	}
+	aliasesInstalled, err := bearerAliasInstalled(call, reader, pgx.Identifier{config.Schema}.Sanitize())
+	if err != nil {
+		return false, err
+	}
+	if aliasesInstalled {
+		remaining, err := hasBearerAliasPayloads(call, reader, pgx.Identifier{config.Schema}.Sanitize(), string(scope.TenantID), string(scope.UserID))
+		if err != nil || remaining {
+			return remaining, err
+		}
+	}
 	var remaining bool
-	err := reader.QueryRow(call, anonymizedSessionResidueSQL(config.Schema), string(scope.TenantID), string(scope.UserID)).Scan(&remaining)
+	err = reader.QueryRow(call, anonymizedSessionResidueSQL(config.Schema), string(scope.TenantID), string(scope.UserID)).Scan(&remaining)
 	if err != nil || call.Err() != nil {
 		// A scalar EXISTS always returns one row. Missing or invalid selected
 		// history is unavailable, not an absent record or an empty result.

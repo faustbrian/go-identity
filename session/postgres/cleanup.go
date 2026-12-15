@@ -32,6 +32,8 @@ type CleanupCommand struct {
 // RemainingLag is zero if no expired payload remained at ObservedAt; locked
 // candidates remain included. It saturates at 8760 hours, is partition-scoped,
 // and is not a claim that a later concurrent refresh/deletion did not change it.
+// Deleted counts session rows only. When the optional bearer-alias migration
+// is installed, expired lookup disposal shares Limit without increasing Deleted.
 // No result authenticates a user or permits retry of an uncertain command.
 type CleanupResult struct {
 	Command      identity.CommandResult
