@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select the managed SCIM dry-run HTTPS adapter with an explicitly configured
+  native owner. Keep the original browser, request key and shared admin budget.
+  The selected profile rejects apply requests before invoking the owner.
+
 - Independently select the browser profile for exact managed token revocation
   on its existing canonical route. Preserve original cookie/synchronizer and
   native prepared-command custody, shared admin admission, redacted propagation
