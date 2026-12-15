@@ -287,7 +287,8 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	generated, final, err := phase.RestoreFeaturePreparation(ctx, original, r.outputGeneration, bytes.Clone(wire))
 	if err != nil || ctx.Err() != nil || !preparationFinalDeclaration(b, admitted.snapshot(), final) ||
 		admitted.signupCaptchaRequired && !sameSignupCaptchaIssuance(original, generated, final) ||
-		resetRequestCaptchaSelected(final) && !sameResetRequestCaptchaIntent(original, generated) {
+		resetRequestCaptchaSelected(final) && !sameResetRequestCaptchaIntent(original, generated) ||
+		magicLinkRequestCaptchaSelected(final) && !sameMagicLinkRequestCaptchaIntent(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
 	if ssoSAMLIDPConfirmationClaim(q) && !sameSSOSAMLIDPConfirmationCustody(original, generated) {
@@ -423,6 +424,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if resetRequestCaptchaSelected(p) && !originalResetRequestCaptchaCommand(s) {
 		return q, nil, nil, invalidPreparation()
 	}
+	if magicLinkRequestCaptchaSelected(p) && !originalMagicLinkRequestCaptchaCommand(s) {
+		return q, nil, nil, invalidPreparation()
+	}
 	q, e = prepareClaim(original, c.keys.retained[c.keys.current])
 	if e != nil || !validClaim(q, c.keys) {
 		return q, nil, nil, invalidPreparation()
@@ -537,7 +541,7 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 	// reserved before exchange, so recovery needs the same frozen declaration.
 	// Enterprise start likewise retains its admission-gated declaration
 	// through terminal state issuance and temporary output erasure.
-	return p.CommandCounters != nil || p.SignupCaptchaRequired || resetRequestCaptchaSelected(p) || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
+	return p.CommandCounters != nil || p.SignupCaptchaRequired || resetRequestCaptchaSelected(p) || magicLinkRequestCaptchaSelected(p) || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
 		privacyDownloadIssuanceSelected(p.Feature) ||
 		p.Feature != nil && (p.Feature.Operation == SSOEnterpriseGrantRefreshOperation() || p.Feature.Operation == SSOSAMLLogoutRelayIssueOperation())
 }
@@ -619,6 +623,13 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 		withoutIssuance.CaptchaEvidence = nil
 	}
+	magicLinkCaptcha := magicLinkRequestCaptchaSelected(original)
+	if magicLinkCaptcha {
+		if !validMagicLinkRequestCaptchaPlan(b, original) || !validMagicLinkRequestCaptchaPlan(b, final) || final.CaptchaEvidence == nil || validateCaptchaEvidencePlan(b, final) != nil {
+			return false
+		}
+		withoutIssuance.CaptchaEvidence = nil
+	}
 	if i := final.CapabilityIssuance; i != nil {
 		if !validCapabilityIssuancePlan(i) {
 			return false
@@ -685,7 +696,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	if addedEnrollmentOTP {
 		expected++
 	}
-	if original.SignupCaptchaRequired || resetCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha {
 		expected++
 	}
 	if len(final.Contributors) != expected {
@@ -697,7 +708,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 	}
 	i := len(original.Contributors)
-	if original.SignupCaptchaRequired || resetCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha {
 		if final.Contributors[i] != (ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}) {
 			return false
 		}

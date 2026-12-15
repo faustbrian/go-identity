@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain the original opted-in magic-link CAPTCHA request through gated
+  preparation. Bind its accepted proof to distinct original issuance and
+  preserve recipient acceptance, request fields and ordinary request bytes.
+
 - Keep the original phone-signup Send receipt when the checked number is
   occupied or retired, without staging delivery. Recheck availability in
   the same transaction before commitment; a changed result rolls back.

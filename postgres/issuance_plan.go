@@ -144,7 +144,8 @@ func validPhoneResetRequestIssuance(b identity.CommandBinding, p CommandPlan) bo
 }
 
 func magicLinkRequestOperation(op identity.FeatureOperation) bool {
-	return op == (identity.FeatureOperation{Owner: "identity/magiclink", OperationID: "identity.magic-link.request", SchemaID: "magic-link-request", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow})
+	return op == (identity.FeatureOperation{Owner: "identity/magiclink", OperationID: "identity.magic-link.request", SchemaID: "magic-link-request", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}) ||
+		op == MagicLinkRequestCaptchaOperation()
 }
 
 func validMagicLinkRecipientIssuance(b identity.CommandBinding, p CommandPlan) bool {
