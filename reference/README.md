@@ -5434,6 +5434,11 @@ APIs and full reference acceptance remain outstanding.
   and finite ownership/cleanup policy. Nil disables Apply.
 - `StoreSet.ReferenceMigrationApply`: exact original plan execution and native
   same-command reconciliation/resume, with immutable bounded receipts.
+- `ReferenceSecretGenerate`: offline Go-only generation of 256-bit
+  configuration secrets using the explicit `base64url-256` or `hex-256`
+  profile. Borrow the result once through `Reveal` for a synchronous
+  handoff; do not retain the borrowed bytes. Call `Destroy` on unused custody.
+  No HTTP handler, configuration writes or credential storage are included.
 - `StoreSet.RecoverVelocity`: one bounded, fail-closed recovery/activation.
 - `StoreSet.Close`: permanent cancellation and bounded joining; repeated calls
   are safe, and a deadline does not reopen ownership.

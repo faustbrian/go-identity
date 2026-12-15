@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Generate base64url or hexadecimal configuration secrets offline through Go.
+  The result allows one scoped borrow and cannot be serialized or logged.
+
 - Opt in to atomic verification of modern, uncached API keys with unlimited
   quota and permission narrowing over HTTPS. Verification is separate from
   key management and does not issue a session.
