@@ -904,7 +904,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	localePreferences, err := composeLocalePreferences(c, d, sessionOwner, crypto)
+	localePreferences, err := composeLocalePreferences(c, d, sessionOwner, crypto, passkeyAuthority)
 	if err != nil {
 		return err
 	}

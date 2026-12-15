@@ -41,13 +41,13 @@ require (
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261215134231-1ef196e62dda
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261215181354-615cd40d389e
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261215150600-ae647ee53794
-	github.com/faustbrian/go-identity/i18n v0.0.0-20261215175725-dbfb445d2d3c
+	github.com/faustbrian/go-identity/i18n v0.0.0-20261215184505-a565c485439b
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261215101852-68020eeed07b
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261215103952-57f44a656125
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261212105705-ffeb7935ca36
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261214092814-0ee80d8f36c7
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261215183225-bfc1504ee677
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261215173133-2f51648caa3c

@@ -286,7 +286,7 @@ func proveReferencePasskeyWithPassword(t *testing.T, ctx context.Context, featur
 	proveReferencePasskeyWithSessionWitness(t, ctx, features, c, user, cookies, csrfWire, currentPassword, discoverable, sessionHandler, nil, afterRegistration...)
 }
 
-func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, whileAuthenticated func(session.Credential, string) func(), afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
+func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire, currentPassword string, discoverable bool, sessionHandler http.Handler, whileAuthenticated func(session.Credential, string, string) func(), afterRegistration ...func(webauthn.Credential, *ecdsa.PrivateKey, []byte)) {
 	t.Helper()
 	owner, err := features.Passkeys()
 	if err != nil {
@@ -579,9 +579,13 @@ func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, 
 	} else if err == nil && got.Authenticated {
 		t.Fatal("native passkey selection implicitly enabled common sessions")
 	}
+	csrfOut, err := issued.CSRF.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var afterLogout func()
 	if whileAuthenticated != nil {
-		afterLogout = whileAuthenticated(browser, wire)
+		afterLogout = whileAuthenticated(browser, wire, csrfOut)
 	}
 	foreign := read
 	foreign.TenantID = "foreign-tenant"
@@ -654,10 +658,6 @@ func proveReferencePasskeyWithSessionWitness(t *testing.T, ctx context.Context, 
 		}
 		proveReferencePasskeySessionHTTP(t, ctx, sessionHandler, c, user, cookies[0].Value, csrfWire, func() bool { got, e := common.Get(ctx, passwordRead); return e == nil && got.Authenticated })
 		return
-	}
-	csrfOut, err := issued.CSRF.Reveal()
-	if err != nil {
-		t.Fatal(err)
 	}
 	csrfToken, err := session.ParseCSRFToken(csrfOut)
 	if err != nil {

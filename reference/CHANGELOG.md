@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to native and HTTPS saved-language writes with a single-factor
+  passkey session. Preserve the original session, synchronizer, and replay.
+
 - Opt in to native and HTTPS saved-language writes with email or phone OTP.
   Keep the original command on replay and retain the password profile for
   existing password-authenticated delivery consumers.

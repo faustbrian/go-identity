@@ -553,6 +553,7 @@ type signupGraphExtensions struct {
 	localePreferencesHTTP       bool
 	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
 	localePreferenceOTPWrite    *referenceLocalePreferenceOTPWriteFixture
+	localePasskeyWrite          *referencePasskeyLocaleWriteFixture
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
 	phoneChangeLocale           *phoneVerificationLocaleFixture
 	localeEmailDenial           bool
@@ -2612,6 +2613,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 		}
 		if fixture := extensions.localePreferenceOTPWrite; fixture != nil {
+			fixture.configure(t, &c, origin)
+		}
+		if fixture := extensions.localePasskeyWrite; fixture != nil {
 			fixture.configure(t, &c, origin)
 		}
 		if extensions.localeEmailDenial {
@@ -5235,10 +5239,21 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					loginConsumer = os.Getenv(referencePasskeyLoginToolkitBinary)
 				}
 				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer)
+			} else if fixture := extensions.localePasskeyWrite; fixture != nil {
+				fixture.provePasswordNotSelected(t, ctx, selected, user, client, network.URL, cookies, csrf)
+				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire, proof string) func() {
+						cookie, err := selectedConfig.Session.Native.Cookie.DeletionAttributes()
+						if err != nil || credential.Kind() != session.CredentialCookie {
+							t.Fatal("locale preference writes require the original passkey cookie", err)
+						}
+						cookie.Value = wire
+						return fixture.prove(t, ctx, selected, user, client, network.URL, origin, []*http.Cookie{&cookie}, proof)
+					})
 			} else if fixture := extensions.localePreferenceReadOnly; fixture != nil {
 				fixture.prepare(t, ctx, selected, user, cookies, csrf)
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
-					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire, _ string) func() {
 						cookie, err := selectedConfig.Session.Native.Cookie.DeletionAttributes()
 						if err != nil || credential.Kind() != session.CredentialCookie {
 							t.Fatal("locale GET requires the original passkey cookie", err)
@@ -5248,12 +5263,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					})
 			} else if witness := extensions.organizationPasskeyReadHTTP; witness != nil {
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
-					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire string) func() {
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, wire, _ string) func() {
 						return witness.prove(t, ctx, liveStores{pool: f.pool, config: selectedConfig}, client, network.URL, credential, wire, user)
 					})
 			} else if witness := extensions.organizationPasskeyRead; witness != nil {
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",
-					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, _ string) func() {
+					extensions.passkeyDiscovery, sessionHandler, func(credential session.Credential, _, _ string) func() {
 						return witness(ctx, f, selectedConfig, credential, user)
 					})
 			} else {
@@ -5603,7 +5618,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceOTPWrite == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
+	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceOTPWrite == nil &&
+		extensions.localePasskeyWrite == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {

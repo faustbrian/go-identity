@@ -3977,6 +3977,12 @@ password-authenticated delivery callbacks retain their own password
 preference reader. Include `identity/i18n` alongside the baseline owners
 in `ReferenceMigrationApply` before using the feature.
 
+Select `LocalePreferenceSessionPasskey` for the graph's explicitly configured
+native single-factor passkey session. It requires the existing passkey issuer
+and matching cookie, RP and factor authorities. This option does not enable
+passkey signin or completed MFA, and cannot be combined with the read-only
+locale selector. Existing password-authenticated delivery readers are unchanged.
+
 The current policy must authorize `identity.i18n.get` and
 `identity.i18n.set` on the authenticated user's own `locale_preference`
 resource as applicable. A write also requires `identity.i18n.set` on the
