@@ -51,6 +51,8 @@ type ChangeConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// Localization adds public error text without changing native outcomes or recovery.
+	Localization *ChangeLocalizationConfig
 }
 
 // Format redacts borrowed runtime owners and network configuration.
@@ -204,6 +206,14 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 	} else if c.Transport != session.CredentialBearer || nilOwner(c.BearerChange) || !nilOwner(c.CookieChange) || len(c.TrustedOrigins) != 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var localization *changeLocalization
+	if c.Localization != nil {
+		var err error
+		localization, err = newChangeLocalization(*c.Localization)
+		if err != nil {
+			return nil, err
+		}
+	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -249,7 +259,7 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 		a.out.CredentialVersion = 0
 		a.out.AuthorityInvalidated = false
 		a.out.Error = f.code
-		writeResponse(w, f.status, a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[ChangeState]{MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: reject,
 		Decode: func(r *http.Request) (ChangeState, error) {

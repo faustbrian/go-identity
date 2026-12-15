@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to localized password-change errors without changing machine codes,
+  status, command recovery, or session behavior.
+
 - Let the OAuth first-password profile read its original proof through a
   tenant-, user- and session-scoped owner. The existing proof source remains
   separately selectable; the handler never falls back between sources.

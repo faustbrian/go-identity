@@ -412,6 +412,12 @@ Recovery JSON uses `commandID`, `tenantID`, `userID`, `actorID`, `actorKind`,
 `operationID` and `recordID`; the Go response retains `*identity.RecoveryQuery`.
 Anonymous/account-link fields are not part of this password wire contract.
 
+Set `ChangeConfig.Localization` to allow a bounded optional error `message`
+using `Accept-Language` and the configured public catalogs. A translated
+response sets `Content-Language` and varies on `Accept-Language`. The original
+status, code, retry headers and recovery fields remain authoritative. Responses
+without the selection or a usable message keep the machine-only form.
+
 The preliminary read never refreshes authority through hooks/rate/proof IO.
 Native protected work rechecks proof, current primary authority, cumulative risk,
 screening, authorization and one-use effects. Rate success grants none of those.

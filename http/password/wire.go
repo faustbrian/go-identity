@@ -47,6 +47,23 @@ func changeWire(c ChangeConfig) *identityhttp.WireOperation {
 		parameters = append(parameters, map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text(1, 2048), "description": "Exact trusted HTTPS origin; Referer fallback denied. Deployment origin values are not exported."}, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"}, "description": "Canonical 32-byte current session synchronizer; verified under native primary fences with protected effects. No independent token-age promise."})
 	}
 	definition := map[string]any{"operationId": "identity.password.change", "description": "Selected authenticated password-change profile only. Exactly proofID and newPassword in closed bounded JSON; no user/tenant, password-current/revoke policy, return target, command identity or retry-key body fields. The proof ID names the original completed credential-specific verification for this action; native workflow validates its signature/current primary and consumes it with password/session effects. Trusted startup policy selects session disposition. Preliminary authority never renews through hooks/rate/proof IO. All applicable rate.secret buckets use the original key atomically. Only error-free known commit sets changed=true; committed errors and unknown remain historical observations, never automatic retry or credential delivery. Raw/decoded byte budgets and owning password policy remain additionally enforced; passwords are not normalized.", "security": []any{map[string]any{schemeName: []string{}}}, "parameters": parameters, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"proofID", "newPassword"}, map[string]any{"proofID": map[string]any{"type": "string", "pattern": "^[!-~]{22,128}$"}, "newPassword": map[string]any{"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(1<<20)), "writeOnly": true}})}}}, "responses": responses}
+	if c.Localization != nil {
+		attempt["properties"].(map[string]any)["message"] = text(1, 8192)
+		definition["parameters"] = append(parameters, map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(1, changeMaximumLanguageBytes),
+			"description": "Advisory preference for password-change error text. Invalid, oversized or repeated fields use the configured default.",
+		})
+		for _, status := range []string{"400", "401", "403", "404", "405", "409", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message, not shared-router plaintext denial.", "schema": text(1, 128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts only.", "schema": map[string]any{"type": "string"}}
+		}
+	}
 	data, _ := json.Marshal(definition)
 	security, _ := json.Marshal(scheme)
 	return &identityhttp.WireOperation{Definition: data, SecuritySchemes: []identityhttp.WireComponent{{Name: schemeName, Definition: security}}}
