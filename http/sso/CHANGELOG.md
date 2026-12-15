@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into browser SSO break-glass consumption with the original grant and
+  isolated preauth cookie. Charge shared admin limits for the observed native
+  recipient and deliver only the bounded recovery credential pair.
+
 - Opt in to issuing a named SSO recovery grant over HTTPS from the original
   authorized browser session. Committed retries return metadata only, never
   the original grant or a replacement credential.
