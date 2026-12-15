@@ -133,6 +133,7 @@ type featureState struct {
 	scimBulk                              *scimBulkState
 	httpManagedSCIMRead                   *managedSCIMReadState
 	httpManagedSCIMCreate                 *managedSCIMCreateState
+	httpManagedSCIMConnectionReconcile    *managedSCIMConnectionReconcileState
 	httpManagedSCIMUsers                  *managedSCIMUsersState
 	oauthWorkload                         *oauthWorkloadState
 	oauthUserAPIKeyHistorySchema          string
@@ -1145,6 +1146,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if userStatusOwner != nil && userStatusOwner.http != nil {
 		adminCandidates = append(adminCandidates, userStatusOwner.http.admin)
 	}
+	managedSCIMReconcile, err := s.composeManagedSCIMConnectionReconcile(c, d, sessionOwner, organizationOwner, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			managedSCIMReconcile.close()
+		}
+	}()
+	if managedSCIMReconcile != nil {
+		adminCandidates = append(adminCandidates, managedSCIMReconcile.admin)
+	}
 	ssoProviderUpdate, err := composeSSOProviderUpdate(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1950,6 +1963,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.scimConnectionDeletionFinalization = scimFinalization
 	s.features.httpManagedSCIMRead = managedSCIMRead
 	s.features.httpManagedSCIMCreate = managedSCIMCreate
+	s.features.httpManagedSCIMConnectionReconcile = managedSCIMReconcile
 	s.features.httpManagedSCIMUsers = managedUsers
 	s.features.apiKey = apiKeyOwner
 	s.features.apiKeyDeleteExpired = apiKeyDeleteExpired

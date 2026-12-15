@@ -12,23 +12,25 @@ import (
 )
 
 const (
-	scimProjectionHistory         = "identity_scim_directory_groups"
-	scimBulkHistory               = "identity_scim_bulk"
-	scimManagedHistory            = "identity_scim_managed_connections"
-	scimManagedVersion            = migrations.Version(11)
-	scimConnectionDeletionHistory = "identity_scim_connection_deletion"
-	scimBulkAliasHistory          = "identity_scim_bulk_requests"
-	scimBulkAliasVersion          = migrations.Version(2454)
-	scimBulkAliasGuard            = "request_key_aliases.request_key_aliases_scim_bulk_method"
-	scimSAMLPredecessor           = "request_key_aliases.request_key_aliases_saml_start_method"
+	scimProjectionHistory          = "identity_scim_directory_groups"
+	scimBulkHistory                = "identity_scim_bulk"
+	scimManagedHistory             = "identity_scim_managed_connections"
+	scimManagedVersion             = migrations.Version(11)
+	scimConnectionDeletionHistory  = "identity_scim_connection_deletion"
+	scimConnectionReconcileHistory = "identity_scim_connection_reconcile_results"
+	scimConnectionReconcileVersion = migrations.Version(1)
+	scimBulkAliasHistory           = "identity_scim_bulk_requests"
+	scimBulkAliasVersion           = migrations.Version(2454)
+	scimBulkAliasGuard             = "request_key_aliases.request_key_aliases_scim_bulk_method"
+	scimSAMLPredecessor            = "request_key_aliases.request_key_aliases_saml_start_method"
 )
 
 func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
-	if f == nil || f.httpManagedSCIMRead == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil && f.scimDeletionHistory == 0 {
+	if f == nil || f.httpManagedSCIMRead == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil && f.httpManagedSCIMConnectionReconcile == nil && f.scimDeletionHistory == 0 {
 		return catalog, nil
 	}
-	if f.httpManagedSCIMCreate != nil || f.httpManagedSCIMUsers != nil || f.scimDeletionHistory != 0 {
+	if f.httpManagedSCIMCreate != nil || f.httpManagedSCIMUsers != nil || f.httpManagedSCIMConnectionReconcile != nil || f.scimDeletionHistory != 0 {
 		// Managed bearer custody checks the organization's credential epoch
 		// even when Bulk or another credential owner is not selected.
 		var err error
@@ -37,9 +39,10 @@ func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog [
 			return nil, err
 		}
 	}
-	if f.httpManagedSCIMUsers != nil && (f.httpManagedSCIMUsers.deleteUser || f.httpManagedSCIMUsers.patchUser || f.httpManagedSCIMUsers.replaceUser) {
+	if f.httpManagedSCIMConnectionReconcile != nil || f.httpManagedSCIMUsers != nil && (f.httpManagedSCIMUsers.deleteUser || f.httpManagedSCIMUsers.patchUser || f.httpManagedSCIMUsers.replaceUser) {
 		// Managed User DELETE and explicit deactivation through PATCH or PUT
-		// apply the selected connection's directory-membership policy.
+		// apply the selected connection's directory-membership policy. Dry-run
+		// reconciliation reads the same native attribution without applying it.
 		var err error
 		catalog, err = ensureDirectoryMembershipHistory(ctx, catalog)
 		if err != nil {
@@ -75,10 +78,33 @@ func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog [
 		owners:    map[migrations.Version]ModuleID{scimManagedVersion: "scim/postgres"},
 		guards:    []migrationGuard{{version: scimManagedVersion, schema: "scim", tables: []string{"managed_connections"}}},
 	})
+	if f.httpManagedSCIMConnectionReconcile != nil {
+		catalog, err = appendManagedSCIMConnectionReconcileHistory(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.scimDeletionHistory == 0 && (f.httpManagedSCIMCreate == nil || f.httpManagedSCIMCreate.deletion == nil) {
 		return catalog, nil
 	}
 	return appendManagedSCIMConnectionDeletionHistory(ctx, catalog)
+}
+
+func appendManagedSCIMConnectionReconcileHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == scimConnectionReconcileHistory }) {
+		return catalog, nil
+	}
+	// This native forward-only suffix retains one immutable result under the
+	// existing command owner. Existing common histories keep their exact bytes.
+	history := migrationHistory{namespace: scimConnectionReconcileHistory, owners: map[migrations.Version]ModuleID{}}
+	err := appendEnterpriseMigration(ctx, &history, "scim/postgres", scimpg.ManagedConnectionReconcileResultMigrationSource{Version: scimConnectionReconcileVersion}, migrationGuard{
+		version: scimConnectionReconcileVersion, schema: "scim", tables: []string{"connection_reconcile_results"},
+		functions: []string{"keep_connection_reconcile_results"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, history), nil
 }
 
 func appendManagedSCIMConnectionDeletionHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

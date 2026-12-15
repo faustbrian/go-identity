@@ -504,6 +504,8 @@ type signupGraphExtensions struct {
 	scimManagedTokenRevokeCookie bool
 	sessionRefreshValkey         bool
 
+	scimManagedConnectionReconcile bool
+
 	scimBulk                    bool
 	scimManagedRead             bool
 	scimManagedCreate           bool
@@ -2628,6 +2630,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimManagedMappingUpdate {
 		configureReferenceSCIMManagedMappingUpdate(t, &c, *scimBulkSource, origin)
 	}
+	if extensions.scimManagedConnectionReconcile {
+		configureReferenceSCIMManagedConnectionReconcile(t, &c, *scimBulkSource, origin)
+	}
 	if extensions.scimManagedConnectionDelete {
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
 	}
@@ -3987,6 +3992,7 @@ END $$`); err != nil {
 		{"identity.scim.connection-update", extensions.scimManagedMappingUpdate},
 		{"identity.scim.connection-delete", extensions.scimManagedConnectionDelete || extensions.directorySyncSCIMStart},
 		{"identity.scim.connection-rotate", extensions.scimManagedRotation},
+		{"identity.scim.connection-reconcile", extensions.scimManagedConnectionReconcile},
 		{"identity.scim.user-list", extensions.scimManagedUsersList},
 		{"identity.scim.user-get", extensions.scimManagedUsersGet},
 		{"identity.scim.user-create", extensions.scimManagedUsersCreate},
@@ -4740,6 +4746,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					return features
 				}
 				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
+			} else if extensions.scimManagedConnectionReconcile {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				proveReferenceSCIMManagedConnectionReconcileHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
 			} else if extensions.scimManagedConnectionDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimFinalization)

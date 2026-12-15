@@ -88,7 +88,7 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 	}
 	f := s.state.features
 	selected := f.httpManagedSCIMRead
-	if selected == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil {
+	if selected == nil && f.httpManagedSCIMCreate == nil && f.httpManagedSCIMUsers == nil && f.httpManagedSCIMConnectionReconcile == nil {
 		return bulk, nil
 	}
 	var ops []identityhttp.OperationDescriptor
@@ -157,6 +157,13 @@ func (s *Server) scimFeature(network identityhttp.NetworkConfig) (*identityhttp.
 			return nil, err
 		}
 		ops = append(ops, users...)
+	}
+	if f.httpManagedSCIMConnectionReconcile != nil {
+		reconcile, err := s.managedSCIMConnectionReconcileFeature(network)
+		if err != nil {
+			return nil, err
+		}
+		appendManaged(reconcile)
 	}
 	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: ops})
 	return &feature, err

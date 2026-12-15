@@ -231,6 +231,8 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMCreate explicitly selects bearer-only managed connection
 	// creation over the existing primary graph. It does not select reads or Bulk.
 	HTTPManagedSCIMCreate *HTTPManagedSCIMCreateConfiguration
+	// HTTPManagedSCIMConnectionReconcile selects organization browser dry-run inspection.
+	HTTPManagedSCIMConnectionReconcile *HTTPManagedSCIMConnectionReconcileConfiguration
 	// HTTPManagedSCIMUsersList opts into the managed-bearer SCIM User
 	// collection without enabling any write or administrative route.
 	HTTPManagedSCIMUsersList *HTTPManagedSCIMUsersListConfiguration
@@ -1100,6 +1102,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpOrganizationCookieReads.close()
 		state.features.httpManagedSCIMRead.close()
 		state.features.httpManagedSCIMCreate.close()
+		state.features.httpManagedSCIMConnectionReconcile.close()
 		state.features.impersonation.close()
 		state.features.userStatusAdministration.closeHTTP()
 		state.features.userAnonymization.closeHTTP()

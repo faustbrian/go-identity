@@ -14,6 +14,10 @@
   flow cookie. Redeem the original grant once without creating ordinary
   sign-in authority or delivering recovery credentials on replay.
 
+- Opt in to managed SCIM connection dry-run reconciliation over HTTPS.
+  Keep the original result available for exact retries without changing
+  users, groups, or memberships.
+
 - Let Reference select the native SSO break-glass recovery owner without
   mounting an HTTP route. Keep its flow and recovery session isolated.
 

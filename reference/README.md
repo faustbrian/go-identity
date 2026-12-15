@@ -3056,6 +3056,24 @@ Cookies cannot authorize these calls. Either route can coexist with configured
 `SCIMBulk`. Clear the read selection to remove its routes and OpenAPI entries;
 retain installed migration history.
 
+## Optional managed SCIM reconciliation
+
+Select `StoreConfiguration.HTTPManagedSCIMConnectionReconcile` with the
+installed native managed connection profile, `Organization`, `Session`,
+and `HTTPRate`. Supply the trusted browser origins and current authorization
+for `org:scim-reconcile`. Omit `AdminRate` when an existing feature owns
+the shared administrator limiter. Apply the Reference migration plan for
+`scim/postgres`, including its retained reconciliation result history.
+
+Send `POST /v1/scim/connection-reconcile` over HTTPS with the current
+session cookie, its `X-CSRF-Token`, and an `Idempotency-Key`. A first page
+body is `{"connectionID":"…","expectedVersion":1,"mode":"dry-run","limit":128}`.
+Use no bearer. A `nextCursor` starts a new page under a new key. For an
+uncertain outcome, retry the same body and key; a reconciliation cursor is
+not a next-page cursor. The route classifies changes and does not apply
+them. Clear the selection to omit the route and OpenAPI entry; retain
+installed history.
+
 ## Optional managed SCIM Users
 
 Select `StoreConfiguration.HTTPManagedSCIMUsersSearch` independently for
