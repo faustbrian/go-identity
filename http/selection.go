@@ -462,9 +462,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
-		// Native browser credentials rotation binds the original Cookie, stored
-		// synchronizer and key together for execution and original recovery.
-		if ssoCredentialsRotationBrowser(r.OperationID, r.CSRFOrigin) {
+		// Native browser credentials rotation and break-glass issuance bind the
+		// original cookie, stored synchronizer and key for execution/recovery.
+		if ssoKeyedBrowserMutation(r.OperationID, r.CSRFOrigin) {
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
@@ -684,8 +684,8 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 	return strings.HasPrefix(r.OperationID, prefix) && len(r.OperationID) > len(prefix) && r.OpenAPIOperationID == r.OperationID && r.Owners[0] == owner && r.HandlerOwner == owner
 }
 
-func ssoCredentialsRotationBrowser(id string, csrf CSRFPolicy) bool {
-	return id == "identity.sso.provider.credentials-rotate" &&
+func ssoKeyedBrowserMutation(id string, csrf CSRFPolicy) bool {
+	return (id == "identity.sso.provider.credentials-rotate" || id == "identity.sso.break-glass.issue") &&
 		csrf == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 }
 

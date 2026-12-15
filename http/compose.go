@@ -77,7 +77,7 @@ func NewCanonicalOperation(c CanonicalOperationConfig) (OperationDescriptor, err
 	}
 	r := row.record()
 	r.CSRFOrigin = c.CSRF
-	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoCredentialsRotationBrowser(r.OperationID, c.CSRF) {
+	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoKeyedBrowserMutation(r.OperationID, c.CSRF) {
 		r.Idempotency = "keyed"
 	}
 	r.RequestSchema = schemaSummary(row.RequestSchema, row.RequestDigest)

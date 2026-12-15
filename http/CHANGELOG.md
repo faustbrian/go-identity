@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the explicitly selected keyed SSO break-glass issuance route using
+  the original stored browser synchronizer. The default profile is unchanged.
+
 - Expose the existing shared authentication IP budget for explicitly
   selected public API-key verification, without collecting key or user data.
 
