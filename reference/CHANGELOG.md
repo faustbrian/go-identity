@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to a GET-only saved-language route for a single-factor magic-link
+  session. Require current verified-email authority and the original cookie;
+  keep password, OTP and passkey selections separate.
+
 - Opt in to native and HTTPS active-team selection for the original password
   browser session. Keep session authority and sibling sessions unchanged;
   report the current preference without reapplying an original keyed change.

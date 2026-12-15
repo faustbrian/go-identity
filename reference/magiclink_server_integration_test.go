@@ -129,7 +129,7 @@ func configureReferenceMagicLinkDeliveryLocale(t *testing.T, c *reference.StoreC
 	t.Fatal("missing original magic-link template fixture")
 }
 
-func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney, captcha *referenceMagicLinkCaptchaJourney, organizationRead *referenceOrganizationMagicLinkReadFixture) {
+func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney, captcha *referenceMagicLinkCaptchaJourney, organizationRead *referenceOrganizationMagicLinkReadFixture, localeRead *referenceLocalePreferenceMagicLinkReadFixture) {
 	t.Helper()
 	if config.MagicLink.TOTP != nil {
 		seedReferenceTOTPEnrollment(t, ctx, f, deps)
@@ -415,8 +415,15 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if organizationRead != nil {
 		afterLogout = organizationRead.prove(t, ctx, liveStores{pool: f.pool, config: config}, features, cookies, result.SessionID)
 	}
+	var afterLocaleLogout func()
+	if localeRead != nil {
+		afterLocaleLogout = localeRead.prove(t, ctx, liveStores{pool: f.pool, config: config}, features, client, base, cookies, result.SessionID)
+	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, cookies, csrf, result.SessionID, f, features)
 	if afterLogout != nil {
 		afterLogout()
+	}
+	if afterLocaleLogout != nil {
+		afterLocaleLogout()
 	}
 }

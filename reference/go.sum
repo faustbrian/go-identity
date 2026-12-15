@@ -177,6 +177,8 @@ github.com/faustbrian/go-identity/i18n v0.0.0-20261215175725-dbfb445d2d3c h1:p1n
 github.com/faustbrian/go-identity/i18n v0.0.0-20261215175725-dbfb445d2d3c/go.mod h1:iCGuffC/CnmdDnXMAfX0v3C9y1ZzZd8xROgHfycVoBk=
 github.com/faustbrian/go-identity/i18n v0.0.0-20261215184505-a565c485439b h1:E4hr40TfNZoQUFi899MdDQ+ft2W0Yo3MVyx003MOFpY=
 github.com/faustbrian/go-identity/i18n v0.0.0-20261215184505-a565c485439b/go.mod h1:yXAtnIyfWHLxiS4whx9Pts9uClEhUd/QQITdsCTTIVQ=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261215192252-345bf6fb7ec4 h1:QNb2TZq9eOenmbgSXIc2CsVKRqjQz7KPjhYGQvy3JXg=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261215192252-345bf6fb7ec4/go.mod h1:yXAtnIyfWHLxiS4whx9Pts9uClEhUd/QQITdsCTTIVQ=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a h1:vVAK4JIMcvaZy7wjsfIZ6qpdEOfnXsonyht5I6eKcFk=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:eUj+X+CzHwS55FgjHW33m4aMF1Sh4LT+HCfzjUygrPI=
 github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261130022610-bd61ce6a057a h1:E2BkD7Nz+HfKMnaUdxhWs2xk0mR/6FAgnxDbu/CtxRQ=

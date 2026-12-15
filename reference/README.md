@@ -4047,9 +4047,10 @@ The native selection alone adds no HTTP routes. To turn it off without
 discarding the installed history, clear both `LocalePreferences` and
 `HTTPLocalePreferences` and set `RetainLocalePreferenceHistory`.
 
-To read a saved language with a native OTP or passkey session, select
-`LocalePreferenceReadOnly.Profile` as `LocalePreferenceReadOTP` or
-`LocalePreferenceReadPasskey`, and set `HTTPLocalePreferences.Get` without
+To read a saved language with a native OTP, passkey or magic-link session,
+choose `LocalePreferenceReadOTP`, `LocalePreferenceReadPasskey`, or
+`LocalePreferenceReadMagicLink` in `LocalePreferenceReadOnly.Profile`.
+Set `HTTPLocalePreferences.Get` without
 `Set`. Use a retained Reference delivery graph with the matching native
 session issuer and apply the `identity/i18n` history. Send the original
 ordinary session cookie to `GET /v1/i18n/preference`. The selected route

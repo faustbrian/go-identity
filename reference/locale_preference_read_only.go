@@ -26,6 +26,9 @@ const (
 	// LocalePreferenceReadPasskey selects identified UV passkey authentication
 	// with its original trusted RP and known-empty MFA authority.
 	LocalePreferenceReadPasskey
+	// LocalePreferenceReadMagicLink selects single-factor magic-link
+	// authentication with its original verified-email grant authority.
+	LocalePreferenceReadMagicLink
 )
 
 // LocalePreferenceReadOnlyConfiguration opts the existing saved-language GET
@@ -95,6 +98,22 @@ func composeLocalePreferenceReadOnly(c StoreConfiguration, d ReferenceDependenci
 		state.sessions, err = sessionpg.NewPasskeySessionService(d.PostgreSQL, profile)
 		if err == nil {
 			state.reader, err = i18npg.NewPasskeyPreferenceReader(d.PostgreSQL, i18npg.PasskeyPreferenceReaderConfig{
+				Session: profile, Authorization: execution.Authorization, Clock: execution.Clock,
+				PolicyVersion: execution.PolicyVersion, MaximumDuration: native.MaximumDuration,
+			})
+		}
+	case LocalePreferenceReadMagicLink:
+		if c.MagicLink == nil || c.MagicLink.Consume == nil || c.MagicLink.TOTP != nil {
+			return nil, invalid
+		}
+		admission, selectionErr := sessionAdmissionSelection(c)
+		if selectionErr != nil || admission.MagicLink == nil {
+			return nil, invalid
+		}
+		profile := sessionpg.MagicLinkSessionServiceConfig{Repository: execution.Repository, Profile: *admission.MagicLink, Validation: validation}
+		state.sessions, err = sessionpg.NewMagicLinkSessionService(d.PostgreSQL, profile)
+		if err == nil {
+			state.reader, err = i18npg.NewMagicLinkPreferenceReader(d.PostgreSQL, i18npg.MagicLinkPreferenceReaderConfig{
 				Session: profile, Authorization: execution.Authorization, Clock: execution.Clock,
 				PolicyVersion: execution.PolicyVersion, MaximumDuration: native.MaximumDuration,
 			})
