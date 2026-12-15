@@ -515,6 +515,17 @@ login record is the sole remaining owner; pending and uncertain work preserve
 the original encrypted output without regeneration. This infrastructure does
 not add callable SSO initiation, callback, or session behavior on its own.
 
+## Provider access-token audit
+
+`OAuthAccountAccessTokenRegistration` selects the exact native OAuth provider
+account read. The original command binds its account and link versions,
+canonical scopes, stored-only policy, and vault generation. Use
+`Work.RequireOAuthAccountAccessToken` during Apply and immediately before
+commit; both calls verify current provider-account authority. The protected
+audit and durable receipt retain the unchanged generation, with no lifecycle
+or outbox event. The kernel handles no credential bytes, refresh, or response
+disclosure; those decisions stay with the native OAuth service.
+
 ## Enterprise OIDC callback consumption
 
 The enterprise callback uses the distinct `identity.sso.oidc-callback`

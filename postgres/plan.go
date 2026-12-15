@@ -22,6 +22,9 @@ import (
 // admission profile; it is not sufficient for a future successful mutation
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
+	// OAuthAccountAccessTokenGeneration binds the unchanged vault generation
+	// of the exact audit-only provider-access command. It carries no token data.
+	OAuthAccountAccessTokenGeneration uint64
 	// PrivacyExportDownloadGeneration is the unchanged publication version
 	// selected by an exact audit-only download issuance or consumption profile.
 	PrivacyExportDownloadGeneration uint64
@@ -172,6 +175,9 @@ func KernelPlanDigest(binding identity.CommandBinding, fingerprint [32]byte, pla
 // The journal freezes the exact digest input, not a second serialization that
 // can disagree with admission or omit a participant field.
 func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
+	if plan.OAuthAccountAccessTokenGeneration != 0 || oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID) {
+		return nil, invalidPlan()
+	}
 	if binding.OperationID == privacyExportRequestOperation {
 		return encodePrivacyExportRequestPlan(binding, fingerprint, plan)
 	}
@@ -269,44 +275,45 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // admittedKernelPlan never escapes the coordinator boundary. It freezes only
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
-	privacyDownloadGeneration        uint64
-	privacyExportCancellationVersion uint64
-	ssoBreakGlassPolicyVersion       uint64
-	ssoBreakGlassConsumption         *SSOBreakGlassConsumeIntent
-	scimReconcileDryRunVersion       uint64
-	scimBulkDenial                   FeatureFailureCode
-	scimUserUpdate                   *SCIMUserUpdatePlan
-	accountLink                      *registeredContributor
-	accountUnlink                    *registeredContributor
-	apiKeyVerification               *APIKeyVerificationPlan
-	invitationOrigin                 *OrganizationInvitationOriginPlan
-	mfaCompletion                    *MFACompletionPlan
-	mfaContinuation                  *MFAContinuationPlan
-	magicLinkRegistration            *MagicLinkRegistrationPlan
-	passkeyRegistration              *PasskeyRegistrationPlan
-	signupAcceptance                 bool
-	signupCaptchaRequired            bool
-	magicLinkRequestAcceptance       bool
-	phoneSignupRequestAcceptance     bool
-	identifierAdmission              *registeredContributor
-	registry                         *contributorRegistryState
-	binding                          identity.CommandBinding
-	digest                           [32]byte
-	contributors                     []registeredContributor
-	audits                           []AuditPlan
-	lifecycle                        *LifecyclePlan
-	capability                       *CapabilityPlan
-	accountLinkState                 *CapabilityPlan
-	risk                             *RiskEvidencePlan
-	counters                         *CommandCounterPlan
-	captchaReplay                    bool
-	captchaUse                       *CaptchaEvidencePlan
-	otp                              *OTPAttemptPlan
-	fingerprint                      [32]byte
-	feature                          *FeatureRegistration
-	subjectType                      string
-	delivery                         *DeliveryPlan
-	issuance                         *CapabilityIssuancePlan
+	oauthAccountAccessTokenGeneration uint64
+	privacyDownloadGeneration         uint64
+	privacyExportCancellationVersion  uint64
+	ssoBreakGlassPolicyVersion        uint64
+	ssoBreakGlassConsumption          *SSOBreakGlassConsumeIntent
+	scimReconcileDryRunVersion        uint64
+	scimBulkDenial                    FeatureFailureCode
+	scimUserUpdate                    *SCIMUserUpdatePlan
+	accountLink                       *registeredContributor
+	accountUnlink                     *registeredContributor
+	apiKeyVerification                *APIKeyVerificationPlan
+	invitationOrigin                  *OrganizationInvitationOriginPlan
+	mfaCompletion                     *MFACompletionPlan
+	mfaContinuation                   *MFAContinuationPlan
+	magicLinkRegistration             *MagicLinkRegistrationPlan
+	passkeyRegistration               *PasskeyRegistrationPlan
+	signupAcceptance                  bool
+	signupCaptchaRequired             bool
+	magicLinkRequestAcceptance        bool
+	phoneSignupRequestAcceptance      bool
+	identifierAdmission               *registeredContributor
+	registry                          *contributorRegistryState
+	binding                           identity.CommandBinding
+	digest                            [32]byte
+	contributors                      []registeredContributor
+	audits                            []AuditPlan
+	lifecycle                         *LifecyclePlan
+	capability                        *CapabilityPlan
+	accountLinkState                  *CapabilityPlan
+	risk                              *RiskEvidencePlan
+	counters                          *CommandCounterPlan
+	captchaReplay                     bool
+	captchaUse                        *CaptchaEvidencePlan
+	otp                               *OTPAttemptPlan
+	fingerprint                       [32]byte
+	feature                           *FeatureRegistration
+	subjectType                       string
+	delivery                          *DeliveryPlan
+	issuance                          *CapabilityIssuancePlan
 }
 
 func (r *ContributorRegistry) admitKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan) (*admittedKernelPlan, error) {

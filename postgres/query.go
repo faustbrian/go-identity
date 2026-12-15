@@ -334,6 +334,11 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 				if !validSCIMManagedReconcileDryRunPlan(binding, plan) || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}
 				}
+			} else if oauthAccountAccessTokenSelected(plan.Feature) {
+				version := plan.OAuthAccountAccessTokenGeneration
+				if !validOAuthAccountAccessTokenPlan(binding, plan) || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
 			} else if privacyDownloadAuditOnlySelected(plan.Feature) {
 				version := plan.PrivacyExportDownloadGeneration
 				if version == 0 || !(validPrivacyDownloadIssuancePlan(binding, plan) || validPrivacyDownloadConsumptionPlan(binding, plan)) ||

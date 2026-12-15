@@ -108,6 +108,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	privacyCancellation := fields == 8 && !proofBase && privacyExportCancellationBinding(binding)
 	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
 	scimDryRun := scimManagedReconcileClaimed(binding.OperationID, binding.SchemaID)
+	oauthTokenAccess := oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID)
+	if oauthTokenAccess && (fields != 8 || proofBase || !validOAuthAccountAccessTokenBinding(binding)) {
+		return fail()
+	}
 	if scimDryRun && (fields != 8 || proofBase || !validSCIMManagedReconcileDryRunBinding(binding)) {
 		return fail()
 	}
@@ -205,6 +209,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		}
 	} else if scimDryRun {
 		r.consume(cborText(scimManagedReconcileDryRunProfile))
+	} else if oauthTokenAccess {
+		r.consume(cborText(oauthAccountAccessTokenProfile))
 	} else if auditExport {
 		r.consume(cborText(auditExportProfile))
 	} else if privacyDownloadIssue {
@@ -233,7 +239,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !oauthTokenAccess {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -255,7 +261,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess {
 		contributors = 3
 	}
 	if otpProfile {
@@ -297,6 +303,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if scimDryRun {
 		r.key("connection_version")
 		p.SCIMReconcileDryRunVersion = r.number(math.MaxUint64)
+	}
+	if oauthTokenAccess {
+		r.key("vault_generation")
+		p.OAuthAccountAccessTokenGeneration = r.number(math.MaxUint64)
 	}
 	if captchaUseProfile || otpProfile {
 		tail := fields - 8

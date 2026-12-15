@@ -35,6 +35,14 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	oauthTokenAccess := oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID)
+	if oauthTokenAccess {
+		if proofBase || !validOAuthAccountAccessTokenPlan(binding, p) {
+			return nil, invalidPlan()
+		}
+	} else if p.OAuthAccountAccessTokenGeneration != 0 {
+		return nil, invalidPlan()
+	}
 	if p.CaptchaEvidence != nil && p.CaptchaEvidence.PasskeySigninAnonymousFlow != "" && !validPasskeySigninCaptchaBridge(binding, p) {
 		return nil, invalidPlan()
 	}
@@ -181,7 +189,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -273,6 +281,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if oauthTokenAccess {
+		fields["profile"] = cborText(oauthAccountAccessTokenProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["vault_generation"] = cborUint(p.OAuthAccountAccessTokenGeneration)
+		return cborMap(fields), nil
+	}
 	if scimDryRun {
 		fields["profile"] = cborText(scimManagedReconcileDryRunProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
@@ -417,6 +431,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.SCIMReconcileDryRunVersion = p.SCIMReconcileDryRunVersion
+	snapshot.OAuthAccountAccessTokenGeneration = p.OAuthAccountAccessTokenGeneration
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance
 	snapshot.PhoneSignupRequestAcceptance = p.PhoneSignupRequestAcceptance
 	snapshot.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin)

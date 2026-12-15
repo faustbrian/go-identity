@@ -49,6 +49,8 @@ type workState struct {
 	scimUserUpdate                     *identity.User
 	scimReconcileDryRunResultDigest    [32]byte
 	scimReconcileDryRunResultConfirmed bool
+	oauthAccessTokenApplyChecked       bool
+	oauthAccessTokenCommitChecked      bool
 	registrationUser                   *identity.User
 	passkeySignupSessionID             string
 	anonymousCreation                  *anonymousCreationProgress

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the selected native provider access-token read with a protected
+  audit and an unchanged original vault generation. Require the exact
+  current provider-account check in Apply and again before commit.
+
 - Retain the original anonymous scope for selected passkey CAPTCHA use.
   Preserve that scope and evidence through native MFA preparation before
   reserving the final command; existing CAPTCHA encodings are unchanged.

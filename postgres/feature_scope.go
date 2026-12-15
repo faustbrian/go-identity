@@ -66,7 +66,7 @@ func (w Work) FeatureScope(p FeatureExecutionContributor) (identity.CommandBindi
 		return identity.CommandBinding{}, FeatureRegistration{}, LifecyclePlan{}, invalidWork()
 	}
 	if w.state.lifecycle == nil {
-		if breakGlassAuditOnlySelected(w.state.feature) || privacyDownloadAuditOnlySelected(w.state.feature) || privacyExportCancellationSelected(w.state.feature) || auditExportSelected(w.state.feature) || scimManagedReconcileDryRunSelected(w.state.feature) {
+		if breakGlassAuditOnlySelected(w.state.feature) || privacyDownloadAuditOnlySelected(w.state.feature) || privacyExportCancellationSelected(w.state.feature) || auditExportSelected(w.state.feature) || scimManagedReconcileDryRunSelected(w.state.feature) || oauthAccountAccessTokenSelected(w.state.feature) {
 			return w.state.binding, *w.state.feature, LifecyclePlan{}, nil
 		}
 		if w.state.execution != nil && w.state.execution.reservation != nil && w.state.execution.reservation.plan != nil && w.state.execution.reservation.plan.scimBulkDenial != 0 {
@@ -106,7 +106,8 @@ func (w RecoveryWork) FeatureScope(p FeatureExecutionContributor) (identity.Comm
 	if w.state.plan.lifecycle == nil {
 		if privacyDownloadAuditOnlySelected(w.state.plan.feature) && w.state.plan.privacyDownloadGeneration != 0 ||
 			privacyExportCancellationSelected(w.state.plan.feature) && w.state.plan.privacyExportCancellationVersion != 0 ||
-			scimManagedReconcileDryRunSelected(w.state.plan.feature) && w.state.plan.scimReconcileDryRunVersion != 0 {
+			scimManagedReconcileDryRunSelected(w.state.plan.feature) && w.state.plan.scimReconcileDryRunVersion != 0 ||
+			oauthAccountAccessTokenSelected(w.state.plan.feature) && w.state.plan.oauthAccountAccessTokenGeneration != 0 {
 			return w.state.plan.binding, *w.state.plan.feature, LifecyclePlan{}, nil
 		}
 		return identity.CommandBinding{}, FeatureRegistration{}, LifecyclePlan{}, invalidWork()

@@ -135,6 +135,10 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
+	if oauthAccountAccessTokenClaimed(op.OperationID, op.SchemaID) {
+		registration := OAuthAccountAccessTokenRegistration()
+		return op == registration.Operation && d == registration.Contributor
+	}
 	if signup := PhoneSignupSendRegistration(); op.SchemaID == signup.Operation.SchemaID {
 		return op == signup.Operation && d == signup.Contributor
 	}
