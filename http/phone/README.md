@@ -1,11 +1,35 @@
-# Explicit authenticated phone HTTP profiles
+# Explicit phone HTTP profiles
 
 Go 1.27. This optional module independently selects existing-account
 **cookie-only** enrollment, verified-phone replacement or self-removal, with
-their original recovery. An additional explicit profile selects no-session
-phone/password recovery below. It supplies no UI. Signup, signin and enrolled-
-MFA continuation are not enabled. Each profile is separately opt-in below.
+their original recovery. Separate profiles select public SMS signup or no-session
+phone/password recovery. This module supplies no UI and selects no signin or
+enrolled-MFA continuation. Each profile is opt-in.
 Full phone-platform qualification remains unfinished.
+
+## Explicit public SMS signup
+
+Select `NewSignupVerificationFeature` with the native signup Send and Verify
+owners and the same original browser policy used by phone-signup pre-auth.
+Use the original transaction ID as `flowID`. Requests require exact HTTPS
+tenant Origin, the original flow cookie and the signed browser-device cookie.
+
+| POST path | Closed JSON body | Retry header |
+| --- | --- | --- |
+| `/v1/phone/send-verification` | `flowID`, `number` | `Idempotency-Key` required |
+| `/v1/phone/verify` | `flowID`, `sendCommandID`, `code` | Forbidden |
+
+Send returns neutral `202` for committed acceptance without revealing whether
+the number can be used or a message was queued. Only a fresh successful Verify
+sets the secure session cookie and returns its synchronizer in `X-CSRF-Token`.
+Original Verify recovery remains available on the native owner and never
+redelivers credentials.
+
+With optional existing-account enrollment enabled on the same pair, a session
+cookie or `X-CSRF-Token` selects enrollment only. That branch requires its
+original session and stored synchronizer; denial never falls back to signup.
+Enrollment keeps its existing separate recovery route. Without signup selection,
+`NewVerificationFeature` continues to mount enrollment alone.
 
 ## Explicit phone/password recovery
 

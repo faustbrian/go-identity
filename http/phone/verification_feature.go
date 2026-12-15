@@ -36,6 +36,11 @@ func NewVerificationFeatureWithMiddleware(c VerificationConfig, middleware []ide
 }
 
 func verificationWire(c VerificationConfig, mode int, operation string) *identityhttp.WireOperation {
+	definition, _ := json.Marshal(verificationDefinition(mode, operation))
+	return &identityhttp.WireOperation{Definition: definition, SecuritySchemes: enrollmentSecuritySchemes(c)}
+}
+
+func verificationDefinition(mode int, operation string) map[string]any {
 	text := func(max int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
 	}
@@ -105,11 +110,14 @@ func verificationWire(c VerificationConfig, mode int, operation string) *identit
 	if mode == 0 {
 		security["IdentityPhoneDevice"] = []any{}
 	}
-	definition, _ := json.Marshal(map[string]any{"operationId": operation,
+	return map[string]any{"operationId": operation,
 		"description": "Explicit existing-account password-session phone enrollment only. Exact HTTPS tenant host, Origin and current original-session synchronizer required. Send also requires the existing signed browser device, fresh action-bound proof and header retry key. Verification/recovery forbid idempotency keys. Native authority, original issued lifetime, canonical shared budgets and atomic effects remain mandatory. No signup, signin, replacement, reset, removal, factor fallback or session issuance.",
-		"security":    []any{security}, "parameters": parameters, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object(required, fields)}}}, "responses": responses})
+		"security":    []any{security}, "parameters": parameters, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object(required, fields)}}}, "responses": responses}
+}
+
+func enrollmentSecuritySchemes(c VerificationConfig) []identityhttp.WireComponent {
 	cookie, _ := c.Cookie.DeletionAttributes()
 	sessionScheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie.Name})
 	deviceScheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device"})
-	return &identityhttp.WireOperation{Definition: definition, SecuritySchemes: []identityhttp.WireComponent{{Name: "IdentityPhoneSession", Definition: sessionScheme}, {Name: "IdentityPhoneDevice", Definition: deviceScheme}}}
+	return []identityhttp.WireComponent{{Name: "IdentityPhoneSession", Definition: sessionScheme}, {Name: "IdentityPhoneDevice", Definition: deviceScheme}}
 }

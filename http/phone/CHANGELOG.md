@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select public SMS signup on the canonical phone Send and Verify routes.
+  Send is neutral and keyed; fresh Verify publishes the native session.
+  Optional enrollment retains its stored synchronizer, recovery and no fallback.
+
 - Opt in to phone-reset SMS template selection through `Accept-Language` on
   initiation. Preserve the existing acknowledgment and completion contract.
 
