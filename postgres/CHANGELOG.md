@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an online first-install history for identifier normalization. Add
+  constant defaults and immediate checks without scanning under the exclusive
+  lock, then validate retained identifiers separately. Legacy SQL is unchanged.
+
 - Offer a two-step online phone-signup registration migration for populated
   databases. Bound the constraint replacement lock, validate retained rows
   separately, and keep the published legacy migration history unchanged.
