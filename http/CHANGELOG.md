@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the existing shared authentication IP budget for explicitly
+  selected public API-key verification, without collecting key or user data.
+
 - Allow the canonical phone Send descriptor to use the same explicit
   exact-origin signup and stored-session enrollment selector as Verify.
 

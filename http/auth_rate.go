@@ -122,6 +122,14 @@ func (l *AuthRateLimiter) AdmitSSODiscoveryIP(ctx context.Context, facts Network
 	return l.admitAnonymousAuthIP(ctx, facts)
 }
 
+// AdmitAPIKeyVerificationIP applies the canonical rate.auth IP-only 20/10m
+// bucket before a selected public key verifier resolves any principal. It
+// accepts no key, identifier or caller-supplied subject, and grants no native
+// authentication, quota or replay authority.
+func (l *AuthRateLimiter) AdmitAPIKeyVerificationIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	return l.admitAnonymousAuthIP(ctx, facts)
+}
+
 func (l *AuthRateLimiter) admitAnonymousAuthIP(ctx context.Context, facts NetworkFacts) (out AuthRateResult, err error) {
 	defer func() {
 		if recover() != nil {

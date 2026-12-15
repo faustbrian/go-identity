@@ -57,6 +57,27 @@ func TestSSODiscoveryIPUsesSharedAuthBudgetWithoutIdentifier(t *testing.T) {
 	}
 }
 
+func TestAPIKeyVerificationIPUsesCanonicalSharedBudget(t *testing.T) {
+	ctx := t.Context()
+	limiter, backend := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
+	facts := safeFacts(t, "198.51.100.1")
+	for range 19 {
+		if result, err := limiter.AdmitOriginalFlow(ctx, facts); err != nil || !result.Allowed {
+			t.Fatal("existing rate.auth budget denied too early", err)
+		}
+	}
+	if result, err := limiter.AdmitAPIKeyVerificationIP(ctx, facts); err != nil || !result.Allowed {
+		t.Fatal("last rate.auth debit was not available to verification", err)
+	}
+	if result, err := limiter.AdmitAPIKeyVerificationIP(ctx, facts); !errors.Is(err, identityhttp.ErrRateLimited) || result.Allowed || result.RetryAfter != 30*time.Second {
+		t.Fatal("verification bypassed rate.auth or lost retry metadata", err)
+	}
+	backend.mode.Store(1)
+	if result, err := limiter.AdmitAPIKeyVerificationIP(ctx, safeFacts(t, "198.51.100.2")); !errors.Is(err, identityhttp.ErrRateUnavailable) || result.Allowed {
+		t.Fatal("shared rate outage allowed API-key verification", err)
+	}
+}
+
 func TestAuthRateSplitDeliverySharesOriginalBudgets(t *testing.T) {
 	l, backend := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
 	ctx := context.Background()
