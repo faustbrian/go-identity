@@ -5683,6 +5683,35 @@ Old identifier-bound sessions and the retired phone deny; new-phone and retained
 email signin remain usable. Retry with the original key or use code-free
 recovery; never interpret unknown as rollback.
 
+## Explicit public phone signup
+
+Select `StoreConfiguration.PhoneSignup` with the native SMS template, provider,
+canonical number policy, request-key scope and phone identifier retirement policy.
+It uses the configured OTP pre-auth, admission and session owners. Set
+`HTTPPhoneSignup` separately for the trusted issuance actor and policy revision.
+Without that HTTP selection the native graph opens no signup route or pre-auth
+method. Existing enrollment may coexist; phone replacement shares the Send
+route and cannot be selected in the same graph as public signup.
+
+Apply the selected Reference migrations before serving. On first installation,
+the consuming-custody, phone-purpose, identifier normalization, registration
+and session purpose histories separate expansion from validation on populated
+tables. If a legacy history was already applied, set its corresponding
+`ExistingLegacyOTPCustody`, `ExistingLegacyPhonePurpose`, or
+`ExistingLegacyIdentifierNormalization` field. Do not switch an applied
+history to the other form. Keep `PhoneSignup`
+selected to retain installed history when turning off its HTTP entry points.
+
+To sign up, POST the `phone-signup` method with `identifier` and `remember` to
+`/v1/session/preauth-issue` and retain the original flow and device cookies.
+POST `flowID` and `number` to `/v1/phone/send-verification` with the original
+`Idempotency-Key`. A 202 acknowledges the request without revealing number
+availability. Submit `flowID`, the returned `sendCommandID`, and the received
+`code` to `/v1/phone/verify`, without a new retry key. Fresh successful Verify
+creates one verified phone account and returns the secure session cookie and
+`X-CSRF-Token`. Read that session at `/v1/session/get`. Native original-command
+recovery reports the outcome and never returns a second credential.
+
 The executable `TestReferencePostgresPhoneChangeHTTPS` consumer in
 `phone_change_integration_test.go` supplies complete configuration and exercises
 public composition with genuine PostgreSQL, populated migration/reconstruction,

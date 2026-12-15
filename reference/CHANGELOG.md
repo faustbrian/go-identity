@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to public phone signup using number-bound pre-auth, neutral SMS Send
+  and atomic verified-phone/session issuance. Keep existing enrollment
+  independent and apply compatible native migration histories before serving.
+
 - Opt in to anonymous signin CAPTCHA with durable original-flow evidence and
   metadata-only retries. Independently selected guest read and deletion keep
   their existing behavior.

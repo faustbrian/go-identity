@@ -201,7 +201,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 // This separate supported lineage must not silently drop a selected human
 // workflow or claim compatibility with its already-installed migration suffix.
 func oauthWorkloadSelection(c StoreConfiguration) bool {
-	if c.HTTPMFATrustedDeviceRevoke != nil {
+	if c.HTTPMFATrustedDeviceRevoke != nil || c.PhoneSignup != nil || c.HTTPPhoneSignup != nil {
 		return false
 	}
 	if c.APIKey != nil || c.HTTPAPIKey != nil || c.Organization != nil || c.HTTPOrganization != nil || c.Passkey != nil || c.HTTPPasskey != nil || c.OTP != nil || c.Delivery != nil || c.Session != nil || c.PasswordSignin != nil || c.PasswordSignup != nil || c.PasswordReset != nil || c.PasswordVerification != nil || c.PasswordChange != nil || c.Username != nil || c.Email != nil || c.Phone != nil || c.PhoneRemoval != nil || c.PhoneChange != nil || c.PhoneSignin != nil || c.PhoneOTPSignin != nil || c.PhonePasswordReset != nil || c.MagicLink != nil || c.Anonymous != nil || c.MFAEnrollment != nil || c.MFAOTPEnrollment != nil {

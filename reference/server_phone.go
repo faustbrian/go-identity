@@ -38,6 +38,9 @@ func composePhoneVerificationHTTP(c StoreConfiguration, owner *phoneState, sessi
 func (s *Server) phoneVerificationFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
 	h := s.state.features.httpPhoneVerification
 	if h == nil {
+		if s.state.features.httpPhoneSignup != nil {
+			return s.newPhoneSignupHTTPFeature(network, f, nil)
+		}
 		return nil, nil
 	}
 	if network.Limits.MaximumFields < 44 || network.Limits.MaximumDepth < 3 {
@@ -51,7 +54,11 @@ func (s *Server) phoneVerificationFeature(network identityhttp.NetworkConfig, f 
 	if proofs == nil || proofs.proofs == nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_phone"}
 	}
-	feature, err := phonehttp.NewVerificationFeature(phonehttp.VerificationConfig{Network: network, Service: owner, Source: owner, Proofs: proofs.proofs, NumberPolicy: s.state.features.phone.policy, DeliveryRate: s.state.httpRate.limiter, VerificationRate: h.rate, Cookie: s.state.features.session.config.Cookie, Origin: h.origin, CSRFKeys: h.csrf, Device: h.device, PolicyRevision: h.revision, Now: h.now, MaximumDuration: s.state.features.timeout})
+	config := phonehttp.VerificationConfig{Network: network, Service: owner, Source: owner, Proofs: proofs.proofs, NumberPolicy: s.state.features.phone.policy, DeliveryRate: s.state.httpRate.limiter, VerificationRate: h.rate, Cookie: s.state.features.session.config.Cookie, Origin: h.origin, CSRFKeys: h.csrf, Device: h.device, PolicyRevision: h.revision, Now: h.now, MaximumDuration: s.state.features.timeout}
+	if s.state.features.httpPhoneSignup != nil {
+		return s.newPhoneSignupHTTPFeature(network, f, &config)
+	}
+	feature, err := phonehttp.NewVerificationFeature(config)
 	if err != nil {
 		return nil, err
 	}

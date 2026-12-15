@@ -380,6 +380,9 @@ type StoreConfiguration struct {
 	HTTPEmailOTPVerification *HTTPEmailOTPVerificationConfiguration
 	// HTTPPhoneVerification selects only cookie enrollment/confirmation/recovery.
 	HTTPPhoneVerification *HTTPPhoneVerificationConfiguration
+	// PhoneSignup and HTTPPhoneSignup independently select the native owner and its browser routes.
+	PhoneSignup     *PhoneSignupConfiguration
+	HTTPPhoneSignup *HTTPPhoneSignupConfiguration
 	// HTTPEmailOTPChange independently selects genuine-primary email OTP routes.
 	HTTPEmailOTPChange *HTTPEmailOTPChangeConfiguration
 	// PasswordReset selects native request/completion/recovery over this graph's
@@ -1118,6 +1121,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpPhoneVerification != nil {
 		state.features.httpPhoneVerification.rate.Close()
+	}
+	if state.features != nil && state.features.httpPhoneSignup != nil {
+		state.features.httpPhoneSignup.close()
 	}
 	if state.features != nil && state.features.httpPhoneRemoval != nil {
 		state.features.httpPhoneRemoval.rate.Close()

@@ -71,11 +71,15 @@ func (s StoreSet) usernameMigrationCatalog(ctx context.Context, catalog []migrat
 		}
 		appendLast(namespace, "identity/risk/postgres", steps, migrationGuard{version: 1, schema: u.availabilitySchema, tables: []string{"durable_counter_scopes", "durable_counter_keys", "durable_counter_windows", "durable_counter_aliases", "durable_counter_attempts"}})
 	}
-	normalized, err := (kernel.IdentifierNormalizationMigrationSource{Base: fixedMigrationSource(kernelHistory), Version: 1800}).Load(ctx)
-	if err != nil {
-		return nil, err
+	normalized := kernelHistory
+	if !present("identity_username_kernel") {
+		var err error
+		normalized, err = (kernel.IdentifierNormalizationMigrationSource{Base: fixedMigrationSource(kernelHistory), Version: 1800}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendLast("identity_username_kernel", "identity/postgres", normalized, migrationGuard{version: 1800, schema: "identity", columns: []string{"identifiers.normalization_profile", "identifiers.normalization_version"}})
 	}
-	appendLast("identity_username_kernel", "identity/postgres", normalized, migrationGuard{version: 1800, schema: "identity", columns: []string{"identifiers.normalization_profile", "identifiers.normalization_version"}})
 	if u.signup != nil {
 		registration, err := (kernel.UsernameRegistrationMigrationSource{Base: fixedMigrationSource(normalized), Version: 1801}).Load(ctx)
 		if err != nil {
@@ -116,6 +120,7 @@ func (s StoreSet) usernameMigrationCatalog(ctx context.Context, catalog []migrat
 		appendLast("identity_username_session", "identity/session/postgres", steps, migrationGuard{version: 1, schema: schema, constraints: []string{"session_issuances.session_issuances_purpose_username_v1"}})
 	}
 	if u.rename != nil || s.state.features.phone != nil {
+		var err error
 		catalog, err = counterPreparationMigrationCatalog(ctx, catalog)
 		if err != nil {
 			return nil, err

@@ -101,6 +101,10 @@ func (s StoreSet) phoneMigrationCatalog(ctx context.Context, catalog []migration
 	if s.state.features.phone == nil && s.state.features.phoneChange == nil {
 		return catalog, nil
 	}
+	if p := s.state.features.phoneSignup; p != nil && !p.legacyPhonePurpose {
+		// The signup catalog owns the same physical CHECK on first install.
+		return catalog, nil
+	}
 	_, err = appendLast("identity_phone_otp", "identity/otp/postgres", otppg.PhonePurposeMigrationSource{Schema: s.state.features.migrations.otpSchema, Version: 1}, migrationGuard{version: 1, schema: s.state.features.migrations.otpSchema, constraints: []string{"challenges.challenges_purpose_v2"}, constraintValue: "phone-verification"})
 	if err != nil {
 		return nil, err

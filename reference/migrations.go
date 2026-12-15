@@ -78,6 +78,10 @@ func (s storeMigrationSource) Load(ctx context.Context) ([]migrations.Migration,
 	}
 	c.emailOTP = s.state.features.email != nil && (s.state.features.email.otpVerification != nil || s.state.features.email.otpChange != nil)
 	c.phoneOTP = s.state.features.phone != nil || s.state.features.phoneChange != nil || s.state.features.phonePasswordReset != nil
+	if p := s.state.features.phoneSignup; p != nil {
+		c.phoneOTP = true
+		c.onlineOTPCustody = !p.legacyCustody
+	}
 	return c.load(ctx, fixedMigrationSource(legacy))
 }
 
@@ -112,6 +116,7 @@ type featureMigrationConfig struct {
 	passwordOTP                                             bool
 	emailOTP                                                bool
 	phoneOTP                                                bool
+	onlineOTPCustody                                        bool
 	mfaEnrollment                                           bool
 	magicSignup                                             bool
 	preauthIssue                                            bool
@@ -214,7 +219,7 @@ func (c featureMigrationConfig) load(ctx context.Context, base migrations.Source
 		return nil, err
 	}
 	history = append(history, next)
-	if !c.standalonePasskey && (c.signinSchema != "" || c.emailOTP || c.phoneOTP) {
+	if !c.standalonePasskey && !c.onlineOTPCustody && (c.signinSchema != "" || c.emailOTP || c.phoneOTP) {
 		next, err := (otppostgres.ConsumingMigrationSource{Schema: c.otpSchema, Version: 1400}).Load(ctx)
 		if err != nil {
 			return nil, err

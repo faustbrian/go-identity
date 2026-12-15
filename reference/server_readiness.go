@@ -606,7 +606,8 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 }
 
 func readinessCatalogGuardsForHistory(state *storeState, history migrationHistory, trustedDeviceSchema string) []migrationGuard {
-	return trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
+	guards := trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
+	return phoneSignupReadinessGuards(state, guards)
 }
 
 func trustedDeviceUseCatalogSchema(catalog []migrationHistory) string {

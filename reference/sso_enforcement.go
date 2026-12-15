@@ -33,7 +33,7 @@ func validateRequiredSSOSelection(c StoreConfiguration) error {
 	// These owners can issue ordinary sessions without the selected policy, or
 	// are alternate password variants not qualified for this Reference profile.
 	// Check native selections independently of HTTP route visibility.
-	passwordless := c.OTP.Signin != nil || c.HTTPEmailSignin != nil || c.PhoneOTPSignin != nil || c.HTTPPhoneOTPSignin != nil ||
+	passwordless := c.OTP.Signin != nil || c.HTTPEmailSignin != nil || c.PhoneOTPSignin != nil || c.HTTPPhoneOTPSignin != nil || c.PhoneSignup != nil || c.HTTPPhoneSignup != nil ||
 		c.MagicLink != nil && c.MagicLink.Consume != nil || c.HTTPMagicLink != nil ||
 		c.PasswordSignup != nil && c.PasswordSignup.VerificationSignin != nil
 	alternative := c.SocialOAuth != nil && c.SocialOAuth.Signin != nil || c.OAuthProxyPreview != nil ||

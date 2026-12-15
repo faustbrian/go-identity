@@ -257,6 +257,13 @@ func (s *Server) preAuthFeature(network identityhttp.NetworkConfig, f FeatureSet
 		}
 		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "phone-otp", Service: owner, IdentifierBinder: owner, Action: "identity.phone.signin", CallbackURL: h.deployment.CallbackURL, PolicyID: h.policy, PolicyVersion: h.version})
 	}
+	if s.state.features.httpPhoneSignup != nil {
+		owner, err := f.PhoneSignupPreAuth()
+		if err != nil {
+			return nil, err
+		}
+		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "phone-signup", Service: owner, IdentifierBinder: owner, Action: phoneSignupAction, CallbackURL: h.deployment.CallbackURL, PolicyID: h.policy, PolicyVersion: h.version})
+	}
 	if s.state.features.httpPhonePasswordReset != nil {
 		owner, err := f.PhonePasswordResetPreAuth()
 		if err != nil {

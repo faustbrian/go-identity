@@ -63,6 +63,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.phoneSignupNormalizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.firstPasswordMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -310,7 +314,11 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	}
 	// This native purpose expansion retains every selected revocation
 	// predecessor and must follow the histories that can replace its CHECK.
-	return s.ssoProviderDeletionSessionMigrationCatalog(ctx, catalog)
+	catalog, err = s.ssoProviderDeletionSessionMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.phoneSignupMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {
@@ -376,6 +384,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 				f.ssoEnforcementUpdate != nil && f.ssoEnforcementUpdate.admin != nil ||
 				f.auditPolicyHTTP != nil || f.auditGetHTTP != nil || f.auditListHTTP != nil || f.auditSearchHTTP != nil || f.archiveHoldHTTP != nil ||
 				f.httpMFAActiveStepUp != nil || f.httpMFATrustedDeviceRevoke != nil ||
+				f.httpPhoneSignup != nil ||
 				f.httpFirstPassword != nil && f.httpFirstPassword.oauth ||
 				f.session != nil && f.session.transferHistory != nil ||
 				f.httpSession != nil && f.httpSession.accountSelection != nil ||
@@ -496,6 +505,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 	}
 	if s.state.features.passwordSignup != nil {
 		catalog, err = passwordSignupMigrationCatalog(ctx, catalog, s.state.config.Schema)
+		if err != nil {
+			return nil, err
+		}
+	} else if s.state.features.phoneSignup != nil {
+		catalog, err = registrationKernelMigrationCatalog(ctx, catalog, s.state.config.Schema)
 		if err != nil {
 			return nil, err
 		}

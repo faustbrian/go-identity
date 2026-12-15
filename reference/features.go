@@ -189,6 +189,8 @@ type featureState struct {
 	httpEmailRequests                     *emailRequestsHTTPState
 	httpEmailOTPVerification              *emailOTPVerificationHTTPState
 	httpPhoneVerification                 *emailOTPVerificationHTTPState
+	phoneSignup                           *phoneSignupState
+	httpPhoneSignup                       *phoneSignupHTTPState
 	httpEmailOTPChange                    *emailOTPChangeHTTPState
 	passwordSignin                        *passwordpg.SigninService
 	passwordSignup                        *passwordpg.SignupService
@@ -497,6 +499,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if c.PhoneOTPSignin != nil && (c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil || c.Session == nil) || c.HTTPPhoneOTPSignin != nil && c.PhoneOTPSignin == nil {
 		return identity.InvalidInputError{Field: "reference_phone_otp_signin"}
+	}
+	if c.PhoneSignup != nil && (c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil || c.Delivery == nil || c.Session == nil) {
+		return identity.InvalidInputError{Field: "reference_phone_signup"}
+	}
+	if c.HTTPPhoneSignup != nil && (c.PhoneSignup == nil || c.HTTPPreAuth == nil || c.HTTPRate == nil || c.HTTPPhoneChange != nil) {
+		return identity.InvalidInputError{Field: "reference_http_phone_signup"}
 	}
 	if c.PasswordSignin != nil && c.OTP == nil {
 		return identity.InvalidInputError{Field: "reference_password_signin"}
@@ -1443,6 +1451,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if phoneOTPSigninOwner != nil {
 		migrationConfig.otpSigninFactors = true
 	}
+	phoneSignup, err := composePhoneSignup(c, d, otpConfig, crypto)
+	if err != nil {
+		return err
+	}
 	httpPhoneOTPSignin, err := composePhoneOTPSigninHTTP(c, phoneOTPSigninOwner, httpPreAuth)
 	if err != nil {
 		return err
@@ -1730,6 +1742,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			httpPhoneVerification.rate.Close()
 		}
 	}()
+	httpPhoneSignup, err := composePhoneSignupHTTP(c, phoneSignup, httpPreAuth, httpPhoneVerification, sessionOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if httpPhoneSignup != nil && !retainedResetHTTP {
+			httpPhoneSignup.close()
+		}
+	}()
 	httpPhoneChange, err := composePhoneChangeHTTP(c, phoneChangeOwner, sessionOwner, passwordVerificationOwner, s.httpRate)
 	if err != nil {
 		return err
@@ -1922,6 +1943,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpEmailRequests = httpEmailRequests
 	s.features.httpEmailOTPVerification = httpEmailOTPVerification
 	s.features.httpPhoneVerification = httpPhoneVerification
+	s.features.phoneSignup, s.features.httpPhoneSignup = phoneSignup, httpPhoneSignup
 	s.features.httpEmailOTPChange = httpEmailOTPChange
 	retainedResetHTTP = true
 	return nil
@@ -2029,7 +2051,7 @@ func ComposeWorkers(stores StoreSet, providers ProviderSet, configs ...deliveryp
 		if p := f.phonePasswordReset; p != nil && (!seen[tenant][p.provider] || !seen[tenant][p.linkProvider]) {
 			return WorkerSet{}, identity.InvalidInputError{Field: "reference_workers"}
 		}
-		if !seen[tenant][f.provider] || f.phone != nil && !seen[tenant][f.phone.provider] || f.phoneOTPSignin != nil && !seen[tenant][f.phoneOTPSignin.provider] || f.phoneRemoval != nil && !seen[tenant][f.phoneRemoval.provider] || f.phoneChange != nil && (!seen[tenant][f.phoneChange.provider] || !seen[tenant][f.phoneChange.noticeProvider]) {
+		if !seen[tenant][f.provider] || f.phone != nil && !seen[tenant][f.phone.provider] || f.phoneSignup != nil && !seen[tenant][f.phoneSignup.provider] || f.phoneOTPSignin != nil && !seen[tenant][f.phoneOTPSignin.provider] || f.phoneRemoval != nil && !seen[tenant][f.phoneRemoval.provider] || f.phoneChange != nil && (!seen[tenant][f.phoneChange.provider] || !seen[tenant][f.phoneChange.noticeProvider]) {
 			return WorkerSet{}, identity.InvalidInputError{Field: "reference_workers"}
 		}
 	}
@@ -2196,6 +2218,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if p := s.features.phoneOTPSignin; p != nil {
 		if err := p.owner.Initialize(w); err != nil {
+			return err
+		}
+	}
+	if p := s.features.phoneSignup; p != nil {
+		if err := p.send.Initialize(w); err != nil {
 			return err
 		}
 	}
