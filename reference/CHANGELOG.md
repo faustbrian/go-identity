@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to Magic-link request CAPTCHA using the existing durable evidence,
+  delivery and rate owners. The selected request wire requires a write-only
+  token; explicit link consumption and ordinary routes remain unchanged.
+
 - Opt in to the original browser's immutable provider-deletion session profile
   for one co-selected OIDC/OAuth2 provider. Continue through native inventory,
   exact revocation, settlement and signed session-only receipt application;

@@ -449,6 +449,7 @@ type signupGraphExtensions struct {
 
 	magicLinkLocale  *referenceMagicLinkLocaleJourney
 	magicLinkToolkit *referenceMagicLinkToolkitFixture
+	magicLinkCaptcha *referenceMagicLinkCaptchaJourney
 	resetCaptcha     *referenceResetCaptchaJourney
 	signinCaptcha    *referenceSigninCaptchaJourney
 
@@ -987,6 +988,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var selectedAuthorization authorization.Service = referenceRegistrationPolicy{}
 	if extensions.resetCaptcha != nil {
 		selectedAuthorization = referenceResetCaptchaPolicy{checks: &extensions.resetCaptcha.checks}
+	}
+	if extensions.magicLinkCaptcha != nil {
+		selectedAuthorization = referenceMagicLinkCaptchaPolicy{}
 	}
 	if extensions.signinCaptcha != nil {
 		selectedAuthorization = referenceSigninCaptchaPolicy{checks: &extensions.signinCaptcha.checks}
@@ -2858,6 +2862,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
+	} else if extensions.magicLinkCaptcha != nil {
+		stores, err = reference.ComposeStoresWithMagicLinkRequestCaptcha(c, deps, extensions.magicLinkCaptcha.configure(t))
 	} else if extensions.resetCaptcha != nil {
 		captcha := extensions.resetCaptcha.configure(t)
 		stores, err = reference.ComposeStoresWithPasswordResetCaptcha(c, deps, captcha)
@@ -6056,7 +6062,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			toolkit.prove(t, ctx, f, network, workers)
 			return
 		}
-		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale)
+		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha)
 		if fixture := extensions.firstPasswordSource; fixture != nil {
 			f.config = c
 			fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)

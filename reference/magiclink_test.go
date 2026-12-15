@@ -28,6 +28,14 @@ func TestMagicLinkReferenceSelectionAndLifetime(t *testing.T) {
 	defer cancel()
 	state := &storeState{lifetime: lifetime, tenants: map[string]*tenantRecovery{"tenant": {}}, features: &featureState{composed: true, timeout: time.Second, magicRequest: &magicpg.RequestService{}, magicConsume: &magicpg.ConsumeService{}}}
 	f := FeatureSet{state: state}
+	if owner, err := f.MagicLinkRequestWithCaptcha(); err == nil || owner != nil {
+		t.Fatal("ordinary request graph exported the selected CAPTCHA port")
+	}
+	state.features.magicLinkCaptcha = true
+	captcha, err := f.MagicLinkRequestWithCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, err := f.MagicLinkRequest()
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +54,9 @@ func TestMagicLinkReferenceSelectionAndLifetime(t *testing.T) {
 		}
 		if _, err := r.Request(t.Context(), magiclink.RequestRequest{}); err == nil {
 			t.Fatal("inactive/foreign request admitted")
+		}
+		if _, err := captcha.RequestWithCaptcha(t.Context(), magiclink.CaptchaRequest{}); err == nil {
+			t.Fatal("inactive or foreign CAPTCHA request admitted")
 		}
 		if _, err := r.RequestRateSource(t.Context(), email.AddressInput("person@example.test")); err == nil {
 			t.Fatal("inactive normalization admitted")
@@ -69,14 +80,17 @@ func TestMagicLinkReferenceSelectionAndLifetime(t *testing.T) {
 	if _, err := f.MagicLinkRequest(); err == nil {
 		t.Fatal("closed graph exported owner")
 	}
+	if _, err := f.MagicLinkRequestWithCaptcha(); err == nil {
+		t.Fatal("closed graph exported CAPTCHA owner")
+	}
 }
 
 func TestMagicLinkSelectionFailsWithoutNativeGraph(t *testing.T) {
-	if request, consume, err := composeMagicLink(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}); err != nil || request != nil || consume != nil {
+	if request, consume, err := composeMagicLink(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil); err != nil || request != nil || consume != nil {
 		t.Fatal("unselected magic-link acquired dependencies")
 	}
 	selection := StoreConfiguration{MagicLink: &MagicLinkConfiguration{}}
-	if request, consume, err := composeMagicLink(selection, ReferenceDependencies{}, risk.Evaluator{}); err == nil || request != nil || consume != nil {
+	if request, consume, err := composeMagicLink(selection, ReferenceDependencies{}, risk.Evaluator{}, nil); err == nil || request != nil || consume != nil {
 		t.Fatal("missing native graph silently selected")
 	}
 }

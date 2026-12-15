@@ -31,7 +31,7 @@ type MagicLinkConfiguration struct {
 	TOTP *MagicLinkTOTPConfiguration
 }
 
-func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator) (*magicpg.RequestService, *magicpg.ConsumeService, error) {
+func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, captcha *magicpg.RequestCaptchaConfig) (*magicpg.RequestService, *magicpg.ConsumeService, error) {
 	if c.MagicLink == nil {
 		return nil, nil, nil
 	}
@@ -65,7 +65,12 @@ func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation 
 		return nil, nil, invalid
 	}
 	n.Risk.Evaluation, n.Delivery.Owner, n.Delivery.Renderer = evaluation, owner, renderer
-	request, err := magicpg.NewRequestService(d.PostgreSQL, n, keys)
+	var request *magicpg.RequestService
+	if captcha == nil {
+		request, err = magicpg.NewRequestService(d.PostgreSQL, n, keys)
+	} else {
+		request, err = magicpg.NewRequestServiceWithCaptcha(d.PostgreSQL, n, keys, *captcha)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

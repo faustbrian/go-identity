@@ -18,6 +18,14 @@ type MagicLinkRequestService interface {
 	magichttp.RequestService
 }
 
+// MagicLinkCaptchaRequestService adds the selected native request port to the
+// existing parser and recovery contracts. The selected owner denies ordinary
+// Request rather than relaxing CAPTCHA policy.
+type MagicLinkCaptchaRequestService interface {
+	MagicLinkRequestService
+	magiclink.CaptchaRequester
+}
+
 // MagicLinkConsumeService combines native consumption/recovery and authenticated
 // original rate-source lookup. No source metadata may be exposed to a client.
 type MagicLinkConsumeService interface {
@@ -30,14 +38,32 @@ type MagicLinkConsumeService interface {
 // normalization is a state-neutral parser and has no caller-selected tenant.
 // Retained handles deny after Close, including recovery and normalization.
 func (f FeatureSet) MagicLinkRequest() (MagicLinkRequestService, error) {
+	owner, err := f.magicLinkRequest(false)
+	if err != nil {
+		return nil, err
+	}
+	return owner, nil
+}
+
+// MagicLinkRequestWithCaptcha returns the explicitly selected native owner.
+// Obtaining the port does not enable HTTP or start provider work.
+func (f FeatureSet) MagicLinkRequestWithCaptcha() (MagicLinkCaptchaRequestService, error) {
+	owner, err := f.magicLinkRequest(true)
+	if err != nil {
+		return nil, err
+	}
+	return composedMagicCaptchaRequest{owner}, nil
+}
+
+func (f FeatureSet) magicLinkRequest(requireCaptcha bool) (composedMagicRequest, error) {
 	s := f.state
 	if s == nil {
-		return nil, identity.InvalidInputError{Field: "reference_magic_link"}
+		return composedMagicRequest{}, identity.InvalidInputError{Field: "reference_magic_link"}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.features == nil || !s.features.composed || s.features.magicRequest == nil {
-		return nil, identity.UnavailableError{}
+	if s.closed || s.features == nil || !s.features.composed || s.features.magicRequest == nil || requireCaptcha && !s.features.magicLinkCaptcha {
+		return composedMagicRequest{}, identity.UnavailableError{}
 	}
 	return composedMagicRequest{state: s}, nil
 }
@@ -59,7 +85,17 @@ func (f FeatureSet) MagicLinkConsume() (MagicLinkConsumeService, error) {
 }
 
 type composedMagicRequest struct{ state *storeState }
+type composedMagicCaptchaRequest struct{ composedMagicRequest }
 type composedMagicConsume struct{ state *storeState }
+
+func (f composedMagicCaptchaRequest) RequestWithCaptcha(ctx context.Context, r magiclink.CaptchaRequest) (magiclink.RequestResult, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.Request.TenantID)
+	if err != nil {
+		return magiclink.RequestResult{}, err
+	}
+	defer done()
+	return f.state.features.magicRequest.RequestWithCaptcha(w, r)
+}
 
 func (f composedMagicRequest) Request(ctx context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
@@ -111,4 +147,5 @@ func (f composedMagicConsume) RecoverConsume(ctx context.Context, q identity.Rec
 }
 
 var _ MagicLinkRequestService = composedMagicRequest{}
+var _ MagicLinkCaptchaRequestService = composedMagicCaptchaRequest{}
 var _ MagicLinkConsumeService = composedMagicConsume{}

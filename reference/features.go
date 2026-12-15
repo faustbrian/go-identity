@@ -166,6 +166,7 @@ type featureState struct {
 	signin                                *otppg.SigninService
 	reset                                 *passwordpg.ResetService
 	magicRequest                          *magicpg.RequestService
+	magicLinkCaptcha                      bool
 	magicConsume                          *magicpg.ConsumeService
 	magicTOTP                             *magicLinkTOTPService
 	passwordTOTP                          *magicLinkTOTPService
@@ -256,6 +257,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	resetCaptcha := profiles.resetCaptcha
+	magicLinkCaptcha := profiles.magicLinkCaptcha
 	signinCaptcha := profiles.signinCaptcha
 	phoneSigninCaptcha := profiles.phoneSigninCaptcha
 	usernameSigninCaptcha := profiles.usernameSigninCaptcha
@@ -565,6 +567,19 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if resetCaptcha != nil {
 		migrationConfig.captchaSchema = resetCaptcha.Schema
 	}
+	var magicLinkCaptchaNative *magicpg.RequestCaptchaConfig
+	if magicLinkCaptcha != nil {
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := magicLinkCaptcha.compose(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		magicLinkCaptchaNative = selected
+		migrationConfig.captchaSchema = magicLinkCaptcha.Schema
+	}
 	var signinCaptchaNative *passwordpg.SigninCaptchaConfig
 	if signinCaptcha != nil {
 		var signup *PasswordSignupCaptchaConfiguration
@@ -695,7 +710,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	magicRequest, magicConsume, err := composeMagicLink(c, d, evaluator)
+	magicRequest, magicConsume, err := composeMagicLink(c, d, evaluator, magicLinkCaptchaNative)
 	if err != nil {
 		return err
 	}
@@ -1871,6 +1886,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpPasswordSignup = httpPasswordSignup
 	s.features.httpRegistrationVerification = httpRegistrationVerification
 	s.features.magicRequest, s.features.magicConsume, s.features.magicPreauth, s.features.httpMagicLink = magicRequest, magicConsume, magicPreauth, httpMagicLink
+	s.features.magicLinkCaptcha = magicLinkCaptchaNative != nil
 	s.features.magicTOTP = magicTOTP
 	s.features.passwordTOTP = passwordTOTP
 	s.features.passwordTrustedDeviceUse = passwordTrustedDeviceUse

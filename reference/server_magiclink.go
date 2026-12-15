@@ -103,8 +103,15 @@ func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureS
 	}
 	base := s.state.features.httpPreAuth
 	selection := magichttp.FeatureConfig{}
+	captcha := h.config.Request && s.state.features.magicLinkCaptcha
 	if h.config.Request {
-		owner, err := f.MagicLinkRequest()
+		var owner MagicLinkRequestService
+		var err error
+		if captcha {
+			owner, err = f.MagicLinkRequestWithCaptcha()
+		} else {
+			owner, err = f.MagicLinkRequest()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +124,11 @@ func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureS
 		}
 		selection.Consume = &magichttp.ConsumeConfig{Network: network, Service: owner, Rate: h.rate, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, SessionCookie: h.cookie, Device: *base.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: h.timeout, MFAContinuation: h.mfaContinuation, ProofLimits: h.proofLimits}
 	}
-	feature, err := magichttp.NewFeature(selection)
+	build := magichttp.NewFeature
+	if captcha {
+		build = magichttp.NewFeatureWithRequestCaptcha
+	}
+	feature, err := build(selection)
 	if err != nil {
 		return nil, err
 	}

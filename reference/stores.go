@@ -647,6 +647,7 @@ type referenceWorkflowProfiles struct {
 	mfaOTPInputCleanup                 *MFAOTPInputCleanupConfiguration
 
 	resetCaptcha                 *PasswordResetCaptchaConfiguration
+	magicLinkCaptcha             *MagicLinkRequestCaptchaConfiguration
 	signinCaptcha                *PasswordSigninCaptchaConfiguration
 	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
 	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
@@ -751,6 +752,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if profiles.resetCaptcha != nil {
 		c, err = selectPasswordResetCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
+	if profiles.magicLinkCaptcha != nil {
+		c, err = selectMagicLinkCaptchaRisk(c)
 		if err != nil {
 			return StoreSet{}, err
 		}

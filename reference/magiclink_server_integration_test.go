@@ -129,7 +129,7 @@ func configureReferenceMagicLinkDeliveryLocale(t *testing.T, c *reference.StoreC
 	t.Fatal("missing original magic-link template fixture")
 }
 
-func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney) {
+func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney, captcha *referenceMagicLinkCaptchaJourney) {
 	t.Helper()
 	if config.MagicLink.TOTP != nil {
 		seedReferenceTOTPEnrollment(t, ctx, f, deps)
@@ -197,13 +197,20 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if prospective && accounts != 0 {
 		t.Fatal("prospective mailbox already has an account")
 	}
-	r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-original")
+	request := map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}
+	if captcha != nil {
+		if missing, _ := invoke("/v1/magic-link/request", request, browser, "reference-magic-original"); missing.StatusCode != http.StatusBadRequest || captcha.providerCalls() != 0 {
+			t.Fatal("selected Magic-link request accepted a missing CAPTCHA token or entered provider work", missing.StatusCode)
+		}
+		request["captchaToken"] = referenceSignupCaptchaToken
+	}
+	r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
 	var ack magichttp.RequestResponse
 	if r.StatusCode != 200 || json.Unmarshal(payload, &ack) != nil || !ack.Accepted || ack.CommitOutcome != "committed" || len(r.Cookies()) != 0 || bytes.Contains(payload, []byte(address)) {
 		t.Fatal("reference magic-link request", r.StatusCode, ack.Error, ack.CommitOutcome)
 	}
-	if config.MagicLink.Request.Signup != nil || localized != nil {
-		r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-original")
+	if config.MagicLink.Request.Signup != nil || localized != nil || captcha != nil {
+		r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
 		var retry magichttp.RequestResponse
 		if r.StatusCode != 200 || json.Unmarshal(payload, &retry) != nil || !retry.Accepted || retry.CommandID != ack.CommandID || retry.CommitOutcome != "committed" || len(r.Cookies()) != 0 || bytes.Contains(payload, []byte(address)) {
 			t.Fatal("public magic-link request retry lost original neutral outcome", r.StatusCode)
@@ -211,6 +218,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		var grants int
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM capability_identity_one_use WHERE origin_command_id=$1`, string(ack.CommandID)).Scan(&grants); err != nil || grants != 1 || accountCount() != accounts {
 			t.Fatal("magic-link request retry regenerated issuance or created an account", err)
+		}
+		if captcha != nil {
+			captcha.check(t, ctx, f, 1)
 		}
 	}
 	if localized != nil {
@@ -283,9 +293,16 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	}
 	oldToken, oldOrigin := token, ack.CommandID
 	resendID, _ := identity.NewCommandID()
-	r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(resendID), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-resend")
+	request["commandID"] = string(resendID)
+	if captcha != nil {
+		request["captchaToken"] = referenceFreshCaptchaToken
+	}
+	r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-resend")
 	if r.StatusCode != 200 || json.Unmarshal(payload, &ack) != nil || !ack.Accepted || ack.CommitOutcome != "committed" {
 		t.Fatal("reference magic-link resend", r.StatusCode)
+	}
+	if captcha != nil {
+		captcha.check(t, ctx, f, 2)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("reference replacement delivery", err)

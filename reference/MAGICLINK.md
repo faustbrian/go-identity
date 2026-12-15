@@ -36,6 +36,16 @@ routes. Supply the actual original browser-device issuer and shared HTTP rate
 configuration. The graph provides the native owners, not arbitrary handlers.
 Disabled selections expose no corresponding route or advertised operation.
 
+To require CAPTCHA for link requests, use `ComposeStoresWithMagicLinkRequestCaptcha`
+with a bounded provider callback and durable replay configuration. Reference
+binds the configured replay and evidence policy; leave caller-supplied policy,
+executor and issuer replay unset. If signup CAPTCHA shares this graph, retain
+the same replay scope and storage keys so one response cannot be accepted by
+both routes. The separate `HTTPMagicLink.Request` selection then requires a
+write-only `captchaToken`. The Go-only `MagicLinkRequestWithCaptcha` port
+works without HTTP. On retry, keep the same CAPTCHA token, request and key;
+consumption and its session behavior are unchanged.
+
 | Selection | Route |
 | --- | --- |
 | Original pre-authentication | `POST /v1/session/preauth-issue`, method `magic-link` |
@@ -50,6 +60,8 @@ and readiness. Request/consumption select the native capability, factor-authorit
 and session-purpose histories. Signup additionally selects
 `identity_registration`, `identity_magiclink_registration` and
 `identity_magiclink_signup_factors`, preserving the actual installed prefixes.
+CAPTCHA requests also select the existing counter preparation and CAPTCHA
+evidence histories, with no second replay store.
 Do not manually copy SQL, rewrite historical checksums or infer a predecessor
 from a desired login policy. Missing or incompatible live history denies serving.
 
