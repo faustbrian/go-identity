@@ -27,7 +27,7 @@ import (
 
 func proveReferenceDirectoryRoleSourceInstallation(t *testing.T, ctx context.Context, f liveStores,
 	serverConfig reference.ReferenceConfig, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
-	workerConfigs []deliverypg.WorkerConfig, original reference.FeatureSet, human organizationTestHuman) {
+	workerConfigs []deliverypg.WorkerConfig, original reference.FeatureSet, human organizationTestHuman, discoveredRoleWithdrawal bool) {
 	t.Helper()
 	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil {
 		t.Fatal("directory source installation witness must not borrow enterprise sign-in")
@@ -441,5 +441,5 @@ func proveReferenceDirectoryRoleSourceInstallation(t *testing.T, ctx context.Con
 	}
 	assertSchema(true)
 	proveReferenceNewProviderRetainedRolePreview(t, ctx, f, c, deps, workerConfigs, original, human,
-		sso.ProviderID(enabled.Provider.ID), enabled.Provider.Version, 1)
+		sso.ProviderID(enabled.Provider.ID), enabled.Provider.Version, 1, discoveredRoleWithdrawal)
 }

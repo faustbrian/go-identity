@@ -55,7 +55,7 @@ func (p referenceNewProviderRetainedRolePolicy) ObserveDirectoryRoleAuthorizatio
 
 func proveReferenceNewProviderRetainedRolePreview(t *testing.T, ctx context.Context, f liveStores,
 	c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig,
-	original reference.FeatureSet, human organizationTestHuman, provider sso.ProviderID, providerVersion, mappingVersion uint64) {
+	original reference.FeatureSet, human organizationTestHuman, provider sso.ProviderID, providerVersion, mappingVersion uint64, discoveredRoleWithdrawal bool) {
 	t.Helper()
 	const connection = "reference-new-provider-role-source"
 	policy := referenceDirectoryPolicy{}
@@ -341,5 +341,15 @@ func proveReferenceNewProviderRetainedRolePreview(t *testing.T, ctx context.Cont
 	}
 	if after := observe(); !reflect.DeepEqual(after, before) {
 		t.Fatal("retained inventory inspection changed checkpoint, exact grant, independent local access, receipts, audit or events")
+	}
+	if discoveredRoleWithdrawal {
+		proveReferenceDiscoveredRoleWithdrawal(t, ctx, f, c, deps, workerConfigs, source, mapping, generation,
+			granted.Checkpoint, retained.Entries[0], organizations, human, func() ssopg.DirectorySyncGeneration {
+				current, err := admin.Status(ctx, generation.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return current
+			})
 	}
 }

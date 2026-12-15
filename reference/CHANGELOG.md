@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose selected role-backed Group withdrawal to the direct Go directory
+  worker, with validated role inventory and retained original recovery.
+
 - Opt in to managed public OIDC email on bearer-only UserInfo. Preserve
   explicit consent and subject-only responses for `openid`-only grants.
 

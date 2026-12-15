@@ -3515,6 +3515,14 @@ the same provider with the same scope instead of supplying a replacement child
 or advancing the generation. This is a trusted Go operation, not a bulk or
 HTTP endpoint.
 
+With retained mixed input, a role mapping and `DirectoryRoleInventoryValidate`,
+the Go worker can call `ApplyDiscoveredRoleWithdrawal(ctx, providerID, limit)`.
+It selects one role-backed source with an active User and an explicitly absent
+direct Group edge. Grant retained role inventory inspection separately from
+mixed Apply. Retry with the same provider to recover the original after an
+unknown outcome. Independent grants and local membership are preserved. No
+HTTP route or connection-wide reconciliation is enabled.
+
 Call `ObserveBatchDrift` on the same Go worker to inspect 1–128 mapped User,
 Group and role children at the current running checkpoint. Grant the source
 account `identity.sso.directory-sync-inspect-mixed-drift` separately from

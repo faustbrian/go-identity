@@ -87,12 +87,12 @@ require (
 	github.com/faustbrian/go-rate-limit/v2 v2.1.0
 	github.com/faustbrian/go-scim v0.0.0-20261215123140-6d24855d18b0
 	github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436
-	github.com/faustbrian/go-scim/postgres v0.0.0-20261215145625-43748d379ec7
+	github.com/faustbrian/go-scim/postgres v0.0.0-20261215162142-3eb043bb3d58
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 	github.com/faustbrian/go-sso v0.0.0-20261212191918-e5a0f9b0e5ef
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261214064542-c9eefcba70e2
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261215150723-3022744605b7
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261215163557-e728c783e886
 	github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261215113233-5ce9325acc1c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2

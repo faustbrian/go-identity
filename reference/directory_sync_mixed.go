@@ -46,6 +46,7 @@ type directoryMixedSource struct {
 	executor       *ssopg.DirectoryMixedSyncService
 	retained       bool
 	custodyHistory bool
+	roleMapping    bool
 }
 
 func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncConfiguration, provider ssopg.ProviderServiceConfig, source *scimpg.GroupsService) (*directoryMixedSource, error) {
@@ -90,6 +91,7 @@ func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncCon
 	if err != nil {
 		return nil, invalid
 	}
+	mixed.roleMapping = apply.Roles != nil
 	return mixed, nil
 }
 
@@ -123,6 +125,7 @@ type DirectoryMixedApplyService struct {
 	executor               *ssopg.DirectoryMixedSyncService
 	retained               bool
 	groupWithdrawalEnabled bool
+	roleWithdrawalEnabled  bool
 }
 
 // DirectoryMixedApply returns the explicitly selected mixed executor. It does
@@ -145,6 +148,7 @@ func (f FeatureSet) DirectoryMixedApply() (*DirectoryMixedApplyService, error) {
 	return &DirectoryMixedApplyService{
 		state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained,
 		groupWithdrawalEnabled: native.memberInventorySchema == DirectoryMemberInventoryValidate,
+		roleWithdrawalEnabled:  mixed.roleMapping && native.roleInventorySchema == DirectoryRoleInventoryValidate,
 	}, nil
 }
 
@@ -232,6 +236,24 @@ func (s *DirectoryMixedApplyService) ApplyDiscoveredGroupWithdrawal(ctx context.
 		return sso.DirectoryApplyResult{}, sso.ErrForbidden
 	}
 	return s.executor.ApplyDiscoveredGroupWithdrawal(bounded, provider, limit)
+}
+
+// ApplyDiscoveredRoleWithdrawal applies or recovers one role-backed source
+// contribution whose exact Group edge is absent and whose User remains active.
+// This direct Go operation requires retained mixed input, a role mapping and
+// validated role inventory. The native owner checks current authority and uses
+// the original command on retry. It does not withdraw independent grants or
+// certify that the directory has converged.
+func (s *DirectoryMixedApplyService) ApplyDiscoveredRoleWithdrawal(ctx context.Context, provider sso.ProviderID, limit uint16) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	if !s.roleWithdrawalEnabled {
+		return sso.DirectoryApplyResult{}, sso.ErrForbidden
+	}
+	return s.executor.ApplyDiscoveredRoleWithdrawal(bounded, provider, limit)
 }
 
 func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
