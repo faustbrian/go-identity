@@ -15,6 +15,12 @@ func decodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, en
 }
 
 func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte, proofBase bool) (CommandPlan, error) {
+	bearer := sessionBearerRegistration(binding.OperationID, binding.SchemaID)
+	bearerAuthorize := bearer == SessionBearerAuthorizeRegistration()
+	bearerIssue := bearer == SessionBearerIssueRegistration()
+	if bearerIssue && !proofBase {
+		return decodeProtectedSingleProofPlan(binding, fingerprint, encoded)
+	}
 	if !proofBase && (binding.OperationID == oauthSessionTokenOperation().OperationID && binding.SchemaID == oauthSessionTokenOperation().SchemaID || binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID ||
 		binding.OperationID == privacyDownloadPurpose || binding.SchemaID == PrivacyExportDownloadOperation().SchemaID) {
 		return decodeProtectedSingleProofPlan(binding, fingerprint, encoded)
@@ -99,6 +105,9 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	r := planReader{attributeReader: attributeReader{data: encoded}, ok: true}
 	fields, ok := r.head(5)
 	if !ok || fields != 7 && fields != 8 && fields != 9 && fields != 10 && fields != 11 {
+		return fail()
+	}
+	if (bearerAuthorize || bearerIssue) && (fields != 8 || bearerAuthorize && proofBase) {
 		return fail()
 	}
 	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
@@ -198,7 +207,14 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	captchaUseProfile := false
 	otpProfile := false
 	denialOnly := false
-	if fields >= 9 {
+	if bearerAuthorize || bearerIssue {
+		profile := sessionBearerAuthorizeProfile
+		if bearerIssue {
+			profile = sessionBearerIssueBaseProfile
+		}
+		r.consume(cborText(profile))
+		counterProfile = true
+	} else if fields >= 9 {
 		profile := r.string(64)
 		counterProfile = profile == "identity-feature-command-counters-v1"
 		captchaProfile = profile == "identity-feature-captcha-replay-v1"
@@ -239,7 +255,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !oauthTokenAccess {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !oauthTokenAccess && !bearerAuthorize && !bearerIssue {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -342,7 +358,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if captchaUseProfile && p.CaptchaEvidence == nil {
 			return fail()
 		}
-	} else if fields == 9 {
+	} else if fields == 9 || bearerAuthorize || bearerIssue {
 		if captchaProfile {
 			r.key("captcha_replay")
 			r.consume(cborBool(true))

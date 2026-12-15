@@ -488,13 +488,16 @@ func preparationProtected(p CommandPlan) bool {
 }
 
 func sessionProofGeneration(op identity.FeatureOperation) bool {
-	return op == oauthSessionTokenPrepareOperation() || op == SessionTransferGenerateRegistration().Operation
+	return op == oauthSessionTokenPrepareOperation() || op == SessionTransferGenerateRegistration().Operation || op == SessionBearerAuthorizeRegistration().Operation
 }
 
-// Both flows prepare a one-use proof for a separate consuming operation. They
+// These flows prepare a one-use proof for a separate consuming operation. They
 // retain privileged self-user admission and cannot consume another proof or
 // select a different recipient. Each exact native owner fences its session.
 func validSessionProofGenerationPlan(b identity.CommandBinding, p CommandPlan) bool {
+	if p.Feature != nil && p.Feature.Operation == SessionBearerAuthorizeRegistration().Operation {
+		return validSessionBearerAuthorizePlan(b, p)
+	}
 	if p.Feature == nil {
 		return false
 	}
@@ -536,6 +539,9 @@ func resetAuthenticationPreparation(p CommandPlan) bool {
 // material, never introduce or replace its authentication input. The closed
 // plan codec and native owner still validate the complete envelope.
 func consumptionAuthenticationPreparation(p CommandPlan) bool {
+	if p.Feature != nil && *p.Feature == SessionBearerIssueRegistration() {
+		return p.Capability != nil && p.Capability.Purpose == sessionBearerIssueID && p.Capability.MaxUses == 1 && p.CommandCounters != nil
+	}
 	if p.Feature != nil && *p.Feature == SessionTransferConsumeRegistration() {
 		return p.Capability != nil && p.Capability.Purpose == "identity.session.transfer-consume" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
 	}
@@ -557,6 +563,9 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if sessionBearerSelected(original.Feature) {
+		return sessionBearerPreparationFinal(b, original, final)
+	}
 	if privacyDownloadIssuanceSelected(original.Feature) {
 		return original.CapabilityIssuance == nil && validPrivacyDownloadIssuanceBase(b, original) &&
 			validPrivacyDownloadIssuancePlan(b, final) && *original.Feature == *final.Feature &&
@@ -1179,8 +1188,8 @@ func (c *Coordinator) checkPreparedAdmission(w Work) error {
 	p, plan := r.preparation, r.plan
 	if plan != nil && plan.feature != nil {
 		op := plan.feature.Operation
-		if op == SessionTransferConsumeRegistration().Operation && (p == nil || p.generation == 0 || len(p.ciphertext) == 0 || len(p.ciphertext) > maximumPreparationCiphertext || r.executionRequest == nil) {
-			// Transfer may stage only the original prepared child, never a new
+		if (op == SessionTransferConsumeRegistration().Operation || op == SessionBearerIssueRegistration().Operation) && (p == nil || p.generation == 0 || len(p.ciphertext) == 0 || len(p.ciphertext) > maximumPreparationCiphertext || r.executionRequest == nil) {
+			// These consumers may stage only the original prepared child, never a new
 			// child chosen through the command's ordinary execution entry point.
 			return invalidPreparation()
 		}

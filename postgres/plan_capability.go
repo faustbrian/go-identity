@@ -59,6 +59,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case sessionBearerIssueID:
+		if !validSessionBearerBinding(binding, SessionBearerIssueRegistration()) {
+			return invalidPlan()
+		}
 	case privacyExportRequestOperation:
 		if !validNativePrivacyCapabilityBinding(binding) {
 			return invalidPlan()

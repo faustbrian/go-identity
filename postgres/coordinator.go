@@ -194,7 +194,7 @@ func (Reservation) MarshalJSON() ([]byte, error) {
 // the call. A replay is rebound to its stored retained-key fingerprint inside
 // ReserveCommand, never assigned a new fingerprint after key rotation.
 func (c *Coordinator) PrepareCommandPlan(binding identity.CommandBinding, command identity.Command, plan CommandPlan) (CommandPlan, error) {
-	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID || oauthReauthenticationPreparationOnly(binding.OperationID) {
+	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID || binding.OperationID == sessionBearerIssueID || oauthReauthenticationPreparationOnly(binding.OperationID) {
 		return CommandPlan{}, invalidPlan()
 	}
 	_, snapshot, _, err := c.prepare(binding, command, plan)
@@ -363,7 +363,7 @@ func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.Comma
 	if plan.SignupCaptchaRequired || resetRequestCaptchaSelected(plan) || magicLinkRequestCaptchaSelected(plan) || plan.CaptchaEvidence != nil && plan.Feature != nil && captchaSignupOperation(plan.Feature.Operation) {
 		return Reservation{}, identity.CommandResult{}, invalidPlan()
 	}
-	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID {
+	if binding.OperationID == SessionTransferConsumeRegistration().Operation.OperationID || binding.OperationID == sessionBearerIssueID {
 		// The prepared attachment owns this reservation. The ordinary entry
 		// point would commit a capability reservation without the frozen child.
 		return Reservation{}, identity.CommandResult{}, invalidPlan()

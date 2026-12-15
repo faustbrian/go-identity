@@ -42,6 +42,9 @@ func validProtectedSingleProofPlan(b identity.CommandBinding, p CommandPlan) boo
 // Fixed profiles wrap an exact nonrecursive native declaration.
 // Select the discriminant from the closed binding, never from untrusted wire.
 func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
+	if validSessionBearerBinding(b, SessionBearerIssueRegistration()) {
+		return sessionBearerIssueProofProfile, true
+	}
 	if validOAuthSessionTokenBinding(b) {
 		return "identity-oauth-session-token-proof-v1", true
 	}
@@ -56,10 +59,13 @@ func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
 
 func encodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
 	profile, ok := protectedSingleProofProfile(b)
-	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) {
+	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) && !validSessionBearerIssuePlan(b, p) {
 		return nil, invalidPlan()
 	}
 	ownerIndex := 5
+	if profile == sessionBearerIssueProofProfile {
+		ownerIndex = 4
+	}
 	if profile == privacyDownloadConsumptionProofProfile {
 		ownerIndex = 3
 	}
@@ -93,7 +99,7 @@ func decodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, data
 	n, ok := r.head(2)
 	// Each exact flat base rejects nested proof or generation envelopes.
 	baseMap := byte(0xa9)
-	if profile == privacyDownloadConsumptionProofProfile {
+	if profile == privacyDownloadConsumptionProofProfile || profile == sessionBearerIssueProofProfile {
 		baseMap = 0xa8
 	}
 	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) || r.data[0] != baseMap {

@@ -65,6 +65,21 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if sessionBearerSelected(plan.Feature) {
+		spec, ok := command.Feature()
+		_, final := phase.(FeatureCommitContributor)
+		if !ok || !final || spec.Operation != plan.Feature.Operation {
+			return invalidPlan()
+		}
+		if spec.Operation.OperationID == sessionBearerAuthorizeID {
+			if !validSessionBearerAuthorizePlan(spec.Binding, plan) || plan.CapabilityIssuance == nil {
+				return invalidPlan()
+			}
+		} else if !validSessionBearerIssuePlan(spec.Binding, plan) {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if oauthAccountAccessTokenSelected(plan.Feature) {
 		_, final := phase.(FeatureCommitContributor)
 		bound, valid := parseOAuthAccountAccessTokenCommand(command)
@@ -353,7 +368,7 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 // Feature operations with a fixed one-use profile. MFA selects one-use by its
 // validated plan, rather than by operation alone.
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
-	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
+	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation()
@@ -397,6 +412,14 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if _, ok := feature.contributor.(FeatureExecutionContributor); !ok {
 		return nil, invalidPlan()
+	}
+	if sessionBearerSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final {
+			return nil, invalidPlan()
+		}
+		if p.Feature.Operation.OperationID == sessionBearerIssueID && !validSessionBearerIssuePlan(b, p) {
+			return nil, invalidPlan()
+		}
 	}
 	if p.Feature.Operation == oauthSessionTokenOperation() {
 		_, final := feature.contributor.(FeatureCommitContributor)
@@ -696,7 +719,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
-		} else if usesStandardCapabilityExecution(p.Feature.Operation) {
+		} else if usesStandardCapabilityExecution(p.Feature.Operation) || p.Feature.Operation == SessionBearerIssueRegistration().Operation {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
 				return nil, invalidPlan()
 			}

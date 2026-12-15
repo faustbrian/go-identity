@@ -35,6 +35,20 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	bearer := sessionBearerRegistration(binding.OperationID, binding.SchemaID)
+	bearerAuthorize := bearer == SessionBearerAuthorizeRegistration()
+	bearerIssue := bearer == SessionBearerIssueRegistration()
+	if bearerAuthorize && (proofBase || !validSessionBearerAuthorizePlan(binding, p)) {
+		return nil, invalidPlan()
+	}
+	if bearerIssue {
+		if !proofBase {
+			return encodeProtectedSingleProofPlan(binding, fingerprint, p)
+		}
+		if !validSessionBearerIssueBase(binding, p) {
+			return nil, invalidPlan()
+		}
+	}
 	oauthTokenAccess := oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID)
 	if oauthTokenAccess {
 		if proofBase || !validOAuthAccountAccessTokenPlan(binding, p) {
@@ -189,7 +203,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess || bearerAuthorize || bearerIssue
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -281,6 +295,16 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if bearerAuthorize || bearerIssue {
+		profile := sessionBearerAuthorizeProfile
+		if bearerIssue {
+			profile = sessionBearerIssueBaseProfile
+		}
+		fields["profile"] = cborText(profile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["command_counters"] = encodeCommandCounterPlan(*p.CommandCounters)
+		return cborMap(fields), nil
+	}
 	if oauthTokenAccess {
 		fields["profile"] = cborText(oauthAccountAccessTokenProfile)
 		fields["subject_type"] = cborText(p.SubjectType)

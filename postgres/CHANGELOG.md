@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Declare closed command plans for native session bearer authorization and
+  issuance. Retain the dedicated one-use continuation and exact protected
+  audit without enabling an executor or issuing a bearer.
+
 - Admit the selected native provider access-token read with a protected
   audit and an unchanged original vault generation. Require the exact
   current provider-account check in Apply and again before commit.
