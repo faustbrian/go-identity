@@ -4194,6 +4194,15 @@ on the original machine `error` and command outcome. Successful reset bodies,
 shared Origin denials, and language selection for the reset email are unchanged.
 This setting does not enable reset routes or persist a locale preference.
 
+## Localized password-change errors
+
+With `HTTPPasswordChange` selected, set `ReferenceConfig.PasswordChangeLocalization`
+to a `passwordhttp.ChangeLocalizationConfig` with a canonical default and
+parameter-free `identity.password.change.<code>` catalog messages. Use
+`Accept-Language` for optional display text; saved language does not select
+it. Machine outcomes, proof and recovery, successful responses, and session
+revocation behavior are unchanged. This setting does not enable a route.
+
 ## Request-selected signup verification email
 
 On the configured email signup graph, set

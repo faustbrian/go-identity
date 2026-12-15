@@ -45,6 +45,8 @@ type passwordChangeHTTPState struct {
 	revision authorization.Revision
 }
 
+const passwordChangeLocalizationField = "reference_password_change_localization"
+
 func copyPasswordProtectionHTTP(c *HTTPPasswordProtectionConfiguration, cookieEnabled bool) (HTTPPasswordProtectionConfiguration, error) {
 	if c == nil {
 		return HTTPPasswordProtectionConfiguration{}, identity.InvalidInputError{Field: "reference_http_password_protection"}
@@ -106,8 +108,11 @@ func composePasswordChangeHTTP(c StoreConfiguration, owner *passwordChangeState,
 	return &passwordChangeHTTPState{config: h, rate: limiter, now: now, revision: authorization.Revision(c.OTP.RequestKeys.Policy.PolicyVersion)}, nil
 }
 
-func (s *Server) passwordProtectionHTTPConfig(network identityhttp.NetworkConfig, f FeatureSet, config *passwordhttp.FeatureConfig) error {
+func (s *Server) passwordProtectionHTTPConfig(network identityhttp.NetworkConfig, f FeatureSet, config *passwordhttp.FeatureConfig, localization *passwordhttp.ChangeLocalizationConfig) error {
 	state := s.state.features
+	if localization != nil && state.httpPasswordChange == nil {
+		return identity.InvalidInputError{Field: passwordChangeLocalizationField}
+	}
 	if h := state.httpPasswordVerification; h != nil {
 		if state.session == nil || state.httpPreAuth == nil || state.httpPreAuth.device == nil {
 			return identity.InvalidInputError{Field: "reference_http_password_verification"}
@@ -130,7 +135,7 @@ func (s *Server) passwordProtectionHTTPConfig(network identityhttp.NetworkConfig
 		if state.session == nil || state.passwordVerification == nil || state.passwordVerification.proofs == nil {
 			return identity.InvalidInputError{Field: "reference_http_password_change"}
 		}
-		change := passwordhttp.ChangeConfig{Network: network, Sessions: state.session.reader, Proofs: state.passwordVerification.proofs, Rate: h.rate, Transport: h.config.Transport, Cookie: state.session.config.Cookie, TrustedOrigins: h.config.TrustedOrigins, PolicyRevision: h.revision, Now: h.now, MaximumDuration: state.timeout}
+		change := passwordhttp.ChangeConfig{Network: network, Sessions: state.session.reader, Proofs: state.passwordVerification.proofs, Rate: h.rate, Transport: h.config.Transport, Cookie: state.session.config.Cookie, TrustedOrigins: h.config.TrustedOrigins, PolicyRevision: h.revision, Now: h.now, MaximumDuration: state.timeout, Localization: localization}
 		var err error
 		if h.config.Transport == session.CredentialCookie {
 			change.CookieChange, err = f.CookiePasswordChange()

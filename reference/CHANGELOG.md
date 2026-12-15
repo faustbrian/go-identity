@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to localized error text for selected password changes without
+  changing native proof, recovery, success or session invalidation behavior.
+
 - Opt in to localized public errors for selected email OTP signin through
   `ReferenceConfig.EmailOTPSigninLocalization`, using a bounded response-language
   header. Keep routes, machine outcomes, Send, recovery and credentials unchanged.

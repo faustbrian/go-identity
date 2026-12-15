@@ -91,6 +91,9 @@ type ReferenceConfig struct {
 	// completion errors without changing native outcomes or delivery languages.
 	// Nil keeps machine-only errors; it does not select reset routes.
 	PasswordResetCompletionLocalization *passwordhttp.ResetCompleteLocalizationConfig
+	// PasswordChangeLocalization adds display text to selected password-change
+	// errors without selecting the route or changing its native effects.
+	PasswordChangeLocalization *passwordhttp.ChangeLocalizationConfig
 }
 
 // ReadinessCode is a stable opaque blocking label, never an endpoint or error.
@@ -135,6 +138,7 @@ type passwordLocalizationSelection struct {
 	signin              *passwordhttp.SigninLocalizationConfig
 	signup              *passwordhttp.SignupLocalizationConfig
 	resetComplete       *passwordhttp.ResetCompleteLocalizationConfig
+	change              *passwordhttp.ChangeLocalizationConfig
 	trustedDeviceSignin bool
 }
 
@@ -504,12 +508,14 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		}
 	}
 	localization.resetComplete = c.PasswordResetCompletionLocalization
+	localization.change = c.PasswordChangeLocalization
 	selected, err = server.passwordFeature(c.HTTP.Network, f, localization)
 	if err != nil {
 		var invalidLocalization identity.InvalidInputError
 		if errors.As(err, &invalidLocalization) && ((localization.signin != nil && invalidLocalization.Field == passwordSigninLocalizationField) ||
 			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField) ||
-			(localization.resetComplete != nil && invalidLocalization.Field == passwordResetCompletionLocalizationField)) {
+			(localization.resetComplete != nil && invalidLocalization.Field == passwordResetCompletionLocalizationField) ||
+			(localization.change != nil && invalidLocalization.Field == passwordChangeLocalizationField)) {
 			return nil, invalidLocalization
 		}
 		return nil, invalid

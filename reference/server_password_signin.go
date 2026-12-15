@@ -140,7 +140,7 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if localization.signup != nil && config.Signup == nil {
 		return nil, identity.InvalidInputError{Field: passwordSignupLocalizationField}
 	}
-	if err := s.passwordProtectionHTTPConfig(network, f, &config); err != nil {
+	if err := s.passwordProtectionHTTPConfig(network, f, &config, localization.change); err != nil {
 		return nil, err
 	}
 	firstPassword, err := s.firstPasswordFeature(network, f)

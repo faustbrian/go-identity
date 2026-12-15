@@ -559,6 +559,7 @@ type signupGraphExtensions struct {
 	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
 	localePreferenceOTPWrite    *referenceLocalePreferenceOTPWriteFixture
 	localePasskeyWrite          *referencePasskeyLocaleWriteFixture
+	passwordChangeLocalization  *referencePasswordChangeLocalizationFixture
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
 	phoneChangeLocale           *phoneVerificationLocaleFixture
 	localeEmailDenial           bool
@@ -3356,6 +3357,9 @@ END $$`); err != nil {
 	if fixture := extensions.emailSigninLocalization; fixture != nil {
 		fixture.configure(t, &config)
 	}
+	if extensions.passwordChangeLocalization != nil {
+		config.PasswordChangeLocalization = referencePasswordChangeLocalization(t)
+	}
 	if extensions.apiKey || extensions.organizationKey {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
@@ -5658,7 +5662,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceOTPWrite == nil &&
-		extensions.localePasskeyWrite == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
+		extensions.localePasskeyWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
@@ -6211,7 +6215,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.passwordChangeLocalization, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}
@@ -6256,7 +6260,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 }
 
-func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, replacement referenceOTPFactorReplacementHook, skipUnrelatedChangedSignupProbe bool, recoveryLogin ...bool) {
+func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin, policyNamespace string, messages <-chan string, screens *atomic.Int32, competing bool, changeScreens *atomic.Int32, changeLocalization *referencePasswordChangeLocalizationFixture, enrollment bool, passwordMFA bool, queryEmail bool, composedEmailQueries bool, csrfCookie bool, replacement referenceOTPFactorReplacementHook, skipUnrelatedChangedSignupProbe bool, recoveryLogin ...bool) {
 	t.Helper()
 	wantSigninCookies := 1
 	if csrfCookie {
@@ -6562,7 +6566,12 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 		return
 	}
 	if changeScreens != nil {
-		proveReferencePasswordProtection(t, ctx, f, features, client, base, origin, append(loginCookies, r.Cookies()...), r.Header.Get("X-CSRF-Token"), changeScreens)
+		cookies, csrf := append(loginCookies, r.Cookies()...), r.Header.Get("X-CSRF-Token")
+		if changeLocalization != nil {
+			changeLocalization.prove(t, ctx, f, features, client, base, origin, cookies, csrf, correlation.UserID, changeScreens)
+			return
+		}
+		proveReferencePasswordProtection(t, ctx, f, features, client, base, origin, cookies, csrf, changeScreens)
 		return
 	}
 	logoutID := proveRegistrationSessionLogout(t, ctx, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), signed.SessionID, f, features)
