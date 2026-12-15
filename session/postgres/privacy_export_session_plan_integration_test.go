@@ -14,6 +14,10 @@ import (
 )
 
 func TestPrivacySessionExportQueryPlan(t *testing.T) {
+	testPrivacySessionExportQueryPlan(t, false)
+}
+
+func testPrivacySessionExportQueryPlan(t *testing.T, partitioned bool) {
 	ctx, pool, _ := anonymousSessionDatabase(t)
 	conn, err := pool.Raw().Acquire(ctx)
 	if err != nil {
@@ -88,9 +92,15 @@ FROM sessions`, pgx.QueryExecModeExec, string(payload)); err != nil {
 		t.Fatal("inspect measured engine, native column types and indexes", err)
 	}
 	t.Logf("engine=%s; synthetic sessions=%d dense=%d boundary=%d sparse=%d foreign_same_subject=%d background_users=100 background_sessions=900 revoked=%d expired=%d average_row_bytes=%.1f; columns:\n%s\nindexes:\n%s", engine, total, dense, boundary, sparse, foreign, revoked, expired, averageRowBytes, columns, indexes)
-	t.Log("new privacySessionExportSQL has no predecessor baseline; measures one incremental primary SELECT with the actual four-column projection and fixed Work binary OIDs text/text/int4. The contributor also reads a tracked lifecycle position and stages nonempty data; those statements, row encoding, coordinator work, pool acquisition and complete contributor latency are excluded. Normal planner, no forced access path; one discarded warmup and five warmed client/EXPLAIN samples with fresh statistics. This synthetic native-width corpus does not establish cold-cache, concurrent-load, churn, production distribution or complete-operation performance.")
+	if partitioned {
+		t.Log("paired projection adds only the fifth exact-kind scalar to the existing complete subject SELECT; the legacy aggregate has four columns. Both use fixed Work binary OIDs text/text/int4 and the same scope/order/limit. No new index or write is added.")
+	}
+	t.Log("measures one incremental primary SELECT. The contributor also reads a tracked lifecycle position and stages nonempty data; those statements, row encoding, coordinator work, pool acquisition and complete contributor latency are excluded. Normal planner, no forced access path; one discarded warmup and five warmed client/EXPLAIN samples with fresh statistics. This synthetic native-width corpus does not establish cold-cache, concurrent-load, churn, production distribution or complete-operation performance.")
 
 	query := privacySessionExportSQL(pgx.Identifier{"privacy_session_export_plan"}.Sanitize())
+	if partitioned {
+		query = partitionedPrivacySessionExportSQL(pgx.Identifier{"privacy_session_export_plan"}.Sanitize())
+	}
 	for _, test := range []struct {
 		name, tenant, user string
 		want               int
@@ -128,7 +138,16 @@ FROM sessions`, pgx.QueryExecModeExec, string(payload)); err != nil {
 					}
 					selected, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (privacySessionExportRow, error) {
 						var selected privacySessionExportRow
-						err := row.Scan(&selected.id, &selected.issuedAt, &selected.expiresAt, &selected.lastActivityAt)
+						var err error
+						if partitioned {
+							var kind string
+							err = row.Scan(&selected.id, &selected.issuedAt, &selected.expiresAt, &selected.lastActivityAt, &kind)
+							if err == nil && kind != "2" {
+								t.Fatal("native anonymous kind changed in projection")
+							}
+						} else {
+							err = row.Scan(&selected.id, &selected.issuedAt, &selected.expiresAt, &selected.lastActivityAt)
+						}
 						return selected, err
 					})
 					clientQuery := time.Since(started)
