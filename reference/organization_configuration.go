@@ -51,6 +51,11 @@ type OrganizationConfiguration struct {
 	// ActiveSelection enables native exact password-bearer session selection.
 	// HTTP set/read operations remain separately opt-in.
 	ActiveSelection bool
+	// ActiveTeamSelection independently enables native exact-session team
+	// preferences for the existing ordinary password cookie and stored CSRF.
+	// It requires native teams, does not select organization-scoped browser
+	// admission, and exposes no HTTP unless ActiveTeamSet is also selected.
+	ActiveTeamSelection bool
 	// DirectRoleBindings selects native keyed assignment/natural revocation and
 	// its independent optional migration history. Core.DynamicRoles is required;
 	// neither team bindings nor HTTP binding mutations are enabled by this flag.
@@ -144,29 +149,31 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 }
 
 type organizationState struct {
-	repository          *organizationpg.Repository
-	operations          *organizationpg.OperationService
-	permissionConfig    organization.Config
-	directoryPermission *organization.Service
-	invitations         *organizationpg.InvitationService
-	mfaInvitations      *organizationpg.MFAPasswordInvitationReader
-	sender              *organizationpg.InvitationOperationService
-	limits              capability.Limits
-	maximum             time.Duration
-	provider            uint64
-	transferAudience    string
-	transferProofs      *passwordpg.Repository
-	lifecycle           *organizationpg.Service
-	lifecycleProofs     *passwordpg.Repository
-	lifecycleAudience   string
-	teams               bool
-	teamLifecycle       bool
-	teamsNative         *organizationpg.Service
-	dynamicRoles        bool
-	teamRoleBindings    bool
-	directRoleBindings  bool
-	teamRoleOperations  bool
-	activeSelection     bool
+	repository            *organizationpg.Repository
+	operations            *organizationpg.OperationService
+	permissionConfig      organization.Config
+	directoryPermission   *organization.Service
+	invitations           *organizationpg.InvitationService
+	mfaInvitations        *organizationpg.MFAPasswordInvitationReader
+	sender                *organizationpg.InvitationOperationService
+	limits                capability.Limits
+	maximum               time.Duration
+	provider              uint64
+	transferAudience      string
+	transferProofs        *passwordpg.Repository
+	lifecycle             *organizationpg.Service
+	lifecycleProofs       *passwordpg.Repository
+	lifecycleAudience     string
+	teams                 bool
+	teamLifecycle         bool
+	teamsNative           *organizationpg.Service
+	dynamicRoles          bool
+	teamRoleBindings      bool
+	directRoleBindings    bool
+	teamRoleOperations    bool
+	activeSelection       bool
+	teamSelectionSessions *session.SessionService
+	teamSelectionSchema   string
 }
 
 func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState) (*organizationState, error) {
@@ -211,6 +218,11 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	admission.ActiveOrganization = n.ActiveSelection
 	admission.Teams = n.Core.Teams
 	admission.DynamicRoles = n.Core.DynamicRoles
+	teamSessions, teamAdmission, err := composeOrganizationActiveTeam(c, d, *selection.Verified)
+	if err != nil {
+		return nil, err
+	}
+	admission.ActiveTeam = teamAdmission
 	if n.OwnerTransfer != nil {
 		primary := n.OwnerTransfer.Primary
 		if proofs == nil || proofs.native == nil || proofs.proofs == nil || primary.Action != string(organization.OwnerTransfer) || primary.Transport != session.CredentialBearer || len(primary.CSRFKeys) != 0 {
@@ -279,7 +291,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_coordinator"}
 	}
-	service, err := organizationpg.NewService(participant, organizationpg.ServiceConfig{Core: n.Core, Sessions: sessions.reader, Authorization: query.Authorization, Risk: counters, Coordinator: coordinator, Registry: registry})
+	service, err := organizationpg.NewService(participant, organizationpg.ServiceConfig{Core: n.Core, Sessions: sessions.reader, TeamSelectionSessions: teamSessions, Authorization: query.Authorization, Risk: counters, Coordinator: coordinator, Registry: registry})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_service"}
 	}
@@ -289,6 +301,10 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
 	state.activeSelection = n.ActiveSelection
+	state.teamSelectionSessions = teamSessions
+	if teamSessions != nil {
+		state.teamSelectionSchema = e.Repository.Schema
+	}
 	state.dynamicRoles, state.teamRoleBindings = n.Core.DynamicRoles.Version != 0, n.Core.DynamicRoles.TeamBindingsVersion == 1
 	state.directRoleBindings = n.DirectRoleBindings
 	state.teamRoleOperations = n.TeamRoleBindings

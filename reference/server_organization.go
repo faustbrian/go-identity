@@ -12,25 +12,30 @@ import (
 	organization "github.com/faustbrian/go-organization"
 )
 
-// HTTPOrganizationConfiguration opts into each bearer-only organization route
-// independently. It requires native Organization and the shared strong HTTPRate
+// HTTPOrganizationConfiguration opts into each organization route independently.
+// Existing routes remain bearer-only; ActiveTeamSet selects the original
+// ordinary password cookie and stored synchronizer. It requires native
+// Organization and the shared strong HTTPRate
 // owner; invitation selections additionally require native Invitations. Safe
 // read degradation and administrative denial auditing are synchronous bounded
 // callbacks with exactly the native transport contracts. Denied must durably
 // record every rejection/unavailable event without secrets. Namespace/key changes
 // reset effective budgets and must be coordinated across administrative routes.
 type HTTPOrganizationConfiguration struct {
-	Create, Get, MemberList, MemberAdd, MemberRemove      bool
-	Update, MemberUpdate                                  bool
-	InvitationGet, InvitationListMine, InvitationList     bool
-	InvitationSend, InvitationAccept                      bool
-	InvitationResend                                      bool
-	InvitationCancel                                      bool
-	InvitationExpire                                      bool
-	InvitationReject                                      bool
-	SlugAvailable                                         bool
-	List                                                  bool
-	ActiveSet, ActiveGet                                  bool
+	Create, Get, MemberList, MemberAdd, MemberRemove  bool
+	Update, MemberUpdate                              bool
+	InvitationGet, InvitationListMine, InvitationList bool
+	InvitationSend, InvitationAccept                  bool
+	InvitationResend                                  bool
+	InvitationCancel                                  bool
+	InvitationExpire                                  bool
+	InvitationReject                                  bool
+	SlugAvailable                                     bool
+	List                                              bool
+	ActiveSet, ActiveGet                              bool
+	// ActiveTeamSet additionally requires native ActiveTeamSelection and the
+	// existing ordinary-cookie HTTPSession origins, never account-slot fallback.
+	ActiveTeamSet                                         bool
 	MemberLeave                                           bool
 	OwnerTransfer                                         bool
 	Archive, Restore                                      bool
@@ -65,10 +70,11 @@ func (HTTPOrganizationConfiguration) MarshalText() ([]byte, error) {
 }
 
 type organizationHTTPState struct {
-	config HTTPOrganizationConfiguration
-	safe   *identityhttp.SafeRateLimiter
-	admin  *organizationhttp.AdminRateLimiter
-	secret *identityhttp.KeyedSecretRateLimiter
+	config     HTTPOrganizationConfiguration
+	safe       *identityhttp.SafeRateLimiter
+	admin      *organizationhttp.AdminRateLimiter
+	secret     *identityhttp.KeyedSecretRateLimiter
+	activeTeam *organizationActiveTeamHTTPState
 }
 
 func (h *organizationHTTPState) close() {
@@ -101,7 +107,7 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	if (roleRead || roleWrite) && (owner == nil || !owner.dynamicRoles) {
 		return nil, invalid
 	}
-	if owner == nil || c.Organization == nil || c.Session == nil || shared == nil || c.HTTPRate == nil || (!activeSelection && !h.Create && !h.Update && !h.Get && !h.MemberList && !h.MemberAdd && !h.MemberUpdate && !h.MemberRemove && !h.MemberLeave && !h.OwnerTransfer && !h.Archive && !h.Restore && !h.InvitationGet && !h.InvitationListMine && !h.InvitationList && !h.InvitationSend && !h.InvitationAccept && !h.InvitationResend && !h.InvitationCancel && !h.InvitationExpire && !h.InvitationReject && !h.SlugAvailable && !h.List && !h.TeamMemberAdd && !h.TeamMemberRemove && !h.TeamListMine && !h.TeamMemberList && !h.TeamCreate && !h.TeamUpdate && !h.TeamDelete && !h.TeamList && !roleRead && !roleWrite) || (h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationSend || h.InvitationAccept || h.InvitationResend || h.InvitationCancel || h.InvitationExpire || h.InvitationReject) && owner.invitations == nil || h.OwnerTransfer && (owner.transferProofs == nil || owner.transferAudience == "") || (h.Archive || h.Restore) && (owner.lifecycle == nil || owner.lifecycleProofs == nil || owner.lifecycleAudience == "") || h.InvitationExpire && (c.Organization.Invitations == nil || len(c.Organization.Invitations.Policy.ExpirationReasons) == 0) || (h.TeamMemberAdd || h.TeamMemberRemove || h.TeamListMine || h.TeamMemberList || h.TeamCreate || h.TeamList) && !owner.teams || (h.TeamUpdate || h.TeamDelete) && !owner.teamLifecycle {
+	if owner == nil || c.Organization == nil || c.Session == nil || shared == nil || c.HTTPRate == nil || (!organizationBearerHTTPSelected(h) && !h.ActiveTeamSet) || (h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationSend || h.InvitationAccept || h.InvitationResend || h.InvitationCancel || h.InvitationExpire || h.InvitationReject) && owner.invitations == nil || h.OwnerTransfer && (owner.transferProofs == nil || owner.transferAudience == "") || (h.Archive || h.Restore) && (owner.lifecycle == nil || owner.lifecycleProofs == nil || owner.lifecycleAudience == "") || h.InvitationExpire && (c.Organization.Invitations == nil || len(c.Organization.Invitations.Policy.ExpirationReasons) == 0) || (h.TeamMemberAdd || h.TeamMemberRemove || h.TeamListMine || h.TeamMemberList || h.TeamCreate || h.TeamList) && !owner.teams || (h.TeamUpdate || h.TeamDelete) && !owner.teamLifecycle {
 		return nil, invalid
 	}
 	out = &organizationHTTPState{config: h}
@@ -111,7 +117,11 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 			out = nil
 		}
 	}()
-	if activeSelection || c.HTTPDirectorySync != nil || h.Get || h.MemberList || h.MemberLeave || h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationReject || h.SlugAvailable || h.List || h.TeamListMine || h.TeamMemberList || h.TeamList || roleRead {
+	out.activeTeam, err = composeOrganizationActiveTeamHTTP(c, owner)
+	if err != nil {
+		return out, err
+	}
+	if h.ActiveTeamSet || activeSelection || c.HTTPDirectorySync != nil || h.Get || h.MemberList || h.MemberLeave || h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationReject || h.SlugAvailable || h.List || h.TeamListMine || h.TeamMemberList || h.TeamList || roleRead {
 		out.safe, err = identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{Shared: shared.backend, Namespace: h.SafeNamespace, Now: time.Now, Degraded: h.Degraded, MaximumDuration: c.HTTPRate.MaximumDuration, EmergencyMaximumKeys: h.EmergencyMaximumKeys})
 		if err != nil {
 			return out, invalid
@@ -156,11 +166,34 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 		featureConfig.Config.ActiveOrganization = n.operations
 		featureConfig.ActiveSet, featureConfig.ActiveGet = selected.ActiveSet, selected.ActiveGet
 	}
-	feature, err := organizationhttp.NewFeature(featureConfig)
+	var operations []identityhttp.OperationDescriptor
+	if organizationBearerHTTPSelected(selected) {
+		feature, err := organizationhttp.NewFeature(featureConfig)
+		if err != nil {
+			return nil, err
+		}
+		operations = feature.Operations()
+	}
+	if selected.ActiveTeamSet {
+		operation, err := s.organizationActiveTeamOperation(network, h, n)
+		if err != nil {
+			return nil, err
+		}
+		operations = append(operations, operation)
+	}
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "organization", Operations: operations})
 	if err != nil {
 		return nil, err
 	}
 	return s.guardOrganizationFeature(feature)
+}
+
+func organizationBearerHTTPSelected(h HTTPOrganizationConfiguration) bool {
+	return h.Create || h.Update || h.Get || h.MemberList || h.MemberAdd || h.MemberUpdate || h.MemberRemove || h.MemberLeave ||
+		h.OwnerTransfer || h.Archive || h.Restore || h.ActiveSet || h.ActiveGet || h.SlugAvailable || h.List ||
+		h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationSend || h.InvitationAccept || h.InvitationResend || h.InvitationCancel || h.InvitationExpire || h.InvitationReject ||
+		h.TeamMemberAdd || h.TeamMemberRemove || h.TeamListMine || h.TeamMemberList || h.TeamCreate || h.TeamUpdate || h.TeamDelete || h.TeamList ||
+		h.RoleCreate || h.RoleUpdate || h.RoleDelete || h.RoleGet || h.RoleList || h.PermissionCheck
 }
 
 func (s *Server) guardOrganizationFeature(feature identityhttp.Feature) (*identityhttp.Feature, error) {

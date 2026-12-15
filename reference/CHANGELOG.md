@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native and HTTPS active-team selection for the original password
+  browser session. Keep session authority and sibling sessions unchanged;
+  report the current preference without reapplying an original keyed change.
+
 - Verify native organization reads and logout with genuine phone OTP and
   magic-link Reference sessions using the published organization readers.
 

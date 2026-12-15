@@ -20,6 +20,24 @@ organization, active-get on the current organization (or explicit absence),
 and active-set receipt recovery for the exact session and own user. No
 cookie, MFA, passkey or team profile is selected.
 
+## Select an active team for one browser session
+
+Select `Organization.Core.Teams` and `Organization.ActiveTeamSelection`
+with the ordinary single-factor password-cookie profile. Apply the selected
+session-owned team preference history through the native migration plan
+before initializing the graph. Obtain `FeatureSet.Organizations` and call
+`TeamActiveSet` with the original cookie, stored synchronizer, and explicit
+rate admission.
+
+To expose HTTPS, separately select `HTTPOrganization.ActiveTeamSet` with
+ordinary-cookie `HTTPSession` trusted origins and the shared safe limiter.
+Send `POST /v1/organization/team/active-set` with the original session cookie,
+`X-CSRF-Token`, `Idempotency-Key`, and `{"teamID":"<id>"}` (or
+`{"teamID":null}` to clear). Selection requires current compatible membership;
+ambiguous team IDs do not choose an organization. Matching retries report the
+current preference without reapplying the original change. Other sessions are
+unchanged. This is a preference, not new authorization or session freshness.
+
 ## Read audit records as an investigator
 
 Select `StoreConfiguration.AuditInvestigation`. Provision separate read-only

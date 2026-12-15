@@ -652,6 +652,7 @@ type signupGraphExtensions struct {
 	oauthUserAPIKeyExchange            bool
 	organization                       bool
 	organizationActiveSelection        bool
+	organizationActiveTeam             bool
 	organizationUpgrade                bool
 	organizationTransfer               bool
 	organizationExpiry                 bool
@@ -1402,6 +1403,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.Core.Teams = organization.TeamConfig{Version: 1, MaximumTeams: 10, MaximumMembers: 100}
 		c.HTTPOrganization.TeamMemberAdd, c.HTTPOrganization.TeamMemberRemove = true, true
 		c.HTTPOrganization.TeamListMine, c.HTTPOrganization.TeamMemberList = true, true
+	}
+	if extensions.organizationActiveTeam {
+		c.Organization.ActiveTeamSelection = true
+		c.HTTPOrganization.ActiveTeamSet = true
 	}
 	if extensions.organizationTeamCRUD {
 		c.Organization.Core.Teams.LifecycleVersion = 1
@@ -3664,6 +3669,7 @@ END $$`); err != nil {
 			{"team.list-mine", c.HTTPOrganization.TeamListMine}, {"team.member-list", c.HTTPOrganization.TeamMemberList},
 			{"team.create", c.HTTPOrganization.TeamCreate}, {"team.update", c.HTTPOrganization.TeamUpdate},
 			{"team.delete", c.HTTPOrganization.TeamDelete}, {"team.list", c.HTTPOrganization.TeamList},
+			{"team.active-set", c.HTTPOrganization.ActiveTeamSet},
 			{"role.create", c.HTTPOrganization.RoleCreate}, {"role.update", c.HTTPOrganization.RoleUpdate}, {"role.delete", c.HTTPOrganization.RoleDelete}, {"role.get", c.HTTPOrganization.RoleGet}, {"role.list", c.HTTPOrganization.RoleList},
 			{"permission-check", c.HTTPOrganization.PermissionCheck},
 		} {
@@ -4944,6 +4950,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationRoles(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationTeamCRUD {
 				proveReferenceOrganizationTeamCRUD(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
+			} else if extensions.organizationActiveTeam {
+				proveReferenceOrganizationActiveTeam(t, ctx, f, selectedConfig, deps, selected, workerConfigs, config, client, network.URL, origin, cookies, csrf, fresh)
 			} else if extensions.organizationTeams {
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationLifecycle {
