@@ -472,6 +472,7 @@ type signupGraphExtensions struct {
 	ssoBreakGlassConsumeHTTPS      bool
 	breakGlassIssue                bool
 	impersonation                  bool
+	impersonationToolkit           *referenceImpersonationStartStopToolkit
 	impersonationDirect            bool
 	impersonationDenial            bool
 	impersonationQuorum            bool
@@ -6166,7 +6167,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		} else if extensions.impersonationDenial {
 			proveReferenceImpersonationDenialHTTP(t, ctx, native, deps.PostgreSQL, c.Session.Native.Execution.Repository.Schema, impersonationDenialPolicy, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user)
 		} else {
-			proveReferenceImpersonationHTTP(t, ctx, native, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user, extensions.impersonationDirect)
+			proveReferenceImpersonationHTTP(t, ctx, native, client, network.URL, origin, requester, approver, requesterCSRF, approverCSRF, target.user, extensions.impersonationDirect, extensions.impersonationToolkit)
 		}
 		return
 	}

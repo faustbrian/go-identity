@@ -105,8 +105,15 @@ func (referenceImpersonationPolicy) Decide(ctx context.Context, c authorization.
 
 // The caller owns the real PostgreSQL/TLS graph and obtains both ordinary
 // administrator sessions through password and TOTP, not seeded session rows.
-func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID, direct bool) {
+func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *reference.ImpersonationService, client *http.Client, base, origin string, requesterCookies, approverCookies []*http.Cookie, requesterCSRF, approverCSRF string, target identity.UserID, direct bool, toolkits ...*referenceImpersonationStartStopToolkit) {
 	t.Helper()
+	var toolkit *referenceImpersonationStartStopToolkit
+	if len(toolkits) > 1 || len(toolkits) == 1 && toolkits[0] != nil && direct {
+		t.Fatal("external impersonation toolkit selects only the existing approved-grant journey")
+	}
+	if len(toolkits) == 1 {
+		toolkit = toolkits[0]
+	}
 	if native == nil || client == nil || !strings.HasPrefix(base, "https://") {
 		t.Fatal("impersonation acceptance requires the real native owner and TLS client")
 	}
@@ -266,7 +273,13 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	assertDenied("/v1/impersonation/start", requesterCookies, requesterCSRF, "https://foreign.example.invalid", key, body)
 	assertDenied("/v1/impersonation/start", requesterCookies, approverCSRF, origin, key, body)
 
-	response, data := invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+	var response *http.Response
+	var data []byte
+	if toolkit != nil {
+		response, data = toolkit.start(t, ctx, client, base, origin, requesterCookies, requesterCSRF, string(expectedGrantID), key, target)
+	} else {
+		response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+	}
 	type startMetadata struct {
 		Started          bool                  `json:"started"`
 		CredentialIssued bool                  `json:"credentialIssued"`
@@ -341,7 +354,11 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	assertDenied("/v1/impersonation/stop", combinedCookies, requesterCSRF, origin, "", struct{}{})
 	assertActiveUse()
 
-	response, data = invoke(http.MethodPost, "/v1/impersonation/stop", struct{}{}, combinedCookies, childCSRF, origin, "")
+	if toolkit != nil {
+		response, data = toolkit.stop(t, ctx, client, base, origin, combinedCookies, childCSRF)
+	} else {
+		response, data = invoke(http.MethodPost, "/v1/impersonation/stop", struct{}{}, combinedCookies, childCSRF, origin, "")
+	}
 	var stopped struct {
 		Stopped       bool               `json:"stopped"`
 		ParentResumed bool               `json:"parentResumed"`
