@@ -5996,6 +5996,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
 			if extensions.ssoBreakGlassIssueHTTPS {
 				fixture.breakGlass.httpsIssue = func(ctx context.Context, stores liveStores, nativeConfig ssopg.BreakGlassIssueConfig, browser ssopg.EnforcementAdminRequest) {
+					if extensions.ssoBreakGlassConsumeReference {
+						fixture.proveReferenceOriginalBreakGlassConsume(t, ctx, stores, c, deps, workerConfigs, nativeConfig, browser)
+						return
+					}
 					fixture.proveKeyedBreakGlassHTTPS(t, ctx, stores, c, deps, config, workerConfigs, nativeConfig, browser)
 				}
 			}
@@ -6003,10 +6007,6 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		enforcementAdmission = fixture
 		ctx = context.WithValue(ctx, referenceEnforcementAdminContextKey{}, fixture)
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-					if extensions.ssoBreakGlassConsumeReference {
-						fixture.proveReferenceOriginalBreakGlassConsume(t, ctx, stores, c, deps, workerConfigs, nativeConfig, browser)
-						return
-					}
 			fixture.createOrganization(t, ctx, f, features, cookies, csrf)
 			if fixture.activation != nil {
 				fixture.prepareEnforcementProvider(t, ctx, f, features)

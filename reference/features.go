@@ -366,10 +366,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := validateSSOBreakGlassIssueSelection(c); err != nil {
 		return err
 	}
-	if err := validateSSOProviderInventorySelection(c); err != nil {
 	if err := validateSSOBreakGlassConsumeSelection(c); err != nil {
 		return err
 	}
+	if err := validateSSOProviderInventorySelection(c); err != nil {
 		return err
 	}
 	if c.ProviderDiscovery != nil {
