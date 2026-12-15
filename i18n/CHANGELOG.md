@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- Opt in to durable locale writes using a native email or phone OTP session.
+  Keep the original verified identifier and session deadline, and use the
+  existing original-command receipt for replay and recovery.
+
 - Let callers opt in to reading stored locale preferences with native OTP
-  or passkey sessions. Preserve current disclosure checks and original
-  session deadlines; preference writes remain password-session only.
+  or passkey sessions through the read-only adapters. Preserve current
+  disclosure checks and original session deadlines.
 
 - Add a native read-only locale preference owner for verified-password and
   completed password/MFA sessions. Keep bearer custody request-scoped and the

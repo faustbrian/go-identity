@@ -96,6 +96,7 @@ type preferenceStoreState struct {
 	config   PreferenceStoreConfig
 	sessions *session.SessionService
 	domain   *kernel.Repository
+	otp      *sessionpg.OTPAdmissionConfig
 }
 
 func (PreferenceStoreFactory) Format(s fmt.State, _ rune) {
@@ -118,6 +119,8 @@ func (PreferenceStoreFactory) MarshalText() ([]byte, error) {
 // The primary pool, policy/clock and participant resources remain caller-owned.
 // Unsupported anonymous, organization, MFA, passkey and other methods deny;
 // this profile never drops an authentication dimension to accept a session.
+// NewPreferenceStore selects password only; NewOTPPreferenceStore explicitly
+// selects native single-factor email/phone OTP instead.
 type PreferenceStore struct {
 	*preferenceStoreState
 	credentials PreferenceCredentials
@@ -141,6 +144,10 @@ func NewPreferenceStore(pool *database.Pool, c PreferenceStoreConfig, credential
 // NewPreferenceStoreFactory validates the selected primary session,
 // preference policy, and native Work participants without IO or credentials.
 func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*PreferenceStoreFactory, error) {
+	return newPreferenceStoreFactory(pool, c, nil)
+}
+
+func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, otp *sessionpg.OTPAdmissionConfig) (*PreferenceStoreFactory, error) {
 	invalid := i18n.PreferenceInputError{}
 	if pool == nil || pool.Raw() == nil || nilPreferenceDependency(c.Authorization) || nilPreferenceDependency(c.Clock) || nilPreferenceDependency(c.Audit) || nilPreferenceDependency(c.Lifecycle) {
 		return nil, invalid
@@ -151,9 +158,11 @@ func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*P
 	if c.Coordinator.MaximumDuration < time.Millisecond || c.Coordinator.MaximumDuration > 5*time.Second {
 		return nil, invalid
 	}
-	profile := c.Session.Profile
-	if profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" {
-		return nil, invalid
+	if otp == nil {
+		profile := c.Session.Profile
+		if profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" {
+			return nil, invalid
+		}
 	}
 	if c.Audit.Descriptor() != (kernel.ContributorDescriptor{Owner: "audit/postgres", ContractID: "identity.security_audit", Version: 1}) || c.Lifecycle.Descriptor() != (kernel.ContributorDescriptor{Owner: "outbox/postgres", ContractID: "identity.lifecycle", Version: 1}) {
 		return nil, invalid
@@ -164,7 +173,13 @@ func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*P
 	if _, ok := c.Lifecycle.(kernel.RecoveryContributor); !ok {
 		return nil, invalid
 	}
-	sessions, err := sessionpg.NewSessionService(pool, c.Session)
+	var sessions *session.SessionService
+	var err error
+	if otp == nil {
+		sessions, err = sessionpg.NewSessionService(pool, c.Session)
+	} else {
+		sessions, err = sessionpg.NewOTPSessionService(pool, sessionpg.OTPSessionServiceConfig{Repository: c.Session.Repository, Profile: *otp, Validation: c.Session.Validation})
+	}
 	if err != nil {
 		return nil, invalid
 	}
@@ -182,7 +197,7 @@ func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*P
 	c.Coordinator.FinalAuthentication = nil
 	c.Coordinator.QueryPolicy = &kernel.CommandQueryPolicy{Authorization: c.Authorization, Clock: c.Clock, PolicyVersion: c.PolicyVersion}
 	c.Coordinator.AdmissionPolicy = c.Coordinator.QueryPolicy
-	state := &preferenceStoreState{pool: pool, config: c, sessions: sessions, domain: domain}
+	state := &preferenceStoreState{pool: pool, config: c, sessions: sessions, domain: domain, otp: otp}
 	// These constructors validate configuration without invoking the store.
 	// This unbound instance is not retained or returned.
 	configOnly := &PreferenceStore{preferenceStoreState: state}
@@ -657,10 +672,6 @@ func (p *preferencePhase) check(ctx context.Context, w kernel.Work, command iden
 			return err
 		}
 	}
-	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, p.observed.Session, b)
-	if err != nil {
-		return identity.ForbiddenError{}
-	}
 	token, ok := command.SessionToken()
 	if !ok {
 		return identity.ForbiddenError{}
@@ -687,13 +698,7 @@ func (p *preferencePhase) check(ctx context.Context, w kernel.Work, command iden
 	if !matched {
 		return identity.ForbiddenError{}
 	}
-	if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
-		return err
-	}
-	if _, err := w.RequireActiveCredential(ctx, p, credential); err != nil {
-		return err
-	}
-	if err := w.RequireActiveUserAuthorization(ctx, p, policy); err != nil {
+	if err := p.requireOriginalAuthority(ctx, w, b); err != nil {
 		return err
 	}
 	if err := sessionpg.RequireCSRF(ctx, w, p.store.config.Session.Repository, p.observed.Session, p.store.credentials.CSRF, p.store.config.CSRFKey); err != nil {

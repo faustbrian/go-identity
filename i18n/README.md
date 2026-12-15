@@ -297,6 +297,24 @@ dropping their additional authority dimensions. HTTP still owns cookie/header
 extraction, origin/channel enforcement and response escaping; this is not an
 unauthenticated storage endpoint.
 
+### Native email or phone OTP sessions
+
+Use `i18n/postgres.NewOTPPreferenceStoreFactory(primaryPool, config)` to
+select single-factor OTP explicitly, then call `ForSession(credentials)`
+per request. `NewOTPPreferenceStore(primaryPool, config, credentials)`
+binds a single request directly. Set `OTPPreferenceStoreConfig.Session`
+to the native OTP profile matching the deployment's session repository,
+validation policy, and issuer; use the corresponding CSRF key. Apply the
+OTP-capable session history and the same preference schema before enabling
+the writer.
+
+The OTP store requires the originally verified identifier to remain current
+and rechecks the exact session, synchronizer, and policy for writes. Email
+and phone OTP use the same preference CAS, notice, audit, and recovery
+contract below. Password and other session methods are not accepted by
+this factory; the default factory and the separate read-only adapters
+retain their existing profiles.
+
 ### Read-only password/MFA locale selection
 
 `i18n/postgres.NewPasswordMFAPreferenceReader(primaryPool, config)` selects the
@@ -319,7 +337,7 @@ The reader validates canonical positive stored projections without negotiating
 or persisting a fallback. Trusted-device, passkey, organization and other
 profiles remain unselected; failed MFA authority never falls back to password.
 
-### Password-only preference mutations
+### Preference mutation and recovery
 
 Configure `Supported` and `CurrentNoticeVersion` explicitly. A user must submit
 that positive notice version for each new mutation after actually agreeing
@@ -338,8 +356,9 @@ fails the migration instead of waiting indefinitely. Reverting code leaves the
 schema and data intact; no destructive down migration or automatic pruning exists.
 
 Writes use only the existing coordinator's reservation, journal, Work and commit.
-The native participant locks/checks original directory, user, identifier,
-credential, policy, session/family and CSRF authority, performs expected-version
+The native participant checks the original directory, user, policy,
+session/family and CSRF authority, plus the profile-specific password
+credential or OTP verified identifier. It performs expected-version
 CAS, and rechecks before commit. Its locale update, required audit/lifecycle,
 checkpoint and original command result commit together. `ExpectedVersion == 0`
 is create-only. Canonical unsupported locales are rejected rather than negotiated
