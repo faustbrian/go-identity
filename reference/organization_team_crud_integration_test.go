@@ -122,7 +122,7 @@ func teamCRUDKey(t *testing.T, value string) identity.IdempotencyKey {
 	return k
 }
 
-func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string)) {
+func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), toolkit *referenceOrganizationTeamMutationsToolkit) {
 	t.Helper()
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -211,6 +211,7 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 	if page, err := port.ListTeams(ctx, organization.TeamReadRequest{Authentication: owner.auth, OrganizationID: org, Limit: 10, CorrelationID: "team-crud-rollback"}); err != nil || len(page.Teams) != 0 || page.Organization.Version != 2 {
 		t.Fatal("rolled-back team creation retained state", err)
 	}
+	proveReferenceOrganizationTeamMutationsToolkit(t, ctx, client, base, origin, owner, org, team, "create", toolkit)
 	code, original := mutate(owner, "create", create, "crud-create")
 	if code != 200 || !original.Committed || original.BeforeVersion != 2 || original.AfterVersion != 3 || original.MemberID != "" || original.Recovery == nil {
 		t.Fatal("HTTP team create", code, original.Error)
@@ -230,6 +231,7 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 	if code, out := mutate(owner, "update", stale, "crud-stale"); code != 409 || out.Committed {
 		t.Fatal("stale team version renamed team", code)
 	}
+	proveReferenceOrganizationTeamMutationsToolkit(t, ctx, client, base, origin, owner, org, team, "update", toolkit)
 	code, renamed := mutate(owner, "update", update, "crud-rename")
 	if code != 200 || !renamed.Committed || renamed.BeforeVersion != 4 || renamed.AfterVersion != 5 || renamed.MemberID != "" {
 		t.Fatal("HTTP team rename", code, renamed.Error)
@@ -271,6 +273,7 @@ func proveReferenceOrganizationTeamCRUD(t *testing.T, ctx context.Context, f liv
 	if code, out := mutate(member, "delete", remove, ""); code != 403 || out.Committed || out.Recovery != nil {
 		t.Fatal("nonmanager deleted team", code)
 	}
+	proveReferenceOrganizationTeamMutationsToolkit(t, ctx, client, base, origin, owner, org, team, "delete", toolkit)
 	code, deleted := mutate(owner, "delete", remove, "")
 	if code != 200 || !deleted.Committed || deleted.BeforeVersion != 5 || deleted.AfterVersion != 6 || deleted.Recovery == nil || deleted.MemberID != "" {
 		t.Fatal("HTTP terminal team deletion", code, deleted.Error)

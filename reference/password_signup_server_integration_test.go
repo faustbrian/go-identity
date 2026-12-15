@@ -669,6 +669,7 @@ type signupGraphExtensions struct {
 	organizationLifecycle              bool
 	organizationTeams                  bool
 	organizationTeamCRUD               bool
+	organizationTeamMutationsToolkit   *referenceOrganizationTeamMutationsToolkit
 	organizationRoles                  bool
 	organizationBindings               bool
 	organizationTeamBindings           bool
@@ -4983,7 +4984,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.organizationRoles {
 				proveReferenceOrganizationRoles(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationTeamCRUD {
-				proveReferenceOrganizationTeamCRUD(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
+				proveReferenceOrganizationTeamCRUD(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh, extensions.organizationTeamMutationsToolkit)
 			} else if extensions.organizationActiveTeam {
 				proveReferenceOrganizationActiveTeam(t, ctx, f, selectedConfig, deps, selected, workerConfigs, config, client, network.URL, origin, cookies, csrf, fresh, extensions.organizationActiveTeamToolkit)
 			} else if extensions.organizationTeams {

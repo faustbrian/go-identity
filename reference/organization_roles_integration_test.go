@@ -228,6 +228,7 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal("role member setup", err)
 	}
 	role, team := newID(), newID()
+	roleToolkit := newReferenceOrganizationRoleMutationsToolkit(t)
 	permissionConsumer := ""
 	if c.HTTPOrganization.PermissionCheck {
 		permissionConsumer = os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_PERMISSION_CHECK_BINARY")
@@ -259,7 +260,7 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 		if err != nil {
 			t.Fatal(err)
 		}
-		if permissionConsumer != "" && consumerCertificate == nil && response.TLS != nil &&
+		if (permissionConsumer != "" || roleToolkit != nil) && consumerCertificate == nil && response.TLS != nil &&
 			len(response.TLS.VerifiedChains) != 0 && len(response.TLS.VerifiedChains[0]) != 0 && response.TLS.VerifiedChains[0][0] != nil {
 			// The child trusts only the certificate authenticated by this
 			// fixture's original verified HTTPS client.
@@ -274,11 +275,13 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 	}
 	mutate := func(h organizationTestHuman, op string, body any, key string) (int, organizationhttp.MutationResponse) {
 		t.Helper()
+		roleToolkit.prove(t, ctx, port, h, base, consumerCertificate, op, key, body)
 		code, wire := call(h, http.MethodPost, "/v1/organization/role/"+op, body, key)
 		var out organizationhttp.MutationResponse
 		if json.Unmarshal(wire, &out) != nil {
 			t.Fatal("role mutation response")
 		}
+		roleToolkit.observe(t, ctx, f, op, key, out)
 		return code, out
 	}
 	statement := func(effect string) map[string]string {
@@ -511,6 +514,7 @@ func proveReferenceOrganizationRoles(t *testing.T, ctx context.Context, f liveSt
 	if code, out := mutate(owner, "delete", remove, ""); code != 200 || !reflect.DeepEqual(out, deleted) {
 		t.Fatal("natural role original recovery", code)
 	}
+	roleToolkit.finish(t)
 	permission(roleEpoch+2, authorization.Deny)
 	if _, err := port.GetDynamicRole(ctx, organization.DynamicRoleReadRequest{Authentication: owner.auth, OrganizationID: org, RoleID: role, CorrelationID: "roles-deleted"}); err == nil || errors.Is(err, organization.ErrInvalidInput) {
 		t.Fatal("deleted role readable")
