@@ -262,6 +262,7 @@ func proveNativePrivacyLocaleJournal(t *testing.T, ctx context.Context, pool *da
 	if err := record.Snapshot.ValidateFragment(sessionFragment, sessionContent.Bytes(), uint64(len(originalSession.canonical))); err != nil {
 		t.Fatal("staged session output failed its original authenticated scope and digest", err)
 	}
+	proveNativePrivacyPartitionedSessions(t, bounded, reader, lease, intent, sessionFragment, sessionContent.Bytes())
 	for _, maximum := range []uint64{0, uint64(len(originalSession.canonical) - 1)} {
 		var denied bytes.Buffer
 		fragment, err := reader.ReadStaged(bounded, lease, "identity/session", maximum, &denied)

@@ -87,6 +87,10 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 	var originalPasskey nativePrivacyPasskeyWitness
 	var originalConsent nativePrivacyConsentWitness
 	var proveTOTPCapture func(identity.PrivacyExportEvidenceKey, identity.PrivacyExportJobID)
+	if profile == nativePrivacyLocaleJournalProfile {
+		ordinary, anonymous := prepareNativePrivacyPartitionedSessions(t, ctx, pool, config.Session, intent)
+		owners = append(owners, ordinary, anonymous)
+	}
 	for _, projection := range intent.Projections {
 		if profile == nativePrivacyTOTPCaptureProfile && projection.ContributorID == "identity/mfa" {
 			owner, witness := prepareNativePrivacyTOTPCapture(t, ctx, pool, intent)
@@ -104,13 +108,10 @@ func proveNativePrivacyQueueFromPassword(t *testing.T, ctx context.Context, pool
 			owners = append(owners, kernel.NewIdentityPrivacyExportContributor())
 			continue
 		}
-		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "identity/session" {
-			sessionExport, err := sessionpg.NewSessionPrivacyExportContributor(config.Session)
-			if err != nil {
-				t.Fatal("configure the real staged session owner", err)
+		if profile == nativePrivacyLocaleJournalProfile && (projection.ContributorID == "identity/session" || projection.ContributorID == "identity/anonymous") {
+			if projection.ContributorID == "identity/session" {
+				originalSession = captureNativePrivacySessionWitness(t, ctx, pool, intent)
 			}
-			owners = append(owners, sessionExport)
-			originalSession = captureNativePrivacySessionWitness(t, ctx, pool, intent)
 			continue
 		}
 		if profile == nativePrivacyLocaleJournalProfile && projection.ContributorID == "passkey" {
@@ -255,7 +256,8 @@ FROM public.capability_identity_one_use WHERE tenant_id=$1 AND capability_id=$3`
 	}
 	wantFragments := 2
 	if profile == nativePrivacyLocaleJournalProfile {
-		wantFragments = 8
+		// The actual empty anonymous partition retains one encrypted header.
+		wantFragments = 9
 	}
 	if profile == nativePrivacyTOTPCaptureProfile {
 		wantFragments = 4
