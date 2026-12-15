@@ -510,7 +510,8 @@ type signupGraphExtensions struct {
 	scimManagedTokenRevokeCookie bool
 	sessionRefreshValkey         bool
 
-	scimManagedConnectionReconcile bool
+	scimManagedConnectionReconcile        bool
+	scimManagedConnectionReconcileToolkit *referenceSCIMManagedConnectionReconcileToolkit
 
 	scimBulk                    bool
 	scimManagedRead             bool
@@ -4835,7 +4836,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
 			} else if extensions.scimManagedConnectionReconcile {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
-				proveReferenceSCIMManagedConnectionReconcileHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+				proveReferenceSCIMManagedConnectionReconcileHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimManagedConnectionReconcileToolkit)
 			} else if extensions.scimManagedConnectionDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimFinalization)

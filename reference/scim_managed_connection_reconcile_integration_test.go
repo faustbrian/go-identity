@@ -82,7 +82,7 @@ func configureReferenceSCIMManagedConnectionReconcile(t *testing.T, c *reference
 	}
 }
 
-func proveReferenceSCIMManagedConnectionReconcileHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, document []byte) {
+func proveReferenceSCIMManagedConnectionReconcileHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base string, cookies []*http.Cookie, csrf string, source referenceDirectorySCIMSource, document []byte, toolkit *referenceSCIMManagedConnectionReconcileToolkit) {
 	t.Helper()
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -241,6 +241,7 @@ func proveReferenceSCIMManagedConnectionReconcileHTTPS(t *testing.T, ctx context
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE purpose='identity.scim.connection-reconcile'`).Scan(&admitted); err != nil || admitted != 0 {
 		t.Fatal("rejected browser admission acquired native command custody", err)
 	}
+	proveReferenceSCIMManagedConnectionReconcileToolkit(t, ctx, client, base, string(selection.TrustedOrigins[0]), human, created.Connection, originalKey, nil, toolkit)
 	originalWire := call(http.MethodPost, route, "", originalKey, input, http.StatusOK, true)
 	var original struct {
 		Result struct {
@@ -286,6 +287,10 @@ func proveReferenceSCIMManagedConnectionReconcileHTTPS(t *testing.T, ctx context
 	// must keep the original one-User observation and immutable result bytes.
 	provision("reference-reconcile-later")
 	afterProvision := snapshot()
+	proveReferenceSCIMManagedConnectionReconcileToolkit(t, ctx, client, base, string(selection.TrustedOrigins[0]), human, created.Connection, originalKey, originalWire, toolkit)
+	if retained() != originalResult || snapshot() != afterProvision {
+		t.Fatal("external exact retry changed retained custody or applied repairs")
+	}
 	for range 2 {
 		if replay := call(http.MethodPost, route, "", originalKey, input, http.StatusOK, true); !bytes.Equal(replay, originalWire) || retained() != originalResult || snapshot() != afterProvision {
 			t.Fatal("exact retry reclassified live resources, renewed result custody or applied effects")
