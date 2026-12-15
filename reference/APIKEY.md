@@ -90,6 +90,22 @@ Current user/configuration/policy and the original sensitive-proof freshness
 remain native-owned; retries and recent reads cannot renew that freshness.
 Responses are non-cacheable and contain no session cookie or CSRF credential.
 
+### Verify a modern API key over HTTPS
+
+Select `StoreConfiguration.HTTPAPIKeyVerify = true` with the native `APIKey`
+and `HTTPRate` owners. The key configuration must be active, modern HMAC-SHA-256,
+unlimited, and uncached, with permission narrowing. Legacy-only verification,
+counted quotas and either Valkey projection are not supported through this
+route. The existing native verification method remains available for separately
+supported profiles.
+
+Send `POST /v1/apikey/verify` with `Content-Type: application/json`, the
+modern API key as `Authorization: Bearer <key>`, and an explicit request such
+as `{"requiredPermissions":["invoice.read"]}`. A successful response contains
+the verified `principal` and `quota: null`; an unknown or revoked key receives
+the same unauthorized response. Verification does not set cookies or return
+credentials. When disabled, the route and its OpenAPI operation are absent.
+
 ## Name and permission updates
 
 Independently select `HTTPAPIKey.Update = true`. It uses the same immutable

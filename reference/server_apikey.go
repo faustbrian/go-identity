@@ -109,6 +109,52 @@ func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRat
 }
 
 func (s *Server) apiKeyFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
+	management, err := s.apiKeyManagementFeature(network)
+	if err != nil {
+		return nil, err
+	}
+	f := s.state.features
+	if f == nil || !f.httpAPIKeyVerify {
+		return management, nil
+	}
+	if f.apiKey == nil || s.state.httpRate == nil || f.apiKey.valkey != nil {
+		return nil, identity.InvalidInputError{Field: "reference_http_api_key_verify"}
+	}
+	verification, err := apikeyhttp.NewVerificationFeature(apikeyhttp.VerificationFeatureConfig{Verify: true, VerificationConfig: apikeyhttp.VerificationConfig{
+		Network: network, Verifier: &APIKeyService{state: s.state}, Configuration: f.apiKey.configuration,
+		Rate: s.state.httpRate.limiter, Now: time.Now, MaximumDuration: f.apiKey.maximum,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	ops := verification.Operations()
+	for i := range ops {
+		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}
+	}
+	if management != nil {
+		ops = append(management.Operations(), ops...)
+	}
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/apikey", Operations: ops})
+	return &feature, err
+}
+
+func validateAPIKeyVerifySelection(c StoreConfiguration) error {
+	if !c.HTTPAPIKeyVerify {
+		return nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_http_api_key_verify"}
+	n := c.APIKey
+	if n == nil || c.HTTPRate == nil || n.Valkey != nil || n.OrganizationValkey != nil || n.Configuration.Validate() != nil {
+		return invalid
+	}
+	p := n.Configuration.Spec()
+	if p.Algorithm != apikey.AlgorithmModernHMACSHA256 || p.State != apikey.ConfigurationActive || p.PermissionReduction != apikey.PermissionReductionNarrow || p.Quota != apikey.QuotaUnlimited || p.Cache != apikey.CacheDisabled {
+		return invalid
+	}
+	return nil
+}
+
+func (s *Server) apiKeyManagementFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
 	f := s.state.features
 	if f == nil || f.httpAPIKey == nil {
 		return nil, nil

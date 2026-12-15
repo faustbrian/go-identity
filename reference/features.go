@@ -139,6 +139,7 @@ type featureState struct {
 	apiKey                                *apiKeyState
 	apiKeyDeleteExpired                   *apiKeyDeleteExpiredState
 	httpAPIKey                            *apiKeyHTTPState
+	httpAPIKeyVerify                      bool
 	organization                          *organizationState
 	httpOrganization                      *organizationHTTPState
 	httpOrganizationMFAReads              *organizationMFAReadHTTPState
@@ -1885,6 +1886,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.apiKey = apiKeyOwner
 	s.features.apiKeyDeleteExpired = apiKeyDeleteExpired
 	s.features.httpAPIKey = httpAPIKey
+	s.features.httpAPIKeyVerify = c.HTTPAPIKeyVerify
 	s.features.organization = organizationOwner
 	s.features.httpOrganization = httpOrganization
 	s.features.httpOrganizationMFAReads = httpOrganizationMFAReads

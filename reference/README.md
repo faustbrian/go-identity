@@ -2855,6 +2855,11 @@ the application supplies the verification page, if needed.
 
 ## Optional API-key backend
 
+`HTTPAPIKeyVerify` independently mounts current-authority verification of
+modern API keys over HTTPS. It requires the native active, uncached, unlimited
+permission-narrowing profile and the shared HTTP rate limiter. It never issues
+a session. See the [verification walkthrough](APIKEY.md#verify-a-modern-api-key-over-https).
+
 `HTTPAPIKey.Update` independently selects keyed name/permission replacement
 through strict password-bearer HTTPS. `APIKeys().Update` exposes the same native
 owner with graph startup/tenant/shutdown guards. Current fresh self or explicitly

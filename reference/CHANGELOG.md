@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to atomic verification of modern, uncached API keys with unlimited
+  quota and permission narrowing over HTTPS. Verification is separate from
+  key management and does not issue a session.
+
 - Opt in to public phone signup using number-bound pre-auth, neutral SMS Send
   and atomic verified-phone/session issuance. Keep existing enrollment
   independent and apply compatible native migration histories before serving.

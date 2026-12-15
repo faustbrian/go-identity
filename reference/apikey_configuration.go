@@ -60,6 +60,7 @@ type APIKeyConfiguration struct {
 type apiKeyState struct {
 	native         *apikeypg.Service
 	selfOnly       *apikeypg.Service
+	configuration  apikey.Configuration
 	maximum        time.Duration
 	legacy         bool
 	organization   bool
@@ -140,7 +141,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {

@@ -332,6 +332,9 @@ type StoreConfiguration struct {
 	APIKey *APIKeyConfiguration
 	// HTTPAPIKey independently selects strict-bearer management routes.
 	HTTPAPIKey *HTTPAPIKeyConfiguration
+	// HTTPAPIKeyVerify independently selects modern unlimited verification.
+	// It mounts no management routes and does not issue browser sessions.
+	HTTPAPIKeyVerify bool
 	// HTTPAPIKeyDeleteExpired selects only browser administrator expiry cleanup.
 	HTTPAPIKeyDeleteExpired *HTTPAPIKeyDeleteExpiredConfiguration
 	// Organization selects explicit verified-password bearer organization owners.
@@ -736,6 +739,9 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if c.APIKey != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPAPIKey != nil && (c.APIKey == nil || c.HTTPRate == nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_api_key"}
+	}
+	if err := validateAPIKeyVerifySelection(c); err != nil {
+		return StoreSet{}, err
 	}
 	if err := validateAPIKeyDeleteExpiredSelection(c); err != nil {
 		return StoreSet{}, err
