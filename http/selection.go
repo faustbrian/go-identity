@@ -630,6 +630,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.account.access-token" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Active-team preference is a cookie-only mutation. Its native owner
+		// validates the stored synchronizer for that exact original session.
+		if r.OperationID == "identity.organization.team.active-set" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Device decisions authenticate the original stored synchronizer under
 		// their native session and effect fences, not a separately aged token.
 		if (r.OperationID == "identity.oauth-server.device-approve" || r.OperationID == "identity.oauth-server.device-deny") &&

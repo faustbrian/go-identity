@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require the original stored-session CSRF policy when selecting the
+  keyed active-team preference route.
+
 - Select only the stored-session CSRF profile for keyed provider access-token
   disclosure. No bearer or origin-only fallback is admitted.
 

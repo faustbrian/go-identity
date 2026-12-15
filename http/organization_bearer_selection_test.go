@@ -51,3 +51,30 @@ func TestCanonicalOrganizationSelectsOnlyExactBearerMutationPolicies(t *testing.
 		}
 	}
 }
+
+func TestCanonicalActiveTeamSelectsExactStoredSessionCSRF(t *testing.T) {
+	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	config := identityhttp.CanonicalOperationConfig{
+		Owner: "organization", OperationID: "identity.organization.team.active-set",
+		Handler: http.NotFoundHandler(), CSRF: stored, MaximumSerializedBytes: 16384,
+	}
+	selected, err := identityhttp.NewCanonicalOperation(config)
+	if err != nil {
+		t.Fatal("original stored synchronizer was not selectable", err)
+	}
+	if selected.Route.CSRF != stored || selected.Record.CSRFOrigin != stored || selected.Record.Idempotency != "keyed" ||
+		selected.Route.Method != http.MethodPost || selected.Route.Path != "/v1/organization/team/active-set" || selected.Route.RatePolicy != "rate.safe" {
+		t.Fatal("native cookie selection changed the active-team route contract")
+	}
+	for _, invalid := range []identityhttp.CSRFPolicy{
+		{Mode: identityhttp.CSRFNone},
+		{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+	} {
+		config.CSRF = invalid
+		if _, err := identityhttp.NewCanonicalOperation(config); err == nil {
+			t.Fatalf("accepted alternate active-team CSRF profile: %+v", invalid)
+		}
+	}
+}
