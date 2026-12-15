@@ -62,6 +62,19 @@ type PasskeySignupVerificationRateRequest struct {
 	ChallengeLifetime time.Duration
 }
 
+// PhoneSignupVerificationRateRequest carries the original anonymous flow and
+// SMS challenge after the native owner authenticates both. ChallengeLifetime
+// is the original issued-to-expiry interval, not remaining validity. The
+// transport never supplies a prospective user, phone number or rate action.
+// This metadata grants no authority to verify or consume the challenge.
+type PhoneSignupVerificationRateRequest struct {
+	AnonymousFlowID   identity.PreAuthTransactionID
+	ChallengeID       string
+	ChallengeLifetime time.Duration
+}
+
+const phoneSignupVerificationOperation = "identity.phone.verify"
+
 // ChallengeVerificationRateLimiter owns no store or goroutine. It composes the
 // existing strict native atomic owner; no retry, local fallback or second journal
 // is introduced. Independent calls/Close are safe. Zero is invalid. Each call
@@ -92,9 +105,10 @@ func NewChallengeVerificationRateLimiter(c ChallengeVerificationRateConfig) (*Ch
 func (l *ChallengeVerificationRateLimiter) Configured() bool { return l != nil && l.owner.Configured() }
 
 // AdmitIP counts trusted IP20/10m before cryptographic/source lookup work. It
-// does not authorize any operation and must be followed by AdmitChallenge with
-// authenticated original bindings before mutation. The two phases are not one
-// transaction: the IP debit remains after proof rejection or later failure.
+// does not authorize any operation and must be followed by the applicable
+// challenge admission with authenticated original bindings before mutation.
+// The two phases are not one transaction: the IP debit remains after proof
+// rejection or later failure.
 func (l *ChallengeVerificationRateLimiter) AdmitIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
 	return l.admit(ctx, facts, ChallengeVerificationRateRequest{}, true, false)
 }
@@ -153,6 +167,18 @@ func (l *ChallengeVerificationRateLimiter) AdmitPasskeySignup(ctx context.Contex
 	return l.admitSignup(ctx, facts, r, true)
 }
 
+// AdmitPhoneSignupChallenge counts the original anonymous flow and SMS
+// challenge after successful AdmitIP and native source authentication. It does
+// not recount IP or authorize consuming the challenge. Native Verify still
+// checks current custody, original expiry, and its own attempt budget.
+func (l *ChallengeVerificationRateLimiter) AdmitPhoneSignupChallenge(ctx context.Context, facts NetworkFacts, r PhoneSignupVerificationRateRequest) (AuthRateResult, error) {
+	if _, err := identity.ParsePreAuthTransactionID(string(r.AnonymousFlowID)); err != nil {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	original := ChallengeVerificationRateRequest{OperationID: phoneSignupVerificationOperation, ChallengeID: r.ChallengeID, ChallengeLifetime: r.ChallengeLifetime}
+	return l.admitSource(ctx, facts, original, "anonymous-flow", string(r.AnonymousFlowID), false, true)
+}
+
 func (l *ChallengeVerificationRateLimiter) admitSignup(ctx context.Context, facts NetworkFacts, r PasskeySignupVerificationRateRequest, ip bool) (AuthRateResult, error) {
 	original := ChallengeVerificationRateRequest{OperationID: "identity.passkey.register-verify", ChallengeID: r.ChallengeID, ChallengeLifetime: r.ChallengeLifetime}
 	return l.admitSource(ctx, facts, original, "anonymous-flow", string(r.AnonymousFlowID), ip, true)
@@ -183,7 +209,8 @@ func (l *ChallengeVerificationRateLimiter) admitSource(ctx context.Context, fact
 	if sourceKind == "identifier" {
 		validSource = rateIdentifier(sourceValue)
 	}
-	if sourceKind != "subject" && r.OperationID != "identity.passkey.signin-verify" && !(sourceKind == "anonymous-flow" && r.OperationID == "identity.passkey.register-verify") {
+	if sourceKind != "subject" && r.OperationID != "identity.passkey.signin-verify" &&
+		!(sourceKind == "anonymous-flow" && (r.OperationID == "identity.passkey.register-verify" || r.OperationID == phoneSignupVerificationOperation)) {
 		validSource = false
 	}
 	if challenge && (!l.operations[r.OperationID] || !validSource || !rateIdentifier(r.ChallengeID) || len(r.ChallengeID) > 256 || r.ChallengeLifetime < time.Second || r.ChallengeLifetime > 24*time.Hour || r.ChallengeLifetime%time.Microsecond != 0) {
@@ -271,6 +298,22 @@ func (PasskeySignupVerificationRateRequest) MarshalJSON() ([]byte, error) {
 func (PasskeySignupVerificationRateRequest) MarshalText() ([]byte, error) {
 	return nil, ErrInvalidInput
 }
+
+// Format redacts original phone signup flow and challenge correlation.
+func (PhoneSignupVerificationRateRequest) Format(f fmt.State, _ rune) {
+	_, _ = io.WriteString(f, "identityhttp.PhoneSignupVerificationRateRequest(redacted)")
+}
+
+// LogValue exposes only the fixed redacted marker.
+func (PhoneSignupVerificationRateRequest) LogValue() slog.Value {
+	return slog.StringValue("identityhttp.PhoneSignupVerificationRateRequest(redacted)")
+}
+
+// MarshalJSON denies implicit original-custody export.
+func (PhoneSignupVerificationRateRequest) MarshalJSON() ([]byte, error) { return nil, ErrInvalidInput }
+
+// MarshalText denies implicit original-custody correlation.
+func (PhoneSignupVerificationRateRequest) MarshalText() ([]byte, error) { return nil, ErrInvalidInput }
 
 // Format redacts source bindings.
 func (ChallengeVerificationRateRequest) Format(f fmt.State, _ rune) {

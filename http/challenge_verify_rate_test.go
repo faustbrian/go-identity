@@ -148,3 +148,88 @@ func TestChallengeVerificationRateRejectsUnsafeSourceAndFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneSignupVerificationRatePreservesOriginalAnonymousDimensions(t *testing.T) {
+	b := &secretShared{}
+	l, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{
+		Shared: b, Namespace: "verify-test", Key: [32]byte{1},
+		Now: func() time.Time { return time.Unix(1800000000, 0) }, MaximumDuration: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	ctx := t.Context()
+	facts := safeFacts(t, "198.51.100.1")
+	phone := identityhttp.PhoneSignupVerificationRateRequest{
+		AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", ChallengeID: "original-phone-challenge", ChallengeLifetime: 90*time.Second + time.Microsecond,
+	}
+	if out, err := l.AdmitIP(ctx, facts); err != nil || !out.Allowed || len(b.last.Requests) != 1 || b.last.Requests[0].Policy.Capacity() != 20 {
+		t.Fatal("original IP admission failed", err)
+	}
+	if out, err := l.AdmitPhoneSignupChallenge(ctx, facts, phone); err != nil || !out.Allowed || len(b.last.Requests) != 2 {
+		t.Fatal("phone signup did not debit the original flow and challenge, once each", err)
+	}
+	signup := b.last
+	if signup.Requests[0].Policy.Capacity() != 10 || signup.Requests[0].Policy.Period() != 10*time.Minute ||
+		signup.Requests[1].Policy.Capacity() != 10 || signup.Requests[1].Policy.Period() != phone.ChallengeLifetime {
+		t.Fatal("phone signup changed the shared flow budget or original challenge lifetime")
+	}
+	for _, req := range signup.Requests {
+		if strings.Contains(req.Key.String(), string(phone.AnonymousFlowID)) || strings.Contains(req.Key.String(), phone.ChallengeID) {
+			t.Fatal("phone signup exposed raw source dimensions")
+		}
+	}
+	passkey := identityhttp.PasskeySignupVerificationRateRequest{
+		AnonymousFlowID: phone.AnonymousFlowID, ChallengeID: phone.ChallengeID, ChallengeLifetime: phone.ChallengeLifetime,
+	}
+	if _, err := l.AdmitPasskeySignupChallenge(ctx, facts, passkey); err != nil || b.last.Requests[0].Key != signup.Requests[0].Key || b.last.Requests[1].Key == signup.Requests[1].Key {
+		t.Fatal("phone signup must share original anonymous-flow accounting, not passkey challenges", err)
+	}
+	enrollment := identityhttp.ChallengeVerificationRateRequest{
+		OperationID: "identity.phone.verify", UserID: "AAAAAAAAAAAAAAAAAAAAAQ", ChallengeID: phone.ChallengeID, ChallengeLifetime: phone.ChallengeLifetime,
+	}
+	if _, err := l.AdmitChallenge(ctx, facts, enrollment); err != nil || b.last.Requests[0].Key == signup.Requests[0].Key || b.last.Requests[1].Key != signup.Requests[1].Key {
+		t.Fatal("the anonymous signup flow must never impersonate a user budget", err)
+	}
+	phone.ChallengeID = "replacement-issued-challenge"
+	if _, err := l.AdmitPhoneSignupChallenge(ctx, facts, phone); err != nil || b.last.Requests[0].Key != signup.Requests[0].Key || b.last.Requests[1].Key == signup.Requests[1].Key {
+		t.Fatal("replacement challenge reset the original flow budget", err)
+	}
+}
+
+func TestPhoneSignupVerificationRateRejectsInvalidOriginalAndRedacts(t *testing.T) {
+	b := &secretShared{}
+	l, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{
+		Shared: b, Namespace: "verify-test", Key: [32]byte{1},
+		Now: func() time.Time { return time.Unix(1800000000, 0) }, MaximumDuration: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	facts := safeFacts(t, "198.51.100.1")
+	valid := identityhttp.PhoneSignupVerificationRateRequest{
+		AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", ChallengeID: "original-phone-challenge", ChallengeLifetime: time.Minute,
+	}
+	for _, change := range []func(*identityhttp.PhoneSignupVerificationRateRequest){
+		func(r *identityhttp.PhoneSignupVerificationRateRequest) { r.AnonymousFlowID = "not-preauth" },
+		func(r *identityhttp.PhoneSignupVerificationRateRequest) { r.ChallengeID = "" },
+		func(r *identityhttp.PhoneSignupVerificationRateRequest) { r.ChallengeLifetime = 0 },
+		func(r *identityhttp.PhoneSignupVerificationRateRequest) { r.ChallengeLifetime = time.Second + 1 },
+	} {
+		r := valid
+		change(&r)
+		if _, err := l.AdmitPhoneSignupChallenge(t.Context(), facts, r); !errors.Is(err, identityhttp.ErrInvalidInput) || b.calls != 0 {
+			t.Fatal("invalid original phone signup scope dispatched", err)
+		}
+	}
+	if _, err := json.Marshal(valid); err == nil || strings.Contains(fmt.Sprintf("%#v", valid), valid.ChallengeID) {
+		t.Fatal("phone signup source is implicitly exportable")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if out, err := l.AdmitPhoneSignupChallenge(ctx, facts, valid); !errors.Is(err, identityhttp.ErrRateUnavailable) || out.Allowed || b.calls != 0 {
+		t.Fatal("cancelled phone signup source dispatched", err)
+	}
+}

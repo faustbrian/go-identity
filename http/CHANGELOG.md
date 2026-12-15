@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Admit phone signup verification under its original anonymous flow and SMS
+  challenge using the existing verification limiter. Preserve authenticated
+  enrollment and passkey accounting without treating a prospective user as
+  an authenticated subject.
+
 - Admit the explicitly selected SCIM token-revocation browser profile with
   its stored session synchronizer. Keep the existing bearer and canonical
   cookie alternatives, repeat custody and administrative rate policy.
