@@ -337,6 +337,17 @@ exists. Original notice, CAS, privacy, audit, checkpoint and command recovery
 semantics are shared. The default and OTP writers and read-only adapters retain
 their existing selections. This native adapter does not compose HTTP endpoints.
 
+### Durable magic-link locale preference
+
+Select `i18n/postgres.NewMagicLinkPreferenceStoreFactory` with the native
+single-factor magic-link profile and the existing preference configuration.
+Apply the selected magic-link session and preference histories. Bind each
+request with `ForSession`, using the original cookie credential and stored
+synchronizer. The native writer checks the exact verified email, current
+policy and original session deadline in the existing protected command; it
+does not issue or renew a session. Notice, compare-and-set, audit and recovery
+retain the original preference contract. This opt-in does not mount HTTP.
+
 ### Read-only magic-link locale selection
 
 Compose `i18n/postgres.NewMagicLinkPreferenceReader(primaryPool, config)` with

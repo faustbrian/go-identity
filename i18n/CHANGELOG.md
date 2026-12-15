@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable locale writes with an original single-factor magic-link
+  session. Require its original verified email and synchronizer without
+  renewing authentication, and retain the existing command and recovery model.
+
 - Opt in to reading a saved locale with the original native magic-link
   session and current verified-email authority; no writer is selected.
 

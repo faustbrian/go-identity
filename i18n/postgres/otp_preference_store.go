@@ -77,6 +77,9 @@ func NewOTPPreferenceStoreFactory(pool *database.Pool, c OTPPreferenceStoreConfi
 }
 
 func (p *preferencePhase) requireOriginalAuthority(ctx context.Context, w kernel.Work, b identity.CommandBinding) error {
+	if p.store.selection.kind == preferenceSessionMagicLink {
+		return p.requireOriginalMagicLinkAuthority(ctx, w, b)
+	}
 	if p.store.selection.kind == preferenceSessionOTP {
 		directory, identifier, policy, err := sessionpg.OriginalOTPSessionAdmission(p.store.selection.otp, p.observed.Session, b)
 		if err != nil {

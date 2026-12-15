@@ -105,12 +105,14 @@ const (
 	preferenceSessionPassword preferenceSessionKind = iota
 	preferenceSessionOTP
 	preferenceSessionPasskey
+	preferenceSessionMagicLink
 )
 
 type preferenceSessionSelection struct {
-	kind    preferenceSessionKind
-	otp     sessionpg.OTPAdmissionConfig
-	passkey sessionpg.PasskeySessionAdmission
+	kind      preferenceSessionKind
+	otp       sessionpg.OTPAdmissionConfig
+	passkey   sessionpg.PasskeySessionAdmission
+	magiclink sessionpg.MagicLinkAdmissionConfig
 }
 
 func (PreferenceStoreFactory) Format(s fmt.State, _ rune) {
@@ -136,6 +138,7 @@ func (PreferenceStoreFactory) MarshalText() ([]byte, error) {
 // NewPreferenceStore selects password only; NewOTPPreferenceStore explicitly
 // selects native single-factor email/phone OTP instead. NewPasskeyPreferenceStore
 // selects identified UV passkey with its original known-empty MFA authority.
+// NewMagicLinkPreferenceStore selects native verified-email magic-link only.
 type PreferenceStore struct {
 	*preferenceStoreState
 	credentials PreferenceCredentials
@@ -195,6 +198,8 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, sel
 		sessions, err = sessionpg.NewOTPSessionService(pool, sessionpg.OTPSessionServiceConfig{Repository: c.Session.Repository, Profile: selection.otp, Validation: c.Session.Validation})
 	case preferenceSessionPasskey:
 		sessions, err = sessionpg.NewPasskeySessionService(pool, sessionpg.PasskeySessionServiceConfig{Repository: c.Session.Repository, Profile: selection.passkey.Profile, Validation: c.Session.Validation, Authority: selection.passkey.Authority})
+	case preferenceSessionMagicLink:
+		sessions, err = sessionpg.NewMagicLinkSessionService(pool, sessionpg.MagicLinkSessionServiceConfig{Repository: c.Session.Repository, Profile: selection.magiclink, Validation: c.Session.Validation})
 	default:
 		return nil, invalid
 	}
