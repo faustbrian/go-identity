@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let callers opt in to reading stored locale preferences with native OTP
+  or passkey sessions. Preserve current disclosure checks and original
+  session deadlines; preference writes remain password-session only.
+
 - Add a native read-only locale preference owner for verified-password and
   completed password/MFA sessions. Keep bearer custody request-scoped and the
   original authorization deadline through lookup, including explicit absence;
