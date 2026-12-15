@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer a separate online first-install history for phone-verification OTPs.
+  Preserve the existing purpose predicate and legacy history while validating
+  populated challenges in a later transaction.
+
 - Offer a separate expand-and-validate history for the first installation of
   consuming OTP custody on populated tables. Keep installed legacy history
   unchanged; apply both new migrations before enabling consuming operations.
