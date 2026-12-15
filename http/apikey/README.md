@@ -1,11 +1,26 @@
-# Opt-in API-key management HTTP
+# Opt-in API-key HTTP
 
 Development profile for Go1.27. This optional module composes the public
 `identity/apikey` native ports with the existing HTTP decoder, network resolver,
 session owner and shared rate limiters. It owns no API-key store,
 policy engine, replay journal, transaction or migration.
 
-## Selected surface
+## Explicit verification
+
+`NewVerificationFeature` selects only `POST /v1/apikey/verify` when its Verify
+flag is enabled. It requires a configured native modern unlimited verifier,
+one API-key `Authorization: Bearer` header, and the closed JSON body
+`{"requiredPermissions":["invoice.read"]}`. It accepts neither browser cookies
+nor an `Idempotency-Key`. The selected verifier checks current native key and
+owner authority after the shared authentication IP budget admits the request.
+
+Success returns the native principal and an explicit null quota for this
+unlimited profile. Invalid keys and denied grants return the same response.
+Recognized uncertain outcomes can return the original server-owned attempt ID;
+this endpoint neither retries nor exposes credential or recovery authority.
+It does not issue a session or change the request-authentication extractor.
+
+## Selected management surface
 
 | Selection | Method/path | Input |
 | --- | --- | --- |

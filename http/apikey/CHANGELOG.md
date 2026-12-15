@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to standalone modern unlimited API-key verification over HTTP with
+  canonical authentication admission and one native attempt. Return only safe
+  principal or exact uncertain-attempt metadata; no sessions or secret output.
+
 - Offer explicit API-key authentication for selected HTTP requests without
   adding a route, issuing a session, or changing API-key management.
 

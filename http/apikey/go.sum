@@ -24,8 +24,8 @@ github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5 h1:EnaaVuBt
 github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261213071306-724b7402e90b h1:DXq3E7BW9UvAHhYeEsIoc0wyZH00SXsjO9BIS04VLPg=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261213071306-724b7402e90b/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
-github.com/faustbrian/go-identity/http v0.0.0-20261213081439-33cfc4d8edd1 h1:OixjeKe7QlJe0C2GiI+Ob2j6teayj9pciVz8JGtZFbg=
-github.com/faustbrian/go-identity/http v0.0.0-20261213081439-33cfc4d8edd1/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
+github.com/faustbrian/go-identity/http v0.0.0-20261215124652-683ec5b7bf7b h1:6POm/f4nJRft2SnYq+q277qknGlsARVwMAHexUlhLco=
+github.com/faustbrian/go-identity/http v0.0.0-20261215124652-683ec5b7bf7b/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2 h1:DCU+mh/FgcFd/lxqi97mK9PR+JI3jE23W1qIFcnPtFk=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=
