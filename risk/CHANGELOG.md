@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select protected command admission for exact session bearer authorization
+  and issuance. Reuse the privileged actor, resource and network counters;
+  other actions keep their existing classifications.
+
 - Bind selected passkey CAPTCHA to the original anonymous flow and the
   exact verified assertion. Preserve the original deadline and require the
   currently selected policy for live use, without changing historical checks.
