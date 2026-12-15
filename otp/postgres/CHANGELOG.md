@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer a separate expand-and-validate history for the first installation of
+  consuming OTP custody on populated tables. Keep installed legacy history
+  unchanged; apply both new migrations before enabling consuming operations.
+
 - Restore the original committed session ID during authorized phone-signup
   verification recovery from exact retained issuance evidence. Recovery never
   recreates or returns bearer or CSRF credentials.
