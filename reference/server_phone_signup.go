@@ -81,7 +81,7 @@ func composePhoneSignupHTTP(c StoreConfiguration, native *phoneSignupState, orig
 
 func (s *Server) newPhoneSignupHTTPFeature(network identityhttp.NetworkConfig, f FeatureSet, enrollment *phonehttp.VerificationConfig) (*identityhttp.Feature, error) {
 	h, p := s.state.features.httpPhoneSignup, s.state.features.httpPreAuth
-	if network.Limits.MaximumFields < 44 || network.Limits.MaximumDepth < 3 {
+	if network.Limits.MaximumFields < 45 || network.Limits.MaximumDepth < 3 {
 		return nil, identity.InvalidInputError{Field: "reference_http_phone_signup"}
 	}
 	owner, err := f.PhoneSignup()

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let the selected phone signup server recover denied and committed Verify
+  history from original browser custody without reissuing session credentials.
+
 - Let Reference opt into keyed SSO break-glass issuance and independently
   mount its browser endpoint. Use native recovery custody and the existing
   rate limiter; exact retries do not reveal the grant again.

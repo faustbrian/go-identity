@@ -270,6 +270,7 @@ func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 			if err := f.stores.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.users WHERE tenant_id=$1)`, otpTenant).Scan(&accountExists); err != nil || accountExists {
 				t.Fatal("wrong signup code created an account", err)
 			}
+			f.requireOriginalRecovery(t, flow.FlowID, denied, browser)
 			r, wire = f.call(t, http.MethodPost, "/v1/phone/verify", map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": code}, "", browser)
 			var verified referencePhoneSignupVerifyResponse
 			if r.StatusCode != http.StatusOK || json.Unmarshal(wire, &verified) != nil || !verified.Verified || verified.CommitOutcome != "committed" || verified.CommandID == "" || verified.SessionID == "" || verified.Recovery == nil || len(r.Cookies()) != 1 || r.Header.Get("X-CSRF-Token") == "" {
@@ -279,6 +280,12 @@ func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 			cookie := cookies[0]
 			if cookie.Name != "__Host-session" || !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/" || cookie.Domain != "" || (cookie.MaxAge > 0) != remember || cookie.Expires.IsZero() != !remember || bytes.Contains(wire, []byte(cookie.Value)) || bytes.Contains(wire, []byte(code)) || bytes.Contains(wire, []byte(csrf)) || bytes.Contains(wire, []byte(number)) {
 				t.Fatal("phone signup weakened remember policy or disclosed credentials")
+			}
+			// The issued session may be ambient, but cannot replace the original custody.
+			f.requireOriginalRecovery(t, flow.FlowID, verified, append(append([]*http.Cookie(nil), browser...), cookie))
+			r, _ = f.call(t, http.MethodPost, "/v1/phone/verify/recover", map[string]any{"method": "phone-signup", "flowID": flow.FlowID, "recovery": verified.Recovery}, "", cookies)
+			if r.StatusCode != http.StatusBadRequest || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
+				t.Fatal("current session substituted for original phone signup recovery custody", r.StatusCode)
 			}
 			r, wire = f.call(t, http.MethodGet, "/v1/session/get", nil, "", cookies)
 			var current sessionhttp.GetResponse
@@ -294,5 +301,17 @@ func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 				t.Fatal("public SMS signup did not create exactly its verified phone account without a password", err)
 			}
 		})
+	}
+}
+
+func (f referencePhoneSignupHTTPSFixture) requireOriginalRecovery(t *testing.T, flowID identity.PreAuthTransactionID, original referencePhoneSignupVerifyResponse, cookies []*http.Cookie) {
+	t.Helper()
+	r, wire := f.call(t, http.MethodPost, "/v1/phone/verify/recover", map[string]any{"method": "phone-signup", "flowID": flowID, "recovery": original.Recovery}, "", cookies)
+	var recovered referencePhoneSignupVerifyResponse
+	decodeErr := json.Unmarshal(wire, &recovered)
+	matchedCommand := decodeErr == nil && recovered.CommandID == original.CommandID
+	matchedRecovery := decodeErr == nil && recovered.Recovery != nil && bytes.Equal(*recovered.Recovery, *original.Recovery)
+	if r.StatusCode != http.StatusOK || decodeErr != nil || recovered.Verified || !matchedCommand || recovered.CommitOutcome != original.CommitOutcome || recovered.SessionID != original.SessionID || !matchedRecovery || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
+		t.Fatalf("phone signup history did not retain the original result without credentials: status=%d decoded=%t notCommitted=%t committed=%t matchingCommand=%t matchingRecovery=%t", r.StatusCode, decodeErr == nil, recovered.CommitOutcome == "not_committed", recovered.CommitOutcome == "committed", matchedCommand, matchedRecovery)
 	}
 }
