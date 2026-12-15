@@ -11,9 +11,10 @@ import (
 const (
 	sessionBearerAuthorizeID       = "identity.session.bearer-authorize"
 	sessionBearerIssueID           = "identity.session.bearer-issue"
-	sessionBearerAuthorizeProfile  = "identity-session-bearer-authorization-v1"
-	sessionBearerIssueBaseProfile  = "identity-session-bearer-issuance-base-v1"
+	sessionBearerAuthorizeProfile  = "identity-session-bearer-authorization-v2"
+	sessionBearerIssueBaseProfile  = "identity-session-bearer-issuance-base-v2"
 	sessionBearerIssueProofProfile = "identity-session-bearer-issuance-proof-v1"
+	sessionBearerSourceVersionKey  = "session-bearer.source-version"
 )
 
 // SessionBearerAuthorizeRegistration selects only the native session owner of
@@ -24,7 +25,7 @@ func SessionBearerAuthorizeRegistration() FeatureRegistration {
 	return FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.bearer-authorization", Version: 1},
 		Operation: identity.FeatureOperation{Owner: "identity/session", OperationID: sessionBearerAuthorizeID, SchemaID: "session-bearer-authorize", SchemaVersion: 1,
-			RecordRequirement: identity.FeatureRecordRequired},
+			RecordRequirement: identity.FeatureRecordRequired, VersionPolicy: identity.FeatureVersionSequentialOrUnchanged},
 	}
 }
 
@@ -36,7 +37,7 @@ func SessionBearerIssueRegistration() FeatureRegistration {
 	return FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.bearer-issuance", Version: 1},
 		Operation: identity.FeatureOperation{Owner: "identity/session", OperationID: sessionBearerIssueID, SchemaID: "session-bearer-issue", SchemaVersion: 1,
-			RecordRequirement: identity.FeatureRecordRequired},
+			RecordRequirement: identity.FeatureRecordRequired, VersionPolicy: identity.FeatureVersionSequentialOrUnchanged},
 	}
 }
 
@@ -61,12 +62,21 @@ func validSessionBearerBinding(b identity.CommandBinding, r FeatureRegistration)
 	return b.ValidateFor(r.Operation) == nil && b.ActorKind == authorization.SubjectUser && string(b.ActorID) == string(b.UserID)
 }
 
+func sessionBearerCommandMatchesSource(s identity.FeatureCommandSpec, p CommandPlan) bool {
+	for _, field := range s.Fields {
+		if field.Name == sessionBearerSourceVersionKey {
+			return field.Value.Kind == identity.FeatureUint64 && p.SessionBearerSourceVersion != 0 && field.Value.Uint64 == p.SessionBearerSourceVersion
+		}
+	}
+	return false
+}
+
 // API_OPERATIONS bearer-authorize/issue and SECURITY_EVENTS require these exact
 // protected audits. Neither operation declares a new lifecycle consumer here.
 // The signed native owner must later bind the complete source authority and
 // original PostgreSQL timeline; these metadata checks cannot establish either.
 func validSessionBearerShape(b identity.CommandBinding, p CommandPlan, r FeatureRegistration, action string) bool {
-	if p.Feature == nil || *p.Feature != r || !validSessionBearerBinding(b, r) || p.SubjectType != "session" || p.Lifecycle != nil ||
+	if p.Feature == nil || *p.Feature != r || !validSessionBearerBinding(b, r) || p.SubjectType != "session" || p.Lifecycle != nil || p.SessionBearerSourceVersion == 0 ||
 		p.CommandCounters == nil || p.CommandCounters.PolicyVersion == 0 || p.CommandCounters.Fingerprint == ([32]byte{}) ||
 		len(p.Audits) != 1 || p.Audits[0].EventType != action || p.Audits[0].RetentionClass != "protected" || p.Audits[0].EventIndex != 0 {
 		return false
@@ -110,6 +120,7 @@ func validSessionBearerIssuePlan(b identity.CommandBinding, p CommandPlan) bool 
 
 func sessionBearerPreparationFinal(b identity.CommandBinding, original, final CommandPlan) bool {
 	if !sessionBearerSelected(original.Feature) || !sessionBearerSelected(final.Feature) || *original.Feature != *final.Feature ||
+		original.SessionBearerSourceVersion != final.SessionBearerSourceVersion ||
 		original.CommandCounters == nil || final.CommandCounters == nil || *original.CommandCounters != *final.CommandCounters || !slices.Equal(original.Audits, final.Audits) {
 		return false
 	}

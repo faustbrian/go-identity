@@ -22,6 +22,9 @@ import (
 // admission profile; it is not sufficient for a future successful mutation
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
+	// SessionBearerSourceVersion binds the original session revision for the
+	// closed bearer authorization and issuance profiles.
+	SessionBearerSourceVersion uint64
 	// OAuthAccountAccessTokenGeneration binds the unchanged vault generation
 	// of the exact audit-only provider-access command. It carries no token data.
 	OAuthAccountAccessTokenGeneration uint64
@@ -175,7 +178,7 @@ func KernelPlanDigest(binding identity.CommandBinding, fingerprint [32]byte, pla
 // The journal freezes the exact digest input, not a second serialization that
 // can disagree with admission or omit a participant field.
 func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
-	if plan.OAuthAccountAccessTokenGeneration != 0 || oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID) {
+	if plan.SessionBearerSourceVersion != 0 || plan.OAuthAccountAccessTokenGeneration != 0 || oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID) {
 		return nil, invalidPlan()
 	}
 	if binding.OperationID == privacyExportRequestOperation {
@@ -275,6 +278,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // admittedKernelPlan never escapes the coordinator boundary. It freezes only
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
+	sessionBearerSourceVersion        uint64
 	oauthAccountAccessTokenGeneration uint64
 	privacyDownloadGeneration         uint64
 	privacyExportCancellationVersion  uint64

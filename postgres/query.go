@@ -329,7 +329,13 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 		// A locally valid successor is not this command's declared transition.
 		// Compare against immutable history, never today's aggregate or registry.
 		if feature != nil {
-			if scimManagedReconcileDryRunSelected(plan.Feature) {
+			if sessionBearerSelected(plan.Feature) {
+				version := plan.SessionBearerSourceVersion
+				valid := validSessionBearerIssuePlan(binding, plan) || (validSessionBearerAuthorizePlan(binding, plan) && plan.CapabilityIssuance != nil)
+				if !valid || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+			} else if scimManagedReconcileDryRunSelected(plan.Feature) {
 				version := plan.SCIMReconcileDryRunVersion
 				if !validSCIMManagedReconcileDryRunPlan(binding, plan) || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}

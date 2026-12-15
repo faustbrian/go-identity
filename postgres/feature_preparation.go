@@ -380,6 +380,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || p.Feature == nil || p.Feature.Operation != s.Operation || p.Delivery != nil || preparationProtected(p) || p.SubjectType == "" || validateOrganizationInvitationOriginCommand(original, p) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
+	if sessionBearerSelected(p.Feature) && !sessionBearerCommandMatchesSource(s, p) {
+		return q, nil, nil, invalidPreparation()
+	}
 	if s.Operation == OAuthRPReauthenticationStartOperation() && !validOAuthRPInitiation(s.Binding, p) {
 		return q, nil, nil, invalidPreparation()
 	}

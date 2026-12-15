@@ -16,7 +16,7 @@ func bearerKernelRegistration(issue bool) FeatureRegistration {
 	r := FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.bearer-authorization", Version: 1},
 		Operation: identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.bearer-authorize", SchemaID: "session-bearer-authorize", SchemaVersion: 1,
-			RecordRequirement: identity.FeatureRecordRequired},
+			RecordRequirement: identity.FeatureRecordRequired, VersionPolicy: identity.FeatureVersionSequentialOrUnchanged},
 	}
 	if issue {
 		r.Contributor.ContractID = "identity.session.bearer-issuance"
@@ -36,6 +36,7 @@ func bearerKernelPlans(t *testing.T, issue bool) (identity.CommandBinding, Comma
 		p.Contributors[3] = r.Contributor
 		p.Contributors = append(append([]ContributorDescriptor(nil), p.Contributors[:2]...), p.Contributors[3:]...)
 		p.SubjectType = "session"
+		p.SessionBearerSourceVersion = 7
 		p.Audits[0].EventType = "identity.session.authorize_bearer"
 		p.Lifecycle = nil
 		if issue {
@@ -286,7 +287,15 @@ func TestSessionBearerPreparationRequiresOriginalCustodyAndFinalOwner(t *testing
 			}
 			c, _, _ := coordinatorFixture(t)
 			c.registry = registry(commitOwner)
-			command := featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op})
+			spec := identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{
+				{Name: "session-bearer.source-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: original.SessionBearerSourceVersion}},
+			}}
+			command := featureCodecCommand(t, spec)
+			spec.Fields[0].Value.Uint64++
+			mismatch := featureCodecCommand(t, spec)
+			if _, err := c.PrepareFeaturePreparationPlan(mismatch, original); err == nil {
+				t.Fatal("preparation admitted a different command source version")
+			}
 			prepared, err := c.PrepareFeaturePreparationPlan(command, original)
 			if err != nil || prepared.CommandCounters == nil || *prepared.CommandCounters != *original.CommandCounters {
 				t.Fatal("original bearer preparation cannot retain admission", err)
@@ -305,6 +314,9 @@ func TestSessionBearerPreparationRequiresOriginalCustodyAndFinalOwner(t *testing
 			if err := validateFeatureCommand(commitOwner, command, final); err != nil {
 				t.Fatal("exact native bearer command fell through to another workflow", err)
 			}
+			if err := validateFeatureCommand(commitOwner, mismatch, final); err == nil {
+				t.Fatal("Apply admitted a command source version different from retained preparation")
+			}
 			if err := validateFeatureCommand(&owner, command, final); err == nil {
 				t.Fatal("command omitted its final authority fence")
 			}
@@ -318,6 +330,45 @@ func TestSessionBearerPreparationRequiresOriginalCustodyAndFinalOwner(t *testing
 				if _, _, err := c.ReserveCommand(ctx, b, command, final); !errors.As(err, &invalid) {
 					t.Fatal("ordinary reservation reached authority or I/O before rejecting bearer issuance", err)
 				}
+			}
+		})
+	}
+}
+
+func TestSessionBearerRetainsUnchangedSourceVersion(t *testing.T) {
+	for _, issue := range []bool{false, true} {
+		name := "authorize"
+		if issue {
+			name = "issue"
+		}
+		t.Run(name, func(t *testing.T) {
+			binding, initial, final := bearerKernelPlans(t, issue)
+			operation := final.Feature.Operation
+			result := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "protected-bearer-audit",
+				Feature: &identity.FeatureReceipt{Operation: operation, BeforeVersion: 7, AfterVersion: 7}}
+			if err := result.Validate(); err != nil {
+				t.Fatal("an original source-session observation must not require a fictitious increment", err)
+			}
+			initial.SessionBearerSourceVersion, final.SessionBearerSourceVersion = 7, 7
+			fingerprint := [32]byte{1}
+			encoded, err := encodeFeaturePlan(binding, fingerprint, final)
+			if err != nil {
+				t.Fatal("the exact current-source version must freeze in the native plan", err)
+			}
+			retained, err := decodeFeaturePlan(binding, fingerprint, encoded)
+			if err != nil || retained.SessionBearerSourceVersion != 7 {
+				t.Fatal("recover the original source version from the authenticated plan", err)
+			}
+			if !preparationFinalDeclaration(binding, initial, final) {
+				t.Fatal("the original plan and prepared plan must keep the same source version")
+			}
+			final.SessionBearerSourceVersion++
+			if preparationFinalDeclaration(binding, initial, final) {
+				t.Fatal("preparation must not advance or refresh the reserved source version")
+			}
+			final.SessionBearerSourceVersion = 0
+			if _, err := encodeFeaturePlan(binding, fingerprint, final); err == nil {
+				t.Fatal("a native bearer profile must reject missing source-version evidence")
 			}
 		})
 	}

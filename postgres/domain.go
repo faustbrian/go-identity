@@ -172,6 +172,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
 	result.SCIMReconcileDryRunVersion = p.scimReconcileDryRunVersion
 	result.OAuthAccountAccessTokenGeneration = p.oauthAccountAccessTokenGeneration
+	result.SessionBearerSourceVersion = p.sessionBearerSourceVersion
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial
@@ -383,6 +384,11 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		var before, after uint64
 		if lifecycle != nil {
 			before, after = lifecycle.BeforeVersion, lifecycle.AfterVersion
+		} else if sessionBearerSelected(plan.feature) && w.state.lifecycle == nil {
+			if plan.sessionBearerSourceVersion == 0 || result.Feature == nil || result.Feature.BeforeVersion != plan.sessionBearerSourceVersion || result.Feature.AfterVersion != plan.sessionBearerSourceVersion {
+				return invalidPlan()
+			}
+			before, after = plan.sessionBearerSourceVersion, plan.sessionBearerSourceVersion
 		} else if scimManagedReconcileDryRunSelected(plan.feature) && w.state.lifecycle == nil {
 			if w.state.scimReconcileDryRunResultDigest == ([32]byte{}) || plan.scimReconcileDryRunVersion == 0 {
 				return invalidWork()
@@ -684,7 +690,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
 		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
 			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) &&
-			!scimManagedReconcileDryRunSelected(r.plan.feature) && !oauthAccountAccessTokenSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+			!scimManagedReconcileDryRunSelected(r.plan.feature) && !oauthAccountAccessTokenSelected(r.plan.feature) && !sessionBearerSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

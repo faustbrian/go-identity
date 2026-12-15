@@ -99,7 +99,7 @@ func decodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, data
 	n, ok := r.head(2)
 	// Each exact flat base rejects nested proof or generation envelopes.
 	baseMap := byte(0xa9)
-	if profile == privacyDownloadConsumptionProofProfile || profile == sessionBearerIssueProofProfile {
+	if profile == privacyDownloadConsumptionProofProfile {
 		baseMap = 0xa8
 	}
 	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) || r.data[0] != baseMap {

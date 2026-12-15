@@ -68,7 +68,7 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if sessionBearerSelected(plan.Feature) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
-		if !ok || !final || spec.Operation != plan.Feature.Operation {
+		if !ok || !final || spec.Operation != plan.Feature.Operation || !sessionBearerCommandMatchesSource(spec, plan) {
 			return invalidPlan()
 		}
 		if spec.Operation.OperationID == sessionBearerAuthorizeID {
@@ -377,7 +377,7 @@ func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 // These features use the existing capability participant directly. Other
 // consumers have typed extra effects or additional capability slots.
 func usesStandardCapabilityExecution(op identity.FeatureOperation) bool {
-	return op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || op == PrivacyExportDownloadOperation()
+	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || op == PrivacyExportDownloadOperation()
 }
 
 func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fingerprint [32]byte, p CommandPlan, preparation bool) (*admittedKernelPlan, error) {
@@ -719,7 +719,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
-		} else if usesStandardCapabilityExecution(p.Feature.Operation) || p.Feature.Operation == SessionBearerIssueRegistration().Operation {
+		} else if usesStandardCapabilityExecution(p.Feature.Operation) {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
 				return nil, invalidPlan()
 			}
@@ -984,6 +984,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		phoneSignupRequestAcceptance:      p.PhoneSignupRequestAcceptance,
 		scimReconcileDryRunVersion:        p.SCIMReconcileDryRunVersion,
 		oauthAccountAccessTokenGeneration: p.OAuthAccountAccessTokenGeneration,
+		sessionBearerSourceVersion:        p.SessionBearerSourceVersion,
 		ssoBreakGlassPolicyVersion:        p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
 }
 
@@ -1143,7 +1144,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, e
 		}
 	}
-	if p.feature.Operation == SessionTransferConsumeRegistration().Operation {
+	if p.feature.Operation == SessionTransferConsumeRegistration().Operation || p.feature.Operation == SessionBearerIssueRegistration().Operation {
 		if e := c.checkPreparedAdmission(w); e != nil {
 			return result, w.fail(ctx, e)
 		}
@@ -1213,7 +1214,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		return result, w.fail(ctx, invalidWork())
 	}
 	var before, after uint64
-	if scimManagedReconcileDryRunSelected(p.feature) {
+	if sessionBearerSelected(p.feature) {
+		if p.sessionBearerSourceVersion == 0 {
+			return result, w.fail(ctx, invalidPlan())
+		}
+		before, after = p.sessionBearerSourceVersion, p.sessionBearerSourceVersion
+	} else if scimManagedReconcileDryRunSelected(p.feature) {
 		if w.state.scimReconcileDryRunResultDigest == ([32]byte{}) || p.scimReconcileDryRunVersion == 0 {
 			return result, w.fail(ctx, invalidWork())
 		}
@@ -1537,6 +1543,11 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
+		} else if sessionBearerSelected(p.feature) {
+			// A failed authorization does not establish a current source version.
+			if class == "committed" {
+				before, after = p.sessionBearerSourceVersion, p.sessionBearerSourceVersion
+			}
 		} else if scimManagedReconcileDryRunSelected(p.feature) {
 			// A failed preview did not establish the requested connection revision.
 			if class == "committed" {

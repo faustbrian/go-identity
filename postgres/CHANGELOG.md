@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retain the original session version in native bearer command plans so
+  protected audit and recovery agree without implying a session update.
+
 - Declare closed command plans for native session bearer authorization and
   issuance. Retain the dedicated one-use continuation and exact protected
   audit without enabling an executor or issuing a bearer.

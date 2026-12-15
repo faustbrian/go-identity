@@ -38,6 +38,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	bearer := sessionBearerRegistration(binding.OperationID, binding.SchemaID)
 	bearerAuthorize := bearer == SessionBearerAuthorizeRegistration()
 	bearerIssue := bearer == SessionBearerIssueRegistration()
+	if !bearerAuthorize && !bearerIssue && p.SessionBearerSourceVersion != 0 {
+		return nil, invalidPlan()
+	}
 	if bearerAuthorize && (proofBase || !validSessionBearerAuthorizePlan(binding, p)) {
 		return nil, invalidPlan()
 	}
@@ -302,6 +305,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		}
 		fields["profile"] = cborText(profile)
 		fields["subject_type"] = cborText(p.SubjectType)
+		fields["source_version"] = cborUint(p.SessionBearerSourceVersion)
 		fields["command_counters"] = encodeCommandCounterPlan(*p.CommandCounters)
 		return cborMap(fields), nil
 	}
@@ -456,6 +460,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.SCIMReconcileDryRunVersion = p.SCIMReconcileDryRunVersion
 	snapshot.OAuthAccountAccessTokenGeneration = p.OAuthAccountAccessTokenGeneration
+	snapshot.SessionBearerSourceVersion = p.SessionBearerSourceVersion
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance
 	snapshot.PhoneSignupRequestAcceptance = p.PhoneSignupRequestAcceptance
 	snapshot.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin)

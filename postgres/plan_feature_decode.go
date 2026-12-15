@@ -107,7 +107,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if !ok || fields != 7 && fields != 8 && fields != 9 && fields != 10 && fields != 11 {
 		return fail()
 	}
-	if (bearerAuthorize || bearerIssue) && (fields != 8 || bearerAuthorize && proofBase) {
+	if (bearerAuthorize || bearerIssue) && (fields != 9 || bearerAuthorize && proofBase) {
 		return fail()
 	}
 	breakGlassIssue := (fields == 7 || fields == 8) && validSSOBreakGlassIssueBinding(binding)
@@ -287,7 +287,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if fields >= 10 {
 			contributors++
 		}
-	} else if fields >= 9 && !captchaProfile {
+	} else if fields >= 9 && !captchaProfile && !bearerAuthorize && !bearerIssue {
 		contributors = 5
 	}
 	if auditRetentionPolicyUpdateSelected(p.Feature) || auditExport {
@@ -307,6 +307,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if (breakGlassIssue || breakGlassConsume) && fields == 8 {
 		r.key("policy_version")
 		p.SSOBreakGlassPolicyVersion = r.number(math.MaxUint64 - 1)
+	}
+	if bearerAuthorize || bearerIssue {
+		r.key("source_version")
+		p.SessionBearerSourceVersion = r.number(math.MaxUint64)
 	}
 	if privacyDownloadIssue || privacyDownloadConsume {
 		r.key("publication_generation")
