@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive keyless self-session revocation with the original browser and
+  stored synchronizer. Send the exact target session and version and
+  return the native response unread.
+
 - Drive privacy export cancellation with the original browser session and
   exact job version. Return the native response unread without treating
   cancellation as completed object erasure.
