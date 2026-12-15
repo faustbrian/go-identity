@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore the original committed session ID during authorized phone-signup
+  verification recovery from exact retained issuance evidence. Recovery never
+  recreates or returns bearer or CSRF credentials.
+
 - Opt in to native SMS Send for public phone signup using its original
   pre-auth transaction and remember choice. Retain neutral acceptance for
   unavailable numbers without creating an account or session.

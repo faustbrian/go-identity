@@ -135,6 +135,21 @@ request key on retry. An accepted response does not imply delivery or number
 ownership: unavailable numbers receive neutral acceptance without a challenge
 or SMS. This Send profile creates no account, verified identifier or session.
 
+The separately selected `NewPhoneSignupVerifyService` consumes that original
+signup SMS and creates the account, verified phone and session atomically.
+Apply the consuming OTP history and the native
+`postgres.PhoneSignupCreationOnlineMigrationSource` and
+`session/postgres.PhoneSignupIssuanceMigrationSource` before selecting Verify.
+Apply both expansion and validation steps. Use the actual installed
+session-purpose predecessor for the issuance history. If the original
+single-step registration migration is already installed, retain that history
+instead of switching migration sources.
+After ambiguity, use `RecoverVerify` with the original flow and recovery
+custody instead of submitting the code again. Authorized committed recovery
+returns the original `SessionID` from retained issuance evidence, without
+requiring a live session payload or returning bearer or CSRF credentials.
+Missing or mismatched retained evidence fails closed.
+
 ## Existing-account phone SMS-code signin
 
 `NewPhoneSigninService` selects a separate `identity.phone.signin` workflow;

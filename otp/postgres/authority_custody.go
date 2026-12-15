@@ -171,6 +171,9 @@ func decodeAuthorityProfile(data []byte, binding identity.CommandBinding, profil
 		return bad()
 	}
 	validRecord := bytes.HasPrefix(record, []byte(recordPrefix)) || bytes.HasPrefix(record, []byte(boundRecordPrefix)) || bytes.HasPrefix(record, []byte(sessionRecordPrefix)) || bytes.HasPrefix(record, []byte(csrfSessionRecordPrefix)) || bytes.HasPrefix(record, []byte(mfaRecordPrefix))
+	if binding.SchemaID == "identity.phone.verify.signup.native-v1" {
+		validRecord = bytes.HasPrefix(record, []byte(phoneSignupVerifyAttemptPrefix))
+	}
 	if profile != "" {
 		validRecord = bytes.HasPrefix(record, []byte(profile))
 	}
