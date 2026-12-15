@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to native and HTTPS saved-language reads and writes with a completed
+  password/TOTP browser session. Require its original factor and synchronizer
+  for writes without changing single-factor profiles.
+
 - Opt in to native and HTTPS saved-language writes with a single-factor
   MagicLink session. Preserve original cookie/CSRF, keyed recovery and logout.
 

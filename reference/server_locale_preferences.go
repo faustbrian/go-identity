@@ -19,7 +19,8 @@ import (
 
 // HTTPLocalePreferencesConfiguration selects saved-language GET and/or PUT for
 // the original password-session cookie by default. LocalePreferences can
-// explicitly select OTP, identified UV passkey or MagicLink instead.
+// explicitly select OTP, identified UV passkey, MagicLink, or completed
+// password/TOTP instead.
 // LocalePreferenceReadOnly separately selects exact native custody for GET
 // alone. PUT requires
 // exact HTTPS origins; GET alone accepts no mutation configuration. No locale
@@ -228,6 +229,10 @@ func (s localePreferenceHTTPNative) admit(ctx context.Context, facts identityhtt
 				case LocalePreferenceSessionMagicLink:
 					matches = authenticated.Authentication.Kind == session.AuthenticationMagicLink &&
 						observed.Session.MFAAuthentication() == (session.MFAAuthentication{})
+				case LocalePreferenceSessionPasswordTOTP:
+					factor, err := observed.Session.MFAAuthentication().Bindings()
+					matches = err == nil && factor.Method == "totp" && authenticated.Authentication.Kind == session.AuthenticationVerified &&
+						authenticated.Authentication.Proof.Method == "password" && authenticated.Authentication.Proof.Purpose == session.PasswordMFAPrimaryPurpose
 				}
 				if matches {
 					caller = authenticated.UserID

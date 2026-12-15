@@ -410,5 +410,11 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		proveReferencePasswordTOTPSessionRefresh(t, ctx, f, features, client, base, origin, factor, completedCookies, csrf, result.SessionID)
 		return
 	}
+	if fixture, ok := ctx.Value(referencePasswordTOTPLocaleContextKey{}).(*referencePasswordTOTPLocaleWriteFixture); ok {
+		afterLogout := fixture.prove(t, ctx, f, features, factor, client, base, origin, completedCookies, csrf)
+		proveRegistrationSessionLogout(t, ctx, client, base, origin, completedCookies, csrf, result.SessionID, f, features)
+		afterLogout()
+		return
+	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, completedCookies, csrf, result.SessionID, f, features)
 }

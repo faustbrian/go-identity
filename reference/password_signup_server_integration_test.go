@@ -559,6 +559,7 @@ type signupGraphExtensions struct {
 	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
 	localePreferenceOTPWrite    *referenceLocalePreferenceOTPWriteFixture
 	localePasskeyWrite          *referencePasskeyLocaleWriteFixture
+	localePasswordTOTPWrite     *referencePasswordTOTPLocaleWriteFixture
 	localeMagicLinkWrite        *referenceMagicLinkLocaleWriteFixture
 	passwordChangeLocalization  *referencePasswordChangeLocalizationFixture
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
@@ -2635,6 +2636,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture := extensions.localePasskeyWrite; fixture != nil {
 			fixture.configure(t, &c, origin)
+		}
+		if fixture := extensions.localePasswordTOTPWrite; fixture != nil {
+			fixture.configure(t, &c, origin)
+			ctx = context.WithValue(ctx, referencePasswordTOTPLocaleContextKey{}, fixture)
 		}
 		if fixture := extensions.localeMagicLinkWrite; fixture != nil {
 			fixture.configure(t, &c, origin)
@@ -5665,7 +5670,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceOTPWrite == nil &&
+	if extensions.localePreferences && extensions.localePasswordTOTPWrite == nil && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceOTPWrite == nil &&
 		extensions.localePasskeyWrite == nil && extensions.localeMagicLinkWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
@@ -6481,6 +6486,9 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	if f.emailQueriesStandalone {
 		return
 	} // This profile deliberately has no HTTP session/logout routes.
+	if fixture, ok := ctx.Value(referencePasswordTOTPLocaleContextKey{}).(*referencePasswordTOTPLocaleWriteFixture); ok && fixture.selected {
+		fixture.provePasswordNotSelected(t, ctx, features, correlation.UserID, client, base, r.Cookies(), r.Header.Get("X-CSRF-Token"))
+	}
 	if f.afterEmailSignin != nil {
 		freshLogin := func(address ...string) ([]*http.Cookie, string) {
 			flow, deviceCookies := issue("password")

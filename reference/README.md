@@ -4030,6 +4030,14 @@ does not enable MagicLink sign-in, a second authentication factor or a route.
 It cannot be combined with the read-only locale selector; password-based
 delivery callbacks keep their existing reader.
 
+Select `LocalePreferenceSessionPasswordTOTP` for the graph's completed
+password/TOTP browser session. It requires the matching password and TOTP
+sign-in configuration, the original cookie, and a still-current confirmed
+factor. Writes also require the original CSRF synchronizer. This setting does
+not enable MFA sign-in and cannot be combined with the read-only locale
+selector. An ordinary password session cannot use this selection; password
+delivery callbacks keep their existing reader.
+
 The current policy must authorize `identity.i18n.get` and
 `identity.i18n.set` on the authenticated user's own `locale_preference`
 resource as applicable. A write also requires `identity.i18n.set` on the

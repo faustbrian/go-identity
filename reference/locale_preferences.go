@@ -33,6 +33,9 @@ const (
 	// LocalePreferenceSessionMagicLink selects the original single-factor,
 	// verified-email MagicLink browser session, never completed MFA.
 	LocalePreferenceSessionMagicLink
+	// LocalePreferenceSessionPasswordTOTP selects a completed password/TOTP
+	// browser session with the original confirmed factor and synchronizer.
+	LocalePreferenceSessionPasswordTOTP
 )
 
 // LocalePreferenceConfiguration selects translations and the current notice
@@ -52,14 +55,15 @@ type LocalePreferenceConfiguration struct {
 }
 
 type localePreferenceState struct {
-	store          *i18npg.PreferenceStoreFactory
-	otpStore       *i18npg.PreferenceStoreFactory
-	passkeyStore   *i18npg.PreferenceStoreFactory
-	magicLinkStore *i18npg.PreferenceStoreFactory
-	resolver       *i18n.DefaultResolver
-	defaultLocale  string
-	cookie         *localePreferenceCookie
-	profile        LocalePreferenceSessionProfile
+	store             *i18npg.PreferenceStoreFactory
+	otpStore          *i18npg.PreferenceStoreFactory
+	passkeyStore      *i18npg.PreferenceStoreFactory
+	magicLinkStore    *i18npg.PreferenceStoreFactory
+	passwordTOTPStore *i18npg.PreferenceStoreFactory
+	resolver          *i18n.DefaultResolver
+	defaultLocale     string
+	cookie            *localePreferenceCookie
+	profile           LocalePreferenceSessionProfile
 }
 
 func (s *localePreferenceState) hasPasswordStore() bool {
@@ -99,11 +103,11 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	validation := c.Session.Native.Validation
 	validation.Clock = e.Clock
 	switch n.SessionProfile {
-	case LocalePreferenceSessionPassword, LocalePreferenceSessionOTP, LocalePreferenceSessionPasskey, LocalePreferenceSessionMagicLink:
+	case LocalePreferenceSessionPassword, LocalePreferenceSessionOTP, LocalePreferenceSessionPasskey, LocalePreferenceSessionMagicLink, LocalePreferenceSessionPasswordTOTP:
 	default:
 		return nil, invalid
 	}
-	var passwordStore, otpStore, passkeyStore, magicLinkStore *i18npg.PreferenceStoreFactory
+	var passwordStore, otpStore, passkeyStore, magicLinkStore, passwordTOTPStore *i18npg.PreferenceStoreFactory
 	if c.PasswordSignin != nil {
 		login := c.PasswordSignin.Native
 		compatible := login.Transport == password.CookieSignin && login.Username == nil && login.Phone == nil &&
@@ -190,11 +194,30 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 			return nil, err
 		}
 	}
+	if n.SessionProfile == LocalePreferenceSessionPasswordTOTP {
+		if c.PasswordSignin == nil || c.PasswordSignin.MFA == nil || c.LocalePreferenceReadOnly != nil {
+			return nil, invalid
+		}
+		login := c.PasswordSignin.Native
+		if login.Transport != password.CookieSignin || login.Username != nil || login.Phone != nil || login.Session != e.Repository || !passwordSessionIssuanceMatches(*c.Session, login) {
+			return nil, invalid
+		}
+		passwordTOTPStore, err = i18npg.NewPasswordMFAPreferenceStoreFactory(d.PostgreSQL, i18npg.PasswordMFAPreferenceStoreConfig{
+			Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
+			PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,
+			Authorization: e.Authorization, Clock: e.Clock, CSRFKey: login.CSRFKey, Coordinator: e.Coordinator,
+			Session: sessionpg.SessionServiceConfig{Repository: e.Repository, Profile: login.Profile, Validation: validation},
+			Audit:   audit, Lifecycle: outbox,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	resolver, err := i18n.NewConfiguredResolver(i18n.ResolverConfig{Registry: n.Registry, Catalogs: catalogs, Fallbacks: n.Fallbacks})
 	if err != nil {
 		return nil, err
 	}
-	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, magicLinkStore: magicLinkStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
+	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, magicLinkStore: magicLinkStore, passwordTOTPStore: passwordTOTPStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
 }
 
 // LocalePreferenceService borrows a Reference graph and one request's original
@@ -252,6 +275,8 @@ func (f FeatureSet) bindLocalePreferences(credentials i18npg.PreferenceCredentia
 		factory = selected.passkeyStore
 	case LocalePreferenceSessionMagicLink:
 		factory = selected.magicLinkStore
+	case LocalePreferenceSessionPasswordTOTP:
+		factory = selected.passwordTOTPStore
 	}
 	if factory == nil {
 		return nil, identity.UnavailableError{}
