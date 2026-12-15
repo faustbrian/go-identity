@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive a privacy export request with the original browser and retry key.
+  Borrow the password only for the request and leave the response unread.
+
 - Drive keyless self-session revocation with the original browser and
   stored synchronizer. Send the exact target session and version and
   return the native response unread.
