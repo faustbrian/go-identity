@@ -96,7 +96,13 @@ func (s *Server) anonymousFeature(network identityhttp.NetworkConfig) (*identity
 		}
 		c.Upgrade = &anonymoushttp.UpgradeConfig{Network: network, Service: n.upgrade, Sessions: f.session.reader, Proofs: f.passwordVerification.proofs, Subjects: n.subjects, Rate: h.secret, GuestCookie: n.cookie, TargetCookie: f.session.config.Cookie, Origin: identityhttp.Origin(n.preauthConfig.Origin), Device: *f.httpPreAuth.device, PolicyRevision: authorization.Revision(n.version), Audience: n.profile.Audience, Now: time.Now, MaximumDuration: f.timeout}
 	}
-	feature, err := anonymoushttp.NewFeature(c)
+	var feature identityhttp.Feature
+	var err error
+	if h.config.Signin && n.signinCaptcha {
+		feature, err = anonymoushttp.NewFeatureWithSigninCaptcha(c)
+	} else {
+		feature, err = anonymoushttp.NewFeature(c)
+	}
 	if err != nil {
 		return nil, err
 	}

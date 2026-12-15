@@ -125,7 +125,11 @@ func TestReferencePostgresAnonymousUpgradeWithCleanupSelected(t *testing.T) {
 
 func proveReferenceAnonymousHTTP(t *testing.T, upgrade, nativeOnly bool, cleanupSelected ...bool) {
 	t.Helper()
-	cleanup := len(cleanupSelected) == 1 && cleanupSelected[0]
+	proveReferenceAnonymousHTTPSelected(t, upgrade, nativeOnly, len(cleanupSelected) == 1 && cleanupSelected[0], nil)
+}
+
+func proveReferenceAnonymousHTTPSelected(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney) {
+	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
 	defer stop()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -142,7 +146,11 @@ func proveReferenceAnonymousHTTP(t *testing.T, upgrade, nativeOnly bool, cleanup
 	deviceKey, _ := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{208}, 32))
 	c.HTTPPreAuth = &reference.HTTPPreAuthConfiguration{Lifetime: session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute}, Device: &session.BrowserDeviceConfig{Namespace: "reference-anonymous", Keys: []session.BrowserDeviceKey{deviceKey}, ActiveVersion: 1, Lifetime: time.Hour, Cookie: deviceCookie}}
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, 9, true)
-	screens := configureReferenceRegistration(t, &c, origin, referenceAnonymousPolicy{})
+	var policy authorization.Service = referenceAnonymousPolicy{}
+	if captcha != nil {
+		policy = referenceAnonymousCaptchaPolicy{}
+	}
+	screens := configureReferenceRegistration(t, &c, origin, policy)
 	// This graph uses risk revision 9 for both admission and candidate
 	// screening. The reusable registration helper defaults its separate
 	// baseline profile to revision 3; native screening rejects mixed revisions.
@@ -238,7 +246,14 @@ func proveReferenceAnonymousHTTP(t *testing.T, upgrade, nativeOnly bool, cleanup
 			return
 		}
 	}
-	stores, err := reference.ComposeStores(c, deps)
+	compose := reference.ComposeStores
+	if captcha != nil {
+		selected := captcha.configure(t)
+		compose = func(config reference.StoreConfiguration, dependencies reference.ReferenceDependencies) (reference.StoreSet, error) {
+			return reference.ComposeStoresWithAnonymousSigninCaptcha(config, dependencies, selected)
+		}
+	}
+	stores, err := compose(c, deps)
 	if err != nil {
 		var invalid identity.InvalidInputError
 		if errors.As(err, &invalid) {
@@ -293,7 +308,7 @@ END $$`); err != nil {
 	bootstrapAdmission := *c.DurableAdmission
 	bootstrapAdmission.Timeout = 10 * time.Second
 	bootstrap.DurableAdmission = &bootstrapAdmission
-	operator, err := reference.ComposeStores(bootstrap, deps)
+	operator, err := compose(bootstrap, deps)
 	if err != nil {
 		t.Fatal("anonymous migration composition", err)
 	}
@@ -378,14 +393,37 @@ END $$`); err != nil {
 		t.Fatal("guest preauth", response.StatusCode)
 	}
 	cookies := response.Cookies()
-	body, _ := json.Marshal(map[string]string{"flowID": string(flow.FlowID), "callbackURL": ""})
-	response, wire = call("POST", "/v1/anonymous/signin", string(body), "original-reference-guest", "", cookies)
+	signinInput := map[string]string{"flowID": string(flow.FlowID), "callbackURL": ""}
+	body, _ := json.Marshal(signinInput)
+	const signinKey = "original-reference-guest"
+	if captcha != nil {
+		captcha.originalFlow.Store(string(flow.FlowID))
+		response, wire = call("POST", "/v1/anonymous/signin", string(body), signinKey, "", cookies)
+		var missing anonymoushttp.SigninResponse
+		if response.StatusCode != http.StatusBadRequest || json.Unmarshal(wire, &missing) != nil || missing.SignedIn || missing.Recovery != nil || len(response.Cookies()) != 0 {
+			t.Fatal("selected guest signin did not reject missing CAPTCHA", response.StatusCode)
+		}
+		captcha.check(t, ctx, f, 0)
+		signinInput["captchaToken"] = referenceSignupCaptchaToken
+		body, _ = json.Marshal(signinInput)
+	}
+	response, wire = call("POST", "/v1/anonymous/signin", string(body), signinKey, "", cookies)
 	var signin anonymoushttp.SigninResponse
 	if response.StatusCode != 200 || json.Unmarshal(wire, &signin) != nil || !signin.SignedIn {
 		t.Fatal("guest HTTP signin", response.StatusCode, signin.Error)
 	}
 	guestCSRF := response.Header.Get("X-CSRF-Token")
 	guestCookies := response.Cookies()
+	if captcha != nil {
+		captcha.check(t, ctx, f, 1)
+		retry, retryBody := call("POST", "/v1/anonymous/signin", string(body), signinKey, "", cookies)
+		var replay anonymoushttp.SigninResponse
+		if retry.StatusCode != http.StatusOK || json.Unmarshal(retryBody, &replay) != nil || !replay.Replayed || replay.SignedIn || replay.CommandID != signin.CommandID ||
+			signin.Recovery == nil || replay.Recovery == nil || *replay.Recovery != *signin.Recovery || len(retry.Cookies()) != 0 || retry.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("selected guest signin retry changed original commitment or disclosed credentials", retry.StatusCode)
+		}
+		captcha.check(t, ctx, f, 1)
+	}
 	for _, cookie := range cookies {
 		if cookie.Name == "__Host-identity_device" {
 			guestCookies = append(guestCookies, cookie)

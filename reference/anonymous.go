@@ -77,6 +77,21 @@ func (f *AnonymousService) Signin(ctx context.Context, r anonymous.SigninRequest
 	return a.signin.Signin(w, r)
 }
 
+// SigninWithCaptcha runs the explicitly selected guest workflow. The native
+// owner borrows the response for this call and does not redeliver credentials
+// on an exact committed retry. No ordinary signin fallback is attempted.
+func (f *AnonymousService) SigninWithCaptcha(ctx context.Context, r anonymous.SigninRequest, token []byte) (anonymous.SigninResult, error) {
+	w, done, a, err := f.enter(ctx, r.TenantID)
+	if err != nil {
+		return anonymous.SigninResult{}, err
+	}
+	defer done()
+	if a.signin == nil || !a.signinCaptcha {
+		return anonymous.SigninResult{}, identity.UnavailableError{}
+	}
+	return a.signin.SigninWithCaptcha(w, r, token)
+}
+
 // RecoverSignin authenticates original flow possession for metadata-only query.
 func (f *AnonymousService) RecoverSignin(ctx context.Context, r anonymous.SigninRecoveryRequest) (anonymous.SigninResult, error) {
 	q, _, err := r.Recovery.Bindings()

@@ -71,6 +71,7 @@ func (AnonymousUpgradeConfiguration) MarshalText() ([]byte, error) {
 
 type anonymousState struct {
 	signin        *anonymouspg.SigninService
+	signinCaptcha bool
 	reader        *session.AnonymousSessionService
 	deletion      *anonymouspg.DeletionService
 	upgrade       *anonymouspg.UpgradeService
@@ -87,7 +88,7 @@ type anonymousState struct {
 	reasons       []string
 }
 
-func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState) (*anonymousState, error) {
+func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, captcha *anonymouspg.SigninCaptchaConfig) (*anonymousState, error) {
 	if c.Anonymous == nil {
 		return nil, nil
 	}
@@ -99,7 +100,13 @@ func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation 
 		return nil, invalid
 	}
 	s.Risk.Evaluation = evaluation
-	signin, err := anonymouspg.NewSigninService(d.PostgreSQL, s, keys)
+	var signin *anonymouspg.SigninService
+	var err error
+	if captcha == nil {
+		signin, err = anonymouspg.NewSigninService(d.PostgreSQL, s, keys)
+	} else {
+		signin, err = anonymouspg.NewSigninServiceWithCaptcha(d.PostgreSQL, s, keys, *captcha)
+	}
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_anonymous_signin"}
 	}
@@ -140,7 +147,7 @@ func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation 
 	if err != nil {
 		return nil, err
 	}
-	a := &anonymousState{signin: signin, reader: reader, subjects: repository, repository: s.Repository, sessions: s.Sessions, profile: s.Profile, cookie: s.Issuer.Cookie, preauthConfig: p, policy: s.PolicyID, version: s.Coordinator.AdmissionPolicy.PolicyVersion}
+	a := &anonymousState{signin: signin, signinCaptcha: captcha != nil, reader: reader, subjects: repository, repository: s.Repository, sessions: s.Sessions, profile: s.Profile, cookie: s.Issuer.Cookie, preauthConfig: p, policy: s.PolicyID, version: s.Coordinator.AdmissionPolicy.PolicyVersion}
 	if n.Cleanup != nil {
 		cleanup := *n.Cleanup
 		if cleanup.Clock != nil || cleanup.Repository != s.Repository || cleanup.Sessions != s.Sessions || cleanup.GlobalAuthorityID != s.Profile.GlobalAuthorityID || cleanup.Coordinator.MaximumDuration > c.OTP.Timeout || cleanup.RequestKeys.Policy.PolicyVersion != a.version || cleanup.Coordinator.AdmissionPolicy == nil || cleanup.Coordinator.QueryPolicy == nil || cleanup.Coordinator.AdmissionPolicy.PolicyVersion != a.version || cleanup.Coordinator.QueryPolicy.PolicyVersion != a.version || !sameServerAuthorization(cleanup.RequestKeys.Policy.Authorization, c.OTP.RequestKeys.Policy.Authorization) || !sameServerAuthorization(cleanup.Coordinator.AdmissionPolicy.Authorization, c.OTP.RequestKeys.Policy.Authorization) || !sameServerAuthorization(cleanup.Coordinator.QueryPolicy.Authorization, c.OTP.RequestKeys.Policy.Authorization) {

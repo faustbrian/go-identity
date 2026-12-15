@@ -20,10 +20,10 @@ func TestAnonymousSelectionRequiresConcreteOwnersAndIsOptIn(t *testing.T) {
 			t.Fatal("unselected anonymous initiation exported an owner")
 		}
 	}
-	if owner, err := composeAnonymous(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil); err != nil || owner != nil {
+	if owner, err := composeAnonymous(StoreConfiguration{}, ReferenceDependencies{}, risk.Evaluator{}, nil, nil); err != nil || owner != nil {
 		t.Fatal("unselected anonymous behavior acquired an owner")
 	}
-	if owner, err := composeAnonymous(StoreConfiguration{Anonymous: &AnonymousConfiguration{}}, ReferenceDependencies{}, risk.Evaluator{}, nil); err == nil || owner != nil {
+	if owner, err := composeAnonymous(StoreConfiguration{Anonymous: &AnonymousConfiguration{}}, ReferenceDependencies{}, risk.Evaluator{}, nil, nil); err == nil || owner != nil {
 		t.Fatal("anonymous selection accepted absent native dependencies")
 	}
 	if owner, err := composeAnonymousHTTP(StoreConfiguration{}, nil, nil, nil); err != nil || owner != nil {

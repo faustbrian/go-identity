@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to anonymous signin CAPTCHA with durable original-flow evidence and
+  metadata-only retries. Independently selected guest read and deletion keep
+  their existing behavior.
+
 - Opt in to Magic-link request CAPTCHA using the existing durable evidence,
   delivery and rate owners. The selected request wire requires a write-only
   token; explicit link consumption and ordinary routes remain unchanged.

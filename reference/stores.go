@@ -648,6 +648,7 @@ type referenceWorkflowProfiles struct {
 
 	resetCaptcha                 *PasswordResetCaptchaConfiguration
 	magicLinkCaptcha             *MagicLinkRequestCaptchaConfiguration
+	anonymousSigninCaptcha       *AnonymousSigninCaptchaConfiguration
 	signinCaptcha                *PasswordSigninCaptchaConfiguration
 	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
 	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
@@ -739,6 +740,10 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if c.Organization != nil && (c.OTP == nil || c.Session == nil || c.PasswordSignin == nil) || c.HTTPOrganization != nil && c.Organization == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_organization"}
 	}
+	originalCounterPolicy := c.Velocity.Native.Policy
+	if c.DurableAdmission != nil {
+		originalCounterPolicy = c.DurableAdmission.Policy
+	}
 	var err error
 	c, err = selectPasswordSignupCaptchaRisk(c)
 	if err != nil {
@@ -776,6 +781,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	}
 	if profiles.usernameSigninCaptcha != nil {
 		c, err = selectUsernameSigninCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
+	if profiles.anonymousSigninCaptcha != nil {
+		c, err = selectAnonymousSigninCaptchaRisk(c, originalCounterPolicy)
 		if err != nil {
 			return StoreSet{}, err
 		}

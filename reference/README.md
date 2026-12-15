@@ -3718,6 +3718,12 @@ initialized tenant and shutdown lifetime. Recovery never redelivers credentials.
 for Prepare/Issue and metadata-only Recover, without selecting any HTTP feature
 or changing the existing OTP/password flow profiles.
 
+Use `ComposeStoresWithAnonymousSigninCaptcha` to require provider verification
+for guest signin. Apply the selected CAPTCHA evidence migrations and use
+`AnonymousService.SigninWithCaptcha` for native calls. With `HTTPAnonymous.Signin`
+selected, the same browser route requires a write-only `captchaToken`. An exact
+committed retry does not contact the provider or redeliver guest credentials.
+
 `HTTPAnonymous` independently selects `Signin`, `Read`, `Deletion` and `Upgrade`.
 Signin adds the named `anonymous` method to `/v1/session/preauth-issue`; Read
 extends the existing cookie `/v1/session/get` with explicitly unprivileged guest

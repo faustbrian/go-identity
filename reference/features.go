@@ -13,6 +13,7 @@ import (
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	anonymouspg "github.com/faustbrian/go-identity/anonymous/postgres"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	magicpg "github.com/faustbrian/go-identity/magiclink/postgres"
@@ -618,6 +619,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 		usernameSigninCaptchaNative = &selected
 		migrationConfig.captchaSchema = usernameSigninCaptcha.Schema
+	}
+	var anonymousSigninCaptchaNative *anonymouspg.SigninCaptchaConfig
+	if captcha := profiles.anonymousSigninCaptcha; captcha != nil {
+		if migrationConfig.captchaSchema != "" && migrationConfig.captchaSchema != captcha.Schema {
+			return invalidAnonymousSigninCaptcha()
+		}
+		var signup *PasswordSignupCaptchaConfiguration
+		if c.PasswordSignup != nil {
+			signup = c.PasswordSignup.Captcha
+		}
+		selected, err := captcha.compose(s.policy, signup)
+		if err != nil {
+			return err
+		}
+		anonymousSigninCaptchaNative = selected
+		migrationConfig.captchaSchema = captcha.Schema
 	}
 	migrationConfig.cancellation = c.Delivery.Enqueue.Cancellation
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
@@ -1378,7 +1395,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if passkeyOwner != nil {
 		migrationConfig.preauthIssue = true
 	}
-	anonymousOwner, err := composeAnonymous(c, d, evaluator, passwordVerificationOwner)
+	anonymousOwner, err := composeAnonymous(c, d, evaluator, passwordVerificationOwner, anonymousSigninCaptchaNative)
 	if err != nil {
 		return err
 	}
