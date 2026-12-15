@@ -2720,6 +2720,15 @@ the email-bearing grant stops working after revocation. This profile does not
 enable introspection, logout, consent management, or silent sign-in.
 See the [public email HTTPS journey](oauth_public_oidc_email_integration_test.go).
 
+Select `ComposeStoresWithOAuthPublicOIDCProfile` for the current native display
+name on bearer UserInfo. Use exactly `openid profile` in both the OIDC catalog
+and the managed public scope ceiling, and configure the native profile reader
+with the installed profile schema. `HTTPOAuthPublicOIDC` still controls HTTPS
+mounting. Fresh managed secretless clients keep S256 and explicit consent; an
+`openid`-only grant or absent name returns only `sub`. This selection does not
+add email, introspection, or logout. See the
+[public profile HTTPS journey](oauth_public_profile_userinfo_integration_test.go).
+
 Select `ComposeStoresWithOAuthPublicOIDCLogout` to add RP-initiated logout to
 this issuer. Apply the public issuer history, independent native logout
 suffix and shared session migration before traffic. Keep the continuation

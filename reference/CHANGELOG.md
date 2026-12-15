@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to managed public OIDC profile UserInfo. Return the current consented
+  display name when present; `openid`-only grants remain subject-only.
+
 - Opt in to native and HTTPS saved-language writes with a single-factor
   passkey session. Preserve the original session, synchronizer, and replay.
 

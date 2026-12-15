@@ -115,6 +115,8 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		})
 	} else if n.public && n.claims == confidentialOIDCEmail {
 		read, err = oauthhttp.NewPublicEmailOIDCReadFeature(context.Background(), readConfig)
+	} else if n.public && n.claims == confidentialOIDCName {
+		read, err = oauthhttp.NewPublicProfileOIDCReadFeature(context.Background(), readConfig)
 	} else if n.public {
 		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
 	} else if n.pairwise != nil {

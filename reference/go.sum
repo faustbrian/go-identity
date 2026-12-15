@@ -127,6 +127,8 @@ github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261212174647-9fc7c2c
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261212174647-9fc7c2c3ea57/go.mod h1:5wchq7fYBgff4ripIaaEE49/Qb+2pQHosN4M0KRpeS4=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261215161644-77699440da9b h1:/2nPBdQJ4kwDRKaGfAJFNlEJusdjt5+Wp4CdU5QeNh8=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261215161644-77699440da9b/go.mod h1:5wchq7fYBgff4ripIaaEE49/Qb+2pQHosN4M0KRpeS4=
+github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261215190227-1904e780e906 h1:REJhpTCSzWpN1gLEcjZo9Hxug5+nCm8hl1AS4Q8avkU=
+github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261215190227-1904e780e906/go.mod h1:5wchq7fYBgff4ripIaaEE49/Qb+2pQHosN4M0KRpeS4=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261214070129-ac5d85f8c69e h1:oBdVWSqXjIFXzP5wwocr4Yi6Ldxf4Br5b+0Id/9B4PQ=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261214070129-ac5d85f8c69e/go.mod h1:9niu0oVoXaaO59UGgGjb2gYLfduYZJSVXAnTmZEOCkM=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261215133256-edc059a1cd9e h1:Y24pm9InbPMzxp1Qgj0IG4yE39Pzeb80K6Sx7il3Jgc=
@@ -267,6 +269,8 @@ github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261214093331-d7d4cf41587
 github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261214093331-d7d4cf415872/go.mod h1:M3MOdxEDUomFGJL1B1a125858eU1k9o7sTdv6vEI8C0=
 github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261215161355-466f3d1fe94a h1:OKTMVJIivhqWPZeryMpZeVZjlGphI0XGlyx4jPE261o=
 github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261215161355-466f3d1fe94a/go.mod h1:M3MOdxEDUomFGJL1B1a125858eU1k9o7sTdv6vEI8C0=
+github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261215185800-3928bc9d79ac h1:3RTOkUKYfXaQ8FnfwLJT+tZ9+Xwuyvv2pHYGOVRMS3I=
+github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261215185800-3928bc9d79ac/go.mod h1:M3MOdxEDUomFGJL1B1a125858eU1k9o7sTdv6vEI8C0=
 github.com/faustbrian/go-openapi/v2 v2.1.0 h1:inWkSpFr5R+6sxio1E++l+166RB7xM3Ifsde42I6As4=
 github.com/faustbrian/go-openapi/v2 v2.1.0/go.mod h1:BpEy2DPz/YR5C9gcBcKAxkG4fO+jo6WLwjNDy075MYY=
 github.com/faustbrian/go-organization v0.0.0-20261214100908-21f0b9d0d3d1 h1:QfOl0jqzaxDdclLvmouT1o5V2nr5e/A6S49RRZrM4N0=

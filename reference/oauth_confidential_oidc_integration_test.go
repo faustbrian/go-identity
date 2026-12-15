@@ -177,6 +177,7 @@ type referenceConfidentialOIDCTrial struct {
 	InitializeSigning    bool
 	Public               bool
 	PublicEmail          bool
+	PublicProfile        bool
 	EmailUserInfo        bool
 	SetDisplayName       func(string)
 	KeepLiveGrant        func(referenceConsentDeleteGrant)
@@ -321,6 +322,8 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	}
 	if trial.PublicEmail {
 		assertReferencePublicEmailOIDCMetadata(t, provider, origin)
+	} else if trial.PublicProfile {
+		assertReferencePublicProfileOIDCMetadata(t, provider, origin)
 	} else if trial.Public {
 		assertReferencePublicOIDCMetadata(t, provider, origin)
 	}

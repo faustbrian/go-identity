@@ -493,6 +493,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
 	oauthPublicOIDCEmail               bool
+	oauthPublicOIDCProfile             bool
 	oauthPublicOIDCLogout              bool
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
@@ -1071,10 +1072,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
-		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
+		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate}
 		selectedAuthorization = oidcManager
 	}
@@ -1246,7 +1247,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = impersonationTypedPolicy
 	}
 	field := "name"
-	if extensions.oauthConfidentialOIDCProfile {
+	if extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile {
 		field = "display_tag" // The native profile reserves the canonical name field.
 	}
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
@@ -1541,6 +1542,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.oauthPublicOIDCEmail {
 		configureReferencePublicOIDCEmail(t, &c, origin)
+	} else if extensions.oauthPublicOIDCProfile {
+		configureReferencePublicOIDCProfile(t, &c, origin)
 	} else if extensions.oauthPublicOIDCLogout {
 		oidcLogout = configureReferencePublicRPLogout(t, &c, origin)
 	} else if publicOIDCSelected {
@@ -2860,6 +2863,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			t.Fatal("default public issuer did not reject email at its profile boundary", defaultErr)
 		}
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCEmail(c, deps)
+	} else if extensions.oauthPublicOIDCProfile {
+		unselected, defaultErr := reference.ComposeStores(c, deps)
+		var invalid identity.InvalidInputError
+		if defaultErr == nil {
+			_ = unselected.Close(ctx)
+			t.Fatal("default public issuer enabled an unselected profile")
+		}
+		if !errors.As(defaultErr, &invalid) || invalid.Field != "reference_oauth_public_oidc" {
+			t.Fatal("default public issuer did not reject profile at its profile boundary", defaultErr)
+		}
+		stores, err = composeReferencePublicOIDCProfile(c, deps)
 	} else if extensions.oauthPublicOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthPublicOIDCFresh {
@@ -3368,6 +3382,8 @@ END $$`); err != nil {
 		composeNativeIssuer := reference.ComposeStores
 		if extensions.oauthPublicOIDCEmail {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthPublicOIDCEmail
+		} else if extensions.oauthPublicOIDCProfile {
+			composeNativeIssuer = composeReferencePublicOIDCProfile
 		} else if extensions.oauthPublicOIDCLogout {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCLogout(c, d, oidcLogout)
@@ -5743,6 +5759,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			oidcManager.manager.Store(&manager)
 			if extensions.oauthPublicOIDCEmail {
 				proveReferencePublicOIDCEmailHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
+			if extensions.oauthPublicOIDCProfile {
+				proveReferencePublicOIDCProfileHTTPS(t, ctx, c, deps, features, client, origin, cookies, csrf, user)
 				return
 			}
 			if extensions.oauthPublicOIDCLogout {

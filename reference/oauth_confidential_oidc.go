@@ -220,8 +220,11 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	httpConfig := c.HTTPOAuthConfidentialOIDC
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	public := c.OAuthPublicOIDC != nil
-	if profiles.oidcPublicEmail && (!public || profiles.oidcLogout != nil || profiles.oidcPublicSilent != 0 || profiles.oidcPublicFresh) {
+	if profiles.oidcPublicEmail && (!public || profiles.oidcProfile != nil || profiles.oidcLogout != nil || profiles.oidcPublicSilent != 0 || profiles.oidcPublicFresh) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_email"}
+	}
+	if public && profiles.oidcProfile != nil && (profiles.oidcLogout != nil || profiles.oidcPublicSilent != 0 || profiles.oidcPublicFresh) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_profile"}
 	}
 	if public {
 		owned := OAuthConfidentialOIDCConfiguration(*c.OAuthPublicOIDC)
@@ -231,7 +234,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			ownedHTTP := HTTPOAuthConfidentialOIDCConfiguration(*c.HTTPOAuthPublicOIDC)
 			httpConfig = &ownedHTTP
 		}
-		if profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcProfile != nil ||
+		if profiles.oidcPairwise != nil || profiles.oidcEmail ||
 			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
 			return nil, invalid
 		}
@@ -320,6 +323,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if profiles.oidcPublicEmail {
 		newIssuerStore = oauthpg.NewPublicEmailBearerUserInfoStore
+	} else if public && claims == confidentialOIDCName {
+		newIssuerStore = oauthpg.NewPublicProfileBearerUserInfoStore
+		postgresConfig.ProfileUserInfo = profiles.oidcProfile
 	} else if public {
 		newIssuerStore = oauthpg.NewPublicBearerUserInfoStore
 	} else if pairwise != nil {
