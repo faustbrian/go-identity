@@ -13,8 +13,10 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
-// ModuleVersion is an authoritative current version, including zero for an
-// empty owner history. It is never a caller-supplied planning target.
+// ModuleVersion pairs an owner with a migration version. In MigrationPlan it
+// is the authoritative current version, including zero for an empty history.
+// In ReferenceSchemaGenerateRequest it selects an exact positive source
+// version and says nothing about installed state.
 type ModuleVersion struct {
 	Module  string
 	Version uint64

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Export exact native forward SQL and its digests for explicitly selected
+  migration owners and target versions, without querying or applying a schema.
+
 - Generate base64url or hexadecimal configuration secrets offline through Go.
   The result allows one scoped borrow and cannot be serialized or logged.
 

@@ -5434,6 +5434,10 @@ APIs and full reference acceptance remain outstanding.
   and finite ownership/cleanup policy. Nil disables Apply.
 - `StoreSet.ReferenceMigrationApply`: exact original plan execution and native
   same-command reconciliation/resume, with immutable bounded receipts.
+- `StoreSet.ReferenceSchemaGenerate`: export the actual native forward SQL
+  through one exact, positive target version per selected owner, with source
+  and artifact digests. Omitted owners, automatic latest versions, and
+  installed state are not implied. This read-only output is not an apply plan.
 - `ReferenceSecretGenerate`: offline Go-only generation of 256-bit
   configuration secrets using the explicit `base64url-256` or `hex-256`
   profile. Borrow the result once through `Reveal` for a synchronous
