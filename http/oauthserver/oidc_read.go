@@ -57,6 +57,14 @@ func NewPublicOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (ide
 	return newOIDCReadWithAuthentication(ctx, c, []string{"public"}, []string{"openid"}, []string{"client_secret_basic", "none"}, nil)
 }
 
+// NewPublicEmailOIDCReadFeature selects discovery, JWKS and bearer-only UserInfo
+// for a native default-subject issuer with exactly openid and email. Both Basic
+// and public none authentication must be mounted as advertised. The native child
+// owns email claims; this selection enables no other claims, introspection or logout.
+func NewPublicEmailOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithAuthentication(ctx, c, []string{"public"}, []string{"email", "openid"}, []string{"client_secret_basic", "none"}, nil)
+}
+
 // NewPairwiseOIDCReadFeature selects the same read routes for a native
 // confidential issuer with both default and pairwise subjects. The caller must
 // compose native pairwise subject custody and bearer UserInfo for the matching

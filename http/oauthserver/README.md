@@ -219,6 +219,14 @@ endpoint. UserInfo omits email on an `openid`-only grant and otherwise
 preserves the native email and boolean verification status when present.
 It does not select pairwise subjects, logout, or any other account claims.
 
+Select `NewPublicEmailOIDCReadFeature` for the same native `openid email`
+claims with a managed public browser issuer. Both Basic and public-none token
+and revocation routes must be mounted as advertised by native discovery.
+UserInfo remains bearer-only and preserves the same closed subject-only or
+email response variants. This selection does not enable introspection, logout,
+pairwise subjects, or other claims; the public-openid and confidential-email
+constructors retain their exact profiles.
+
 Select `NewProfileOIDCReadFeature` for a native default-subject issuer with the
 exact `openid profile` scope catalog and the matching profile bearer store.
 UserInfo returns the independently bound subject and the current display name

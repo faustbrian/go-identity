@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bearer-only `openid email` UserInfo for a native public-subject
+  issuer with both Basic and public-none token and revocation routes. Preserve
+  native discovery and closed email responses without expanding other profiles.
+
 - Opt in to legacy USER API-key exchange on the Basic token route. Preserve
   the original bare key, native lineage, and original retry-key custody
   without enabling modern or organization exchange.
