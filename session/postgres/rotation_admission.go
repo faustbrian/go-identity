@@ -27,14 +27,15 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
 		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
-			if !r.rotationPasswordTOTP {
+			factor, factorErr := record.MFAAuthentication().Bindings()
+			factorSelected := factorErr == nil && (r.rotationPasswordTOTP && factor.Method == "totp" || r.rotationPasswordOTP && factor.Method == "otp")
+			if !factorSelected {
 				return deny()
 			}
-			directory, credential, policy, err := passwordMFASessionAdmissionMethod(IdentifierAdmissionConfig(*r.issueAdmission), record, b, s.SessionID, s.Version, "totp")
+			directory, credential, policy, err := passwordMFASessionAdmissionMethod(IdentifierAdmissionConfig(*r.issueAdmission), record, b, s.SessionID, s.Version, factor.Method)
 			if err != nil {
 				return deny()
 			}
-			factor, _ := record.MFAAuthentication().Bindings()
 			return rotationRecordAuthority{directory: directory, credential: &credential, policy: policy, factor: &factor}, nil
 		}
 		if s.Authentication.Proof.Method == "passkey" {

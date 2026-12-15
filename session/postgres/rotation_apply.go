@@ -136,7 +136,14 @@ func (r *Repository) requireRotationAuthority(ctx context.Context, w kernel.Work
 	if admission.factor != nil {
 		// Match native password/MFA completion and revocation: directory,
 		// password and policy precede factor enrollment, then family/session CAS.
-		return mfapg.RequireTOTPSessionFactor(ctx, w, r, b.UserID, admission.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
+		switch admission.factor.Method {
+		case "totp":
+			return mfapg.RequireTOTPSessionFactor(ctx, w, r, b.UserID, admission.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
+		case "otp":
+			return mfapg.RequirePasswordOTPSessionRefreshFactor(ctx, w, r, record)
+		default:
+			return identity.ForbiddenError{}
+		}
 	}
 	if admission.passkey {
 		// Match PasskeySigninEffect and the native passkey authority: directory,

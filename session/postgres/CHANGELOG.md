@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into refresh and rotation for completed password plus OTP sessions.
+  Recheck the original factor in the existing protected transaction.
+
 - Authorize one bearer continuation from the original password-browser
   session, its stored synchronizer, and the scoped bearer permission.
   Release the continuation only after commit; do not issue a bearer here.
