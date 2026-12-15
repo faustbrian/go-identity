@@ -634,9 +634,21 @@ headers/trailers. After-handler observation means an attempt, not a commit.
 All dependencies are borrowed, no goroutines are started, and earlier caller
 cancellation wins. Callers retain raw body and server cleanup ownership.
 
+## Active-team preference
+
+`NewActiveTeamSetOperation` constructs the opt-in adapter for
+`POST /v1/organization/team/active-set`. It accepts a canonical `teamID` or
+explicit `null`, the selected session cookie, the stored-session synchronizer,
+and exactly one idempotency key. Supply a native owner that checks the current
+session, synchronizer, and membership, and invokes the provided safe-rate
+admission before mutation or recovery disclosure. A transport check does not
+authorize the command. The existing organization feature does not mount this
+adapter automatically.
+
 ## Tradeoffs / FAQ
 
-- **Cookies, other invitation mutations, teams or active selection?** Not selected.
+- **Other invitation mutations, teams or active selection?** The existing
+  composition does not select them; additions use explicit constructors.
   These need their own native profile and transport contract, not fallback
   through this one.
 - **Does a role or recovery scope grant access?** No. Current native authority

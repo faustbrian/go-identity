@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose a separately selected active-team preference adapter. The native
+  owner authenticates the original cookie and synchronizer before using the
+  request-bound safe-rate admission. Keyed execution and recovery remain native.
+
 - Share the existing administrative actor, tenant, and IP budgets with
   selected SSO break-glass consumption. The native owner supplies the exact
   original recipient; rate admission does not authorize or consume a grant.
