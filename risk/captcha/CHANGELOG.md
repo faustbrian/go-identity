@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require `golang.org/x/sys` and record its `go.sum` entries so the module
+  builds for linux/amd64 in readonly module mode, where `golang.org/x/crypto`
+  imports `golang.org/x/sys/cpu`. Behavior is unchanged.
+
 - Add the explicit CaptchaFox Siteverify Free profile with native failure-code
   availability and unchanged risk callback custody; unsupported action, score,
   origin, Enterprise insights and remote-IP disclosure fail closed.
