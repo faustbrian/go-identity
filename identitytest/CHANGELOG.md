@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Set or explicitly clear one browser session's active team over verified
+  Reference HTTPS with the original cookie jar, synchronizer and request key.
+  Preserve the native current-selection response unread and keep retries
+  caller-owned.
+
 - Add verified loopback clients for phone signup, password reset and
   replacement, verification recovery, and keyed SSO break-glass issuance.
   Preserve original request custody and caller-owned response handling.

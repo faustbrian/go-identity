@@ -625,6 +625,37 @@ and intent only for an intentional retry. These calls affect the selected
 session, not membership or other sessions; read and close each native
 response to verify the result.
 
+## Select or clear the active team for one browser session
+
+Select the native active-team profile and its HTTPS operation on the disposable
+Reference graph. Supply the original verified loopback client and browser jar,
+exact Origin, stored-session synchronizer and original request key:
+
+```go
+selection, err := identitytest.NewOrganizationActiveTeamSelection(teamID)
+if err != nil {
+    t.Fatal("invalid canonical team ID")
+}
+response, err := identitytest.IdentitytestOrganizationActiveTeamSet(t, ctx, identitytest.OrganizationActiveTeamSetRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, CSRF: originalCSRF,
+    RequestKey: originalKey, Selection: selection,
+})
+if err != nil {
+    t.Fatal("active team did not return a response")
+}
+defer response.Body.Close()
+// Read the native {"teamID": canonicalID} or {"teamID": null} result.
+```
+
+Use `ClearOrganizationActiveTeamSelection()` for explicit JSON null; a zero
+selection is invalid. Keys use this endpoint's unchanged 1..256-byte HTTP-token
+grammar. An intentional retry preserves the original key, team-or-null intent,
+browser and synchronizer; there is no implicit retry or redirect. The response
+stays unread, including denials and uncertain outcomes. A matching-key response
+reports the current preference, not necessarily the original requested team.
+The preference grants no membership or authority and affects no other session.
+Do not log the request or response: they retain browser credentials and the key.
+
 ## Add a member to a fixture organization
 
 Select member admission on the disposable Reference graph. Use two already
