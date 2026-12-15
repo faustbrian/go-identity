@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read exact native privacy export request state and restore authenticated
+  original intent from the existing receipt. Preserve original versions
+  without adding a second request journal.
+
 - Retain the original session version in native bearer command plans so
   protected audit and recovery agree without implying a session update.
 
