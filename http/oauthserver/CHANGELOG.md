@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bearer-only `openid profile` UserInfo for a native public-subject
+  issuer with both Basic and public-none token and revocation routes. Preserve
+  native discovery and closed subject-only or consented display-name responses
+  without expanding other profiles.
+
 - Opt into bearer-only `openid email` UserInfo for a native public-subject
   issuer with both Basic and public-none token and revocation routes. Preserve
   native discovery and closed email responses without expanding other profiles.

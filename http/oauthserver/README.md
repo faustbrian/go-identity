@@ -233,6 +233,14 @@ UserInfo returns the independently bound subject and the current display name
 only when present and consented. A narrower `openid` grant returns the subject
 alone. This selection neither modifies ID tokens nor enables other claims.
 
+Select `NewPublicProfileOIDCReadFeature` for the same native `openid profile`
+claims with a managed public browser issuer and its matching public-profile
+bearer store. Both Basic and public-none token and revocation routes must be
+mounted as advertised. Discovery and the closed subject-only or display-name
+responses remain native-owned; this selection does not enable introspection,
+logout, pairwise subjects, email or other profile fields. Existing constructors
+retain their exact selections.
+
 ### Optional browser logout
 
 Select `NewOIDCReadFeatureWithLogout` when the native issuer is configured
