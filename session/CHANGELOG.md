@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind active-team select and clear intent to the original human session
+  without issuing new authentication state or granting team authority.
+
 - Bind phone-signup session issuance to the original verification and
   remember policy. Release credentials only for the committed new account.
 
