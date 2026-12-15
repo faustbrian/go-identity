@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive managed SCIM connection rotation, mapping updates, and deletion
+  with the original administrator browser. Keep native retry semantics
+  and leave credential-bearing responses unread.
+
 - Drive a privacy export request with the original browser and retry key.
   Borrow the password only for the request and leave the response unread.
 
