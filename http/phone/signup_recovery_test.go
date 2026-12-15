@@ -83,6 +83,91 @@ func TestSignupRecoveryReturnsCodeFreeOriginalHistoryWithoutLiveSource(t *testin
 	}
 }
 
+func TestSignupRecoveryReturnsOriginalDeniedReceiptWithPreservedForbidden(t *testing.T) {
+	f, r, owner := signupRecoverySelectionFixture(t)
+	original := owner.recover
+	var expected VerificationRecovery
+	owner.recover = func(ctx context.Context, request otp.SigninRecoveryRequest) (otp.SigninResult, error) {
+		out, _ := original(ctx, request)
+		binding, _ := request.Recovery.Bindings()
+		expected = recoveryWire(otp.CheckRecoveryBindings(binding))
+		out.Issuance.CommitOutcome, out.SessionID = identity.CommitOutcomeNotCommitted, ""
+		// The native coordinator intentionally preserves the original denied
+		// class as Forbidden alongside its authenticated, retained receipt.
+		return out, identity.ForbiddenError{}
+	}
+	owner.SignupVerifier = nil
+	w := serveSignupRecovery(t, f, r)
+	var out signupVerifyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.Verified || out.CommitOutcome != "not_committed" || out.CommandID != expected.Attempt.CommandID || out.Recovery == nil || *out.Recovery != expected || out.SessionID != "" {
+		t.Fatalf("authenticated original denial was not returned as code-free history: status=%d", w.Code)
+	}
+	if len(*f.verifyEvents) != 1 || (*f.verifyEvents)[0] != "rate1" || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("original denied history charged a challenge or delivered credentials")
+	}
+}
+
+func TestSignupRecoveryRejectsForbiddenWithoutExactCredentialFreeDeniedReceipt(t *testing.T) {
+	for _, mode := range []string{"no-receipt", "wrong-command", "wrong-recovery", "fresh", "unknown", "committed", "unavailable", "cancelled", "cancel-context", "conflict", "wrong-type", "joined-unavailable", "session", "token", "csrf", "cookie"} {
+		t.Run(mode, func(t *testing.T) {
+			f, r, owner := signupRecoverySelectionFixture(t)
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			r = r.WithContext(ctx)
+			original := owner.recover
+			owner.recover = func(ctx context.Context, request otp.SigninRecoveryRequest) (otp.SigninResult, error) {
+				out, _ := original(ctx, request)
+				out.Issuance.CommitOutcome, out.SessionID = identity.CommitOutcomeNotCommitted, ""
+				var err error = identity.ForbiddenError{}
+				switch mode {
+				case "no-receipt":
+					out = otp.SigninResult{}
+				case "wrong-command":
+					out.Issuance.CommandID = "AgICAgICAgICAgICAgICAg"
+				case "wrong-recovery":
+					binding, _ := out.Recovery.Bindings()
+					binding.ExpectedVersion++
+					out.Recovery, _ = otp.NewSigninRecovery(binding)
+				case "fresh":
+					out.Issuance.Replayed = false
+				case "unknown":
+					out.Issuance.CommitOutcome = identity.CommitOutcomeUnknown
+				case "committed":
+					out.Issuance.CommitOutcome, out.SessionID = identity.CommitOutcomeCommitted, "original-session"
+				case "unavailable":
+					err = identity.UnavailableError{}
+				case "cancelled":
+					err = identity.CancelledError{}
+				case "cancel-context":
+					cancel()
+				case "conflict":
+					err = identity.ConflictError{}
+				case "wrong-type":
+					err = errors.New("denied")
+				case "joined-unavailable":
+					err = errors.Join(identity.ForbiddenError{}, identity.UnavailableError{})
+				case "session":
+					out.SessionID = "unexpected-session"
+				case "token":
+					_, fresh := signupVerifyResult(t)
+					out.Issuance.Token = fresh.Issuance.Token
+				case "csrf":
+					_, fresh := signupVerifyResult(t)
+					out.CSRFToken = fresh.CSRFToken
+				case "cookie":
+					out.Issuance.Cookie.Value = "unexpected-credential"
+				}
+				return out, err
+			}
+			w := serveSignupRecovery(t, f, r)
+			var out signupVerifyResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusServiceUnavailable || out.Verified || out.SessionID != "" || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+				t.Fatalf("unproven or credential-bearing denial became resolved history: status=%d", w.Code)
+			}
+		})
+	}
+}
+
 func TestSignupRecoveryRejectsAlternativeProofAndReplacementInputBeforeNative(t *testing.T) {
 	for _, mode := range []string{"csrf", "authorization", "no-flow-cookie", "no-device", "foreign-origin", "extra-code", "replacement-user", "replacement-remember", "wrong-method", "no-method", "null-recovery", "wrong-tenant", "duplicate-method", "idempotency", "query"} {
 		t.Run(mode, func(t *testing.T) {

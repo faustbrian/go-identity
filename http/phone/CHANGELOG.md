@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Return credential-free phone signup history for an exact retained denial
+  instead of treating its native forbidden marker as an unknown outcome.
+
 - Let an explicitly selected phone signup client recover the original Verify
   outcome with its flow and device cookies, without submitting a code again
   or receiving session credentials. Keep enrollment recovery unchanged.

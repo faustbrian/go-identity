@@ -15,6 +15,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/phone"
+	"github.com/faustbrian/go-identity/session"
 )
 
 const signupRecoveryMethod = "phone-signup"
@@ -167,7 +168,16 @@ func newSignupRecoveryHandler(c SignupVerificationConfig) (http.Handler, error) 
 				return
 			}
 			s.out.CommitOutcome = outcome(result.Issuance.CommitOutcome)
-			if nativeErr != nil || r.Context().Err() != nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted && result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
+			// RecoverOTPFeatureCommand preserves a classified original denial as
+			// NotCommitted plus ForbiddenError. Only that exact, credential-free
+			// historical tuple is resolved here; current denials without a matching
+			// receipt and errors carrying another failure remain unavailable.
+			_, originalDenied := nativeErr.(identity.ForbiddenError)
+			retainedDenial := originalDenied && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted &&
+				result.SessionID == "" && result.Issuance.Token == (session.Token{}) &&
+				result.CSRFToken == (session.CSRFToken{}) && result.Issuance.Cookie.Value == ""
+			nativeFailure := nativeErr != nil && !retainedDenial
+			if nativeFailure || r.Context().Err() != nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted && result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
 				writeSignupVerifyResponse(w, s.signupVerifyAttempt, 503, "unavailable")
 				return
 			}
