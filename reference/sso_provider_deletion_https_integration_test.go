@@ -59,6 +59,10 @@ func (referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc au
 		case "identity.sso.provider.delete", "identity.sso.provider.delete.recover",
 			"identity.sso.provider-deletion.audit-ack", "identity.sso.provider-deletion.audit-ack.recover",
 			"identity.sso.provider-deletion.apply-audit-ack", "identity.sso.provider-deletion.apply-audit-ack.recover",
+			"identity.sso.provider-deletion.session-revoke", "identity.sso.provider-deletion.session-revoke.recover",
+			"identity.sso.provider-deletion.session-checkpoint", "identity.sso.provider-deletion.session-checkpoint.recover",
+			"identity.sso.provider-deletion.session-ack", "identity.sso.provider-deletion.session-ack.recover",
+			"identity.sso.provider-deletion.apply-session-ack", "identity.sso.provider-deletion.apply-session-ack.recover",
 			"identity.sso.provider-deletion.organization-role-retire", "identity.sso.provider-deletion.organization-role-retire.recover",
 			"identity.sso.provider-deletion.apply-organization-ack", "identity.sso.provider-deletion.apply-organization-ack.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
@@ -77,7 +81,7 @@ func (p referenceSSOProviderDeletionAuthorization) ObserveProviderDeleteAuthoriz
 
 func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
-	auditSelected, organizationSelected bool, deliveryWorkers reference.WorkerSet, messages <-chan string,
+	auditSelected, organizationSelected, sessionSelected bool, deliveryWorkers reference.WorkerSet, messages <-chan string,
 ) {
 	t.Helper()
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
@@ -259,6 +263,11 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	domainProofFixture.configuration.Organization = &domainProofOrganization
 	proof := domainProofFixture.enforcementDomainProof(t, ctx, f, bearer,
 		referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID}, currentOrganizationVersion)
+	if sessionSelected {
+		proveReferenceSSOProviderDeletionSessionHTTPS(t, ctx, f, c, deps, config, workers, features, created.OrganizationID,
+			proof, policy, contracts, organization.Authentication{TenantID: otpTenant, Bearer: bearer}, cookies[0], csrf)
+		return
+	}
 
 	var providerConnections atomic.Int64
 	idp := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))

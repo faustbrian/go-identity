@@ -304,7 +304,13 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return s.oauthFirstPasswordMigrationCatalog(ctx, catalog)
+	catalog, err = s.oauthFirstPasswordMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	// This native purpose expansion retains every selected revocation
+	// predecessor and must follow the histories that can replace its CHECK.
+	return s.ssoProviderDeletionSessionMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

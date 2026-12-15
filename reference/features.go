@@ -114,6 +114,7 @@ type featureState struct {
 	ssoProviderCredentials                *ssoProviderCredentialsState
 	httpSSOProviderCredentials            *httpSSOProviderCredentialsState
 	ssoProviderDeletion                   *ssoProviderDeletionState
+	ssoProviderDeletionSession            *ssoProviderDeletionSessionState
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
 	httpSSOProviderDeletion               *httpSSOProviderDeletionState
@@ -1109,6 +1110,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	ssoProviderDeletionSession, err := composeSSOProviderDeletionSessionGraph(c, ssoProviderDeletion, enterpriseOIDCOwner, enterpriseOAuth2Owner)
+	if err != nil {
+		return err
+	}
 	ssoProviderDeletionAudit, err := composeSSOProviderDeletionAudit(c.SSOProviderDeletionAudit, ssoProviderDeletion)
 	if err != nil {
 		return err
@@ -1807,6 +1812,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderCredentials = ssoProviderCredentials
 	s.features.httpSSOProviderCredentials = httpSSOProviderCredentials
 	s.features.ssoProviderDeletion = ssoProviderDeletion
+	s.features.ssoProviderDeletionSession = ssoProviderDeletionSession
 	s.features.ssoProviderDeletionAudit = ssoProviderDeletionAudit
 	s.features.ssoProviderDeletionOrganization = ssoProviderDeletionOrganization
 	s.features.httpSSOProviderDeletion = httpSSOProviderDeletion
@@ -2057,6 +2063,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.oauthFirstPassword != nil {
 		if err := (StoreSet{state: s}).requireOAuthFirstPasswordMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoProviderDeletionSession != nil {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionSessionMigrations(w); err != nil {
 			return err
 		}
 	}

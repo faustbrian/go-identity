@@ -5691,3 +5691,44 @@ Use a task-owned PostgreSQL database at `IDENTITY_REFERENCE_POSTGRES_PORT` (loop
 user `postgres`, database `identity_test`, disposable trust authentication).
 The test creates and removes its own database. Never point it at existing data.
 Complete phone/reset/MFA variants and full release qualification remain pending.
+
+## Provider-deletion session continuation
+
+Set `SSOProviderDeletion.Session` to a trusted native
+`ssopostgres.ProviderDeletionSessionAcknowledgementConfig` and set
+`SSOProviderDeletion.SessionProviderID` to one co-selected OIDC/OAuth2 SP
+provider. The original login owner, tenant, organization and provider must
+match. Retain the signing keyring for the receipt lifetime. Nil keeps existing
+admission unchanged; this selection adds no HTTP route or cache owner.
+
+Apply the selected transactional Reference plan first, including the native
+source manifest, settlement, session-revocation and receipt histories. Then
+run `StoreSet.SSOProviderDeletionSessionIndexMigrations` with the native
+migrations runner under `SSOProviderDeletionSessionIndexNamespace` before
+`FeatureSet.Initialize` and serving requests. The index is concurrent and must
+not run inside the Reference transaction. Native expansions/validations retain
+their separate history entries and bounded locks. There is no data backfill.
+Code rollback retains these additive histories and original immutable manifests;
+do not install a later legacy purpose expansion that discards their predicate.
+
+The original browser admission freezes the source profile. A legacy admitted
+deletion cannot adopt it from later configuration. Obtain
+`FeatureSet.SSOProviderDeletionSession()` after composition; operations require
+initialization, current native deletion authority and the exact original
+provider/cascade/generation. Use `Manifest`, bounded `Candidates`, exact
+`Withdraw`/`RetryWithdrawal`, and revision-checked `Settle`. `ObserveNonIssuance`
+reports native proof, not absence inferred from a missing issuance. SP custody
+always comes from the original composed login owner, never an operator input.
+
+Only `Acknowledge` records the native signed terminal session receipt, and
+`Apply` verifies that retained receipt before applying `identity/session`.
+Neither page exhaustion nor session withdrawal closes another consumer or the
+provider cascade. Exact retries retain native outcomes; unknown outcomes do
+not authorize a successor. SAML continuation and the cache consumer are not
+selected by this SP profile; co-selected protocol graphs remain unchanged.
+
+`TestReferencePostgresSSOProviderDeletionSession` uses genuine password browser
+admission and a real OIDC/JIT-issued session through public Reference composition.
+It checks native withdrawal, settlement and receipt application with the other
+eight consumers still pending. Run it with `-tags=integration` against the
+disposable loopback PostgreSQL fixture described above.

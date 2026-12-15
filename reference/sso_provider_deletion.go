@@ -33,6 +33,12 @@ type SSOProviderDeletionConfiguration struct {
 	OrganizationID         string
 	PolicyID, KeyReference string
 	Deletion               ssopg.ProviderDeletionConfig
+	// Session selects only the named provider's Go-only session continuation
+	// and freezes its source manifest at original browser admission. Its
+	// original OIDC/OAuth2 SP graph must be co-selected for the same scope.
+	// Nil retains the existing admission profile and exposes no continuation.
+	Session           *ssopg.ProviderDeletionSessionAcknowledgementConfig
+	SessionProviderID sso.ProviderID
 }
 
 func (SSOProviderDeletionConfiguration) Format(w fmt.State, _ rune) {
@@ -77,12 +83,17 @@ func validateSSOProviderDeletionSelection(c StoreConfiguration, n *SSOProviderDe
 			return invalid
 		}
 	}
-	return nil
+	return validateSSOProviderDeletionSessionSelection(c, n)
 }
 
 func snapshotSSOProviderDeletionConfiguration(n *SSOProviderDeletionConfiguration) SSOProviderDeletionConfiguration {
 	scope := *n
 	scope.Deletion.ConsumerContracts = maps.Clone(n.Deletion.ConsumerContracts)
+	if n.Session != nil {
+		signing := *n.Session
+		signing.Keys = maps.Clone(n.Session.Keys)
+		scope.Session = &signing
+	}
 	return scope
 }
 
@@ -134,12 +145,21 @@ func (s *ssoProviderDeletionState) DeleteProvider(ctx context.Context, b ssohttp
 	if s == nil || b.TenantID != s.scope.TenantID || !b.Network.IsValid() {
 		return sso.ProviderDeleteResult{}, sso.ErrForbidden
 	}
+	if s.scope.Session != nil && r.ProviderID != string(s.scope.SessionProviderID) {
+		return sso.ProviderDeleteResult{}, sso.ErrForbidden
+	}
 	native, err := ssopg.NewProviderDeletionBrowserService(s.pool, s.provider, ssopg.ProviderDeletionBrowserConfig{
 		TenantID: b.TenantID, Network: b.Network.String(), OrganizationID: s.scope.OrganizationID,
 		Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Deletion: s.scope.Deletion,
 	})
 	if err != nil {
 		return sso.ProviderDeleteResult{}, err
+	}
+	if s.scope.Session != nil {
+		native, err = native.WithProviderDeletionSessionSourceManifest()
+		if err != nil {
+			return sso.ProviderDeleteResult{}, err
+		}
 	}
 	return native.ProviderDelete(ctx, r)
 }

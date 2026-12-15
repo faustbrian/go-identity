@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to the original browser's immutable provider-deletion session profile
+  for one co-selected OIDC/OAuth2 provider. Continue through native inventory,
+  exact revocation, settlement and signed session-only receipt application;
+  no cache owner, worker or additional HTTP route is selected.
+
 - Opt in to Go-only recipient invitation listing with the original completed
   password/MFA cookie. Reuse the ordinary invitation owner's primary and
   policy; no membership, bearer fallback or new HTTP route is selected.

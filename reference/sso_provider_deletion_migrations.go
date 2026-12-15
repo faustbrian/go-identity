@@ -39,7 +39,7 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 	}
 	catalog = append(catalog, history)
 	f := s.state.features
-	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil {
+	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil && f.ssoProviderDeletionSession == nil {
 		return catalog, nil
 	}
 	// The organization acknowledgement guard requires the audit schema

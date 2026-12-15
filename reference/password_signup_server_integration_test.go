@@ -377,6 +377,7 @@ type signupGraphExtensions struct {
 	ssoProviderDeletionHTTPS                bool
 	ssoProviderDeletionAudit                bool
 	ssoProviderDeletionOrganization         bool
+	ssoProviderDeletionSession              bool
 	ssoProviderDisableHTTPS                 string
 	ssoProviderDisableSAMLDispositionHTTPS  string
 	ssoProviderEnableHTTPS                  bool
@@ -4507,7 +4508,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderDeletionHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderDeletionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf,
-				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, workers, messages)
+				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, extensions.ssoProviderDeletionSession, workers, messages)
 		}
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {

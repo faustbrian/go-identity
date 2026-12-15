@@ -159,7 +159,8 @@ type StoreConfiguration struct {
 	SSOProviderCredentials *SSOProviderCredentialsConfiguration
 	// HTTPSSOProviderCredentials separately selects the keyed browser operation.
 	HTTPSSOProviderCredentials *HTTPSSOProviderCredentialsConfiguration
-	// SSOProviderDeletion selects native pending cascade admission.
+	// SSOProviderDeletion selects native pending cascade admission. Its optional
+	// Session profile adds only the exact original SP provider's Go continuation.
 	SSOProviderDeletion *SSOProviderDeletionConfiguration
 	// SSOProviderDeletionAudit separately selects the audit-only Go consumer.
 	// It requires SSOProviderDeletion and does not settle the cascade.
