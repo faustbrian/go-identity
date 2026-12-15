@@ -414,6 +414,13 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 		original(command, flow.FlowID, primary.ChallengeID, current.Session)
 		return
 	}
+	if witness, ok := ctx.Value(referencePasswordOTPRotationContextKey{}).(*referencePasswordOTPRotationWitness); ok {
+		if completed.CommandID != command || completed.SessionID != binding.SessionID || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 {
+			t.Fatal("original OTP rotation witness lost its verified HTTPS completion or persisted session")
+		}
+		witness.prove(t, ctx, f, features, client, base, command, flow.FlowID, primary.ChallengeID, current, credential, issued, csrf)
+		return
+	}
 	if f.organizationMFARead != nil {
 		f.organizationMFARead(t, ctx, f, credential, binding.UserID)
 	}

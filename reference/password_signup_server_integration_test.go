@@ -575,6 +575,7 @@ type signupGraphExtensions struct {
 	passwordTOTPRefreshCheck    bool
 	passwordTOTPSessionRefresh  bool
 	passwordTOTPPersistent      bool
+	passwordOTPRotation         *referencePasswordOTPRotationWitness
 	sessionSelfDeviceList       bool
 	sessionSelfRevoke           bool
 	sessionSelfRevokeSet        bool
@@ -795,7 +796,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck
 	budget := 60 * time.Second
-	if refreshConfigured {
+	if refreshConfigured || extensions.passwordOTPRotation != nil {
 		budget = 120 * time.Second
 	}
 	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh {
@@ -825,6 +826,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
+	if witness := extensions.passwordOTPRotation; witness != nil {
+		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
+	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
@@ -1265,7 +1269,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
-	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck {
+	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRotation != nil {
 		// Signin and cookie refresh require independent authorization.
 		// Preserve the genuine signin policy when adding refresh.
 		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
@@ -1497,6 +1501,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	f.removalSignin = signin
 	c.Session = &reference.SessionConfiguration{Native: sessionpg.SignOutServiceConfig{Execution: sessionpg.IssueExecutorConfig{Repository: signin.Session, Profile: sessionpg.IssueAdmissionConfig(signin.Profile), Coordinator: signin.Coordinator, Authorization: c.OTP.RequestKeys.Policy.Authorization, Clock: clock.System{}, PolicyID: "session-signout", PolicyVersion: 9, AuditRetentionVersion: 1}, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: signin.Profile.Audience, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{signin.Issuance.LookupKey}}, Cookie: signin.Issuance.Cookie, MaximumDuration: 3 * time.Second}, CSRFKeys: []session.CSRFKey{signin.CSRFKey}}
+	if extensions.passwordOTPRotation != nil {
+		c.Session.RotationHistory = true
+	}
 	c.HTTPSession = &reference.HTTPSessionConfiguration{Transport: session.CredentialCookie, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: "reference-session", EmergencyMaximumKeys: 128, Degraded: func(context.Context, identityhttp.SafeRateEvent) error {
 		t.Error("unexpected shared rate degradation")
 		return nil
