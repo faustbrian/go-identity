@@ -55,7 +55,7 @@ func (p *otpSigninFactorChangePolicy) Decide(ctx context.Context, c authorizatio
 	return (referenceRegistrationPolicy{}).Decide(ctx, c)
 }
 
-func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, mode string) {
+func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, mode string, localization *referenceEmailOTPSigninLocalizationFixture) {
 	t.Helper()
 	invoke := func(method, path string, body any, cookies []*http.Cookie, key, requestOrigin string) (*http.Response, []byte) {
 		t.Helper()
@@ -69,6 +69,9 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", requestOrigin)
+		if localization != nil {
+			localization.decorate(r, path)
+		}
 		if key != "" {
 			r.Header.Set("Idempotency-Key", key)
 		}
@@ -154,10 +157,13 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 	if code == wrong {
 		wrong = "111111"
 	}
-	r, _ = invoke(http.MethodPost, "/v1/otp/signin", map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": wrong}, browser, "", origin)
+	r, payload = invoke(http.MethodPost, "/v1/otp/signin", map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": wrong}, browser, "", origin)
 	afterWrong := facts()
 	if r.StatusCode == http.StatusOK || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || afterWrong != [4]int{initial[0] + 1, initial[1] + 1, initial[2], initial[3]} {
 		t.Fatal("wrong OTP was not counted exactly once without session effects", r.StatusCode)
+	}
+	if localization != nil {
+		localization.assertWrongCode(t, r, payload, sent.CommandID)
 	}
 	if f.completionFault != nil {
 		f.completionFault.armed.Store(true)
@@ -178,6 +184,9 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		cookie := r.Cookies()[0]
 		if cookie.Name != "__Host-session" || !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/" || cookie.Domain != "" || (cookie.MaxAge > 0) != (mode == "persistent") || cookie.Expires.IsZero() != (mode != "persistent") || bytes.Contains(payload, []byte(cookie.Value)) || bytes.Contains(payload, []byte(code)) || bytes.Contains(payload, []byte(r.Header.Get("X-CSRF-Token"))) {
 			t.Fatal("OTP lost remember policy or exposed credential material")
+		}
+		if localization != nil {
+			localization.assertFreshSuccess(t, r, payload)
 		}
 	}
 	committed := facts()

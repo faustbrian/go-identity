@@ -14,6 +14,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 )
 
@@ -83,6 +84,9 @@ type ReferenceConfig struct {
 	// a graph with standalone provider discovery. Nil keeps machine-only
 	// errors. NewServer validates and snapshots catalogs through the HTTP owner.
 	ProviderDiscoveryLocalization *oauthhttp.ProviderListLocalizationConfig
+	// EmailOTPSigninLocalization adds display text to selected email OTP sign-in
+	// errors. It requires the existing email OTP HTTP feature and enables no routes.
+	EmailOTPSigninLocalization *otphttp.SigninLocalizationConfig
 	// PasswordResetCompletionLocalization adds display text to selected reset
 	// completion errors without changing native outcomes or delivery languages.
 	// Nil keeps machine-only errors; it does not select reset routes.
@@ -459,7 +463,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if selected != nil {
 		contributions = append(contributions, *selected)
 	}
-	selected, err = server.emailSigninFeature(c.HTTP.Network, f)
+	selected, err = server.emailSigninFeature(c.HTTP.Network, f, c.EmailOTPSigninLocalization)
 	if err != nil {
 		return nil, invalid
 	}

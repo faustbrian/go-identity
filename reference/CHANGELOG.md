@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to localized public errors for selected email OTP signin through
+  `ReferenceConfig.EmailOTPSigninLocalization`, using a bounded response-language
+  header. Keep routes, machine outcomes, Send, recovery and credentials unchanged.
+
 - Opt in to a GET-only saved-language route for a single-factor magic-link
   session. Require current verified-email authority and the original cookie;
   keep password, OTP and passkey selections separate.

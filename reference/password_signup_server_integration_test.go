@@ -483,6 +483,7 @@ type signupGraphExtensions struct {
 	impersonationTyped             bool
 	passwordSigninLocalization     bool
 	passwordSignupLocalization     bool
+	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyProviderAuthority    bool
@@ -3351,6 +3352,9 @@ END $$`); err != nil {
 	config := reference.ReferenceConfig{Profile: reference.PostgresWithValkey, Policies: policies, HTTP: identityhttp.TransportPolicy{Network: identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 4096, MaximumBodyBytes: 16384, MaximumDecodedBytes: 16384, MaximumFields: 64, MaximumDepth: 8}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "127.0.0.1", TenantID: otpTenant}}, PublicHosts: []string{"localhost"}}, HandlerTimeout: 4 * time.Second, Document: identityhttp.DocumentConfig{Title: "Registration reference", Version: "1"}}, Migration: reference.MigrationPolicy{LockTimeout: time.Second, CommandRetention: time.Hour}, Workers: reference.WorkerPolicy{MaxConcurrency: 1, LeaseDuration: time.Minute, DrainTimeout: time.Second}, Tenant: reference.TenantPolicy{Resolver: &nativeServerTenant{}}}
 	if extensions.postgresBaseline {
 		config.Profile = reference.PostgresOnly
+	}
+	if fixture := extensions.emailSigninLocalization; fixture != nil {
+		fixture.configure(t, &config)
 	}
 	if extensions.apiKey || extensions.organizationKey {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
@@ -6237,7 +6241,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		t.Fatal("selected phone reset consumer was skipped")
 	}
 	if extensions.emailSignin != "" {
-		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin)
+		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin, extensions.emailSigninLocalization)
 	}
 	if magic {
 		if toolkit := extensions.magicLinkToolkit; toolkit != nil {

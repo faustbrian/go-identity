@@ -72,9 +72,12 @@ func composeEmailSigninHTTP(c StoreConfiguration, preauth *preAuthHTTPState) (*e
 	return &emailSigninHTTPState{config: p, sessionCookie: c.OTP.Signin.Issuer.Cookie, audience: c.OTP.Signin.Profile.Audience}, nil
 }
 
-func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
+func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f FeatureSet, localization *otphttp.SigninLocalizationConfig) (*identityhttp.Feature, error) {
 	h := s.state.features.httpEmailSignin
 	if h == nil {
+		if localization != nil {
+			return nil, identity.InvalidInputError{Field: "reference_otp_signin_localization"}
+		}
 		return nil, nil
 	}
 	// Recovery's native envelope contains 12 object members and a 32-byte
@@ -101,10 +104,15 @@ func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f Featur
 	rate := s.state.httpRate.limiter
 	origin := identityhttp.Origin(p.deployment.Origin)
 	timeout := s.state.features.timeout
-	feature, err := otphttp.NewEmailSigninFeature(
-		otphttp.EmailSigninSendConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, Address: common.Address, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, TargetID: common.TargetID, Now: time.Now, MaximumDuration: timeout},
-		otphttp.SigninConfig{Network: network, Service: signin, Source: source, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.sessionCookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: timeout},
-		otphttp.SigninRecoveryConfig{Network: network, Service: signin, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, MaximumDuration: timeout})
+	send := otphttp.EmailSigninSendConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, Address: common.Address, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, TargetID: common.TargetID, Now: time.Now, MaximumDuration: timeout}
+	finish := otphttp.SigninConfig{Network: network, Service: signin, Source: source, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.sessionCookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: timeout}
+	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: signin, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, MaximumDuration: timeout}
+	var feature identityhttp.Feature
+	if localization != nil {
+		feature, err = otphttp.NewEmailSigninFeatureWithLocalization(send, finish, recovery, *localization)
+	} else {
+		feature, err = otphttp.NewEmailSigninFeature(send, finish, recovery)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -3952,6 +3952,19 @@ See [email OTP composition and consumer journey](EMAIL_OTP.md) for native/HTTP
 selection, actual queued delivery, counted consumption, known-empty MFA fencing,
 browser/persistent sessions and code-free original outcome recovery.
 
+Set `ReferenceConfig.EmailOTPSigninLocalization` to an
+`otphttp.SigninLocalizationConfig` to add optional public error text to the
+selected `/v1/otp/signin` operation. The existing `HTTPEmailSignin` selection
+is required; localization adds no routes. Supply parameter-free
+`identity.otp.signin.<code>` catalog messages for every existing public error
+code in the canonical `DefaultLocale`. Only one bounded `Accept-Language`
+header supplies a preferred response language; saved preferences and cookies
+do not select it. Selected errors may add `message`, `Content-Language` and
+`Vary: Accept-Language` without changing machine codes, status, native outcome,
+recovery or credential handling. Send, historical recovery, successful signin
+and phone operations remain unchanged. Nil keeps the original machine-only
+errors.
+
 ## Optional delivered magic-link authentication
 
 See [magic-link composition and consumer journey](MAGICLINK.md) for native/HTTP
