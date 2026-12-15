@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the explicit CAPTCHA-selected anonymous signin port, retaining original
+  pre-auth possession, unchanged remember policy and credential-free recovery.
+  Ordinary signin and permanent-account upgrade remain separate selections.
+
 - Use authentication v3 target reauthentication proofs for anonymous upgrade
   while retaining stable v2 bearer custody and unchanged upgrade, merge,
   session-transition and original-command recovery policies.

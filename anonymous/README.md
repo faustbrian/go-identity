@@ -11,6 +11,13 @@ recovery request still requires original cookie possession. Validation checks
 bounded structure only. Native primary owners must independently admit risk,
 authorize recovery and atomically consume the flow with all creation effects.
 
+`CaptchaSigninIssuer` is the opt-in port for CAPTCHA-protected signin. The
+native implementation borrows the opaque provider response for the call and
+binds its evidence to the same original browser flow, action and request.
+A selected owner must not fall back to ordinary signin. `RecoverSignin`
+retains the original proof-free outcome contract and does not repeat provider
+verification or return credentials.
+
 Policy is explicit: a normalized 1–64-codepoint display name, the reserved
 `anonymous.invalid` non-contact namespace, absolute TTL from 15 minutes through
 30 days in whole microseconds, and a selected disposal policy. Finer TTL precision

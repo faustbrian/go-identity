@@ -1,6 +1,7 @@
 package anonymous
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -12,6 +13,17 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
+
+// CaptchaSigninIssuer is the explicitly selected anonymous-cookie signin port.
+// The provider response is borrowed only for this bounded call and must not be
+// retained. Native execution binds it to the original pre-auth flow and consumes
+// its evidence with the guest and session in the existing protected transaction.
+// Recovery needs only original possession and never resubmits provider input.
+// Ordinary Issuer implementations and upgrade are unchanged by this selection.
+type CaptchaSigninIssuer interface {
+	SigninWithCaptcha(context.Context, SigninRequest, []byte) (SigninResult, error)
+	RecoverSignin(context.Context, SigninRecoveryRequest) (SigninResult, error)
+}
 
 // SigninRequest carries original pre-auth possession and kernel retry custody.
 // Tenant, caller, origin, network and device require trusted ingress provenance;
