@@ -36,7 +36,8 @@ func ReadPasskeySessionFactors(ctx context.Context, pool *database.Pool, record 
 // RequirePasskeySessionFactors locks the original known-empty MFA generation
 // only in exact native identified passkey signin, action-bound label-update or
 // additional-enrollment/removal phases, exact self-session rotation, revoke-one,
-// or audit-only Audit Export Work. The registered owner must already bind the
+// self-owned locale preference updates, or audit-only Audit Export Work.
+// The registered owner must already bind the
 // genuine original command and record and fence directory, credential, policy
 // and RP/mapping authority.
 // Signin targets this exact new record; revocation also permits the caller's
@@ -73,6 +74,7 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 	passkeyOwner := kernel.ContributorDescriptor{Owner: "passkey/postgres", ContractID: "identity.passkey", Version: 1}
 	switch {
 	case auditExportSessionFactorConsumer(b, f, life):
+	case localePreferenceSessionFactorConsumer(b, f, life):
 	case f.Operation == signin && f.Contributor == passkeyOwner:
 		if b.RecordID != spec.SessionID || spec.Version != 1 || spec.FamilyVersion != 1 || !spec.LastActivityAt.Equal(spec.IssuedAt) || life != (kernel.LifecyclePlan{EventType: "session.created.v1", AfterVersion: 1}) {
 			return invalidAuthority()
@@ -129,6 +131,19 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 		return ctx.Err()
 	}
 	return err
+}
+
+// FeatureScope and the original passkey record checks run first. Locale
+// preference versions are separate from session versions; this exact consumer
+// keeps the existing factor lock without issuing or advancing session authority.
+func localePreferenceSessionFactorConsumer(binding identity.CommandBinding, feature kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	expected := kernel.FeatureRegistration{
+		Contributor: kernel.ContributorDescriptor{Owner: "identity/i18n/postgres", ContractID: "identity.i18n.preference", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/i18n", OperationID: "identity.i18n.set", SchemaID: "identity.i18n.preference.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	}
+	return feature == expected && binding.ValidateFor(expected.Operation) == nil && binding.RecordID == string(binding.UserID) &&
+		life.EventType == "identity.i18n.preference.updated.v1" && life.EventIndex == 0 &&
+		life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1
 }
 
 func passkeySessionFactorRecord(record session.Session) (session.SessionSpec, uint64, error) {

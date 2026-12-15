@@ -190,6 +190,11 @@ version. The caller must enforce the original session and RP/passkey
 mapping, and recheck all current authority before commit. The guard does
 not rotate any credentials or authorize another session.
 
+The self-user locale preference writer may borrow this same guard only for
+the exact native `identity.i18n.set` mutation. The write must retain the
+original known-empty factor generation through Apply and final commit. This
+does not authenticate the session, check CSRF, or expose a preference writer.
+
 ## Passkey-only signup authority
 
 After real WebAuthn verification and kernel prospective account creation in the

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the original known-empty passkey session factor generation for the
+  exact native self-user locale preference mutation.
+
 - Opt in to current trusted-device metadata in the native TOTP inventory.
   The same primary snapshot filters expired, revoked or superseded devices
   without reading credential material or changing the default reader.

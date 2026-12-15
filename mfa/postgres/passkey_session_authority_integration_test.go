@@ -167,6 +167,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 	}
 	modes := []string{"known-empty", "missing", "enrolled", "stale", "foreign-owner", "foreign-user", "foreign-tenant", "foreign-schema", "foreign-lifecycle", "foreign-record", "foreign-factor-key", "password-record", "revoke-target", "revoke-source", "update-options", "update-assertion", "update-options-lifecycle", "update-assertion-lifecycle", "update-assertion-version", "update-assertion-stale", "update-assertion-enrolled", "update-assertion-schema", "update-assertion-owner"}
 	modes = append(modes, "rotation", "rotation-later-source", "rotation-known-empty-generation", "rotation-former-version", "rotation-zero-version", "rotation-record", "rotation-lifecycle", "rotation-event-index", "rotation-schema", "rotation-other-action", "rotation-descriptor", "rotation-contract", "rotation-owner", "rotation-foreign-user", "rotation-foreign-tenant", "rotation-foreign-actor", "rotation-MFA", "rotation-stale", "rotation-enrolled", "rotation-changed-generation")
+	modes = append(modes, "locale-first", "locale-later", "locale-known-empty-generation", "locale-stale", "locale-enrolled", "locale-missing", "locale-record", "locale-lifecycle", "locale-event-index", "locale-schema", "locale-descriptor", "locale-owner")
 	for _, stage := range []string{"MFA-update-options", "MFA-update-assertion", "MFA-enroll-assertion-options", "MFA-enroll-registration-options", "MFA-enroll-register", "MFA-delete-options", "MFA-delete-assertion"} {
 		for _, suffix := range []string{"", "-stale", "-enrollment", "-pending", "-empty", "-blocked", "-foreign-factor", "-foreign-user", "-foreign-tenant", "-owner", "-descriptor", "-schema", "-lifecycle", "-version", "-ordinary", "-factor-key", "-otp", "-recovery-code", "-record", "-event-index"} {
 			modes = append(modes, stage+suffix)
@@ -439,8 +440,47 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 					t.Fatal(err)
 				}
 			}
+			if strings.HasPrefix(mode, "locale-") {
+				op = identity.FeatureOperation{Owner: "identity/i18n", OperationID: "identity.i18n.set", SchemaID: "identity.i18n.preference.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+				descriptor = kernel.ContributorDescriptor{Owner: "identity/i18n/postgres", ContractID: "identity.i18n.preference", Version: 1}
+				b.RecordID = string(spec.UserID)
+				life = kernel.LifecyclePlan{EventType: "identity.i18n.preference.updated.v1", AfterVersion: 1}
+				switch mode {
+				case "locale-later":
+					// These are preference versions, unrelated to session version 1.
+					life.BeforeVersion, life.AfterVersion = 4, 5
+				case "locale-known-empty-generation":
+					vector, _ := spec.Authority.Bindings()
+					vector.Factor.Binding.Version = 2
+					spec.Authority, err = session.NewAuthoritySnapshot(vector)
+					if err != nil {
+						t.Fatal(err)
+					}
+					record, err = session.NewSession(spec)
+					if err == nil {
+						_, err = pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=2`)
+					}
+				case "locale-stale":
+					_, err = pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=2`)
+				case "locale-enrolled":
+					_, err = pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1`)
+				case "locale-record":
+					b.RecordID = "other-user"
+				case "locale-lifecycle":
+					life.EventType = "session.created.v1"
+				case "locale-event-index":
+					life.EventIndex = 1
+				case "locale-schema":
+					op.SchemaID = "identity.i18n.resolve.native-v1"
+				case "locale-descriptor":
+					descriptor.ContractID = "identity.session.store"
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			switch mode {
-			case "missing":
+			case "missing", "locale-missing":
 				if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities`); err != nil {
 					t.Fatal(err)
 				}
@@ -509,7 +549,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 				op.SchemaID = "identity.passkey.update.native-v1"
 			}
 			readErr := ReadPasskeySessionFactors(ctx, pool, record, time.Second)
-			readDenies := completedMFA || mode == "missing" || mode == "enrolled" || mode == "stale" || mode == "foreign-factor-key" || mode == "password-record" || mode == "update-assertion-stale" || mode == "update-assertion-enrolled" || mode == "rotation-MFA" || mode == "rotation-stale" || mode == "rotation-enrolled" || (enrollment || deletion) && (strings.HasSuffix(mode, "-stale") || strings.HasSuffix(mode, "-enrolled"))
+			readDenies := completedMFA || mode == "missing" || mode == "locale-missing" || mode == "locale-stale" || mode == "locale-enrolled" || mode == "enrolled" || mode == "stale" || mode == "foreign-factor-key" || mode == "password-record" || mode == "update-assertion-stale" || mode == "update-assertion-enrolled" || mode == "rotation-MFA" || mode == "rotation-stale" || mode == "rotation-enrolled" || (enrollment || deletion) && (strings.HasSuffix(mode, "-stale") || strings.HasSuffix(mode, "-enrolled"))
 			if (readErr != nil) != readDenies {
 				t.Fatal("original primary factor read", readErr)
 			}
@@ -523,7 +563,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 			if err != nil {
 				t.Fatal(err)
 			}
-			feature := &passkeyFactorInvocation{op: op, descriptor: descriptor, record: record, mfa: completedMFA, foreign: mode == "foreign-owner" || mode == "update-assertion-owner" || mode == "rotation-owner" || (enrollment || deletion || completedMFA) && strings.HasSuffix(mode, "-owner")}
+			feature := &passkeyFactorInvocation{op: op, descriptor: descriptor, record: record, mfa: completedMFA, foreign: mode == "foreign-owner" || mode == "locale-owner" || mode == "update-assertion-owner" || mode == "rotation-owner" || (enrollment || deletion || completedMFA) && strings.HasSuffix(mode, "-owner")}
 			registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repo, auditing, lifecycle, feature})
 			if err != nil {
 				t.Fatal(err)
@@ -560,6 +600,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 			}
 			result, _ := coordinator.Abort(work, applyErr)
 			want := mode == "MFA-update-options" || mode == "MFA-update-assertion" || mode == "MFA-enroll-assertion-options" || mode == "MFA-enroll-registration-options" || mode == "MFA-enroll-register" || mode == "MFA-delete-options" || mode == "MFA-delete-assertion" || mode == "known-empty" || mode == "revoke-target" || mode == "revoke-source" || mode == "update-options" || mode == "update-assertion" || mode == "enroll-assertion-options" || mode == "enroll-registration-options" || mode == "enroll-register" || mode == "delete-options" || mode == "delete-assertion" || mode == "rotation" || mode == "rotation-later-source" || mode == "rotation-known-empty-generation"
+			want = want || mode == "locale-first" || mode == "locale-later" || mode == "locale-known-empty-generation"
 			if feature.admitted != want {
 				t.Fatalf("factor guard admitted=%v want=%v", feature.admitted, want)
 			}
