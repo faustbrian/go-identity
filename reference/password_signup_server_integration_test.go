@@ -559,6 +559,7 @@ type signupGraphExtensions struct {
 	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
 	localePreferenceOTPWrite    *referenceLocalePreferenceOTPWriteFixture
 	localePasskeyWrite          *referencePasskeyLocaleWriteFixture
+	localeMagicLinkWrite        *referenceMagicLinkLocaleWriteFixture
 	passwordChangeLocalization  *referencePasswordChangeLocalizationFixture
 	phoneVerificationLocale     *phoneVerificationLocaleFixture
 	phoneChangeLocale           *phoneVerificationLocaleFixture
@@ -2633,6 +2634,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			fixture.configure(t, &c, origin)
 		}
 		if fixture := extensions.localePasskeyWrite; fixture != nil {
+			fixture.configure(t, &c, origin)
+		}
+		if fixture := extensions.localeMagicLinkWrite; fixture != nil {
 			fixture.configure(t, &c, origin)
 		}
 		if extensions.localeEmailDenial {
@@ -5662,7 +5666,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.localePreferences && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceOTPWrite == nil &&
-		extensions.localePasskeyWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
+		extensions.localePasskeyWrite == nil && extensions.localeMagicLinkWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
@@ -5688,6 +5692,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.localePreferenceMagicLinkRead; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			fixture.prepare(t, ctx, features, user, cookies, csrf, client, network.URL)
+		}
+	}
+	if fixture := extensions.localeMagicLinkWrite; fixture != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			fixture.provePasswordNotSelected(t, ctx, features, user, client, network.URL, cookies, csrf)
 		}
 	}
 	if extensions.sessionRefresh {
@@ -6252,7 +6261,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			toolkit.prove(t, ctx, f, network, workers)
 			return
 		}
-		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha, extensions.organizationMagicLinkRead, extensions.localePreferenceMagicLinkRead)
+		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha, extensions.organizationMagicLinkRead, extensions.localePreferenceMagicLinkRead, extensions.localeMagicLinkWrite)
 		if fixture := extensions.firstPasswordSource; fixture != nil {
 			f.config = c
 			fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)

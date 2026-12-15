@@ -4023,6 +4023,13 @@ and matching cookie, RP and factor authorities. This option does not enable
 passkey signin or completed MFA, and cannot be combined with the read-only
 locale selector. Existing password-authenticated delivery readers are unchanged.
 
+Select `LocalePreferenceSessionMagicLink` to use the graph's original
+single-factor MagicLink browser session. Its matching cookie issuer,
+synchronizer and current verified-email authority are required. The setting
+does not enable MagicLink sign-in, a second authentication factor or a route.
+It cannot be combined with the read-only locale selector; password-based
+delivery callbacks keep their existing reader.
+
 The current policy must authorize `identity.i18n.get` and
 `identity.i18n.set` on the authenticated user's own `locale_preference`
 resource as applicable. A write also requires `identity.i18n.set` on the

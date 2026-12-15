@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to native and HTTPS saved-language writes with a single-factor
+  MagicLink session. Preserve original cookie/CSRF, keyed recovery and logout.
+
 - Opt in to localized error text for selected password changes without
   changing native proof, recovery, success or session invalidation behavior.
 

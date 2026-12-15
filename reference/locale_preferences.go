@@ -30,6 +30,9 @@ const (
 	// LocalePreferenceSessionPasskey selects identified UV passkey custody with
 	// the original RP and known-empty MFA authority, never completed MFA.
 	LocalePreferenceSessionPasskey
+	// LocalePreferenceSessionMagicLink selects the original single-factor,
+	// verified-email MagicLink browser session, never completed MFA.
+	LocalePreferenceSessionMagicLink
 )
 
 // LocalePreferenceConfiguration selects translations and the current notice
@@ -49,13 +52,14 @@ type LocalePreferenceConfiguration struct {
 }
 
 type localePreferenceState struct {
-	store         *i18npg.PreferenceStoreFactory
-	otpStore      *i18npg.PreferenceStoreFactory
-	passkeyStore  *i18npg.PreferenceStoreFactory
-	resolver      *i18n.DefaultResolver
-	defaultLocale string
-	cookie        *localePreferenceCookie
-	profile       LocalePreferenceSessionProfile
+	store          *i18npg.PreferenceStoreFactory
+	otpStore       *i18npg.PreferenceStoreFactory
+	passkeyStore   *i18npg.PreferenceStoreFactory
+	magicLinkStore *i18npg.PreferenceStoreFactory
+	resolver       *i18n.DefaultResolver
+	defaultLocale  string
+	cookie         *localePreferenceCookie
+	profile        LocalePreferenceSessionProfile
 }
 
 func (s *localePreferenceState) hasPasswordStore() bool {
@@ -94,10 +98,12 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	}
 	validation := c.Session.Native.Validation
 	validation.Clock = e.Clock
-	if n.SessionProfile != LocalePreferenceSessionPassword && n.SessionProfile != LocalePreferenceSessionOTP && n.SessionProfile != LocalePreferenceSessionPasskey {
+	switch n.SessionProfile {
+	case LocalePreferenceSessionPassword, LocalePreferenceSessionOTP, LocalePreferenceSessionPasskey, LocalePreferenceSessionMagicLink:
+	default:
 		return nil, invalid
 	}
-	var passwordStore, otpStore, passkeyStore *i18npg.PreferenceStoreFactory
+	var passwordStore, otpStore, passkeyStore, magicLinkStore *i18npg.PreferenceStoreFactory
 	if c.PasswordSignin != nil {
 		login := c.PasswordSignin.Native
 		compatible := login.Transport == password.CookieSignin && login.Username == nil && login.Phone == nil &&
@@ -161,11 +167,34 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 			return nil, err
 		}
 	}
+	if n.SessionProfile == LocalePreferenceSessionMagicLink {
+		magicLink := c.MagicLink
+		if magicLink == nil || magicLink.Consume == nil || magicLink.TOTP != nil || magicLink.Consume.MFA != nil || c.LocalePreferenceReadOnly != nil {
+			return nil, invalid
+		}
+		if magicLink.Request.Session.Schema != e.Repository.Schema || !sessionIssuanceMatches(*c.Session, magicLink.Consume.Issuer, magicLink.Consume.CSRF) {
+			return nil, invalid
+		}
+		admission, selectionErr := sessionAdmissionSelection(c)
+		if selectionErr != nil || admission.MagicLink == nil {
+			return nil, invalid
+		}
+		magicLinkStore, err = i18npg.NewMagicLinkPreferenceStoreFactory(d.PostgreSQL, i18npg.MagicLinkPreferenceStoreConfig{
+			Supported: supported, CurrentNoticeVersion: n.CurrentNoticeVersion,
+			PolicyID: e.PolicyID, PolicyVersion: e.PolicyVersion, AuditRetentionVersion: e.AuditRetentionVersion,
+			Authorization: e.Authorization, Clock: e.Clock, CSRFKey: magicLink.Consume.CSRF, Coordinator: e.Coordinator,
+			Session: sessionpg.MagicLinkSessionServiceConfig{Repository: e.Repository, Profile: *admission.MagicLink, Validation: validation},
+			Audit:   audit, Lifecycle: outbox,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	resolver, err := i18n.NewConfiguredResolver(i18n.ResolverConfig{Registry: n.Registry, Catalogs: catalogs, Fallbacks: n.Fallbacks})
 	if err != nil {
 		return nil, err
 	}
-	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
+	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, magicLinkStore: magicLinkStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
 }
 
 // LocalePreferenceService borrows a Reference graph and one request's original
@@ -216,10 +245,13 @@ func (f FeatureSet) bindLocalePreferences(credentials i18npg.PreferenceCredentia
 		profile = *override
 	}
 	factory := selected.store
-	if profile == LocalePreferenceSessionOTP {
+	switch profile {
+	case LocalePreferenceSessionOTP:
 		factory = selected.otpStore
-	} else if profile == LocalePreferenceSessionPasskey {
+	case LocalePreferenceSessionPasskey:
 		factory = selected.passkeyStore
+	case LocalePreferenceSessionMagicLink:
+		factory = selected.magicLinkStore
 	}
 	if factory == nil {
 		return nil, identity.UnavailableError{}

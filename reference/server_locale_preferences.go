@@ -19,9 +19,9 @@ import (
 
 // HTTPLocalePreferencesConfiguration selects saved-language GET and/or PUT for
 // the original password-session cookie by default. LocalePreferences can
-// explicitly select an OTP or identified UV passkey writer and reader instead.
-// LocalePreferenceReadOnly
-// separately selects a native OTP or passkey cookie for GET alone. PUT requires
+// explicitly select OTP, identified UV passkey or MagicLink instead.
+// LocalePreferenceReadOnly separately selects exact native custody for GET
+// alone. PUT requires
 // exact HTTPS origins; GET alone accepts no mutation configuration. No locale
 // hint cookie is changed.
 // When no other HTTP feature owns the rate.safe limiter, configure StandaloneRate.
@@ -218,9 +218,15 @@ func (s localePreferenceHTTPNative) admit(ctx context.Context, facts identityhtt
 		observed, readErr = s.owner.sessions.Get(ctx, session.GetRequest{TenantID: facts.TenantID(), Credential: credential})
 		if readErr == nil && observed.Authenticated && observed.ValidateAt(s.owner.now()) == nil {
 			if authenticated, err := observed.Session.Bindings(); err == nil && authenticated.TenantID == facts.TenantID() {
-				matches := s.owner.profile != LocalePreferenceSessionOTP || authenticated.Authentication.Kind == session.AuthenticationOTP
-				if s.owner.profile == LocalePreferenceSessionPasskey {
+				matches := true
+				switch s.owner.profile {
+				case LocalePreferenceSessionOTP:
+					matches = authenticated.Authentication.Kind == session.AuthenticationOTP
+				case LocalePreferenceSessionPasskey:
 					matches = authenticated.Authentication.Kind == session.AuthenticationVerified && authenticated.Authentication.Proof.Method == "passkey" &&
+						observed.Session.MFAAuthentication() == (session.MFAAuthentication{})
+				case LocalePreferenceSessionMagicLink:
+					matches = authenticated.Authentication.Kind == session.AuthenticationMagicLink &&
 						observed.Session.MFAAuthentication() == (session.MFAAuthentication{})
 				}
 				if matches {
