@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify a modern API key against the selected local HTTPS endpoint. Return
+  the native response unread, without cookies or a replacement attempt.
+
 - Drive a single named SCIM token withdrawal using the original browser
   session and stored synchronizer. Leave identical retries to the caller
   and return the native response unread.

@@ -734,6 +734,24 @@ and selecting `TestReferencePostgresAPIKeyHTTPS/fresh` under the Reference
 PostgreSQL integration harness. Authentication remains owned by Reference;
 the test-only child gets one fixture bearer through a private input pipe.
 
+With Reference API-key verification selected separately, pass the original
+modern API key (not the session bearer) to `IdentitytestAPIKeyVerify`:
+
+```go
+response, err := identitytest.IdentitytestAPIKeyVerify(t, ctx, identitytest.APIKeyVerifyRequest{
+    Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: fixtureAPIKey,
+    RequiredPermissions: []string{"invoice.read"},
+})
+if err != nil {
+    t.Fatal("API-key verification did not return a response")
+}
+defer response.Body.Close()
+// Assert the native status and principal. Do not log response.Request.
+```
+
+The helper does not interpret acceptance or denial, follow a redirect, or
+replace a verification attempt after uncertain I/O.
+
 To revoke a personal key, use `IdentitytestAPIKeyGet` with the original owner
 bearer and key ID. Read the current version from the native response, then pass
 that exact version and an original request key to `IdentitytestAPIKeyRevoke`.
