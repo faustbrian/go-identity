@@ -363,6 +363,13 @@ func runPrivacyAllocationIntegration(t *testing.T, afterSeal privacyAllocationSe
 		participants := []Contributor{&privacyAdmissionProbe{}}
 		for i, projection := range c.Projections {
 			switch projection.ContributorID {
+			case "audit":
+				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
+				participant, err := NewPrivacyExportPolicyEmptyContributor("audit")
+				if err != nil {
+					t.Fatal("configure the policy-empty audit projection", err)
+				}
+				participants = append(participants, participant)
 			case "identity":
 				c.Projections[i].ProjectionID = identity.PrivacyExportStagedSubjectV1
 				participants = append(participants, NewIdentityPrivacyExportContributor())
@@ -504,6 +511,13 @@ WHERE tenant_id=$1 AND user_id=$1 AND account_id='portable-oauth-owned'`, canoni
 			fragments[owner] = fragment
 			payloads[owner] = content.Bytes()
 		}
+		var omitted bytes.Buffer
+		fragment, err := reader.ReadStaged(ctx, lease, "audit", c.MaximumBytes, &omitted)
+		if err != nil || fragment.Classification != identity.PrivacyExportFragmentNotApplicable ||
+			fragment.ObservedCheckpoint.Position != 9 || fragment.ContentLength != 0 || fragment.ContentDigest != sha256.Sum256(nil) || omitted.Len() != 0 {
+			t.Fatal("portable policy omission did not reopen as exact empty evidence at the original tracked cut", err)
+		}
+		fragments["audit"] = fragment
 		manifest := provePortableFixtureArchive(t, ctx, key, receipt, lease, fragments, payloads)
 		sealed, sealedManifest := provePrivacyObjectSeal(t, ctx, pool, store, lease, reservation, receipt, key, manifest)
 		if afterSeal != nil {

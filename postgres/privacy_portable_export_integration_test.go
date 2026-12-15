@@ -40,6 +40,12 @@ func provePortableFixtureArchive(t *testing.T, ctx context.Context, key identity
 			continue
 		}
 		spec.Fragments = append(spec.Fragments, f)
+		if f.Classification == identity.PrivacyExportFragmentNotApplicable {
+			if f.ContentLength != 0 || len(payloads[binding.ContributorID]) != 0 {
+				t.Fatal("retained policy omission had content")
+			}
+			continue
+		}
 		category := identity.PrivacyExportIdentifiers
 		switch binding.ContributorID {
 		case "identity":

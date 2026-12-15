@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage exact empty privacy-export evidence for owners with no portable V1
+  row schema, using the original tracked subject cut. Missing portable data
+  owners still prevent export admission.
+
 - Observe original bearer authorization and issuance commands that stop
   before final preparation. An unattached declaration cannot prove a
   committed effect or release a credential.
