@@ -62,7 +62,13 @@ type RequestResponse struct {
 	Error         string             `json:"error,omitempty"`
 }
 type attemptKey struct{}
-type requestAttempt struct{ out RequestResponse }
+type requestAttempt struct {
+	out     RequestResponse
+	captcha []byte
+}
+
+const maximumRequestCaptchaBytes = 8192
+
 type requestState struct {
 	facts     identityhttp.NetworkFacts
 	request   magiclink.RequestRequest
@@ -124,6 +130,10 @@ func NewRequestHandler(c RequestConfig) (http.Handler, error) {
 // NewRequestHandlerWithMiddleware binds actual decode, normalization, admission
 // and native-call phases. Hooks cannot replace private input or grant authority.
 func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	return newRequestHandler(c, m, nil)
+}
+
+func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, captcha magiclink.CaptchaRequester) (http.Handler, error) {
 	if c.Service == nil || c.Rate == nil || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -222,7 +232,12 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, e := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if e != nil || len(body) != 5 {
+			requiredFields := 5
+			if captcha != nil {
+				requiredFields++
+				defer clear(body["captchaToken"])
+			}
+			if e != nil || len(body) != requiredFields {
 				return s, identityhttp.ErrInvalidInput
 			}
 			var command, rawEmail, intent, callback, flow string
@@ -263,6 +278,13 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
+			if captcha != nil {
+				var token string
+				if json.Unmarshal(body["captchaToken"], &token) != nil || len(token) == 0 || len(token) > maximumRequestCaptchaBytes {
+					return s, identityhttp.ErrInvalidInput
+				}
+				attempt(r).captcha = []byte(token)
+			}
 			return s, nil
 		},
 		Authenticate: func(r *http.Request, s requestState) (requestState, error) {
@@ -283,9 +305,15 @@ func NewRequestHandlerWithMiddleware(c RequestConfig, m []identityhttp.Middlewar
 			a := attempt(r)
 			a.out.CommandID = s.request.CommandID
 			a.out.CommitOutcome = "unknown"
-			result, e := c.Service.Request(r.Context(), s.request)
+			var result magiclink.RequestResult
+			var e error
+			if captcha == nil {
+				result, e = c.Service.Request(r.Context(), s.request)
+			} else {
+				result, e = captcha.RequestWithCaptcha(r.Context(), magiclink.CaptchaRequest{Request: s.request, CaptchaToken: a.captcha})
+			}
 			if result.Validate() != nil {
-				if _, conflict := errors.AsType[identity.ConflictError](e); deliveryLocale != nil && conflict && r.Context().Err() == nil {
+				if _, conflict := errors.AsType[identity.ConflictError](e); (deliveryLocale != nil || captcha != nil) && conflict && r.Context().Err() == nil {
 					a.out.CommitOutcome = "conflict"
 					reject(w, r, failure{status: http.StatusConflict, code: "conflict"})
 					return

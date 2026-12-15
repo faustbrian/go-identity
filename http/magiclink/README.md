@@ -40,6 +40,14 @@ configure a default. Unsupported or malformed hints fall back to that default;
 explicit exclusions are honored. Reuse the effective language order on retries.
 Language selection does not change the acknowledgement or authenticate a caller.
 
+For CAPTCHA-protected delivery, select `NewFeatureWithRequestCaptcha` and supply
+the same native request owner configured for CAPTCHA. The same JSON request then
+requires `captchaToken`, an opaque string of 1–8192 UTF-8 bytes. The field is
+write-only; it is never part of the acknowledgement. On retry, keep the original
+request, token, and key. Native processing owns verification, evidence, and
+delivery. The ordinary constructor does not accept `captchaToken` and there is no
+automatic fallback.
+
 ## API and outcomes
 
 `RequestService` supplies processing and frozen normalization ports.

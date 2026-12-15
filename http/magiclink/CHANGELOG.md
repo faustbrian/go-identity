@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select CAPTCHA-protected magic-link delivery explicitly. The selected request
+  requires a bounded write-only token and preserves the neutral acknowledgement;
+  ordinary request and consume behavior are unchanged.
+
 - Add opt-in request-language selection for magic-link email templates, with
   unchanged neutral request acknowledgements and bounded fallback.
 

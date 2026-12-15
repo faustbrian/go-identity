@@ -2,7 +2,10 @@ package magiclinkhttp
 
 import (
 	"encoding/json"
+	"reflect"
+
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/magiclink"
 )
 
 // FeatureConfig selects only non-nil operations. Request exposes initiation;
@@ -22,12 +25,38 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to real owned execution phases; selection
 // is frozen and invalid dependencies return no partial feature.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	return newFeature(c, m, nil)
+}
+
+// NewFeatureWithRequestCaptcha selects CAPTCHA-protected link delivery. Request
+// is required and its same Service must implement magiclink.CaptchaRequester.
+// Only this request profile accepts the opaque token; provider verification and
+// protected delivery remain native-owned. The ordinary request is not a fallback.
+func NewFeatureWithRequestCaptcha(c FeatureConfig) (identityhttp.Feature, error) {
+	if c.Request == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	owner, ok := c.Request.Service.(magiclink.CaptchaRequester)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	v := reflect.ValueOf(owner)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		if v.IsNil() {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+	}
+	return newFeature(c, nil, owner)
+}
+
+func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha magiclink.CaptchaRequester) (identityhttp.Feature, error) {
 	if c.Request == nil && c.Consume == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var ops []identityhttp.OperationDescriptor
 	if c.Request != nil {
-		h, err := NewRequestHandlerWithMiddleware(*c.Request, m)
+		h, err := newRequestHandler(*c.Request, m, captcha)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
@@ -35,7 +64,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = requestWire(*c.Request)
+		op.Wire = requestWire(*c.Request, captcha != nil)
 		ops = append(ops, op)
 	}
 	if c.Consume != nil {
@@ -56,7 +85,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/magiclink", Operations: ops})
 }
 
-func requestWire(c RequestConfig) *identityhttp.WireOperation {
+func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -80,7 +109,13 @@ func requestWire(c RequestConfig) *identityhttp.WireOperation {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds; preserve original attempt and key.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	mail := map[string]any{"type": "string", "minLength": 1, "maxLength": 4096, "writeOnly": true, "description": "Raw bounded mailbox; native frozen email policy owns canonicalization."}
-	body := object([]string{"commandID", "email", "intent", "callbackURL", "preAuthID"}, map[string]any{"commandID": id, "email": mail, "intent": map[string]any{"type": "string", "enum": []string{"signin-only", "signup-if-allowed"}}, "callbackURL": map[string]any{"const": c.CallbackURL}, "preAuthID": id})
+	required := []string{"commandID", "email", "intent", "callbackURL", "preAuthID"}
+	fields := map[string]any{"commandID": id, "email": mail, "intent": map[string]any{"type": "string", "enum": []string{"signin-only", "signup-if-allowed"}}, "callbackURL": map[string]any{"const": c.CallbackURL}, "preAuthID": id}
+	if captcha {
+		required = append(required, "captchaToken")
+		fields["captchaToken"] = map[string]any{"type": "string", "writeOnly": true, "minLength": 1, "maxLength": maximumRequestCaptchaBytes, "description": "Opaque provider response, at most 8192 UTF-8 bytes."}
+	}
+	body := object(required, fields)
 	definition := map[string]any{"operationId": "identity.magic-link.request", "description": "Opt-in initiation only. Exact HTTPS mapped tenant and Origin, original flow ID/cookie and one Idempotency-Key are required. IP admission precedes owning address normalization and destination admission. Native current browser, factor, recipient and risk authority still apply. Eligible and suppressed recipients receive identical acknowledgement. Preserve original command/key for explicit retry and proof-free recovery; unknown is not rollback. No automatic send, retry, redirect or session.", "security": []any{map[string]any{"MagicLinkOriginalFlow": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": text(256)}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	definition["security"] = []any{map[string]any{"MagicLinkOriginalFlow": []string{}, "MagicLinkBrowserDevice": []string{}}}
 	if c.DeliveryLocale != nil {

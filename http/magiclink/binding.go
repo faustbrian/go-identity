@@ -26,7 +26,9 @@ func (p *requestPipeline) WithOperationMiddleware(m []identityhttp.MiddlewareDes
 	return &requestPipeline{pipeline: h}, nil
 }
 func (p *requestPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(context.WithValue(r.Context(), attemptKey{}, &requestAttempt{out: RequestResponse{CommitOutcome: "none"}}))
+	a := &requestAttempt{out: RequestResponse{CommitOutcome: "none"}}
+	r = r.WithContext(context.WithValue(r.Context(), attemptKey{}, a))
+	defer func() { clear(a.captcha) }()
 	protect := func() {
 		for name := range w.Header() {
 			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
