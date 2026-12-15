@@ -154,23 +154,27 @@ func decodePrimaryMFAPlanMode(b identity.CommandBinding, fp [32]byte, data []byt
 	r.expect(5, 5)
 	r.key("base")
 	n, ok := r.head(2)
-	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) || r.data[0] != 0xa4 && r.data[0] != 0xa8 && r.data[0] != 0xa9 {
+	if !r.ok || !ok || n == 0 || n > uint64(len(r.data)) {
 		return fail()
+	}
+	decodeBase := func(b identity.CommandBinding, fp [32]byte, wire []byte) (CommandPlan, error) {
+		if len(wire) == 0 || wire[0] != 0xa8 && wire[0] != 0xa9 && !(wire[0] == 0xaa && origin == "passkey") {
+			return fail()
+		}
+		p, err := decodeFeaturePlanMode(b, fp, wire, true)
+		if err != nil || wire[0] == 0xaa && !validPasskeySigninCaptchaBridge(b, p) {
+			return fail()
+		}
+		return p, nil
 	}
 	var p CommandPlan
 	var err error
 	profile := "identity-" + origin + "-mfa-preparation-v1"
 	if r.data[0] == 0xa4 {
 		profile = "identity-" + origin + "-mfa-challenge-v1"
-		decodeBase := func(b identity.CommandBinding, fp [32]byte, wire []byte) (CommandPlan, error) {
-			if len(wire) == 0 || wire[0] != 0xa8 && wire[0] != 0xa9 {
-				return fail()
-			}
-			return decodeFeaturePlanMode(b, fp, wire, true)
-		}
 		p, err = decodeIssuanceWrappedPlan(b, fp, r.data[:int(n)], decodeBase, encodeMagicLinkMFAIssuedBase)
 	} else {
-		p, err = decodeFeaturePlanMode(b, fp, r.data[:int(n)], true)
+		p, err = decodeBase(b, fp, r.data[:int(n)])
 	}
 	if err != nil {
 		return fail()

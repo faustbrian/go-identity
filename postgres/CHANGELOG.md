@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain the original anonymous scope for selected passkey CAPTCHA use.
+  Preserve that scope and evidence through native MFA preparation before
+  reserving the final command; existing CAPTCHA encodings are unchanged.
+
 - Retain the original managed SCIM dry-run result with a protected audit.
   Require the native owner to confirm the same result in the borrowed
   transaction. Do not advance the connection version or stage lifecycle work.

@@ -30,6 +30,8 @@ func (c *Coordinator) freezePreparationDeclaration(ctx context.Context, tx pgx.T
 	wire, err := encodeFeaturePlan(p.binding, retained, declaration)
 	if kernelPreparation {
 		wire, err = encodeKernelPlan(p.binding, retained, declaration)
+	} else if passkeySigninCaptchaMFAPreparation(declaration) && ungeneratedMFAContinuation(declaration.MFAContinuation) {
+		wire, err = encodeMFAContinuationPlanMode(p.binding, retained, declaration, true)
 	}
 	if err != nil || len(wire) > 65536 {
 		return nil, invalidPreparation()

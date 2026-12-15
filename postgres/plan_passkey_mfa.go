@@ -21,7 +21,10 @@ func passkeyMFAPrimaryOperation() identity.FeatureOperation {
 // passkey plans have no MFAContinuation and retain their historical encoding.
 func validPasskeyMFAPlanMode(b identity.CommandBinding, p CommandPlan, ungenerated bool) bool {
 	m, i := p.MFAContinuation, p.CapabilityIssuance
-	if m == nil || !passkeyMFAOperation(p) || b.ValidateFor(passkeyMFAPrimaryOperation()) != nil || b.UserID == "" || b.AnonymousFlowID != "" || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || b.RecordID != string(b.CommandID) || m.UserID != b.UserID || m.PolicyVersion == 0 || m.FactorVersion == 0 || p.SubjectType != "authentication_attempt" || p.MFACompletion != nil || p.PasskeyRegistration != nil || p.OrganizationInvitationOrigin != nil || p.MagicLinkRegistration != nil || p.MagicLinkRequestAcceptance || p.SignupAcceptance || p.Delivery != nil || p.RiskEvidence != nil || p.OTP != nil || p.CaptchaEvidence != nil || p.CaptchaReplayReservation || p.IdentifierAdmission != nil || p.Capability != nil || p.Lifecycle == nil || *p.Lifecycle != (LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}) || len(p.Contributors) == 0 {
+	if m == nil || !passkeyMFAOperation(p) || b.ValidateFor(passkeyMFAPrimaryOperation()) != nil || b.UserID == "" || b.AnonymousFlowID != "" || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || b.RecordID != string(b.CommandID) || m.UserID != b.UserID || m.PolicyVersion == 0 || m.FactorVersion == 0 || p.SubjectType != "authentication_attempt" || p.MFACompletion != nil || p.PasskeyRegistration != nil || p.OrganizationInvitationOrigin != nil || p.MagicLinkRegistration != nil || p.MagicLinkRequestAcceptance || p.SignupAcceptance || p.Delivery != nil || p.RiskEvidence != nil || p.OTP != nil || p.CaptchaReplayReservation || p.IdentifierAdmission != nil || p.Capability != nil || p.Lifecycle == nil || *p.Lifecycle != (LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}) || len(p.Contributors) == 0 {
+		return false
+	}
+	if p.CaptchaEvidence != nil && (!validPasskeySigninCaptchaBridge(b, p) || validateCaptchaEvidencePlan(b, p) != nil) {
 		return false
 	}
 	if ungenerated && ungeneratedMFAContinuation(m) {

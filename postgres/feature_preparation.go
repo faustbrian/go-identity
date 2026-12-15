@@ -457,6 +457,12 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if owned.MFAContinuation != nil && validateMFAContinuation(phase, original, admitted.snapshot()) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
+	if owned.CaptchaEvidence != nil {
+		owner := captchaUseParticipant(admitted)
+		if !passkeySigninCaptchaMFAPreparation(owned) || owner == nil || validateCaptchaUseCommand(owner, original, *owned.CaptchaEvidence) != nil {
+			return q, nil, nil, invalidPreparation()
+		}
+	}
 	if owned.MFACompletion != nil && validateMFACompletion(phase, original, admitted.snapshot()) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
@@ -477,7 +483,8 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 
 func preparationProtected(p CommandPlan) bool {
 	phone := phoneResetConsumptionPlan(p)
-	return p.IdentifierAdmission != nil || p.Capability != nil && !consumptionAuthenticationPreparation(p) || p.CapabilityIssuance != nil || p.OTP != nil && p.MFACompletion == nil && !otpFactorPreparation(p) && !phone || p.RiskEvidence != nil && !phone && !phoneResetRequestPreparation(p) || p.CaptchaEvidence != nil || p.CaptchaReplayReservation
+	captchaProtected := p.CaptchaEvidence != nil && !passkeySigninCaptchaMFAPreparation(p)
+	return p.IdentifierAdmission != nil || p.Capability != nil && !consumptionAuthenticationPreparation(p) || p.CapabilityIssuance != nil || p.OTP != nil && p.MFACompletion == nil && !otpFactorPreparation(p) && !phone || p.RiskEvidence != nil && !phone && !phoneResetRequestPreparation(p) || captchaProtected || p.CaptchaReplayReservation
 }
 
 func sessionProofGeneration(op identity.FeatureOperation) bool {
@@ -544,7 +551,7 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 	// reserved before exchange, so recovery needs the same frozen declaration.
 	// Enterprise start likewise retains its admission-gated declaration
 	// through terminal state issuance and temporary output erasure.
-	return p.CommandCounters != nil || p.SignupCaptchaRequired || resetRequestCaptchaSelected(p) || magicLinkRequestCaptchaSelected(p) || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
+	return p.CommandCounters != nil || p.SignupCaptchaRequired || passkeySigninCaptchaMFAPreparation(p) || resetRequestCaptchaSelected(p) || magicLinkRequestCaptchaSelected(p) || providerSigninPreparation(p) || oauthProxyStartSelected(p) || oneTapStartSelected(p) || ssoEnterpriseStartSelected(p) ||
 		privacyDownloadIssuanceSelected(p.Feature) ||
 		p.Feature != nil && (p.Feature.Operation == SSOEnterpriseGrantRefreshOperation() || p.Feature.Operation == SSOSAMLLogoutRelayIssueOperation())
 }
@@ -593,6 +600,16 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	}
 	if original.Feature == nil || original.Lifecycle == nil || preparationProtected(original) || original.Delivery != nil {
 		return false
+	}
+	if passkeyMFAOperation(original) && (original.CaptchaEvidence != nil || final.CaptchaEvidence != nil) {
+		// Child generation may re-sign the native command's bridge before its
+		// first reservation, but cannot replace or renew the original use.
+		// Native risk admission authenticates both commands separately.
+		if !validPasskeySigninCaptchaBridge(b, original) || !validPasskeySigninCaptchaBridge(b, final) ||
+			validateCaptchaEvidencePlan(b, original) != nil || validateCaptchaEvidencePlan(b, final) != nil ||
+			*original.CaptchaEvidence != *final.CaptchaEvidence {
+			return false
+		}
 	}
 	if phoneResetRequestPreparation(original) && (final.CapabilityIssuance == nil || final.Delivery == nil || !validPhoneResetRequestIssuance(b, final)) {
 		return false

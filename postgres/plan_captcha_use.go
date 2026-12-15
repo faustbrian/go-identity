@@ -23,6 +23,11 @@ type CaptchaEvidencePlan struct {
 	PolicyVersion                                uint64
 	OriginalSignature, EvidenceDigest, Signature [32]byte
 	IssuedAt, CheckedAt, ExpiresAt               time.Time
+	// PasskeySigninAnonymousFlow retains the distinct original anonymous
+	// pre-auth scope only for the exact passkey sign-in CAPTCHA bridge. The
+	// native risk owner authenticates it against the signed original; it is
+	// not a replacement for the verified command's self-user binding.
+	PasskeySigninAnonymousFlow string
 }
 
 // Format hides private issuance/consumer linkage for every format verb.
@@ -50,6 +55,9 @@ func validateCaptchaEvidencePlan(b identity.CommandBinding, p CommandPlan) error
 	if p.RiskEvidence != nil && c.PolicyVersion != p.RiskEvidence.PolicyVersion || p.CommandCounters != nil && c.PolicyVersion != p.CommandCounters.PolicyVersion {
 		return invalidPlan()
 	}
+	if (c.PasskeySigninAnonymousFlow != "" || passkeyMFAOperation(p)) && !validPasskeySigninCaptchaBridge(b, p) {
+		return invalidPlan()
+	}
 	return nil
 }
 
@@ -62,19 +70,51 @@ func cloneCaptchaEvidencePlan(p *CaptchaEvidencePlan) *CaptchaEvidencePlan {
 }
 
 func encodeCaptchaEvidencePlan(p *CaptchaEvidencePlan) []byte {
-	return cborMap(map[string][]byte{
+	fields := map[string][]byte{
 		"issuance_command_id": cborText(p.IssuanceCommandID),
 		"key_version":         cborUint(uint64(p.KeyVersion)), "policy_version": cborUint(p.PolicyVersion),
 		"original_signature": cborBytes(p.OriginalSignature[:]), "evidence_digest": cborBytes(p.EvidenceDigest[:]), "signature": cborBytes(p.Signature[:]),
 		"issued_at": cborText(p.IssuedAt.Format(time.RFC3339Nano)), "checked_at": cborText(p.CheckedAt.Format(time.RFC3339Nano)), "expires_at": cborText(p.ExpiresAt.Format(time.RFC3339Nano)),
-	})
+	}
+	if p.PasskeySigninAnonymousFlow != "" {
+		fields["profile"] = cborText(passkeySigninCaptchaBridgeProfile)
+		fields["passkey_signin_anonymous_flow"] = cborText(p.PasskeySigninAnonymousFlow)
+	}
+	return cborMap(fields)
 }
 
 func readCaptchaEvidencePlan(r *planReader) *CaptchaEvidencePlan {
 	p := &CaptchaEvidencePlan{}
-	r.expect(5, 9)
-	for range 9 {
-		switch r.string(32) {
+	count, ok := r.head(5)
+	if !r.ok || !ok || count != 9 && count != 11 {
+		r.ok = false
+		return p
+	}
+	seen := make(map[string]bool, count)
+	for range count {
+		key := r.string(32)
+		if seen[key] {
+			r.ok = false
+			return p
+		}
+		seen[key] = true
+		switch key {
+		case "profile":
+			if count != 11 {
+				r.ok = false
+				return p
+			}
+			r.consume(cborText(passkeySigninCaptchaBridgeProfile))
+		case "passkey_signin_anonymous_flow":
+			if count != 11 {
+				r.ok = false
+				return p
+			}
+			p.PasskeySigninAnonymousFlow = r.string(128)
+			if !boundedRiskScope(p.PasskeySigninAnonymousFlow) {
+				r.ok = false
+				return p
+			}
 		case "issuance_command_id":
 			p.IssuanceCommandID = r.string(22)
 		case "key_version":
@@ -97,6 +137,9 @@ func readCaptchaEvidencePlan(r *planReader) *CaptchaEvidencePlan {
 			r.ok = false
 			return p
 		}
+	}
+	if count == 11 && (!seen["profile"] || !seen["passkey_signin_anonymous_flow"]) {
+		r.ok = false
 	}
 	return p
 }
