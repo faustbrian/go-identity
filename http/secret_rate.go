@@ -222,6 +222,15 @@ func (l *KeyedSecretRateLimiter) AdmitSessionTransferIP(ctx context.Context, fac
 	return l.admitSessionSecretIP(ctx, facts, operation, "session-transfer-ip")
 }
 
+// AdmitSessionBearerAuthorizeIP charges each bearer-authorization ingress
+// against the shared secret IP budget before any session or proof authority
+// read. No client retry key or claimed subject can select its debit identity.
+// The native source owner separately admits its original authenticated subject
+// and command; this ingress admission grants no bearer-issuance authority.
+func (l *KeyedSecretRateLimiter) AdmitSessionBearerAuthorizeIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	return l.admitSessionSecretIP(ctx, facts, "identity.session.bearer-authorize", "session-bearer-authorize-ip")
+}
+
 // AdmitSessionBearerIssueIP charges each bearer-issue request against the
 // shared secret IP budget before any continuation authority lookup. It neither
 // accepts a client retry key nor identifies a subject. The verified native

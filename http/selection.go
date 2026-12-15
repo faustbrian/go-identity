@@ -532,9 +532,9 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.select-active" || r.OperationID == "identity.session.container-enroll" || r.OperationID == "identity.session.container-rebind" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
-		// Only issuance uses the original stored synchronizer; redemption
-		// uses its separately bound one-use proof and exact configured origin.
-		if r.OperationID == "identity.session.transfer-generate" || r.OperationID == "identity.privacy-export.download-capability-issue" ||
+		// Issuance and bearer authorization use the original stored synchronizer;
+		// redemption uses its separately bound one-use proof and exact origin.
+		if r.OperationID == "identity.session.transfer-generate" || r.OperationID == "identity.session.bearer-authorize" || r.OperationID == "identity.privacy-export.download-capability-issue" ||
 			r.OperationID == "identity.privacy-export.cancel" || r.OperationID == "identity.privacy-export.hold-place" ||
 			r.OperationID == "identity.privacy-export.hold-release" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})

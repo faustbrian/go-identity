@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit selected bearer authorization through the shared secret IP budget,
+  original session synchronizer policy, and protected request envelope.
+
 - Charge the existing secret IP budget before selected session bearer issuance
   inspects a continuation, without accepting a retry key or choosing a subject.
 
