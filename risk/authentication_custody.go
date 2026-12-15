@@ -158,7 +158,7 @@ func (s AuthenticationAdmissionCustody) Prepare(ctx context.Context, result Eval
 	}
 	key := s.state.current
 	p := PreparedAuthenticationAdmission{Scope: provenance.context, Signals: slices.Clone(provenance.signals), KeyVersion: key.version, PolicyVersion: result.PolicyVersion, CounterFingerprint: result.counter.result.state.fingerprint}
-	p.ConfigurationDigest = s.state.configuration(key)
+	p.ConfigurationDigest = s.state.authenticationConfiguration(key, p.Scope.Operation)
 	snapshot := result.counter.result.state.snapshot
 	proofFields := []string{p.CounterFingerprint, string(d.commandID), d.record.ID(), strconv.Itoa(len(snapshot))}
 	for _, counter := range snapshot {
@@ -203,7 +203,7 @@ func (s AuthenticationAdmissionCustody) Restore(ctx context.Context, p PreparedA
 			break
 		}
 	}
-	if key.version == 0 || s.state.configuration(key) != p.ConfigurationDigest {
+	if key.version == 0 || s.state.authenticationConfiguration(key, p.Scope.Operation) != p.ConfigurationDigest {
 		return bad()
 	}
 	// Assess performs all signal bounds/scope/uniqueness checks before hashing.
@@ -293,6 +293,17 @@ func authenticationSignature(k EvidenceKey, p PreparedAuthenticationAdmission) [
 		fields = append(fields, signal.Tenant, string(signal.Operation), signal.Attempt, signal.Name, strconv.Itoa(int(signal.State)), strconv.Itoa(int(signal.Trust)), evidenceTime(signal.ObservedAt), evidenceTime(signal.ExpiresAt), strconv.FormatInt(int64(signal.RetryAfter), 10), strconv.FormatUint(signal.BreachCount, 10), strconv.Itoa(int(signal.Failure)), evidenceTime(signal.ProviderValidUntil), evidenceTime(signal.CheckedAt))
 	}
 	return evidenceMAC(k.signing, "identity-risk-authentication-preparation-v1", fields)
+}
+
+func (s *authenticationCustody) authenticationConfiguration(k EvidenceKey, operation Action) [32]byte {
+	configuration := s.configuration(k)
+	if operation != passkeySigninCaptchaAction || !s.evaluation.state.policy.state.passkeySigninCaptcha {
+		return configuration
+	}
+	// Retained normalized CAPTCHA facts cannot distinguish generic source reads
+	// from exact original-flow use. Bind this selected action's stricter custody
+	// without invalidating legacy or unrelated operation preparations.
+	return evidenceMAC(k.digest, "identity-risk-passkey-signin-captcha-configuration-v1", []string{string(configuration[:])})
 }
 
 func (s *authenticationCustody) configuration(k EvidenceKey) [32]byte {

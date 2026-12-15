@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to original-flow CAPTCHA for passkey sign-in verification. Keep
+  other actions unchanged and reject generic retained passkey admissions
+  when the selected policy requires exact CAPTCHA evidence.
+
 - Independently select authenticated, original-pre-auth CAPTCHA admission for
   anonymous signin without changing evidence expiry, counters, MagicLink
   selection or unselected operation profiles.
