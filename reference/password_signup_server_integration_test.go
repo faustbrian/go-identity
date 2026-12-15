@@ -784,6 +784,7 @@ type signupGraphExtensions struct {
 	oauthOrganizationAPIKeyExchangeUpgrade bool
 
 	directoryDiscoveredGroupWithdrawal bool
+	directoryPagedGroupWithdrawal      bool
 	directoryDiscoveredRoleWithdrawal  bool
 }
 
@@ -4955,7 +4956,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal(err)
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal)
+					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal)
 				}
 				if extensions.directoryGroupRoleApply {
 					sessions, err := selected.Sessions()

@@ -238,6 +238,23 @@ func (s *DirectoryMixedApplyService) ApplyDiscoveredGroupWithdrawal(ctx context.
 	return s.executor.ApplyDiscoveredGroupWithdrawal(bounded, provider, limit)
 }
 
+// ApplyPagedDiscoveredGroupWithdrawal selects or resumes one ordinary
+// attributed Group withdrawal across bounded retained inventory pages. It
+// requires retained mixed input and the selected member-inventory authority.
+// The native owner checks exact current source and recovery authority; page
+// exhaustion does not establish that the directory has converged.
+func (s *DirectoryMixedApplyService) ApplyPagedDiscoveredGroupWithdrawal(ctx context.Context, provider sso.ProviderID, pageLimit, maximumPages uint16) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	if !s.groupWithdrawalEnabled {
+		return sso.DirectoryApplyResult{}, sso.ErrForbidden
+	}
+	return s.executor.ApplyPagedDiscoveredGroupWithdrawal(bounded, provider, pageLimit, maximumPages)
+}
+
 // ApplyDiscoveredRoleWithdrawal applies or recovers one role-backed source
 // contribution whose exact Group edge is absent and whose User remains active.
 // This direct Go operation requires retained mixed input, a role mapping and

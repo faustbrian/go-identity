@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use the native Go worker to withdraw one ordinary directory Group
+  contribution across bounded retained inventory pages. Recover the exact
+  original before reading another page; preserve local membership.
+
 - Opt in to native and HTTPS saved-language reads and writes with a completed
   password/TOTP browser session. Require its original factor and synchronizer
   for writes without changing single-factor profiles.

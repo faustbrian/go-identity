@@ -3558,6 +3558,15 @@ the same provider with the same scope instead of supplying a replacement child
 or advancing the generation. This is a trusted Go operation, not a bulk or
 HTTP endpoint.
 
+With retained mixed input and `DirectoryMemberInventoryValidate`, call
+`ApplyPagedDiscoveredGroupWithdrawal(ctx, providerID, pageLimit, maximumPages)`
+to find one ordinary attributed contribution beyond the first retained page.
+Each bound is 1–128. Grant retained-member inspection separately from mixed
+Apply. A current active User and an explicitly absent direct Group edge are
+required. Retry with the same provider after an unknown outcome to resume the
+original before more inventory reads. Independent grants and local membership
+are preserved. This Go-only operation does not certify directory convergence.
+
 With retained mixed input, a role mapping and `DirectoryRoleInventoryValidate`,
 the Go worker can call `ApplyDiscoveredRoleWithdrawal(ctx, providerID, limit)`.
 It selects one role-backed source with an active User and an explicitly absent
