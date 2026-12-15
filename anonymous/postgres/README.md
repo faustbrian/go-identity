@@ -59,6 +59,25 @@ Changed intent conflicts; recovery still requires original-cookie possession
 and current disclosure policy. Unknown is not rollback. The resulting guest is
 read only through the anonymous session service, not verified-user admission.
 
+## Selected anonymous-signin CAPTCHA
+
+Use `NewSigninServiceWithCaptcha` and `SigninWithCaptcha` with a risk policy
+that selects `WithAnonymousSigninCaptcha`. Supply a stable
+`SigninCaptchaConfig.ConfigurationID`, the native risk repository and a bounded
+issuer callback; the service supplies the issuer executor. Install the existing
+risk `CaptchaMigrationSource`, `CaptchaScopeMigrationSource` and
+`CaptchaUseMigrationSource` histories, configure matching evidence custody and
+set `RetainCaptchaOriginal` on that repository.
+
+The provider response is borrowed only for the original call and contributes a
+keyed digest, not raw token bytes, to the existing request intent. The original
+pre-auth transaction and cookie bind the proof; encrypted preparation retains
+the signed use. Guest creation, session issuance and one-use finalization share
+the protected transaction. Ordinary `Signin` on the selected service fails
+closed. Same-key retries retain the original result, and `RecoverSignin` needs
+no provider response and reveals no session or CSRF token. Unselected signin
+and upgrade retain their existing behavior.
+
 ## Authenticated anonymous self-deletion
 
 `NewDeletionService` composes the real anonymous reader and concrete kernel,

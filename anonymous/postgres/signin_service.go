@@ -69,6 +69,7 @@ type SigninService struct {
 	custody    risk.AuthenticationAdmissionCustody
 	config     func() SigninConfig
 	profile    [32]byte
+	captcha    *SigninCaptchaConfig
 }
 
 var _ anonymous.Issuer = (*SigninService)(nil)
@@ -168,7 +169,11 @@ func (s *SigninService) coordinator(p *signinPhase) (*kernel.Coordinator, *kerne
 	if err != nil {
 		return nil, nil, err
 	}
-	r, err := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, a, l, p})
+	contributors := []kernel.Contributor{s.directory, a, l, p}
+	if s.captcha != nil {
+		contributors = append(contributors, s.captcha.Repository)
+	}
+	r, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -176,7 +181,7 @@ func (s *SigninService) coordinator(p *signinPhase) (*kernel.Coordinator, *kerne
 	return c, r, err
 }
 
-func (s *SigninService) requestIntent(r anonymous.SigninRequest) (identity.RequestIntent, error) {
+func (s *SigninService) requestIntent(r anonymous.SigninRequest, token []byte) (identity.RequestIntent, error) {
 	if r.Validate() != nil {
 		return identity.RequestIntent{}, anonymous.ErrInvalidInput
 	}
@@ -201,12 +206,23 @@ func (s *SigninService) requestIntent(r anonymous.SigninRequest) (identity.Reque
 		mac.Write(b)
 		return mac.Sum(nil)
 	}
-	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("input", frame)}}, {Name: "cookie", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("cookie", []byte(r.Cookie.Token()))}}})
+	fields := []identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("input", frame)}}, {Name: "cookie", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("cookie", []byte(r.Cookie.Token()))}}}
+	if s.captcha != nil {
+		fields = append(fields, identity.FeatureField{Name: "captcha-token", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("captcha-token", token)}})
+	}
+	return identity.NewRequestIntent(fields)
 }
 
 // Signin executes one original scoped request through native prepared-input and
 // generation custody. Terminal retry/recovery cannot generate a second token.
 func (s *SigninService) Signin(ctx context.Context, r anonymous.SigninRequest) (out anonymous.SigninResult, err error) {
+	if s == nil || s.captcha != nil {
+		return out, anonymous.ErrInvalidInput
+	}
+	return s.signin(ctx, r, nil)
+}
+
+func (s *SigninService) signin(ctx context.Context, r anonymous.SigninRequest, token []byte) (out anonymous.SigninResult, err error) {
 	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil {
 		return out, anonymous.ErrInvalidInput
 	}
@@ -223,11 +239,11 @@ func (s *SigninService) Signin(ctx context.Context, r anonymous.SigninRequest) (
 			out.CSRFToken = session.CSRFToken{}
 		}
 	}()
-	intent, err := s.requestIntent(r)
+	intent, err := s.requestIntent(r, token)
 	if err != nil {
 		return out, err
 	}
-	p := &signinPhase{service: s, request: r}
+	p := &signinPhase{service: s, request: r, captchaToken: token}
 	coordinator, registry, err := s.coordinator(p)
 	if err != nil {
 		return out, err

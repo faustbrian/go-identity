@@ -222,7 +222,11 @@ func (p *signinPhase) validateInput(k kernel.RequestKeyPreparationBinding, input
 	if i.TenantID != b.TenantID || i.Action != b.OperationID || i.PolicyID != b.PolicyID || i.PolicyVersion != b.PolicyVersion || !slices.Contains(c.Origins, i.Origin) || !slices.Contains(c.CallbackURLs, i.CallbackURL) {
 		return anonymous.ErrInvalidInput
 	}
-	if len(input.Intent) != 3 {
+	intentFields := 3
+	if p.service.captcha != nil {
+		intentFields++
+	}
+	if len(input.Intent) != intentFields {
 		return anonymous.ErrInvalidInput
 	}
 	retained, err := identity.NewRequestIntent(input.Intent)
@@ -240,6 +244,10 @@ func (p *signinPhase) validateInput(k kernel.RequestKeyPreparationBinding, input
 				return anonymous.ErrInvalidInput
 			}
 		case "input", "cookie":
+		case "captcha-token":
+			if p.service.captcha == nil {
+				return anonymous.ErrInvalidInput
+			}
 		default:
 			return anonymous.ErrInvalidInput
 		}

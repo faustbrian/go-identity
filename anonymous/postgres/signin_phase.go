@@ -44,6 +44,8 @@ type signinPhase struct {
 	outputDigest      [32]byte
 	receipt           identity.CommandResult
 	deliverable       bool
+	captchaToken      []byte
+	captchaPlan       *kernel.CaptchaEvidencePlan
 }
 
 var _ kernel.FeatureAdmissionPreparationContributor = (*signinPhase)(nil)
@@ -88,6 +90,13 @@ func (p *signinPhase) ValidateFeatureCommand(c identity.Command, plan kernel.Com
 	if p == nil || p.service == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "anonymous_flow" || plan.Lifecycle == nil || *plan.Lifecycle != (kernel.LifecyclePlan{EventType: "anonymous.created.v1"}) || len(plan.Audits) != 1 || plan.Audits[0].EventType != "identity.anonymous.create" || !plan.Audits[0].Required || plan.OTP != nil || plan.Capability != nil || plan.Delivery != nil || plan.SignupAcceptance {
 		return anonymous.ErrInvalidInput
 	}
+	if c == p.original {
+		if plan.CaptchaEvidence != nil {
+			return anonymous.ErrInvalidInput
+		}
+	} else if err := p.validateCaptchaCommand(c, plan.CaptchaEvidence); err != nil {
+		return err
+	}
 	if c == p.original || p.command != (identity.Command{}) && c == p.command {
 		return nil
 	}
@@ -123,10 +132,15 @@ func (p *signinPhase) plan(command identity.Command, original bool) (kernel.Comm
 		return kernel.CommandPlan{}, err
 	}
 	registration := p.registration()
-	plan := kernel.CommandPlan{Contributors: p.registry.Descriptors(), SubjectType: "anonymous_flow", Feature: &registration, Lifecycle: &kernel.LifecyclePlan{EventType: "anonymous.created.v1"}, Audits: []kernel.AuditPlan{{EventType: "identity.anonymous.create", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
+	contributors := p.registry.Descriptors()
+	if original && p.service.captcha != nil {
+		contributors = slices.Clone(contributors[:4])
+	}
+	plan := kernel.CommandPlan{Contributors: contributors, SubjectType: "anonymous_flow", Feature: &registration, Lifecycle: &kernel.LifecyclePlan{EventType: "anonymous.created.v1"}, Audits: []kernel.AuditPlan{{EventType: "identity.anonymous.create", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
 	if original {
 		return p.coordinator.PrepareFeaturePreparationPlan(command, plan)
 	}
+	plan.CaptchaEvidence = p.captchaPlan
 	return p.coordinator.PrepareCommandPlan(b, command, plan)
 }
 
@@ -152,6 +166,7 @@ func (*signinPhase) GenerateFeaturePreparation(context.Context, identity.Command
 type signinAdmission struct {
 	owner     *signinPhase
 	admission risk.AuthenticationAdmission
+	captcha   risk.CaptchaEvidenceUse
 }
 
 func (a *signinAdmission) Check(ctx context.Context) error {
@@ -181,7 +196,7 @@ func (p *signinPhase) PrepareFeatureAdmission(ctx context.Context, c identity.Co
 	}
 	b := p.input.Binding
 	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
-	result, err := p.service.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.riskSubject(), Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
+	result, captcha, err := p.evaluateRisk(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.riskSubject(), Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
 	if err != nil {
 		return nil, signinPublicError(ctx, err)
 	}
@@ -189,7 +204,7 @@ func (p *signinPhase) PrepareFeatureAdmission(ctx context.Context, c identity.Co
 	if err != nil {
 		return nil, identity.ForbiddenError{}
 	}
-	a := &signinAdmission{owner: p, admission: admission}
+	a := &signinAdmission{owner: p, admission: admission, captcha: captcha}
 	if err = a.Check(ctx); err != nil {
 		return nil, err
 	}
@@ -200,6 +215,7 @@ type signinOutput struct {
 	Schema    uint8
 	Fields    []identity.FeatureField
 	Admission signinStoredAdmission
+	Captcha   *signinStoredCaptchaPlan `json:",omitempty"`
 }
 
 func (p *signinPhase) outputAAD(generation uint64) (envelope.Context, error) {
@@ -275,11 +291,15 @@ func (a *signinAdmission) Generate(ctx context.Context, generation uint64) ([]by
 	}
 	original, _ := p.original.Feature()
 	fields = append(original.Fields, fields...)
+	fields, captcha, err := p.bindCaptcha(fields, a.captcha)
+	if err != nil {
+		return nil, err
+	}
 	aad, err := p.outputAAD(generation)
 	if err != nil {
 		return nil, err
 	}
-	wire, err := p.service.seal(ctx, aad, signinOutput{Schema: 1, Fields: fields, Admission: signinStoredAdmission(a.admission.Prepared())})
+	wire, err := p.service.seal(ctx, aad, signinOutput{Schema: 1, Fields: fields, Admission: signinStoredAdmission(a.admission.Prepared()), Captcha: captcha})
 	if err != nil {
 		return nil, err
 	}
@@ -310,12 +330,20 @@ func (p *signinPhase) RestoreFeaturePreparation(ctx context.Context, c identity.
 	f, _ := command.Feature()
 	var base []identity.FeatureField
 	for _, field := range f.Fields {
-		if !strings.HasPrefix(field.Name, "session.result.") {
+		if !strings.HasPrefix(field.Name, "session.result.") && !strings.HasPrefix(field.Name, "captcha.") {
 			base = append(base, field)
 		}
 	}
 	if !sameSigninFields(base, original.Fields) {
 		return identity.Command{}, kernel.CommandPlan{}, anonymous.ErrInvalidInput
+	}
+	p.captchaPlan = nil
+	if out.Captcha != nil {
+		plan := kernel.CaptchaEvidencePlan(*out.Captcha)
+		p.captchaPlan = &plan
+	}
+	if err = p.validateCaptchaCommand(command, p.captchaPlan); err != nil {
+		return identity.Command{}, kernel.CommandPlan{}, err
 	}
 	record, err := sessionpg.AnonymousSigninSession(command)
 	if err != nil {

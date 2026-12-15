@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Select anonymous-cookie signin CAPTCHA with `NewSigninServiceWithCaptcha`
+  and `SigninWithCaptcha`. The real original pre-auth flow binds provider
+  evidence; existing encrypted generation retains its signed use, and the
+  existing protected guest/session transaction finalizes it once. Install the
+  existing risk evidence, scope and consuming-use histories first. Ordinary
+  signin on the selected service fails closed; recovery needs no provider
+  response and reveals no session. Unselected signin and upgrade are unchanged.
+
 - Adopt authentication v3 target proofs in original upgrade intent and
   encrypted request custody. Stable v2 bearer possession, protected upgrade
   effects, original authority deadlines and signed recovery remain unchanged.
