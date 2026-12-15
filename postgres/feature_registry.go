@@ -138,6 +138,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if signup := PhoneSignupSendRegistration(); op.SchemaID == signup.Operation.SchemaID {
 		return op == signup.Operation && d == signup.Contributor
 	}
+	if signup := PhoneSignupVerifyRegistration(); op.SchemaID == signup.Operation.SchemaID {
+		return op == signup.Operation && d == signup.Contributor
+	}
 	firstPassword := FirstPasswordRegistration()
 	oauthFirstPassword := OAuthFirstPasswordRegistration()
 	if op.OperationID == firstPassword.Operation.OperationID || op.SchemaID == firstPassword.Operation.SchemaID || op.SchemaID == oauthFirstPassword.Operation.SchemaID {

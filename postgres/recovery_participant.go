@@ -258,6 +258,9 @@ func (r *Repository) RecoverParticipant(ctx context.Context, recovery RecoveryWo
 		if recovery.state.plan.feature.Operation == phoneVerificationOperation() {
 			return recoverPhoneVerification(ctx, recovery)
 		}
+		if *recovery.state.plan.feature == PhoneSignupVerifyRegistration() {
+			return recoverPhoneSignupCreation(ctx, recovery)
+		}
 		if recovery.state.plan.feature.Operation == usernameRenameOperation() {
 			return recoverUsernameRename(ctx, recovery)
 		}

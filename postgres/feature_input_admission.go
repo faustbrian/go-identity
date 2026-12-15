@@ -21,6 +21,9 @@ type FeatureInputAdmissionContributor interface {
 }
 
 func otpFeatureInputAdmissionRequired(p CommandPlan) bool {
+	if p.OTP != nil && p.Feature != nil && p.Feature.Operation == PhoneSignupVerifyRegistration().Operation {
+		return true
+	}
 	return p.OTP != nil && p.Feature != nil && (p.Feature.Operation.Owner == "identity/mfa" || otpEmailMutationOperation(p.Feature.Operation) || p.Feature.Operation == phoneVerificationOperation() || p.Feature.Operation == phoneChangeOperation() || p.Feature.Operation == phonePasswordResetOperation() || firstPasswordConsumptionPlan(p))
 }
 

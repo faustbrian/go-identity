@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage verified phone signup through the original anonymous challenge.
+  Create the account, attach its verified identifier and record both
+  lifecycle events in the same protected PostgreSQL transaction.
+
 - Retain the original opted-in anonymous-signin CAPTCHA use through native
   preparation. Preserve the original anonymous request and checked session
   output while enlisting the existing risk owner in the protected commit.

@@ -452,6 +452,13 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 			} else if w.state.execution.reservation.plan.magicLinkRegistration != nil {
 				err = entry.contributor.(MagicLinkRegistrationLifecycleContributor).PersistMagicLinkRegistration(w.state.ctx, w)
 				additionalLifecycle = w.StagedMagicLinkRegistrationLifecycle
+			} else if plan.feature != nil && *plan.feature == PhoneSignupVerifyRegistration() {
+				phase, ok := entry.contributor.(PhoneSignupCreationLifecycleContributor)
+				if !ok {
+					return invalidLifecycle()
+				}
+				err = phase.PersistPhoneSignupCreation(w.state.ctx, w)
+				additionalLifecycle = w.StagedPhoneSignupCreationLifecycle
 			} else if w.state.credentialReceipt != nil {
 				err = entry.contributor.(CredentialCompromiseLifecycleContributor).PersistCredentialCompromise(w.state.ctx, w)
 			} else if w.state.resetIntent != nil {

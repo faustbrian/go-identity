@@ -135,10 +135,18 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	}
 	b := w.state.binding
 	plan := l.plan
+	eventUser := b.UserID
 	kind, target := "user", string(b.UserID)
 	if w.state.feature != nil {
 		kind = w.state.subjectType
 		target = featureAuditTargetID(b, w.state.feature.Operation)
+		if *w.state.feature == PhoneSignupVerifyRegistration() {
+			created, identifier, err := phoneSignupCreationLifecycleSubject(w)
+			if err != nil {
+				return w.fail(w.state.ctx, err)
+			}
+			eventUser, kind, target = created, "identifier", identifier
+		}
 		if w.state.apiKeyVerification != nil {
 			var err error
 			plan, err = apiKeyVerificationLifecyclePlan(w)
@@ -165,7 +173,7 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	if err != nil {
 		return w.fail(w.state.ctx, err)
 	}
-	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
+	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: eventUser, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
 	if cascadeID != "" {
 		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, cascadeGeneration
 	}
@@ -295,6 +303,9 @@ func (w Work) StagedLifecycle() ([]StagedLifecycle, error) {
 }
 
 func lifecycleAuditSubjectMatches(w Work, event *StagedLifecycle, record audit.Record) bool {
+	if w.state.feature != nil && *w.state.feature == PhoneSignupVerifyRegistration() {
+		return phoneSignupCreationLifecycleAuditMatches(w, event, record)
+	}
 	subject := record.Subject()
 	if record.Action() != scimBulkApplyChildAudit {
 		return subject.Type() == event.SubjectType && subject.ID() == event.SubjectID

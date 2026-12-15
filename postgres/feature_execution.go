@@ -250,6 +250,14 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		_, _, err := phoneVerificationCommand(p, command, plan)
 		return err
 	}
+	if plan.Feature != nil && plan.Feature.Operation == PhoneSignupVerifyRegistration().Operation {
+		p, ok := phase.(PhoneSignupCreationContributor)
+		if !ok {
+			return invalidPhoneSignupCreation()
+		}
+		_, _, err := phoneSignupCreationCommand(p, command, plan)
+		return err
+	}
 	if plan.MFAContinuation != nil && (passwordMFAOperation(plan) || emailVerificationMFAOperation(plan) || passkeyMFAOperation(plan)) {
 		return validateMFAContinuation(phase, command, plan)
 	}
@@ -751,6 +759,18 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	if err != nil {
 		return nil, invalidPlan()
 	}
+	if *p.Feature == PhoneSignupVerifyRegistration() {
+		var signupOutbox bool
+		for _, entry := range entries {
+			if entry.descriptor.Owner == "outbox/postgres" {
+				_, signupOutbox = entry.contributor.(PhoneSignupCreationLifecycleContributor)
+				break
+			}
+		}
+		if !signupOutbox {
+			return nil, invalidPlan()
+		}
+	}
 	if oauthConsentSelected(p) {
 		if !validOAuthConsentProfile(b, p) {
 			return nil, invalidPlan()
@@ -1180,6 +1200,9 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	}
 	if p.passkeyRegistration != nil && w.state.registrationUser == nil {
 		return result, w.fail(ctx, invalidPasskeyRegistration())
+	}
+	if *p.feature == PhoneSignupVerifyRegistration() && w.state.registrationUser == nil {
+		return result, w.fail(ctx, invalidPhoneSignupCreation())
 	}
 	if p.feature.Operation == scimUserCreationOperation() && w.state.scimUserCreation == nil {
 		return result, w.fail(ctx, invalidSCIMCreation())
