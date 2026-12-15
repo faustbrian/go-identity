@@ -204,6 +204,8 @@ type StoreConfiguration struct {
 	SSOBreakGlassIssue *SSOBreakGlassIssueConfiguration
 	// HTTPSSOBreakGlassIssue separately exposes issuance to trusted browsers.
 	HTTPSSOBreakGlassIssue *HTTPSSOBreakGlassIssueConfiguration
+	// SSOBreakGlassConsume selects the restricted native SSO recovery owner.
+	SSOBreakGlassConsume *SSOBreakGlassConsumeConfiguration
 	// SSOProviderInventory selects safe native provider Get/List custody and
 	// its installed histories without exposing an HTTP operation.
 	SSOProviderInventory *SSOProviderInventoryConfiguration

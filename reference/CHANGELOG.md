@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let Reference select the native SSO break-glass recovery owner without
+  mounting an HTTP route. Keep its flow and recovery session isolated.
+
 - Let the selected phone signup server recover denied and committed Verify
   history from original browser custody without reissuing session credentials.
 

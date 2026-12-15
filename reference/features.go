@@ -126,6 +126,7 @@ type featureState struct {
 	ssoProviderRegisterSAML               *ssoProviderRegisterSAMLState
 	ssoEnforcementUpdate                  *ssoEnforcementUpdateState
 	ssoBreakGlassIssue                    *ssoBreakGlassIssueState
+	ssoBreakGlassConsume                  *ssoBreakGlassConsumeState
 	ssoProviderInventory                  *ssoProviderInventoryState
 	scimBulk                              *scimBulkState
 	httpManagedSCIMRead                   *managedSCIMReadState
@@ -366,6 +367,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOProviderInventorySelection(c); err != nil {
+	if err := validateSSOBreakGlassConsumeSelection(c); err != nil {
+		return err
+	}
 		return err
 	}
 	if c.ProviderDiscovery != nil {
@@ -1276,6 +1280,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		adminCandidates = append(adminCandidates, adminSessionList.admin)
 	}
 	adminSessionRevoke, err := composeAdminSessionRevoke(c, d, s.httpRate, adminCandidates)
+	ssoBreakGlassConsume, err := composeSSOBreakGlassConsume(c, d)
+	if err != nil {
+		return err
+	}
 	if err != nil {
 		return err
 	}
@@ -1906,6 +1914,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpAPIKeyVerify = c.HTTPAPIKeyVerify
 	s.features.organization = organizationOwner
 	s.features.httpOrganization = httpOrganization
+	s.features.ssoBreakGlassConsume = ssoBreakGlassConsume
 	s.features.httpOrganizationMFAReads = httpOrganizationMFAReads
 	s.features.httpOrganizationCookieReads = httpOrganizationCookieReads
 	s.features.impersonation = impersonationOwner
