@@ -106,6 +106,7 @@ const (
 	preferenceSessionOTP
 	preferenceSessionPasskey
 	preferenceSessionMagicLink
+	preferenceSessionPasswordMFA
 )
 
 type preferenceSessionSelection struct {
@@ -133,12 +134,13 @@ func (PreferenceStoreFactory) MarshalText() ([]byte, error) {
 // of the supplied credentials remain redacted and nonserializable. Calls on a
 // live instance may overlap; all execution state is local to each invocation.
 // The primary pool, policy/clock and participant resources remain caller-owned.
-// Unsupported anonymous, organization, MFA and other methods deny;
+// Unsupported anonymous, organization and unselected methods deny;
 // this profile never drops an authentication dimension to accept a session.
 // NewPreferenceStore selects password only; NewOTPPreferenceStore explicitly
 // selects native single-factor email/phone OTP instead. NewPasskeyPreferenceStore
 // selects identified UV passkey with its original known-empty MFA authority.
 // NewMagicLinkPreferenceStore selects native verified-email magic-link only.
+// NewPasswordMFAPreferenceStore selects native completed password/TOTP only.
 type PreferenceStore struct {
 	*preferenceStoreState
 	credentials PreferenceCredentials
@@ -200,6 +202,8 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, sel
 		sessions, err = sessionpg.NewPasskeySessionService(pool, sessionpg.PasskeySessionServiceConfig{Repository: c.Session.Repository, Profile: selection.passkey.Profile, Validation: c.Session.Validation, Authority: selection.passkey.Authority})
 	case preferenceSessionMagicLink:
 		sessions, err = sessionpg.NewMagicLinkSessionService(pool, sessionpg.MagicLinkSessionServiceConfig{Repository: c.Session.Repository, Profile: selection.magiclink, Validation: c.Session.Validation})
+	case preferenceSessionPasswordMFA:
+		sessions, err = sessionpg.NewMFAPasswordSessionService(pool, c.Session)
 	default:
 		return nil, invalid
 	}
@@ -326,7 +330,19 @@ func (p preferenceStorage) SetPreference(ctx context.Context, cmd i18n.Preferenc
 
 func (s *PreferenceStore) authenticate(ctx context.Context, key i18n.PreferenceKey, action string) (session.GetResult, authorization.DecisionContext, error) {
 	authority := preferenceReadAuthority{sessions: s.sessions, authorization: s.config.Authorization, clock: s.config.Clock, policyVersion: s.config.PolicyVersion}
-	return authority.authenticate(ctx, s.credentials.Bearer, key, action)
+	observed, caller, err := authority.authenticate(ctx, s.credentials.Bearer, key, action)
+	if err != nil {
+		return observed, caller, err
+	}
+	if s.selection.kind == preferenceSessionPasswordMFA {
+		// The native session reader also supports secondary OTP and recovery;
+		// this durable writer deliberately selects only completed password/TOTP.
+		factor, err := observed.Session.MFAAuthentication().Bindings()
+		if err != nil || factor.Method != "totp" {
+			return session.GetResult{}, authorization.DecisionContext{}, i18n.PreferenceDeniedError{}
+		}
+	}
+	return observed, caller, nil
 }
 
 type preferenceReadAuthority struct {

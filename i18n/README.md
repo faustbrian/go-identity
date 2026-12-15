@@ -357,6 +357,18 @@ It checks current verified-email authority and the original issued session
 window, not the historical link's expiry. No saved locale returns not-found,
 not a persisted fallback. No writer or HTTP route is enabled.
 
+### Durable password/TOTP locale preference
+
+Select `i18n/postgres.NewPasswordMFAPreferenceStoreFactory` with the original
+completed password/TOTP browser-session profile and the existing preference
+configuration. Install the selected session/password/MFA and preference
+histories. Bind each request with `ForSession` using the original cookie and
+synchronizer. The native writer checks the original confirmed factor and
+generation as well as password, directory, policy and session authority in
+Apply and final checks. Updates and replay do not consume a factor attempt,
+renew authority, or select password-only, recovery-code or other sessions.
+This opt-in does not mount HTTP.
+
 ### Read-only password/MFA locale selection
 
 `i18n/postgres.NewPasswordMFAPreferenceReader(primaryPool, config)` selects the

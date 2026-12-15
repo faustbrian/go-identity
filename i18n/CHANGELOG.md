@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to durable language writes from an original completed password/TOTP
+  session. Require its original confirmed factor at Apply and final commit
+  without renewing proof, admission or session lifetime.
+
 - Opt in to durable locale writes with an original single-factor magic-link
   session. Require its original verified email and synchronizer without
   renewing authentication, and retain the existing command and recovery model.
