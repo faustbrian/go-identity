@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to durable locale writes using an identified UV passkey session.
+  Fence the original RP, credential, session/CSRF and known-empty MFA generation
+  through the native owners in the existing mutation and recovery engine.
+  Password/OTP defaults remain unchanged; no new assertion or lifetime is issued.
+
 - Opt in to durable locale writes using a native email or phone OTP session.
   Keep the original verified identifier and session deadline, and use the
   existing original-command receipt for replay and recovery.

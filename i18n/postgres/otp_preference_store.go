@@ -73,13 +73,12 @@ func NewOTPPreferenceStoreFactory(pool *database.Pool, c OTPPreferenceStoreConfi
 		Coordinator: c.Coordinator, Audit: c.Audit, Lifecycle: c.Lifecycle,
 		Session: sessionpg.SessionServiceConfig{Repository: c.Session.Repository, Validation: c.Session.Validation},
 	}
-	profile := c.Session.Profile
-	return newPreferenceStoreFactory(pool, shared, &profile)
+	return newPreferenceStoreFactory(pool, shared, preferenceSessionSelection{kind: preferenceSessionOTP, otp: c.Session.Profile})
 }
 
 func (p *preferencePhase) requireOriginalAuthority(ctx context.Context, w kernel.Work, b identity.CommandBinding) error {
-	if p.store.otp != nil {
-		directory, identifier, policy, err := sessionpg.OriginalOTPSessionAdmission(*p.store.otp, p.observed.Session, b)
+	if p.store.selection.kind == preferenceSessionOTP {
+		directory, identifier, policy, err := sessionpg.OriginalOTPSessionAdmission(p.store.selection.otp, p.observed.Session, b)
 		if err != nil {
 			return identity.ForbiddenError{}
 		}
@@ -91,7 +90,7 @@ func (p *preferencePhase) requireOriginalAuthority(ctx context.Context, w kernel
 		}
 		return w.RequireActiveUserAuthorization(ctx, p, policy)
 	}
-	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, p.observed.Session, b)
+	directory, credential, policy, err := p.originalCredentialAuthority(b)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}

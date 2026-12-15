@@ -92,11 +92,25 @@ func (PreferenceStoreConfig) MarshalText() ([]byte, error) {
 type PreferenceStoreFactory struct{ state *preferenceStoreState }
 
 type preferenceStoreState struct {
-	pool     *database.Pool
-	config   PreferenceStoreConfig
-	sessions *session.SessionService
-	domain   *kernel.Repository
-	otp      *sessionpg.OTPAdmissionConfig
+	pool      *database.Pool
+	config    PreferenceStoreConfig
+	sessions  *session.SessionService
+	domain    *kernel.Repository
+	selection preferenceSessionSelection
+}
+
+type preferenceSessionKind uint8
+
+const (
+	preferenceSessionPassword preferenceSessionKind = iota
+	preferenceSessionOTP
+	preferenceSessionPasskey
+)
+
+type preferenceSessionSelection struct {
+	kind    preferenceSessionKind
+	otp     sessionpg.OTPAdmissionConfig
+	passkey sessionpg.PasskeySessionAdmission
 }
 
 func (PreferenceStoreFactory) Format(s fmt.State, _ rune) {
@@ -117,10 +131,11 @@ func (PreferenceStoreFactory) MarshalText() ([]byte, error) {
 // of the supplied credentials remain redacted and nonserializable. Calls on a
 // live instance may overlap; all execution state is local to each invocation.
 // The primary pool, policy/clock and participant resources remain caller-owned.
-// Unsupported anonymous, organization, MFA, passkey and other methods deny;
+// Unsupported anonymous, organization, MFA and other methods deny;
 // this profile never drops an authentication dimension to accept a session.
 // NewPreferenceStore selects password only; NewOTPPreferenceStore explicitly
-// selects native single-factor email/phone OTP instead.
+// selects native single-factor email/phone OTP instead. NewPasskeyPreferenceStore
+// selects identified UV passkey with its original known-empty MFA authority.
 type PreferenceStore struct {
 	*preferenceStoreState
 	credentials PreferenceCredentials
@@ -144,10 +159,10 @@ func NewPreferenceStore(pool *database.Pool, c PreferenceStoreConfig, credential
 // NewPreferenceStoreFactory validates the selected primary session,
 // preference policy, and native Work participants without IO or credentials.
 func NewPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig) (*PreferenceStoreFactory, error) {
-	return newPreferenceStoreFactory(pool, c, nil)
+	return newPreferenceStoreFactory(pool, c, preferenceSessionSelection{})
 }
 
-func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, otp *sessionpg.OTPAdmissionConfig) (*PreferenceStoreFactory, error) {
+func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, selection preferenceSessionSelection) (*PreferenceStoreFactory, error) {
 	invalid := i18n.PreferenceInputError{}
 	if pool == nil || pool.Raw() == nil || nilPreferenceDependency(c.Authorization) || nilPreferenceDependency(c.Clock) || nilPreferenceDependency(c.Audit) || nilPreferenceDependency(c.Lifecycle) {
 		return nil, invalid
@@ -157,12 +172,6 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, otp
 	}
 	if c.Coordinator.MaximumDuration < time.Millisecond || c.Coordinator.MaximumDuration > 5*time.Second {
 		return nil, invalid
-	}
-	if otp == nil {
-		profile := c.Session.Profile
-		if profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" {
-			return nil, invalid
-		}
 	}
 	if c.Audit.Descriptor() != (kernel.ContributorDescriptor{Owner: "audit/postgres", ContractID: "identity.security_audit", Version: 1}) || c.Lifecycle.Descriptor() != (kernel.ContributorDescriptor{Owner: "outbox/postgres", ContractID: "identity.lifecycle", Version: 1}) {
 		return nil, invalid
@@ -175,10 +184,19 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, otp
 	}
 	var sessions *session.SessionService
 	var err error
-	if otp == nil {
+	switch selection.kind {
+	case preferenceSessionPassword:
+		profile := c.Session.Profile
+		if profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" {
+			return nil, invalid
+		}
 		sessions, err = sessionpg.NewSessionService(pool, c.Session)
-	} else {
-		sessions, err = sessionpg.NewOTPSessionService(pool, sessionpg.OTPSessionServiceConfig{Repository: c.Session.Repository, Profile: *otp, Validation: c.Session.Validation})
+	case preferenceSessionOTP:
+		sessions, err = sessionpg.NewOTPSessionService(pool, sessionpg.OTPSessionServiceConfig{Repository: c.Session.Repository, Profile: selection.otp, Validation: c.Session.Validation})
+	case preferenceSessionPasskey:
+		sessions, err = sessionpg.NewPasskeySessionService(pool, sessionpg.PasskeySessionServiceConfig{Repository: c.Session.Repository, Profile: selection.passkey.Profile, Validation: c.Session.Validation, Authority: selection.passkey.Authority})
+	default:
+		return nil, invalid
 	}
 	if err != nil {
 		return nil, invalid
@@ -197,7 +215,7 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, otp
 	c.Coordinator.FinalAuthentication = nil
 	c.Coordinator.QueryPolicy = &kernel.CommandQueryPolicy{Authorization: c.Authorization, Clock: c.Clock, PolicyVersion: c.PolicyVersion}
 	c.Coordinator.AdmissionPolicy = c.Coordinator.QueryPolicy
-	state := &preferenceStoreState{pool: pool, config: c, sessions: sessions, domain: domain, otp: otp}
+	state := &preferenceStoreState{pool: pool, config: c, sessions: sessions, domain: domain, selection: selection}
 	// These constructors validate configuration without invoking the store.
 	// This unbound instance is not retained or returned.
 	configOnly := &PreferenceStore{preferenceStoreState: state}
@@ -703,6 +721,12 @@ func (p *preferencePhase) check(ctx context.Context, w kernel.Work, command iden
 	}
 	if err := sessionpg.RequireCSRF(ctx, w, p.store.config.Session.Repository, p.observed.Session, p.store.credentials.CSRF, p.store.config.CSRFKey); err != nil {
 		return err
+	}
+	if p.store.selection.kind == preferenceSessionPasskey {
+		selected := p.store.selection.passkey
+		if err := selected.Authority.RequirePasskeySession(ctx, w, p, selected.Profile.RPNamespace, p.observed.Session); err != nil {
+			return err
+		}
 	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {

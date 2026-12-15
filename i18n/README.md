@@ -291,9 +291,9 @@ an exact human self-scope, current revision-matched `identity.i18n.get` or
 and receipt reads additionally require `identity.i18n.set` for that same current
 `identity.user`; the kernel supplies its command-read/recovery attributes.
 Every write also
-requires the synchronizer token bound to that exact session. Anonymous,
-organization, MFA, passkey and other method profiles fail closed rather than
-dropping their additional authority dimensions. HTTP still owns cookie/header
+requires the synchronizer token bound to that exact session. The default
+constructor rejects anonymous, organization, MFA, passkey and other methods
+rather than dropping their additional authority dimensions. HTTP still owns cookie/header
 extraction, origin/channel enforcement and response escaping; this is not an
 unauthenticated storage endpoint.
 
@@ -314,6 +314,28 @@ and phone OTP use the same preference CAS, notice, audit, and recovery
 contract below. Password and other session methods are not accepted by
 this factory; the default factory and the separate read-only adapters
 retain their existing profiles.
+
+### Native identified UV passkey sessions
+
+Use `i18n/postgres.NewPasskeyPreferenceStoreFactory(primaryPool, config)` and
+bind each request with `ForSession(credentials)`, or use
+`NewPasskeyPreferenceStore(primaryPool, config, credentials)` directly.
+`PasskeyPreferenceStoreConfig.Session` is the native
+`session/postgres.PasskeySessionServiceConfig`; its borrowed `Authority` must
+be the owned passkey PostgreSQL authority against the same primary database.
+Select the original trusted RP namespace, session validation profile and CSRF
+key. Install kernel/session, passkey/RP, MFA and preference histories first.
+
+This profile accepts only an identified UV passkey session with its original
+known-empty MFA generation. Apply and final checks retain directory, active
+credential, current user policy, complete original session/CSRF, RP/mapping and
+known-empty factor fences in the existing protected Work. Locale updates do not
+require a new assertion, issue cookies, extend session lifetime, renew authority
+or change authentication evidence. Missing or withdrawn authority denies both
+new writes and historical retries; no password, OTP, MFA or organization fallback
+exists. Original notice, CAS, privacy, audit, checkpoint and command recovery
+semantics are shared. The default and OTP writers and read-only adapters retain
+their existing selections. This native adapter does not compose HTTP endpoints.
 
 ### Read-only password/MFA locale selection
 
