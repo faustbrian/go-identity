@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow the selected phone Verify recovery descriptor to distinguish
+  original signup custody from stored-session enrollment recovery.
+
 - Allow selected managed SCIM reconciliation to use the original stored
   session synchronizer and its existing request key.
 

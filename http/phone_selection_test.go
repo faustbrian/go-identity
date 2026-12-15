@@ -49,7 +49,11 @@ func TestPhoneSignupSelectsOnlyTheCanonicalOriginSessionVariant(t *testing.T) {
 	}{
 		{"verify", "identity.phone.verify", variant, true},
 		{"send", "identity.phone.send-verification", variant, true},
-		{"recovery", "identity.phone.verify.recover", variant, false},
+		{"recovery", "identity.phone.verify.recover", variant, true},
+		{"recovery-header", "identity.phone.verify.recover", wrongHeader, false},
+		{"recovery-age", "identity.phone.verify.recover", agedToken, false},
+		{"recovery-referer", "identity.phone.verify.recover", fallback, false},
+		{"update-recovery", "identity.phone.update.recover", variant, false},
 		{"header", "identity.phone.verify", wrongHeader, false},
 		{"age", "identity.phone.verify", agedToken, false},
 		{"referer", "identity.phone.verify", fallback, false},
