@@ -62,19 +62,29 @@ func NewOTPSigninEffect(c Config, p OTPAdmissionConfig) (*OTPSigninEffect, error
 // Every error must be propagated from ApplyFeature so the coordinator aborts;
 // provisional success cannot authorize credential delivery before commit.
 func (e *OTPSigninEffect) Apply(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, recipient kernel.RecipientRecord) (identity.FeatureReceipt, error) {
+	record, err := OTPSigninSession(command)
+	if err != nil {
+		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
+	}
+	return e.applySession(ctx, w, owner, command, recipient, record)
+}
+
+// Only the closed signin and signup decoders can enter this persistence path;
+// signup additionally obtains its recipient from checked native account creation.
+func (e *OTPSigninEffect) applySession(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, recipient kernel.RecipientRecord, record session.Session) (identity.FeatureReceipt, error) {
 	fail := func() (identity.FeatureReceipt, error) {
 		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
 	}
 	if ctx == nil || e == nil || e.config.MaximumDuration <= 0 {
 		return fail()
 	}
-	record, err := OTPSigninSession(command)
-	if err != nil {
-		return fail()
-	}
 	f, _ := command.Feature()
+	after := uint64(0)
+	if f.Operation == phoneSignupSessionOperation() {
+		after = 1
+	}
 	b, feature, transition, err := w.FeatureScope(owner)
-	if err != nil || b != f.Binding || feature.Operation != f.Operation || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
+	if err != nil || b != f.Binding || feature.Operation != f.Operation || transition.BeforeVersion != 0 || transition.AfterVersion != after {
 		return fail()
 	}
 	consumption, err := w.OTPConsumption(owner)
@@ -117,7 +127,7 @@ func (e *OTPSigninEffect) Apply(ctx context.Context, w kernel.Work, owner kernel
 	if err := requireOTPIssueTime(bounded, w, record); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	return identity.FeatureReceipt{Operation: feature.Operation}, nil
+	return identity.FeatureReceipt{Operation: feature.Operation, AfterVersion: after}, nil
 }
 
 func requireOTPIssueTime(ctx context.Context, w kernel.Work, record session.Session) error {
