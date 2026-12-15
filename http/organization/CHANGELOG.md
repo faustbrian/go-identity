@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the existing shared administrative rate budget for selected browser
+  SSO break-glass issuance and managed SCIM reconciliation attempts.
+
 - Explicitly select the existing current-self team list for a completed
   password/MFA cookie. Preserve exact native membership authority, bounded
   pagination, shared safe admission and original validity without bearer

@@ -348,6 +348,24 @@ func (l *AdminRateLimiter) AdmitProviderCredentialsRotate(ctx context.Context, f
 	return 0, nil
 }
 
+// AdmitBreakGlassIssue charges the existing administrative actor, tenant and
+// trusted-IP budgets for the exact browser issuance operation. Every HTTP
+// attempt is charged, including retries. Admission does not authorize issuance.
+func (l *AdminRateLimiter) AdmitBreakGlassIssue(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (time.Duration, error) {
+	if operationID != "identity.sso.break-glass.issue" || !l.Configured() || ctx == nil || !facts.Valid() ||
+		facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
 // AdmitProviderDelete admits only identity.sso.provider.delete through this
 // owner's existing atomic actor, tenant and trusted full-IP budgets selected
 // by http/catalog.json's rate.admin. The caller must supply resolver-owned
@@ -787,6 +805,17 @@ func (l *AdminRateLimiter) AdmitSCIMConnectionUpdate(ctx context.Context, facts 
 		return AdminRateResult{}, identityhttp.ErrInvalidInput
 	}
 	return l.admitOperation(ctx, facts, "identity.scim.connection-update", user)
+}
+
+// AdmitSCIMConnectionReconcile charges the existing administrative quota for
+// one exact HTTPS reconciliation attempt. The caller supplies the current
+// verified administrator and trusted tenant facts; admission does not authorize
+// either a dry-run or a repair.
+func (l *AdminRateLimiter) AdmitSCIMConnectionReconcile(ctx context.Context, facts identityhttp.NetworkFacts, user identity.UserID) (AdminRateResult, error) {
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return AdminRateResult{}, identityhttp.ErrInvalidInput
+	}
+	return l.admitOperation(ctx, facts, "identity.scim.connection-reconcile", user)
 }
 
 // AdmitSCIMConnectionDelete charges the existing administrative quota for
