@@ -666,6 +666,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.phone.send-verification" || r.OperationID == "identity.phone.verify" || r.OperationID == "identity.phone.verify.recover" || r.OperationID == "identity.phone.update" || r.OperationID == "identity.phone.update.recover" || r.OperationID == "identity.phone.remove") && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// One Verify operation can explicitly select anonymous signup by
+		// original browser custody, or enrollment by the stored synchronizer.
+		// The handler must keep those branches disjoint and never fall back.
+		if r.OperationID == "identity.phone.verify" && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFVariantOriginSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		if r.OperationID == "identity.mfa.totp-verify" && (r.CSRFOrigin.Mode == CSRFSessionState || r.CSRFOrigin.Mode == CSRFVariantOriginSessionState) && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}

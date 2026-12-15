@@ -33,3 +33,38 @@ func TestPhoneEnrollmentSelectsNativeStoredSynchronizer(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneSignupVerifySelectsOnlyTheCanonicalOriginSessionVariant(t *testing.T) {
+	variant := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFVariantOriginSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+	wrongHeader := variant
+	wrongHeader.TokenHeader = "Other-Token"
+	agedToken := variant
+	agedToken.TokenMaximumAge = time.Minute
+	fallback := variant
+	fallback.RefererFallback = identityhttp.RefererFallbackSameOriginHTTPS
+	for _, row := range []struct {
+		name, operation string
+		csrf            identityhttp.CSRFPolicy
+		want            bool
+	}{
+		{"verify", "identity.phone.verify", variant, true},
+		{"send", "identity.phone.send-verification", variant, false},
+		{"recovery", "identity.phone.verify.recover", variant, false},
+		{"header", "identity.phone.verify", wrongHeader, false},
+		{"age", "identity.phone.verify", agedToken, false},
+		{"referer", "identity.phone.verify", fallback, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+				Owner: "identity/phone", OperationID: row.operation, CSRF: row.csrf, MaximumSerializedBytes: 16384,
+				Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			})
+			if err == nil {
+				_, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/phone", Operations: []identityhttp.OperationDescriptor{op}})
+			}
+			if (err == nil) != row.want {
+				t.Fatal("phone selection changed the exact Verify origin/session variant", err)
+			}
+		})
+	}
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow the canonical phone Verify descriptor to select exact-origin signup
+  or stored-session enrollment. The existing enrollment profile is unchanged.
+
 - Admit phone signup verification under its original anonymous flow and SMS
   challenge using the existing verification limiter. Preserve authenticated
   enrollment and passkey accounting without treating a prospective user as
