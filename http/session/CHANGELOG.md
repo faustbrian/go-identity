@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the opt-in browser bearer authorization transport. Return only
+  a committed one-use continuation for the exact trusted target, using
+  the original browser session and stored synchronizer.
+
 - Add an opt-in bearer issuance transport for the exact continuation,
   verified Origin, and IP admission. Deliver only the native owner's
   committed result in the selected response format.
