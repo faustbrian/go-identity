@@ -50,8 +50,9 @@ func (SignupVerificationConfig) MarshalText() ([]byte, error) {
 	return nil, phone.ErrVerificationDisclosure
 }
 
-// NewSignupVerificationFeature mounts one canonical Send/Verify pair. Optional
-// enrollment retains its stored synchronizer and separate recovery operation.
+// NewSignupVerificationFeature mounts canonical Send, Verify and code-free
+// recovery. Recovery selects public signup with method "phone-signup"; omission
+// retains optional enrollment's original session and stored synchronizer.
 // Use NewVerificationFeature alone to select only incumbent enrollment.
 func NewSignupVerificationFeature(c SignupVerificationConfig, enrollment *VerificationConfig) (identityhttp.Feature, error) {
 	if enrollment != nil && !samePhoneBrowserSelection(c, *enrollment) {
@@ -72,11 +73,15 @@ func NewSignupVerificationFeature(c SignupVerificationConfig, enrollment *Verifi
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
+	recovery, err := newSignupRecoveryHandler(c)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
 	cookie, err := c.SessionCookie.DeletionAttributes()
 	if err != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	return signupVerificationOperations(send, verify, cookie.Name, enrollment)
+	return signupVerificationOperations(send, verify, recovery, c, cookie.Name, enrollment)
 }
 
 func samePhoneBrowserSelection(signup SignupVerificationConfig, enrollment VerificationConfig) bool {
@@ -87,7 +92,7 @@ func samePhoneBrowserSelection(signup SignupVerificationConfig, enrollment Verif
 		signup.DeliveryRate == enrollment.DeliveryRate && signup.VerificationRate == enrollment.VerificationRate && signup.PolicyRevision == enrollment.PolicyRevision
 }
 
-func signupVerificationOperations(send, verify http.Handler, cookie string, enrollment *VerificationConfig) (identityhttp.Feature, error) {
+func signupVerificationOperations(send, verify, recovery http.Handler, config SignupVerificationConfig, cookie string, enrollment *VerificationConfig) (identityhttp.Feature, error) {
 	ops := make([]identityhttp.OperationDescriptor, 0, 3)
 	for mode, id := range []string{"identity.phone.send-verification", "identity.phone.verify", "identity.phone.verify.recover"} {
 		var incumbent http.Handler
@@ -102,11 +107,12 @@ func signupVerificationOperations(send, verify http.Handler, cookie string, enro
 		var wire *identityhttp.WireOperation
 		csrf := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFVariantOriginSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 		if mode == 2 {
-			if incumbent == nil {
-				break
+			var err error
+			handler, err = newSignupRecoveryDispatch(config, recovery, incumbent)
+			if err != nil {
+				return identityhttp.Feature{}, err
 			}
-			handler, wire = incumbent, verificationWire(*enrollment, mode, id)
-			csrf.Mode = identityhttp.CSRFSessionState
+			wire = signupRecoveryWire(enrollment, id)
 		} else {
 			signup := verify
 			if mode == 0 {

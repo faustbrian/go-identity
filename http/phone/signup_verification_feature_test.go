@@ -79,10 +79,9 @@ func TestSignupVerificationFeatureServesSelectedSignupThroughCanonicalOperations
 		t.Run(scenario.name, func(t *testing.T) {
 			f := newSignupFeatureFixture(t)
 			var enrollment *VerificationConfig
-			wantPaths := 2
 			if scenario.enrollment {
 				c, _, _ := signupFeatureEnrollmentFixture(t, f)
-				enrollment, wantPaths = &c, 3
+				enrollment = &c
 			}
 			h, document := documentedSignupFeature(t, f.config, enrollment)
 			var doc struct {
@@ -93,7 +92,7 @@ func TestSignupVerificationFeatureServesSelectedSignupThroughCanonicalOperations
 			if err := json.Unmarshal(document, &doc); err != nil {
 				t.Fatal(err)
 			}
-			if len(doc.Paths) != wantPaths || doc.Paths["/v1/phone/send-verification"]["post"].OperationID != "identity.phone.send-verification" || doc.Paths["/v1/phone/verify"]["post"].OperationID != "identity.phone.verify" {
+			if len(doc.Paths) != 3 || doc.Paths["/v1/phone/send-verification"]["post"].OperationID != "identity.phone.send-verification" || doc.Paths["/v1/phone/verify"]["post"].OperationID != "identity.phone.verify" || doc.Paths["/v1/phone/verify/recover"]["post"].OperationID != "identity.phone.verify.recover" {
 				t.Fatal("selected signup document lost or duplicated canonical operations")
 			}
 			if len(*f.sendEvents) != 0 || len(*f.verifyEvents) != 0 {

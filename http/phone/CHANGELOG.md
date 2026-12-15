@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let an explicitly selected phone signup client recover the original Verify
+  outcome with its flow and device cookies, without submitting a code again
+  or receiving session credentials. Keep enrollment recovery unchanged.
+
 - Select public SMS signup on the canonical phone Send and Verify routes.
   Send is neutral and keyed; fresh Verify publishes the native session.
   Optional enrollment retains its stored synchronizer, recovery and no fallback.
