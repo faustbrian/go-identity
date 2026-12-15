@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in privacy export requests for the original password browser.
+  Borrow the password only for native reauthentication and return an
+  opaque queued job only after the native owner confirms commit.
+
 - Add the opt-in browser bearer authorization transport. Return only
   a committed one-use continuation for the exact trusted target, using
   the original browser session and stored synchronizer.
