@@ -447,11 +447,12 @@ type signupGraphExtensions struct {
 	anonymizeMFAContinuationScopes                bool
 	mfaRecoveryToolkit                            bool
 
-	magicLinkLocale  *referenceMagicLinkLocaleJourney
-	magicLinkToolkit *referenceMagicLinkToolkitFixture
-	magicLinkCaptcha *referenceMagicLinkCaptchaJourney
-	resetCaptcha     *referenceResetCaptchaJourney
-	signinCaptcha    *referenceSigninCaptchaJourney
+	magicLinkLocale           *referenceMagicLinkLocaleJourney
+	magicLinkToolkit          *referenceMagicLinkToolkitFixture
+	magicLinkCaptcha          *referenceMagicLinkCaptchaJourney
+	organizationMagicLinkRead *referenceOrganizationMagicLinkReadFixture
+	resetCaptcha              *referenceResetCaptchaJourney
+	signinCaptcha             *referenceSigninCaptchaJourney
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
@@ -729,6 +730,7 @@ type signupGraphExtensions struct {
 	organizationPasskeyRead            func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
 	organizationPasskeyReadHTTP        organizationPasskeyReadHTTPWitness
 	organizationOAuthReadHTTP          organizationOAuthReadHTTPWitness
+	organizationOTPRead                *referenceOrganizationOTPReadFixture
 	phoneEnrollment                    bool
 	phonePassword                      bool
 	phonePasswordToolkit               string
@@ -5354,6 +5356,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						afterSignin = func(cookies []*http.Cookie, csrf, sessionID string) {
 							proveReferencePhoneOTPRefresh(t, ctx, features, client, network.URL, origin, c.HTTPSession.Refresh.CSRFCookie, cookies, csrf, sessionID, remember, extensions.phoneOTPSessionRefresh)
 						}
+					} else if fixture := extensions.organizationOTPRead; fixture != nil {
+						afterSignin = func(cookies []*http.Cookie, proof, _ string) {
+							fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, cookies, proof, user)
+						}
 					}
 					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin)
 				}
@@ -6220,7 +6226,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			toolkit.prove(t, ctx, f, network, workers)
 			return
 		}
-		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha)
+		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha, extensions.organizationMagicLinkRead)
 		if fixture := extensions.firstPasswordSource; fixture != nil {
 			f.config = c
 			fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)

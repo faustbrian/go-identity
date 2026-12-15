@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify native organization reads and logout with genuine phone OTP and
+  magic-link Reference sessions using the published organization readers.
+
 - Opt in to managed public OIDC profile UserInfo. Return the current consented
   display name when present; `openid`-only grants remain subject-only.
 
