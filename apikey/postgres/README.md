@@ -229,6 +229,13 @@ not a principal, current effective permission or reusable authorization proof.
 Its `Grant` is the stored immutable ceiling only. No raw API key or API-key
 digest is selected from PostgreSQL or returned.
 
+`NewOTPMetadataService` separately selects `Get` and `List` for an original
+single-factor native OTP bearer with no stored CSRF state. It uses the same
+primary repository and deployment policy as the configured API-key service,
+accepts only the caller's own keys, and checks the original observation
+deadline before returning. It does not convert cookie credentials, admit
+organization targets, or enable any mutation or credential disclosure.
+
 An empty request `OrganizationID` means that actual human's own user keys; no
 user override is accepted. An explicit organization target requires
 `NewOrganizationService`, actual current membership and organization-key policy

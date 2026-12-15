@@ -13,6 +13,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 	organization "github.com/faustbrian/go-organization"
 )
 
@@ -37,6 +38,10 @@ func (s *Service) Get(ctx context.Context, r apikey.GetRequest) (out apikey.GetR
 	if err != nil {
 		return out, err
 	}
+	return selected.getMetadata(ctx, r, user)
+}
+
+func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, user identity.UserID) (out apikey.GetResult, err error) {
 	ids := selected.metadataConfigurationIDs()
 	query := `SELECT configuration_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 AND key_id=$3 AND configuration_id=ANY($4::text[]) LIMIT 2`
 	ownerID := string(user)
@@ -96,6 +101,10 @@ func (s *Service) List(ctx context.Context, r apikey.ListRequest) (out apikey.Li
 	if err != nil {
 		return out, err
 	}
+	return selected.listMetadata(ctx, r, user)
+}
+
+func (selected *Service) listMetadata(ctx context.Context, r apikey.ListRequest, user identity.UserID) (out apikey.ListResult, err error) {
 	ids := slices.Clone(r.ConfigurationIDs)
 	if len(ids) == 0 {
 		ids = selected.metadataConfigurationIDs()
@@ -188,6 +197,10 @@ func (s *Service) metadataOwner(ctx context.Context, authentication apikey.Authe
 	if err != nil {
 		return nil, "", err
 	}
+	return s.metadataOwnerForSession(ctx, authentication, target, observed)
+}
+
+func (s *Service) metadataOwnerForSession(ctx context.Context, authentication apikey.Authentication, target apikey.OrganizationID, observed session.GetResult) (*Service, identity.UserID, error) {
 	bindings, err := observed.Session.Bindings()
 	if err != nil {
 		return nil, "", apikey.ErrDenied

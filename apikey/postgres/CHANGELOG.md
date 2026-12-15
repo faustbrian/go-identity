@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to Get/List metadata for an original native email or phone OTP
+  bearer. Restrict results to the caller's own keys and preserve the original
+  validity deadline. Default password, organization and mutation paths are
+  unchanged.
+
 - Add bounded tenant-administrator cleanup of expired keys. Keep deny-all
   tombstones, return the original page on keyed replay, and commit mutation
   with the protected audit and lifecycle entries.
