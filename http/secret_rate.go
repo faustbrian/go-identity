@@ -222,6 +222,18 @@ func (l *KeyedSecretRateLimiter) AdmitSessionTransferIP(ctx context.Context, fac
 	return l.admitSessionSecretIP(ctx, facts, operation, "session-transfer-ip")
 }
 
+// AdmitSessionBearerIssueIP charges each bearer-issue request against the
+// shared secret IP budget before any continuation authority lookup. It neither
+// accepts a client retry key nor identifies a subject. The verified native
+// continuation owner separately binds its original command and subject.
+func (l *KeyedSecretRateLimiter) AdmitSessionBearerIssueIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	const operation = "identity.session.bearer-issue"
+	if !l.Configured() || !l.originalOperations[operation] {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	return l.admitFreshSessionSecretIP(ctx, facts, operation, "session-bearer-issue-ip")
+}
+
 // AdmitSessionAccountSetIP charges each HTTPS selection attempt against the
 // shared secret IP budget before any container or member authority read. The
 // native account-set owner separately admits the authenticated command and
@@ -289,7 +301,14 @@ func (l *KeyedSecretRateLimiter) AdmitSessionRevokeSetSubject(ctx context.Contex
 }
 
 func (l *KeyedSecretRateLimiter) admitSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
-	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || !l.operations[operation] {
+	if !l.Configured() || !l.operations[operation] {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	return l.admitFreshSessionSecretIP(ctx, facts, operation, purpose)
+}
+
+func (l *KeyedSecretRateLimiter) admitFreshSessionSecretIP(ctx context.Context, facts NetworkFacts, operation, purpose string) (AuthRateResult, error) {
+	if ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant {
 		return AuthRateResult{}, ErrInvalidInput
 	}
 	command, err := identity.NewCommandID()

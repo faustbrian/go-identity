@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Charge the existing secret IP budget before selected session bearer issuance
+  inspects a continuation, without accepting a retry key or choosing a subject.
+
 - Require the original stored-session CSRF policy when selecting the
   keyed active-team preference route.
 
