@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reserve and finalize selected passkey CAPTCHA against its signed original
+  anonymous flow. Keep the final self-user command distinct and require live
+  policy and original deadlines for use, but not for historical recovery.
+
 - Preserve original OAuth proof, cookie and verifier custody when
   preparing or restoring protected first-password counters. Existing
   OTP and OAuth callback counter profiles remain separate.

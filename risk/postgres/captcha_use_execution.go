@@ -138,6 +138,9 @@ func (r *Repository) checkCaptchaUse(ctx context.Context, w captchaCurrentWork) 
 	if err != nil {
 		return identitypostgres.CaptchaUseReservationBinding{}, nil, err
 	}
+	if err := r.validatePasskeySigninCaptchaCurrentCommand(command, now); err != nil {
+		return bad()
+	}
 	if now.Before(reservedAt) {
 		return bad()
 	}
@@ -188,5 +191,9 @@ func reservedCaptchaUseArgs(b identitypostgres.CaptchaUseReservationBinding, gen
 		return nil, identity.ConflictError{}
 	}
 	link := bindingDigest(b.Command)
-	return []any{string(b.Command.TenantID), int64(p.KeyVersion), p.EvidenceDigest[:], original, string(b.Command.UserID), b.Command.AnonymousFlowID, p.IssuedAt, p.ExpiresAt, consumer, b.Command.OperationID, b.Fingerprint[:], strconv.FormatUint(generation, 10), link[:], p.Signature[:]}, nil
+	subject, flow, err := captchaUseStorageScope(b)
+	if err != nil {
+		return nil, identity.ConflictError{}
+	}
+	return []any{string(b.Command.TenantID), int64(p.KeyVersion), p.EvidenceDigest[:], original, subject, flow, p.IssuedAt, p.ExpiresAt, consumer, b.Command.OperationID, b.Fingerprint[:], strconv.FormatUint(generation, 10), link[:], p.Signature[:]}, nil
 }

@@ -66,6 +66,10 @@ func (r *Repository) reserveCaptchaEvidence(ctx context.Context, w identitypostg
 		return identity.ConflictError{}
 	}
 	b := owner.Command
+	originalSubject, originalFlow, err := captchaUseStorageScope(owner)
+	if err != nil {
+		return identity.ConflictError{}
+	}
 	// The exact indexed keyed digest is the lookup key; a signed projection alone
 	// cannot turn an absent/foundation/uncommitted source into issuance authority.
 	rows, err := w.Query(ctx, `SELECT e.command_id,e.user_id,e.anonymous_flow_id,e.intent_digest,e.proof_digest,e.hostname,e.issued_at,e.expires_at,e.state,
@@ -85,7 +89,7 @@ func (r *Repository) reserveCaptchaEvidence(ctx context.Context, w identitypostg
 		matched = false
 	}
 	rows.Close()
-	if !matched || !bytes.Equal(issuance, originalID) || subject != string(b.UserID) || flow != b.AnonymousFlowID || !issuedAt.Equal(p.IssuedAt) || !expiresAt.Equal(p.ExpiresAt) {
+	if !matched || !bytes.Equal(issuance, originalID) || subject != originalSubject || flow != originalFlow || !issuedAt.Equal(p.IssuedAt) || !expiresAt.Equal(p.ExpiresAt) {
 		return identity.ConflictError{}
 	}
 	// Materialize at the unchanged original database issuance time to compare
@@ -101,6 +105,9 @@ func (r *Repository) reserveCaptchaEvidence(ctx context.Context, w identitypostg
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
+	}
+	if err := r.validatePasskeySigninCaptchaCurrentCommand(command, now); err != nil {
+		return identity.ConflictError{}
 	}
 	current := false
 	for _, custody := range r.captcha {

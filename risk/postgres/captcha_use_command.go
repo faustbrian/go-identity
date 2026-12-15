@@ -226,6 +226,9 @@ func restoreCaptchaUseCommand(command identity.Command, keys []risk.EvidenceKey,
 	if !ok || spec.Binding.ValidateFor(spec.Operation) != nil || len(keys) < 1 || len(keys) > 16 || policy == 0 {
 		return fail()
 	}
+	if passkeySigninCaptchaOperation(spec.Operation) {
+		return restorePasskeySigninCaptchaUse(command, keys, policy)
+	}
 	var original []identity.FeatureField
 	extras := make(map[string]identity.FeatureValue, 5)
 	for _, field := range spec.Fields {
@@ -299,7 +302,11 @@ func (r *Repository) ValidateCaptchaUseCommand(command identity.Command, plan id
 		return err
 	}
 	p := claim.Prepared()
-	if captchaUsePlan(p) != plan {
+	expected := captchaUsePlan(p)
+	if spec, ok := captchaUseFeature(command); ok && passkeySigninCaptchaOperation(spec.Operation) {
+		expected = passkeySigninCaptchaUsePlan(p)
+	}
+	if expected != plan {
 		return risk.ErrInvalidEvidenceExecution
 	}
 	for _, custody := range r.captcha {
