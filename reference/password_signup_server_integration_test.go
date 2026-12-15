@@ -5744,6 +5744,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.sessionSelfRevoke {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSelfSessionRevoke(t, ctx, features, client, network.URL, origin, cookies, proof, fresh)
+			proveReferenceSessionSelfRevokeToolkit(t, ctx, f, c, features, client, network, cookies, proof, fresh)
 		}
 	}
 	if extensions.sessionSelfRevokeSet {
