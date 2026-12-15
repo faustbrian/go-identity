@@ -18,6 +18,7 @@ type browserAttempt struct {
 	deletion DeletionResponse
 	upgrade  UpgradeResponse
 	ctx      context.Context
+	captcha  []byte
 	cookies  []string
 	csrf     string
 	fresh    func() bool
@@ -45,6 +46,7 @@ func (p *browserPipeline) WithOperationMiddleware(m []identityhttp.MiddlewareDes
 
 func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a := &browserAttempt{signin: SigninResponse{CommitOutcome: "none"}, deletion: DeletionResponse{CommitOutcome: "none"}, upgrade: UpgradeResponse{CommitOutcome: "none"}}
+	defer func() { clear(a.captcha) }()
 	r = r.WithContext(context.WithValue(r.Context(), browserAttemptKey{}, a))
 	committed := false
 	protect := func(deliver bool) {

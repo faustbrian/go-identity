@@ -112,6 +112,10 @@ type signinState struct {
 // Responses are no-store/nosniff JSON. The server owns body/connection cleanup
 // and bounded raw IO. Selecting this handler does not select any other route.
 func NewSigninHandler(c SigninConfig) (http.Handler, error) {
+	return newSigninHandler(c, nil)
+}
+
+func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (http.Handler, error) {
 	if nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 || !visible(string(c.ActorID), 128) || !visible(c.Audience, 256) {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -215,7 +219,14 @@ func NewSigninHandler(c SigninConfig) (http.Handler, error) {
 				return s, failure{status: 403, code: "denied"}
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, req)
-			if err != nil || len(body) < 2 || len(body) > 3 {
+			if captcha != nil {
+				defer clear(body["captchaToken"])
+			}
+			requiredFields := 2
+			if captcha != nil {
+				requiredFields++
+			}
+			if err != nil || len(body) < requiredFields || len(body) > requiredFields+1 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			var id, callback string
@@ -235,7 +246,7 @@ func NewSigninHandler(c SigninConfig) (http.Handler, error) {
 				if remember {
 					choice = session.PersistentSession
 				}
-			} else if len(body) != 2 {
+			} else if len(body) != requiredFields {
 				return s, identityhttp.ErrInvalidInput
 			}
 			flowID, err := identity.ParsePreAuthTransactionID(id)
@@ -250,6 +261,13 @@ func NewSigninHandler(c SigninConfig) (http.Handler, error) {
 			s.request = anonymous.SigninRequest{TenantID: facts.TenantID(), PreAuthID: flowID, Cookie: bearer, Remember: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller, Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if captcha != nil {
+				token, err := decodeSigninCaptcha(body["captchaToken"])
+				if err != nil {
+					return s, err
+				}
+				attemptFor(req).captcha = token
 			}
 			s.facts = facts
 			return s, nil
@@ -283,7 +301,14 @@ func NewSigninHandler(c SigninConfig) (http.Handler, error) {
 				reject(writer, req, identityhttp.ErrUnavailable)
 				return
 			}
-			result, err := c.Service.Signin(req.Context(), s.request)
+			var result anonymous.SigninResult
+			var err error
+			if captcha != nil {
+				result, err = captcha.SigninWithCaptcha(req.Context(), s.request, a.captcha)
+				clear(a.captcha)
+			} else {
+				result, err = c.Service.Signin(req.Context(), s.request)
+			}
 			out.CommitOutcome = outcome(result.Outcome)
 			out.Replayed = result.Replayed
 			if q, flowID, e := result.Recovery.Bindings(); e == nil {

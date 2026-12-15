@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 
+	"github.com/faustbrian/go-identity/anonymous"
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
@@ -23,9 +24,31 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	return NewFeatureWithMiddleware(c, nil)
 }
 
+// NewFeatureWithSigninCaptcha selects CAPTCHA-protected anonymous signin.
+// Signin is required and its same Service must implement
+// anonymous.CaptchaSigninIssuer. Only this profile accepts the required opaque
+// captchaToken, bounded to 8192 UTF-8 bytes and borrowed for the native call.
+// Provider verification, original-flow consumption and keyed recovery remain
+// native-owned. No ordinary signin fallback or sibling CAPTCHA is selected.
+// Construction performs no IO; borrowed dependencies must be concurrency-safe.
+func NewFeatureWithSigninCaptcha(c FeatureConfig) (identityhttp.Feature, error) {
+	if c.Signin == nil || nilOwner(c.Signin.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	owner, ok := c.Signin.Service.(anonymous.CaptchaSigninIssuer)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newFeature(c, nil, owner)
+}
+
 // NewFeatureWithMiddleware binds trusted synchronous hooks to real execution
 // phases. Hooks cannot replace frozen custody or authorize protected work.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	return newFeature(c, m, nil)
+}
+
+func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha anonymous.CaptchaSigninIssuer) (identityhttp.Feature, error) {
 	if c.Signin == nil && c.Deletion == nil && c.Upgrade == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -46,12 +69,12 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		if err != nil {
 			return err
 		}
-		op.Wire = anonymousWire(id, cookies)
+		op.Wire = anonymousWire(id, cookies, captcha != nil)
 		operations = append(operations, op)
 		return nil
 	}
 	if c.Signin != nil {
-		h, err := NewSigninHandler(*c.Signin)
+		h, err := newSigninHandler(*c.Signin, captcha)
 		if err := add("signin", h, err, []string{"__Host-identity_flow", "__Host-identity_device"}); err != nil {
 			return identityhttp.Feature{}, err
 		}
@@ -74,7 +97,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/anonymous", Operations: operations})
 }
 
-func anonymousWire(id string, cookies []string) *identityhttp.WireOperation {
+func anonymousWire(id string, cookies []string, captcha bool) *identityhttp.WireOperation {
 	text := func(max int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
 	}
@@ -88,7 +111,13 @@ func anonymousWire(id string, cookies []string) *identityhttp.WireOperation {
 	var request map[string]any
 	if id == "signin" {
 		flag = "signedIn"
-		request = object([]string{"flowID", "callbackURL"}, map[string]any{"flowID": text(22), "callbackURL": map[string]any{"type": "string", "maxLength": 2048}, "remember": map[string]any{"type": "boolean"}})
+		required := []string{"flowID", "callbackURL"}
+		fields := map[string]any{"flowID": text(22), "callbackURL": map[string]any{"type": "string", "maxLength": 2048}, "remember": map[string]any{"type": "boolean"}}
+		if captcha {
+			required = append(required, "captchaToken")
+			fields["captchaToken"] = map[string]any{"type": "string", "writeOnly": true, "minLength": 1, "maxLength": signinCaptchaMaximumTokenBytes, "description": "Opaque provider response, at most 8192 UTF-8 bytes; no normalization."}
+		}
+		request = object(required, fields)
 		recovery = object([]string{"commandID", "tenantID", "flowID", "actorID", "actorKind"}, map[string]any{"commandID": command, "tenantID": text(128), "flowID": text(22), "actorID": text(128), "actorKind": map[string]any{"const": "service-account"}})
 	} else if id == "delete" {
 		request = object([]string{"expectedVersion", "reason"}, map[string]any{"expectedVersion": map[string]any{"type": "integer", "minimum": 1}, "reason": text(64)})

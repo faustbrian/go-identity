@@ -21,6 +21,20 @@ or unknown body members, Authorization and alternate credential channels deny.
 Initiate signin through the selected original anonymous pre-auth issuer first.
 Tenant, actor, policy, cleanup, assurance and lifetime are not browser inputs.
 
+`NewFeatureWithSigninCaptcha(FeatureConfig{Signin: &config, ...})` explicitly
+selects CAPTCHA on that same `/v1/anonymous/signin` route. The configured
+`Signin.Service` must also implement `anonymous.CaptchaSigninIssuer`; its
+ordinary method is never a fallback. Only this profile requires a write-only
+`captchaToken` JSON string containing 1–8192 UTF-8 bytes. The opaque response
+is passed without trimming or normalization, borrowed only during the bounded
+native call and cleared afterward, including failure and cancellation paths.
+The ordinary feature and `NewSigninHandler` reject that field and retain their
+existing schema. Deletion and upgrade are unchanged. Original flow/device
+possession, exact origin, shared IP/source rate admission and Idempotency-Key
+remain required; verification, one-use evidence and keyed intent stay with the
+native owner. Recovery never resubmits the provider response and no automatic
+retry or HTTP recovery route is added.
+
 Upgrade selects an existing single-factor password target. Obtain a genuine
 fresh `identity.password.verify` proof whose action is
 `identity.anonymous.upgrade` and whose audience matches the configured profile.

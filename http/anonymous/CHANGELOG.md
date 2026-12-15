@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit `NewFeatureWithSigninCaptcha` selection for the existing
+  anonymous signin route and configured native owner. The selected closed
+  JSON/OpenAPI requires a bounded write-only provider response with borrowed
+  byte cleanup and no ordinary fallback. Original browser custody, shared
+  rates, keyed recovery and cookie/session delivery remain unchanged; ordinary
+  signin, deletion and upgrade do not select CAPTCHA.
+
 - Use authentication v3 original target-proof lookup for selected anonymous
   upgrade. Stable v2 bearer custody, opt-in routes and wire input, original
   authority deadlines, proof failure mapping and recovery remain unchanged.
