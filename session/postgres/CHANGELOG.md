@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add forward-only active-team preference storage and the original session
+  command mapping without changing or issuing session credentials.
+
 - Issue the original phone signup's browser or persistent session in the
   protected account-creation transaction. Recover its committed identity
   from the retained issuance record without disclosing credentials.

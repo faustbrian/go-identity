@@ -1,5 +1,20 @@
 # PostgreSQL session storage
 
+## Active-team preference prerequisites
+
+Install `TeamSelectionMigrationSource` through the same session migration
+history before enabling a preference writer. It adds one current row per
+session with a separate preference revision, and does not backfill or change
+incumbent session rows. An explicit clear is a paired SQL absence; deleting
+the session removes the preference row in the same transaction.
+
+`TeamSelectionFields` encodes the exact original structural session, selected
+scope or clear intent, original exclusive deadline, and expected preference
+version. `TeamSelectionFromFields` reconstructs them for the protected
+organization operation. These helpers neither authenticate nor persist a
+preference. The caller must preserve and recheck original authentication,
+current membership and policy at the committing boundary.
+
 ## Protected operations from an original OTP session
 
 `OriginalOTPSessionAdmission` derives the original directory, exact verified
