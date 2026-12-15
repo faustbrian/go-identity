@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive selected organization team and custom role creation, update and
+  deletion with the original bearer. Preserve caller-owned retry keys,
+  exact versions and unread native responses.
+
 - Drive approved impersonation start and stop with the original browser
   jar that supports the native separate cookies. Preserve the parent and
   child synchronizers, caller-owned retries and unread native responses.
