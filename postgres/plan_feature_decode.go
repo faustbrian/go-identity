@@ -107,6 +107,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	privacyDownloadConsume := fields == 8 && proofBase && validPrivacyDownloadConsumptionBinding(binding)
 	privacyCancellation := fields == 8 && !proofBase && privacyExportCancellationBinding(binding)
 	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
+	scimDryRun := scimManagedReconcileClaimed(binding.OperationID, binding.SchemaID)
+	if scimDryRun && (fields != 8 || proofBase || !validSCIMManagedReconcileDryRunBinding(binding)) {
+		return fail()
+	}
 	if auditExport && (fields != 7 || proofBase || !validAuditExportBinding(binding)) {
 		return fail()
 	}
@@ -199,6 +203,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if scimDryRun {
+		r.consume(cborText(scimManagedReconcileDryRunProfile))
 	} else if auditExport {
 		r.consume(cborText(auditExportProfile))
 	} else if privacyDownloadIssue {
@@ -227,7 +233,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -249,7 +255,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun {
 		contributors = 3
 	}
 	if otpProfile {
@@ -287,6 +293,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if privacyCancellation {
 		r.key("cancel_version")
 		p.PrivacyExportCancellationVersion = r.number(math.MaxUint64)
+	}
+	if scimDryRun {
+		r.key("connection_version")
+		p.SCIMReconcileDryRunVersion = r.number(math.MaxUint64)
 	}
 	if captchaUseProfile || otpProfile {
 		tail := fields - 8

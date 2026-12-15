@@ -36,6 +36,9 @@ type CommandPlan struct {
 	// original effect identities for authorized recovery. It carries no proof
 	// bytes, session credential or independent permission.
 	SSOBreakGlassConsumption *SSOBreakGlassConsumeIntent
+	// SCIMReconcileDryRunVersion binds the original unchanged connection
+	// version of the exact managed dry-run command. It authorizes no repair.
+	SCIMReconcileDryRunVersion uint64
 	// SCIMBulkDenial freezes a supported no-effect SCIM Bulk denial. It has
 	// no lifecycle or successful result.
 	SCIMBulkDenial FeatureFailureCode
@@ -172,7 +175,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	if binding.OperationID == privacyExportRequestOperation {
 		return encodePrivacyExportRequestPlan(binding, fingerprint, plan)
 	}
-	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance || plan.PhoneSignupRequestAcceptance {
+	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 || plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.SCIMReconcileDryRunVersion != 0 || plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.MagicLinkRequestAcceptance || plan.PhoneSignupRequestAcceptance {
 		return nil, invalidPlan()
 	}
 	if plan.AccountLinkState != nil {
@@ -270,6 +273,7 @@ type admittedKernelPlan struct {
 	privacyExportCancellationVersion uint64
 	ssoBreakGlassPolicyVersion       uint64
 	ssoBreakGlassConsumption         *SSOBreakGlassConsumeIntent
+	scimReconcileDryRunVersion       uint64
 	scimBulkDenial                   FeatureFailureCode
 	scimUserUpdate                   *SCIMUserUpdatePlan
 	accountLink                      *registeredContributor

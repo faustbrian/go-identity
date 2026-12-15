@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain the original managed SCIM dry-run result with a protected audit.
+  Require the native owner to confirm the same result in the borrowed
+  transaction. Do not advance the connection version or stage lifecycle work.
+
 - Keep keyed SSO break-glass issuance bound to its retained request while
   requiring the signed grant to name the original command for consumption.
 

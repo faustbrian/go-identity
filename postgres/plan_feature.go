@@ -35,6 +35,10 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	scimDryRun := scimManagedReconcileClaimed(binding.OperationID, binding.SchemaID)
+	if scimDryRun && (proofBase || !validSCIMManagedReconcileDryRunPlan(binding, p)) || !scimDryRun && p.SCIMReconcileDryRunVersion != 0 {
+		return nil, invalidPlan()
+	}
 	if p.PhoneSignupRequestAcceptance {
 		if proofBase {
 			return nil, invalidPlan()
@@ -174,7 +178,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -266,6 +270,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	feature := cborMap(featureFields)
 	fields := map[string][]byte{"profile": cborText("identity-feature-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(entries), "audits": cborArray(events), "feature": feature}
+	if scimDryRun {
+		fields["profile"] = cborText(scimManagedReconcileDryRunProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["connection_version"] = cborUint(p.SCIMReconcileDryRunVersion)
+		return cborMap(fields), nil
+	}
 	if auditExport {
 		fields["profile"] = cborText(auditExportProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
@@ -403,6 +413,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption)
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
+	snapshot.SCIMReconcileDryRunVersion = p.SCIMReconcileDryRunVersion
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance
 	snapshot.PhoneSignupRequestAcceptance = p.PhoneSignupRequestAcceptance
 	snapshot.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin)

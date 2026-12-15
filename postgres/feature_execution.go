@@ -65,6 +65,16 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if f, ok := command.Feature(); ok && scimManagedReconcileClaimed(f.Binding.OperationID, f.Binding.SchemaID) {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || !validSCIMManagedReconcileDryRunCommand(command, plan) {
+			return invalidPlan()
+		}
+		return nil
+	}
+	if plan.SCIMReconcileDryRunVersion != 0 {
+		return invalidPlan()
+	}
 	if plan.Feature != nil && plan.Feature.Operation.OperationID == FirstPasswordRegistration().Operation.OperationID {
 		native, ok := phase.(FirstPasswordContributor)
 		if !ok {
@@ -464,6 +474,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if breakGlassIssueSelected(p.Feature) {
 		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validSSOBreakGlassIssuePlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if scimManagedReconcileDryRunSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || !validSCIMManagedReconcileDryRunPlan(b, p) {
 			return nil, invalidPlan()
 		}
 	}
@@ -931,6 +946,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	return &admittedKernelPlan{privacyDownloadGeneration: p.PrivacyExportDownloadGeneration, privacyExportCancellationVersion: p.PrivacyExportCancellationVersion,
 		phoneSignupRequestAcceptance: p.PhoneSignupRequestAcceptance,
+		scimReconcileDryRunVersion:   p.SCIMReconcileDryRunVersion,
 		ssoBreakGlassPolicyVersion:   p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
 }
 
@@ -1160,7 +1176,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		return result, w.fail(ctx, invalidWork())
 	}
 	var before, after uint64
-	if privacyDownloadAuditOnlySelected(p.feature) {
+	if scimManagedReconcileDryRunSelected(p.feature) {
+		if w.state.scimReconcileDryRunResultDigest == ([32]byte{}) || p.scimReconcileDryRunVersion == 0 {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = p.scimReconcileDryRunVersion, p.scimReconcileDryRunVersion
+	} else if privacyDownloadAuditOnlySelected(p.feature) {
 		if !w.state.privacyDownloadArtifact.manifest.Valid() || w.state.privacyDownloadArtifact.generation != p.privacyDownloadGeneration {
 			return result, w.fail(ctx, invalidWork())
 		}
@@ -1365,6 +1386,9 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	if w.state.rows != nil {
 		return w.fail(w.state.ctx, invalidWork())
 	}
+	if scimManagedReconcileDryRunSelected(w.state.feature) && !w.state.scimReconcileDryRunResultConfirmed {
+		return w.fail(w.state.ctx, invalidWork())
+	}
 	if err := w.usable(); err != nil {
 		return err
 	}
@@ -1468,6 +1492,11 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		var before, after uint64
 		if p.lifecycle != nil {
 			before, after = p.lifecycle.BeforeVersion, p.lifecycle.AfterVersion
+		} else if scimManagedReconcileDryRunSelected(p.feature) {
+			// A failed preview did not establish the requested connection revision.
+			if class == "committed" {
+				before, after = p.scimReconcileDryRunVersion, p.scimReconcileDryRunVersion
+			}
 		} else if privacyDownloadAuditOnlySelected(p.feature) && class == "committed" {
 			before, after = p.privacyDownloadGeneration, p.privacyDownloadGeneration
 		} else if privacyExportCancellationSelected(p.feature) && class == "committed" {

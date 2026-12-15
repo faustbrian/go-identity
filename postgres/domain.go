@@ -170,6 +170,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result.PrivacyExportCancellationVersion = p.privacyExportCancellationVersion
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
+	result.SCIMReconcileDryRunVersion = p.scimReconcileDryRunVersion
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial
@@ -381,6 +382,11 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		var before, after uint64
 		if lifecycle != nil {
 			before, after = lifecycle.BeforeVersion, lifecycle.AfterVersion
+		} else if scimManagedReconcileDryRunSelected(plan.feature) && w.state.lifecycle == nil {
+			if w.state.scimReconcileDryRunResultDigest == ([32]byte{}) || plan.scimReconcileDryRunVersion == 0 {
+				return invalidWork()
+			}
+			before, after = plan.scimReconcileDryRunVersion, plan.scimReconcileDryRunVersion
 		} else if plan.binding.OperationID == privacyExportRequestOperation && plan.capability != nil && w.state.lifecycle == nil {
 			// The protected audit describes the new export, not a lifecycle
 			// mutation of the user whose existing position was captured.
@@ -671,7 +677,8 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
 		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
-			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) &&
+			!scimManagedReconcileDryRunSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {
