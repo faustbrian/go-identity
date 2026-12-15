@@ -40,6 +40,17 @@ do not make this cookie a fallback for them. The codec does not enable any
 Reference route. The consuming HTTP application owns opt-in route selection,
 origin/CSRF checks when delivering the cookie, and request classification.
 
+## Explicit bearer-issuance preparation
+
+`NewBearerIssuanceTarget` selects an exact HTTPS origin, service audience and
+response transport. `PrepareBearerIssuanceSource` binds the original fresh
+password-browser admission and bounded request intent. The caller's retry key
+stays distinct from the native owner's command ID. Preparation does not grant
+authority, renew the original read, or mint a continuation or bearer. A native
+owner must verify current authorization and original cookie/CSRF, bind the
+distinct continuation, and reserve, issue and finalize it in one transaction.
+No HTTP route is enabled by these portable types.
+
 ## Origin-bound transfer preparation
 
 Select an exact HTTPS origin, service audience and delivery mode with

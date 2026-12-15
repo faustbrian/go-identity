@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define portable bearer-authorization and issue inputs with redacted
+  continuation custody. Prepare bounded intent from an original fresh
+  browser session without authorizing or issuing a bearer.
+
 - Bind active-team select and clear intent to the original human session
   without issuing new authentication state or granting team authority.
 
