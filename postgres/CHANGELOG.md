@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer a two-step online phone-signup registration migration for populated
+  databases. Bound the constraint replacement lock, validate retained rows
+  separately, and keep the published legacy migration history unchanged.
+
 - Stage verified phone signup through the original anonymous challenge.
   Create the account, attach its verified identifier and record both
   lifecycle events in the same protected PostgreSQL transaction.
