@@ -21,6 +21,13 @@ the registered organization Work. `Apply` persists only the preference and
 commit. This is not a standalone authenticator, command or retry owner; the
 organization participant still owns current member and synchronizer checks.
 
+`Repository.ReadTeamSelection` reads the exact current session and its
+preference without updating either. A missing row is explicit none at
+revision zero; a cleared or older-generation row keeps its revision for
+the next CAS without exposing team IDs. The result is a structural
+observation: disclose a selected team only after the native caller's
+original session admission and current membership checks.
+
 ## Protected operations from an original OTP session
 
 `OriginalOTPSessionAdmission` derives the original directory, exact verified

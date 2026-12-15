@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Observe the exact current session's active-team preference and revision.
+  Keep former-generation selections hidden without resetting the CAS.
+
 - Persist the exact active-team preference inside protected organization
   Work without rotating, renewing or updating the original session.
 
