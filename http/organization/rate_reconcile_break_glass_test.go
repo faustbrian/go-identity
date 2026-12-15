@@ -37,7 +37,10 @@ func TestManagedReconcileAndBreakGlassShareAdminRiskBudget(t *testing.T) {
 	if _, err := rate.AdmitBreakGlassIssue(t.Context(), facts, "identity.sso.provider.credentials-rotate", "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != 0 {
 		t.Fatal("break-glass rate adapter admitted a sibling operation", err)
 	}
-	for range 28 {
+	if _, err := rate.AdmitBreakGlassConsume(t.Context(), facts, "identity.sso.break-glass.issue", "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || backend.calls != 0 {
+		t.Fatal("break-glass consume rate adapter admitted issuance", err)
+	}
+	for range 27 {
 		if out, err := rate.AdmitSCIMConnectionUpdate(t.Context(), facts, "user-a"); err != nil || !out.Allowed {
 			t.Fatal("SCIM update exhausted shared quota early", err)
 		}
@@ -46,7 +49,10 @@ func TestManagedReconcileAndBreakGlassShareAdminRiskBudget(t *testing.T) {
 		t.Fatal("SCIM reconcile could not use the shared quota", err)
 	}
 	if after, err := rate.AdmitBreakGlassIssue(t.Context(), facts, "identity.sso.break-glass.issue", "user-a"); err != nil || after != 0 {
-		t.Fatal("SSO issue could not use the last shared quota", err)
+		t.Fatal("SSO issue could not use the shared quota", err)
+	}
+	if after, err := rate.AdmitBreakGlassConsume(t.Context(), facts, "identity.sso.break-glass.consume", "user-a"); err != nil || after != 0 {
+		t.Fatal("SSO consume could not use the last shared quota", err)
 	}
 	if out, err := rate.AdmitSCIMConnectionReconcile(t.Context(), facts, "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) || out.Allowed || out.RetryAfter != 2*time.Second {
 		t.Fatal("SCIM reconcile bypassed the exhausted shared budget", err)
@@ -54,8 +60,12 @@ func TestManagedReconcileAndBreakGlassShareAdminRiskBudget(t *testing.T) {
 	if after, err := rate.AdmitBreakGlassIssue(t.Context(), facts, "identity.sso.break-glass.issue", "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) || after != 2*time.Second {
 		t.Fatal("SSO issue bypassed the exhausted shared budget", err)
 	}
-	if backend.calls != 32 || len(denied) != 2 || denied[0].Operation != "identity.scim.connection-reconcile" || denied[0].Reason != "limited" ||
-		denied[1].Operation != "identity.sso.break-glass.issue" || denied[1].Reason != "limited" {
-		t.Fatal("did not record both exact operation denials against one shared budget")
+	if after, err := rate.AdmitBreakGlassConsume(t.Context(), facts, "identity.sso.break-glass.consume", "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) || after != 2*time.Second {
+		t.Fatal("SSO consume bypassed the exhausted shared budget", err)
+	}
+	if backend.calls != 33 || len(denied) != 3 || denied[0].Operation != "identity.scim.connection-reconcile" || denied[0].Reason != "limited" ||
+		denied[1].Operation != "identity.sso.break-glass.issue" || denied[1].Reason != "limited" ||
+		denied[2].Operation != "identity.sso.break-glass.consume" || denied[2].Reason != "limited" {
+		t.Fatal("did not record each exact operation denial against one shared budget")
 	}
 }

@@ -352,7 +352,18 @@ func (l *AdminRateLimiter) AdmitProviderCredentialsRotate(ctx context.Context, f
 // trusted-IP budgets for the exact browser issuance operation. Every HTTP
 // attempt is charged, including retries. Admission does not authorize issuance.
 func (l *AdminRateLimiter) AdmitBreakGlassIssue(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (time.Duration, error) {
-	if operationID != "identity.sso.break-glass.issue" || !l.Configured() || ctx == nil || !facts.Valid() ||
+	return l.admitBreakGlass(ctx, facts, operationID, "identity.sso.break-glass.issue", user)
+}
+
+// AdmitBreakGlassConsume charges the shared administrative budgets for the
+// exact original recovery recipient observed by the native owner. Admission
+// does not verify the grant, consume it, or confer recovery authority.
+func (l *AdminRateLimiter) AdmitBreakGlassConsume(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (time.Duration, error) {
+	return l.admitBreakGlass(ctx, facts, operationID, "identity.sso.break-glass.consume", user)
+}
+
+func (l *AdminRateLimiter) admitBreakGlass(ctx context.Context, facts identityhttp.NetworkFacts, operationID, selectedOperationID string, user identity.UserID) (time.Duration, error) {
+	if operationID != selectedOperationID || !l.Configured() || ctx == nil || !facts.Valid() ||
 		facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
 		return 0, identityhttp.ErrInvalidInput
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share the existing administrative actor, tenant, and IP budgets with
+  selected SSO break-glass consumption. The native owner supplies the exact
+  original recipient; rate admission does not authorize or consume a grant.
+
 - Use the existing shared administrative rate budget for selected browser
   SSO break-glass issuance and managed SCIM reconciliation attempts.
 
