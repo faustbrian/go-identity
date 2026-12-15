@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Authorize a privacy export request from its original password session.
+  Keep the original command and recover its outcome without disclosing
+  job details when current proof or policy refuses the retry.
+
 - Opt into refresh and rotation for completed password plus OTP sessions.
   Recheck the original factor in the existing protected transaction.
 
