@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in bearer issuance transport for the exact continuation,
+  verified Origin, and IP admission. Deliver only the native owner's
+  committed result in the selected response format.
+
 - Opt into grant-bound SSO recovery on the existing preauth endpoint.
   Only fresh native issuance writes the isolated recovery flow cookie;
   ordinary preauth methods and session cookies remain unchanged.
