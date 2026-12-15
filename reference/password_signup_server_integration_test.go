@@ -789,6 +789,7 @@ type signupGraphExtensions struct {
 	directoryDiscoveredGroupWithdrawal bool
 	directoryPagedGroupWithdrawal      bool
 	directoryDiscoveredRoleWithdrawal  bool
+	directoryPagedRoleWithdrawal       bool
 }
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
@@ -4973,7 +4974,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal(err)
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-					proveReferenceDirectoryRoleSourceInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredRoleWithdrawal)
+					proveReferenceDirectoryRoleSourceInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredRoleWithdrawal, extensions.directoryPagedRoleWithdrawal)
 				}
 				if extensions.directoryGroupTargetedPreview {
 					proveReferenceDirectoryGroupTargetedPreview(t, ctx, f, *directoryGroupSource, selectedConfig, deps, client, network.URL, origin, cookies, csrf, f.directoryGroupPreview)

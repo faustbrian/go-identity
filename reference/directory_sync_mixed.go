@@ -273,6 +273,23 @@ func (s *DirectoryMixedApplyService) ApplyDiscoveredRoleWithdrawal(ctx context.C
 	return s.executor.ApplyDiscoveredRoleWithdrawal(bounded, provider, limit)
 }
 
+// ApplyPagedDiscoveredRoleWithdrawal selects or resumes one attributed
+// role-backed Group withdrawal across bounded retained inventory pages. It
+// requires retained mixed input and the selected role-inventory authority.
+// The native owner checks exact current source and recovery authority; page
+// exhaustion does not establish that the directory has converged.
+func (s *DirectoryMixedApplyService) ApplyPagedDiscoveredRoleWithdrawal(ctx context.Context, provider sso.ProviderID, pageLimit, maximumPages uint16) (sso.DirectoryApplyResult, error) {
+	bounded, done, err := s.beginRetainedRecovery(ctx)
+	if err != nil {
+		return sso.DirectoryApplyResult{}, err
+	}
+	defer done()
+	if !s.roleWithdrawalEnabled {
+		return sso.DirectoryApplyResult{}, sso.ErrForbidden
+	}
+	return s.executor.ApplyPagedDiscoveredRoleWithdrawal(bounded, provider, pageLimit, maximumPages)
+}
+
 func (s *DirectoryMixedApplyService) beginRetainedRecovery(ctx context.Context) (context.Context, func(), error) {
 	if s == nil || s.executor == nil {
 		return nil, nil, identity.InvalidInputError{Field: "reference_directory_mixed_resume"}

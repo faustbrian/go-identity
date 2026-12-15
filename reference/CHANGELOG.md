@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into paged Role-only withdrawal using retained role attribution.
+  Preserve original recovery without requiring ordinary member storage.
+
 - Use the native Go worker to withdraw one ordinary directory Group
   contribution across bounded retained inventory pages. Recover the exact
   original before reading another page; preserve local membership.

@@ -97,45 +97,9 @@ func proveReferenceDiscoveredRoleWithdrawal(t *testing.T, ctx context.Context, f
 	}
 	compose := func(inventory, retain bool, permission ssopg.DirectorySyncGroupAuthorization, dependencies reference.ReferenceDependencies) (reference.StoreSet, reference.FeatureSet) {
 		t.Helper()
-		selected, directory := c, *c.DirectorySync
 		configuration := apply
 		configuration.RetainPendingInput, configuration.ApplyAuthorization = retain, permission
-		directory.ConnectionID, directory.RequireSCIMSourceForStart, directory.ManagedSCIMStartSource = mapping.Directory.ConnectionID, false, nil
-		directory.GroupSource = &reference.DirectoryGroupSourceConfiguration{SCIM: source.config, MaximumMembers: scim.DefaultGroupMembers,
-			Roles: &reference.DirectoryGroupRoleConfiguration{Apply: &reference.DirectoryGroupRoleApplyConfiguration{
-				Mapping: mapping, Authorization: referenceDirectoryPolicy{}, ApplyAuthorization: referenceDirectoryPolicy{},
-			}}, Mixed: &reference.DirectoryMixedConfiguration{Apply: &configuration, RetainPendingInputHistory: true}}
-		selected.DirectorySync, selected.HTTPDirectorySync = &directory, nil
-		var stores reference.StoreSet
-		var err error
-		if inventory {
-			stores, err = reference.ComposeStoresWithDirectoryRoleInventory(selected, dependencies, reference.DirectoryRoleInventoryValidate)
-		} else {
-			stores, err = reference.ComposeStores(selected, dependencies)
-		}
-		if err != nil {
-			t.Fatal("compose the genuine mixed role source without substituting stores or authority", err)
-		}
-		t.Cleanup(func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			if err := stores.Close(cleanup); err != nil {
-				t.Error(err)
-			}
-		})
-		providers, err := reference.ComposeProviders(stores)
-		if err != nil {
-			t.Fatal(err)
-		}
-		workers, err := reference.ComposeWorkers(stores, providers, configs...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		features, err := reference.ComposeFeatures(stores, providers, workers)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return stores, features
+		return composeReferenceDiscoveredRoleWithdrawal(t, c, dependencies, configs, source, mapping, configuration, inventory)
 	}
 	bind := func(inventory, retain bool, permission ssopg.DirectorySyncGroupAuthorization, dependencies reference.ReferenceDependencies) referenceDiscoveredRoleWithdrawalConsumer {
 		t.Helper()
@@ -196,34 +160,7 @@ func proveReferenceDiscoveredRoleWithdrawal(t *testing.T, ctx context.Context, f
 	siblingScope.GroupID = organization.ID(siblingID)
 	observe := func() referenceDiscoveredRoleWithdrawalState {
 		t.Helper()
-		state := referenceDiscoveredRoleWithdrawalState{generation: status()}
-		state.target, err = organizations.ObserveDirectoryTeamRoleAttribution(ctx, retained.Scope, role)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state.sibling, err = organizations.ObserveDirectoryTeamRoleAttribution(ctx, siblingScope, role)
-		if err != nil {
-			t.Fatal(err)
-		}
-		observation, err := source.groups.ObserveDirectorySource(ctx, source.config.Scope)
-		if err != nil {
-			t.Fatal(err)
-		}
-		users, err := source.groups.ReadDirectoryUserStates(ctx, observation, []scimpg.DirectoryUserTarget{{ResourceID: string(retained.Retained.MemberResourceID), UserID: target}})
-		if err != nil || len(users) != 1 || users[0].State != scimpg.DirectoryMembershipUserActive {
-			t.Fatal("the role withdrawal must retain its exact active canonical source User", err)
-		}
-		state.user = users[0]
-		view, err := organizations.Read(ctx, organization.Query{Operation: organization.CheckPermission, TenantID: retained.Scope.TenantID,
-			OrganizationID: retained.Scope.OrganizationID, ActorID: target, Limit: 10})
-		if err != nil || len(view.DynamicRoles) != 1 || view.DynamicRoles[0].ID != role {
-			t.Fatal("the independently assigned local role no longer grants its real permission projection", err)
-		}
-		if err := f.pool.Raw().QueryRow(ctx, referenceDiscoveredRoleWithdrawalStateSQL, string(retained.Scope.GroupID), string(generation.ID)).Scan(
-			&state.preserved, &state.original, &state.custodyEmpty, &state.counts[0], &state.counts[1], &state.counts[2], &state.counts[3]); err != nil {
-			t.Fatal("observe the exact role original, independent controls and protected effects", err)
-		}
-		return state
+		return observeReferenceDiscoveredRoleWithdrawal(t, ctx, f, source, retained, siblingScope, organizations, status())
 	}
 	before := observe()
 	if before.generation.Checkpoint != predecessor || !before.target.Membership.Local || !before.target.Membership.Source ||
@@ -309,6 +246,85 @@ func proveReferenceDiscoveredRoleWithdrawal(t *testing.T, ctx context.Context, f
 		!reflect.DeepEqual(repeated, sso.DirectoryApplyResult{}) || observe() != after {
 		t.Fatal("the settled role withdrawal was selected or counted again", err)
 	}
+}
+
+func composeReferenceDiscoveredRoleWithdrawal(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	configs []deliverypg.WorkerConfig, source referenceDirectorySCIMSource, mapping scimorganization.DirectoryRoleMappingConfig,
+	apply reference.DirectoryMixedApplyConfiguration, inventory bool) (reference.StoreSet, reference.FeatureSet) {
+	t.Helper()
+	selected, directory := c, *c.DirectorySync
+	directory.ConnectionID, directory.RequireSCIMSourceForStart, directory.ManagedSCIMStartSource = mapping.Directory.ConnectionID, false, nil
+	directory.GroupSource = &reference.DirectoryGroupSourceConfiguration{SCIM: source.config, MaximumMembers: scim.DefaultGroupMembers,
+		Roles: &reference.DirectoryGroupRoleConfiguration{Apply: &reference.DirectoryGroupRoleApplyConfiguration{
+			Mapping: mapping, Authorization: referenceDirectoryPolicy{}, ApplyAuthorization: referenceDirectoryPolicy{},
+		}}, Mixed: &reference.DirectoryMixedConfiguration{Apply: &apply, RetainPendingInputHistory: true}}
+	selected.DirectorySync, selected.HTTPDirectorySync = &directory, nil
+	var stores reference.StoreSet
+	var err error
+	if inventory {
+		stores, err = reference.ComposeStoresWithDirectoryRoleInventory(selected, deps, reference.DirectoryRoleInventoryValidate)
+	} else {
+		stores, err = reference.ComposeStores(selected, deps)
+	}
+	if err != nil {
+		t.Fatal("compose the genuine mixed role source without substituting stores or authority", err)
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := stores.Close(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	providers, err := reference.ComposeProviders(stores)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workers, err := reference.ComposeWorkers(stores, providers, configs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := reference.ComposeFeatures(stores, providers, workers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stores, features
+}
+
+func observeReferenceDiscoveredRoleWithdrawal(t *testing.T, ctx context.Context, f liveStores,
+	source referenceDirectorySCIMSource, retained organizationpg.DirectoryTeamInventoryEntry, siblingScope organizationpg.DirectoryTeamGrantScope,
+	organizations *organizationpg.Repository, generation ssopg.DirectorySyncGeneration) referenceDiscoveredRoleWithdrawalState {
+	t.Helper()
+	role, target := retained.Retained.RoleID, retained.Scope.UserID
+	state := referenceDiscoveredRoleWithdrawalState{generation: generation}
+	var err error
+	state.target, err = organizations.ObserveDirectoryTeamRoleAttribution(ctx, retained.Scope, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.sibling, err = organizations.ObserveDirectoryTeamRoleAttribution(ctx, siblingScope, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation, err := source.groups.ObserveDirectorySource(ctx, source.config.Scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := source.groups.ReadDirectoryUserStates(ctx, observation, []scimpg.DirectoryUserTarget{{ResourceID: string(retained.Retained.MemberResourceID), UserID: target}})
+	if err != nil || len(users) != 1 || users[0].State != scimpg.DirectoryMembershipUserActive {
+		t.Fatal("the role withdrawal must retain its exact active canonical source User", err)
+	}
+	state.user = users[0]
+	view, err := organizations.Read(ctx, organization.Query{Operation: organization.CheckPermission, TenantID: retained.Scope.TenantID,
+		OrganizationID: retained.Scope.OrganizationID, ActorID: target, Limit: 10})
+	if err != nil || len(view.DynamicRoles) != 1 || view.DynamicRoles[0].ID != role {
+		t.Fatal("the independently assigned local role no longer grants its real permission projection", err)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, referenceDiscoveredRoleWithdrawalStateSQL, string(retained.Scope.GroupID), string(generation.ID)).Scan(
+		&state.preserved, &state.original, &state.custodyEmpty, &state.counts[0], &state.counts[1], &state.counts[2], &state.counts[3]); err != nil {
+		t.Fatal("observe the exact role original, independent controls and protected effects", err)
+	}
+	return state
 }
 
 type referenceDiscoveredRoleWithdrawalState struct {
