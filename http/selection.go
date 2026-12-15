@@ -539,6 +539,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.OperationID == "identity.privacy-export.hold-release" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Privacy requests authorize their fresh proof with the original stored
+		// session synchronizer in native Work, not an independently aged token.
+		if r.OperationID == "identity.privacy-export.request" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Browser-local last-method clear may use the current primary session's
 		// stored synchronizer, without a separate age bound or an origin-only
 		// fallback. Its read and middleware operations keep canonical policy.

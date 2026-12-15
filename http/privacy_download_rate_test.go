@@ -196,7 +196,7 @@ func TestPrivacyExportRejectsUnboundDimensionsBeforeDispatch(t *testing.T) {
 	valid := identityhttp.PrivacyExportSecretRateRequest{
 		OperationID: privacyExportDownloadOperation, UserID: "verified-subject", GrantID: "verified-export-grant", GrantLifetime: time.Minute,
 	}
-	for _, operation := range []string{"", "unknown", "identity.password.change", "identity.privacy-export.request"} {
+	for _, operation := range []string{"", "unknown", "identity.password.change", "identity.privacy-export.request-preview"} {
 		if out, err := limiter.AdmitPrivacyExportIP(t.Context(), facts, operation); out.Allowed || !errors.Is(err, identityhttp.ErrInvalidInput) {
 			t.Fatal("unsupported operation reached privacy ingress", operation, out, err)
 		}

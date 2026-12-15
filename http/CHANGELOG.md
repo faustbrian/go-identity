@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select the original stored-session CSRF policy and protected request envelope
+  for privacy-export requests. Charge the existing secret IP and authenticated
+  subject budgets on every attempt without accepting a grant dimension.
+
 - Admit selected bearer authorization through the shared secret IP budget,
   original session synchronizer policy, and protected request envelope.
 
