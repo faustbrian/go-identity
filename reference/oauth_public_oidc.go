@@ -33,6 +33,21 @@ func (OAuthPublicOIDCConfiguration) MarshalText() ([]byte, error) {
 // revocation and OIDC read routes for the public-aware issuer.
 type HTTPOAuthPublicOIDCConfiguration HTTPOAuthConfidentialOIDCConfiguration
 
+// ComposeStoresWithOAuthPublicOIDCEmail selects managed public, secretless,
+// default-subject clients with exactly openid and email. Both the OIDC catalog
+// and managed public scope ceiling must select that profile. The existing
+// native identifier owner supplies the consented current email and its
+// verification status on UserInfo reads; narrower openid grants disclose only
+// the subject. Apply the existing public issuer history before use. HTTP
+// remains opt-in; silent/fresh-authentication modes, logout, consent-management
+// routes and additional claims remain unselected.
+func ComposeStoresWithOAuthPublicOIDCEmail(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_email"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPublicEmail: true})
+}
+
 // OAuthPublicOIDCSilentConfiguration selects reuse of the original explicit
 // approval for a bounded lifetime. It never renews approval on silent sign-in.
 type OAuthPublicOIDCSilentConfiguration struct {
@@ -77,11 +92,19 @@ func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
 	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
-func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool) bool {
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims) bool {
 	m := p.ManagedClients
+	oidcScopes := []string{"openid"}
+	var publicScopes []string
+	if claims == confidentialOIDCEmail {
+		oidcScopes = []string{"email", "openid"}
+		publicScopes = oidcScopes
+	} else if claims != confidentialOIDCSubjectOnly {
+		return false
+	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||
 		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates ||
-		!slices.Equal(p.OIDCScopes.Scopes(), []string{"openid"}) || len(m.PublicOIDCScopes) != 0 ||
+		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.PublicOIDCScopes, publicScopes) ||
 		m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
@@ -96,7 +119,7 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 	for _, registered := range p.Clients {
 		if registered.Public || registered.AuthenticationMethod != "client_secret_basic" ||
 			registered.Workload != nil || registered.DeviceAuthorization || registered.SubjectRegistration != nil ||
-			slices.Contains(registered.Scopes, "openid") {
+			slices.Contains(registered.Scopes, "openid") || claims == confidentialOIDCEmail && slices.Contains(registered.Scopes, "email") {
 			return false
 		}
 	}
@@ -127,11 +150,22 @@ func (f FeatureSet) OAuthPublicOIDCAdministration() (OAuthPublicOIDCAdministrati
 // CreateClient requires an explicit secretless public registration and delegates
 // the original request and manager authorization to the native issuer.
 func (a OAuthPublicOIDCAdministration) CreateClient(ctx context.Context, req oauth.ClientManagementRequest) (oauth.ClientManagementResult, error) {
-	if !req.Public || !slices.Equal(req.Scopes, []string{"openid"}) || req.DeviceAuthorization ||
+	if len(req.Scopes) > 2 {
+		return oauth.ClientManagementResult{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc.client_class"}
+	}
+	scopes := slices.Clone(req.Scopes)
+	slices.Sort(scopes)
+	allowedScopes := slices.Equal(scopes, []string{"openid"}) || a.emailSelected() && slices.Equal(scopes, []string{"email", "openid"})
+	if !req.Public || !allowedScopes || req.DeviceAuthorization ||
 		req.SubjectRegistration != nil || req.Workload != nil || (len(req.PostLogoutRedirects) != 0 && !a.logoutSelected()) {
 		return oauth.ClientManagementResult{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc.client_class"}
 	}
 	return a.native.CreateClient(ctx, req)
+}
+
+func (a OAuthPublicOIDCAdministration) emailSelected() bool {
+	s := a.native.state
+	return s != nil && s.features != nil && s.features.oauthConfidentialOIDC != nil && s.features.oauthConfidentialOIDC.public && s.features.oauthConfidentialOIDC.claims == confidentialOIDCEmail
 }
 
 func (a OAuthPublicOIDCAdministration) logoutSelected() bool {

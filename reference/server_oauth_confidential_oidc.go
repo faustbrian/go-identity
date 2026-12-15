@@ -113,6 +113,8 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
 		})
+	} else if n.public && n.claims == confidentialOIDCEmail {
+		read, err = oauthhttp.NewPublicEmailOIDCReadFeature(context.Background(), readConfig)
 	} else if n.public {
 		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
 	} else if n.pairwise != nil {

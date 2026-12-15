@@ -2694,6 +2694,16 @@ method. A fresh OIDC access bearer retrieves only its subject, which must
 match the independently verified ID token.
 See the [real PostgreSQL and HTTPS journey](oauth_public_oidc_integration_test.go).
 
+Select `ComposeStoresWithOAuthPublicOIDCEmail` to allow current native email
+and its verification status on bearer-only UserInfo. Configure both the OIDC
+catalog and the managed public scope ceiling with exactly `openid` and `email`.
+Apply the existing public issuer history and select `HTTPOAuthPublicOIDC`
+separately for HTTPS. The managed client remains secretless and uses S256
+and explicit consent. An `openid`-only grant returns only its subject, and
+the email-bearing grant stops working after revocation. This profile does not
+enable introspection, logout, consent management, or silent sign-in.
+See the [public email HTTPS journey](oauth_public_oidc_email_integration_test.go).
+
 Select `ComposeStoresWithOAuthPublicOIDCLogout` to add RP-initiated logout to
 this issuer. Apply the public issuer history, independent native logout
 suffix and shared session migration before traffic. Keep the continuation

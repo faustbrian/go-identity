@@ -679,6 +679,7 @@ type referenceWorkflowProfiles struct {
 	oidcLogout                   *OAuthConfidentialOIDCLogoutConfiguration
 	oidcPairwise                 *oidc.SubjectPolicyConfig
 	oidcEmail                    bool
+	oidcPublicEmail              bool
 	oidcProfile                  *oauthserverpg.ProfileUserInfoConfig
 	oidcConsentReads             bool
 	oidcConsentDelete            bool

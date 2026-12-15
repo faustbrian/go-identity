@@ -492,6 +492,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
+	oauthPublicOIDCEmail               bool
 	oauthPublicOIDCLogout              bool
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
@@ -1065,7 +1066,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile, consentReads: consentReadsSelected,
@@ -1527,7 +1528,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthSessionAccess {
 		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
 	}
-	if extensions.oauthPublicOIDCLogout {
+	if extensions.oauthPublicOIDCEmail {
+		configureReferencePublicOIDCEmail(t, &c, origin)
+	} else if extensions.oauthPublicOIDCLogout {
 		oidcLogout = configureReferencePublicRPLogout(t, &c, origin)
 	} else if publicOIDCSelected {
 		configureReferencePublicOIDC(t, &c, origin)
@@ -2829,7 +2832,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if extensions.oauthPublicOIDCLogout {
+	if extensions.oauthPublicOIDCEmail {
+		unselected, defaultErr := reference.ComposeStores(c, deps)
+		var invalid identity.InvalidInputError
+		if defaultErr == nil {
+			_ = unselected.Close(ctx)
+			t.Fatal("default public issuer enabled an unselected email profile")
+		}
+		if !errors.As(defaultErr, &invalid) || invalid.Field != "reference_oauth_public_oidc" {
+			t.Fatal("default public issuer did not reject email at its profile boundary", defaultErr)
+		}
+		stores, err = reference.ComposeStoresWithOAuthPublicOIDCEmail(c, deps)
+	} else if extensions.oauthPublicOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthPublicOIDCFresh {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
@@ -3335,7 +3349,9 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if extensions.oauthPublicOIDCLogout {
+		if extensions.oauthPublicOIDCEmail {
+			composeNativeIssuer = reference.ComposeStoresWithOAuthPublicOIDCEmail
+		} else if extensions.oauthPublicOIDCLogout {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCLogout(c, d, oidcLogout)
 			}
@@ -5673,6 +5689,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthPublicOIDCEmail {
+				proveReferencePublicOIDCEmailHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+				return
+			}
 			if extensions.oauthPublicOIDCLogout {
 				proveReferencePublicRPLogoutHTTPS(t, ctx, c, oidcLogout, features, client, origin, cookies, csrf, fresh, readSession)
 				return

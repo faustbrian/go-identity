@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to managed public OIDC email on bearer-only UserInfo. Preserve
+  explicit consent and subject-only responses for `openid`-only grants.
+
 - Opt in to one-use CAPTCHA for passkey sign-in in Reference. Verify
   the original browser flow and signed assertion before binding evidence,
   and preserve selected TOTP continuation and replay rules.

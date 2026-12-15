@@ -172,18 +172,20 @@ func proveReferenceConfidentialOIDCHTTPS(t *testing.T, ctx context.Context, c re
 }
 
 type referenceConfidentialOIDCTrial struct {
-	Label, Redirect     string
-	SubjectRegistration *oauth.OIDCSubjectRegistration
-	InitializeSigning   bool
-	Public              bool
-	EmailUserInfo       bool
-	SetDisplayName      func(string)
-	KeepLiveGrant       func(referenceConsentDeleteGrant)
-	ExistingClient      *referenceConsentDeleteGrant
-	BeforeAuthorization func(clientID string)
-	Prompt              string
-	MaxAge              *uint32
-	FreshSession        func() ([]*http.Cookie, string)
+	Label, Redirect      string
+	SubjectRegistration  *oauth.OIDCSubjectRegistration
+	InitializeSigning    bool
+	Public               bool
+	PublicEmail          bool
+	EmailUserInfo        bool
+	SetDisplayName       func(string)
+	KeepLiveGrant        func(referenceConsentDeleteGrant)
+	ContinueAfterCapture bool
+	ExistingClient       *referenceConsentDeleteGrant
+	BeforeAuthorization  func(clientID string)
+	Prompt               string
+	MaxAge               *uint32
+	FreshSession         func() ([]*http.Cookie, string)
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -317,7 +319,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if err != nil || provider.Endpoint().AuthURL != origin+"/oauth2/authorize" || provider.Endpoint().TokenURL != origin+"/oauth2/token" {
 		t.Fatal("independent RP could not discover the selected issuer routes")
 	}
-	if trial.Public {
+	if trial.PublicEmail {
+		assertReferencePublicEmailOIDCMetadata(t, provider, origin)
+	} else if trial.Public {
 		assertReferencePublicOIDCMetadata(t, provider, origin)
 	}
 	verifier := strings.Repeat("a", 43)
@@ -470,7 +474,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		}
 		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientVersion: clientVersion, ClientSecret: secret, AccessToken: issued.Access,
 			RefreshToken: issued.Refresh, ValidUntil: issueStarted.Add(time.Duration(issued.ExpiresIn) * time.Second)})
-		return idToken.Subject
+		if !trial.ContinueAfterCapture {
+			return idToken.Subject
+		}
 	}
 	if trial.SetDisplayName != nil {
 		for _, name := range []string{"First Reference display name", "Changed Reference display name"} {

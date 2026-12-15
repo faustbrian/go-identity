@@ -220,6 +220,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	httpConfig := c.HTTPOAuthConfidentialOIDC
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	public := c.OAuthPublicOIDC != nil
+	if profiles.oidcPublicEmail && (!public || profiles.oidcLogout != nil || profiles.oidcPublicSilent != 0 || profiles.oidcPublicFresh) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_email"}
+	}
 	if public {
 		owned := OAuthConfidentialOIDCConfiguration(*c.OAuthPublicOIDC)
 		p = &owned
@@ -268,7 +271,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	switch {
 	case profiles.oidcEmail && profiles.oidcProfile != nil:
 		return nil, invalid
-	case profiles.oidcEmail:
+	case profiles.oidcEmail || profiles.oidcPublicEmail:
 		claims = confidentialOIDCEmail
 	case profiles.oidcProfile != nil:
 		claims = confidentialOIDCName
@@ -277,7 +280,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	if public {
-		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil) {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims) {
 			return nil, invalid
 		}
 	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims) {
@@ -315,7 +318,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		ConsentNarrowing: profiles.oidcConsentUpdate, ConsentReuseTTL: profiles.oidcPublicSilent,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
-	if public {
+	if profiles.oidcPublicEmail {
+		newIssuerStore = oauthpg.NewPublicEmailBearerUserInfoStore
+	} else if public {
 		newIssuerStore = oauthpg.NewPublicBearerUserInfoStore
 	} else if pairwise != nil {
 		newIssuerStore = oauthpg.NewPairwiseBearerUserInfoStore
