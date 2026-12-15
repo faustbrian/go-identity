@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive approved impersonation start and stop with the original browser
+  jar that supports the native separate cookies. Preserve the parent and
+  child synchronizers, caller-owned retries and unread native responses.
+
 - Drive one managed SCIM connection dry-run over verified Reference HTTPS
   using the original browser session and request key. Return the native
   response unread and keep explicit retries caller-owned.
