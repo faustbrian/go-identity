@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to reading a saved locale with the original native magic-link
+  session and current verified-email authority; no writer is selected.
+
 - Opt in to durable locale writes using an identified UV passkey session.
   Fence the original RP, credential, session/CSRF and known-empty MFA generation
   through the native owners in the existing mutation and recovery engine.

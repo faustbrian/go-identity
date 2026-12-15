@@ -337,6 +337,15 @@ exists. Original notice, CAS, privacy, audit, checkpoint and command recovery
 semantics are shared. The default and OTP writers and read-only adapters retain
 their existing selections. This native adapter does not compose HTTP endpoints.
 
+### Read-only magic-link locale selection
+
+Compose `i18n/postgres.NewMagicLinkPreferenceReader(primaryPool, config)` with
+the native magic-link session configuration and current locale-read policy.
+`Read` borrows the original cookie credential for the exact tenant and subject.
+It checks current verified-email authority and the original issued session
+window, not the historical link's expiry. No saved locale returns not-found,
+not a persisted fallback. No writer or HTTP route is enabled.
+
 ### Read-only password/MFA locale selection
 
 `i18n/postgres.NewPasswordMFAPreferenceReader(primaryPool, config)` selects the
