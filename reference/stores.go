@@ -200,6 +200,10 @@ type StoreConfiguration struct {
 	SSOEnforcementUpdate *SSOEnforcementUpdateConfiguration
 	// HTTPSSOEnforcementUpdate independently exposes the keyed browser route.
 	HTTPSSOEnforcementUpdate *HTTPSSOEnforcementUpdateConfiguration
+	// SSOBreakGlassIssue selects keyed grant issuance for a configured policy.
+	SSOBreakGlassIssue *SSOBreakGlassIssueConfiguration
+	// HTTPSSOBreakGlassIssue separately exposes issuance to trusted browsers.
+	HTTPSSOBreakGlassIssue *HTTPSSOBreakGlassIssueConfiguration
 	// SSOProviderInventory selects safe native provider Get/List custody and
 	// its installed histories without exposing an HTTP operation.
 	SSOProviderInventory *SSOProviderInventoryConfiguration
@@ -1075,6 +1079,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.ssoProviderRegisterSAML.close()
 		state.features.ssoProviderDisable.close()
 		state.features.ssoEnforcementUpdate.close()
+		state.features.ssoBreakGlassIssue.close()
 		state.features.ssoProviderInventory.close()
 		state.features.httpOrganization.close()
 		state.features.httpOrganizationMFAReads.close()

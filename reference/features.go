@@ -125,6 +125,7 @@ type featureState struct {
 	ssoProviderRegisterOAuth              *ssoProviderRegisterOIDCState
 	ssoProviderRegisterSAML               *ssoProviderRegisterSAMLState
 	ssoEnforcementUpdate                  *ssoEnforcementUpdateState
+	ssoBreakGlassIssue                    *ssoBreakGlassIssueState
 	ssoProviderInventory                  *ssoProviderInventoryState
 	scimBulk                              *scimBulkState
 	httpManagedSCIMRead                   *managedSCIMReadState
@@ -359,6 +360,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateSSOEnforcementUpdateSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSOBreakGlassIssueSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderInventorySelection(c); err != nil {
@@ -1247,6 +1251,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if ssoEnforcementUpdate != nil && ssoEnforcementUpdate.admin != nil {
 		adminCandidates = append(adminCandidates, ssoEnforcementUpdate.admin)
 	}
+	ssoBreakGlassIssue, err := composeSSOBreakGlassIssue(c, d, crypto, sessionOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoBreakGlassIssue.close()
+		}
+	}()
+	if ssoBreakGlassIssue != nil && ssoBreakGlassIssue.admin != nil {
+		adminCandidates = append(adminCandidates, ssoBreakGlassIssue.admin)
+	}
 	adminSessionList, err := composeAdminSessionList(c, d, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1876,6 +1892,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderRegisterOAuth = ssoProviderRegisterOAuth
 	s.features.ssoProviderRegisterSAML = ssoProviderRegisterSAML
 	s.features.ssoEnforcementUpdate = ssoEnforcementUpdate
+	s.features.ssoBreakGlassIssue = ssoBreakGlassIssue
 	s.features.ssoProviderInventory = ssoProviderInventory
 	s.features.scimBulk = scimBulk
 	s.features.scimDeletionHistory = c.SCIMDeletionHistory

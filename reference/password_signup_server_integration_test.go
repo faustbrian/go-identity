@@ -464,6 +464,7 @@ type signupGraphExtensions struct {
 	enforcementRecoveryOwnerSignin bool
 	enforcementDeactivation        bool
 	ssoEnforcementUpdateHTTPS      bool
+	ssoBreakGlassIssueHTTPS        bool
 	breakGlassIssue                bool
 	impersonation                  bool
 	impersonationDirect            bool
@@ -2689,7 +2690,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	c.HTTPManagedSCIMDiscovery = extensions.scimManagedDiscovery
 	c.HTTPManagedSCIMServiceProviderConfig = extensions.scimManagedServiceProviderConfig
-	if extensions.enforcementActivation {
+	if extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		if c.PasswordSignin == nil {
 			t.Fatal("required SSO fixture has no actual password owner")
 		}
@@ -2973,13 +2974,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || extensions.oauthSessionAccess {
 		modules = append(modules, "oauth-server/postgres")
 	}
-	if c.Organization != nil || extensions.organizationMFAReadHTTP != nil || organizationCookieReadHTTP != nil || extensions.enforcementActivation {
+	if c.Organization != nil || extensions.organizationMFAReadHTTP != nil || organizationCookieReadHTTP != nil || extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		modules = append(modules, "organization/postgres")
 	}
 	if c.Impersonation != nil {
 		modules = append(modules, "identity/impersonation/postgres")
 	}
-	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil || extensions.directorySync || extensions.enforcementActivation {
+	if c.EnterpriseOIDC != nil || c.EnterpriseOAuth2 != nil || c.EnterpriseSAML != nil || extensions.directorySync || extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		modules = append(modules, "sso/postgres")
 	}
 	if directoryGroupSource != nil || directoryUserSource != nil || c.SCIMBulk != nil || c.HTTPManagedSCIMCreate != nil || c.HTTPManagedSCIMUsersList != nil || c.HTTPManagedSCIMUsersGet != nil || c.HTTPManagedSCIMUsersCreate != nil || c.HTTPManagedSCIMUsersDelete != nil || c.HTTPManagedSCIMUsersPatch != nil || c.HTTPManagedSCIMUsersReplace != nil || c.HTTPManagedSCIMUsersSearch != nil || c.HTTPManagedSCIMGroupsRead != nil || c.HTTPManagedSCIMGroupsSearch != nil || c.HTTPManagedSCIMGroupsCreate != nil || c.HTTPManagedSCIMGroupsReplace != nil || c.HTTPManagedSCIMGroupsPatch != nil || c.HTTPManagedSCIMGroupsDelete != nil || c.HTTPManagedSCIMRootSearch != nil {
@@ -3019,7 +3020,7 @@ END $$`); err != nil {
 	if extensions.oauthDeviceBaseInstalled {
 		installReferenceDeviceBase(t, ctx, f.pool)
 	}
-	if extensions.enforcementActivation {
+	if extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationRequired)
 	}
 	var selectionSnapshots *referenceAnonymizationOrganizationSelections
@@ -3094,7 +3095,7 @@ END $$`); err != nil {
 	if extensions.oauthDeviceBaseInstalled {
 		assertReferenceDeviceSuffixPlan(t, migrationRequest.Plan)
 	}
-	if extensions.enforcementActivation {
+	if extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		assertRequiredSSOMigrationPlan(t, migrationRequest.Plan)
 	}
 	if extensions.socialOIDCUnlink == "migration-resume" {
@@ -3244,7 +3245,7 @@ END $$`); err != nil {
 	if extensions.oauthDeviceBaseInstalled {
 		proveReferenceCapabilityNativeSuffix(t, ctx, stores, f.pool)
 	}
-	if extensions.enforcementActivation {
+	if extensions.enforcementActivation || extensions.ssoBreakGlassIssueHTTPS {
 		assertRequiredSSOMigrationStatus(t, ctx, stores, reference.MigrationCompatible)
 	}
 	if proxyPreview != nil && proxyPreview.maintenance {
@@ -5992,6 +5993,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.breakGlassIssue {
 			fixture.breakGlass = &referenceBreakGlassFixture{dependencies: deps}
+			if extensions.ssoBreakGlassIssueHTTPS {
+				fixture.breakGlass.httpsIssue = func(ctx context.Context, stores liveStores, nativeConfig ssopg.BreakGlassIssueConfig, browser ssopg.EnforcementAdminRequest) {
+					fixture.proveKeyedBreakGlassHTTPS(t, ctx, stores, c, deps, config, workerConfigs, nativeConfig, browser)
+				}
+			}
 		}
 		enforcementAdmission = fixture
 		ctx = context.WithValue(ctx, referenceEnforcementAdminContextKey{}, fixture)

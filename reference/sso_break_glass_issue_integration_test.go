@@ -37,6 +37,7 @@ type referenceBreakGlassFixture struct {
 	recipient      identity.UserID
 	onConsumed     func(identity.CommandID, identity.CommandResult, func(context.Context) (identity.CommandResult, error))
 	onBrowserFlows func(redeemed, unredeemed identity.PreAuthTransactionID)
+	httpsIssue     func(context.Context, liveStores, ssopg.BreakGlassIssueConfig, ssopg.EnforcementAdminRequest)
 }
 
 type referenceBreakGlassAuthorization struct {
@@ -77,14 +78,16 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 	if fixture.recipient == "" || fixture.recipient == f.owner {
 		t.Fatal("break-glass issue requires separately registered active recipient")
 	}
-	for _, source := range []migrations.Source{ssopg.ProviderMigrationSource{Version: 1}, ssopg.ProviderEnforcementMigrationSource{Version: 2}} {
-		steps, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, step := range steps {
-			if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-				t.Fatal("install native break-glass policy schema", err)
+	if fixture.httpsIssue == nil {
+		for _, source := range []migrations.Source{ssopg.ProviderMigrationSource{Version: 1}, ssopg.ProviderEnforcementMigrationSource{Version: 2}} {
+			steps, err := source.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range steps {
+				if _, err := stores.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+					t.Fatal("install native break-glass policy schema", err)
+				}
 			}
 		}
 	}
@@ -126,6 +129,10 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 		t.Fatal("compose real native break-glass issue service", err)
 	}
 	authentication := ssopg.EnforcementAdminRequest{TenantID: otpTenant, OrganizationID: f.organization, Cookie: cookie, CSRF: csrf}
+	if fixture.httpsIssue != nil {
+		fixture.httpsIssue(ctx, stores, config, authentication)
+		return
+	}
 	request := ssopg.BreakGlassIssueRequest{Authentication: authentication, PolicyVersion: 7, Recipient: fixture.recipient,
 		Reason: "Synthetic isolated recovery exercise"}
 	assertEffects := func(t *testing.T, command identity.CommandID, want int) {

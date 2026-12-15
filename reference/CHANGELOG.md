@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let Reference opt into keyed SSO break-glass issuance and independently
+  mount its browser endpoint. Use native recovery custody and the existing
+  rate limiter; exact retries do not reveal the grant again.
+
 - Export exact native forward SQL and its digests for explicitly selected
   migration owners and target versions, without querying or applying a schema.
 

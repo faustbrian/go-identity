@@ -58,6 +58,15 @@ func organizationTeamMigrationHistory(ctx context.Context, lifecycle bool) (migr
 	return history, nil
 }
 
+func (s StoreSet) organizationRequestKeyExpiryHistory(ctx context.Context) (migrationHistory, error) {
+	const version migrations.Version = 2300
+	steps, err := (kernel.RequestKeyExpiryMigrationSource{Base: s.MigrationSource(), Version: version}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	return migrationHistory{namespace: "identity_organization_kernel", history: steps[len(steps)-1:], owners: map[migrations.Version]ModuleID{version: "identity/postgres"}, guards: []migrationGuard{{version: version, schema: "identity", columns: []string{"identity_command_id_claims.request_key_expiry_fingerprint"}, functions: []string{"request_key_expiry_immutable"}, constraints: []string{"identity_command_id_claims.identity_request_key_expiry_shape"}}}}, nil
+}
+
 // New selections append independent native histories; installed baseline, risk
 // and session prefixes are unchanged. Invitation suffixes follow membership's
 // repeat-removal index so enabling invitations later cannot insert old steps.
@@ -66,6 +75,13 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return catalog, nil
 	}
 	if s.state.features.organization == nil {
+		if s.state.features.ssoBreakGlassIssue != nil {
+			expiry, err := s.organizationRequestKeyExpiryHistory(ctx)
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, expiry)
+		}
 		mfa := s.state.features.httpOrganizationMFAReads
 		if mfa == nil && s.state.features.httpOrganizationCookieReads == nil {
 			return catalog, nil
@@ -102,11 +118,11 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		}
 		catalog = append(catalog, migrationHistory{namespace: "identity_risk_lockouts", history: steps[len(steps)-1:], owners: map[migrations.Version]ModuleID{5: "identity/risk/postgres"}, guards: []migrationGuard{{version: 5, schema: schema, tables: []string{"counter_lockouts"}}}})
 	}
-	steps, err := (kernel.RequestKeyExpiryMigrationSource{Base: s.MigrationSource(), Version: 2300}).Load(ctx)
+	expiry, err := s.organizationRequestKeyExpiryHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	catalog = append(catalog, migrationHistory{namespace: "identity_organization_kernel", history: steps[len(steps)-1:], owners: map[migrations.Version]ModuleID{2300: "identity/postgres"}, guards: []migrationGuard{{version: 2300, schema: "identity", columns: []string{"identity_command_id_claims.request_key_expiry_fingerprint"}, functions: []string{"request_key_expiry_immutable"}, constraints: []string{"identity_command_id_claims.identity_request_key_expiry_shape"}}}})
+	catalog = append(catalog, expiry)
 	history, err := organizationBaseMigrationHistory(ctx)
 	if err != nil {
 		return nil, err

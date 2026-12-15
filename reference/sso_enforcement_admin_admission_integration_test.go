@@ -62,10 +62,11 @@ func (f *referenceEnforcementAdminFixture) createOrganization(t *testing.T, ctx 
 		t.Fatal(err)
 	}
 	human := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-	// The active graph deliberately selects MFA, which the existing reference
-	// organization profile does not admit. Install only native organization
-	// schema and use its independently selected genuine single-factor owner.
-	if f.activation == nil {
+	// The MFA graph uses the genuine native single-factor organization owner.
+	// Selected required-SSO graphs already own its native migration history;
+	// direct admission fixtures install only that owner's schema here.
+	requiredGraph := f.activation != nil || f.breakGlass != nil && f.breakGlass.httpsIssue != nil
+	if !requiredGraph {
 		installReferenceEnforcementOrganization(t, ctx, stores)
 	}
 	port := referenceRoleBindingSource(t, stores, f.configuration)
