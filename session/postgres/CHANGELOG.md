@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Derive the original directory, verified email and policy admission for a
+  selected single-factor magic-link session without granting or renewing
+  authority. Protected consumers still own live authentication and checks.
+
 - Observe the exact current session's active-team preference and revision.
   Keep former-generation selections hidden without resetting the CAS.
 

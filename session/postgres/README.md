@@ -28,6 +28,16 @@ the next CAS without exposing team IDs. The result is a structural
 observation: disclose a selected team only after the native caller's
 original session admission and current membership checks.
 
+## Protected operations from an original magic-link session
+
+`OriginalMagicLinkSessionAdmission` derives the exact original directory,
+verified email and user-policy expectations from a selected single-factor
+magic-link session. It does not authenticate or renew that session. Authenticate
+the original bearer with the native magic-link session service and freeze the
+same record with `OriginalSessionFields`. In protected Work, check the exact
+returned authority and identifier versions, then require that original session
+and enforce the operation's CSRF and original expiry before commit.
+
 ## Protected operations from an original OTP session
 
 `OriginalOTPSessionAdmission` derives the original directory, exact verified
