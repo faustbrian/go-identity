@@ -625,6 +625,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// Stored provider token disclosure supports only the original session
+		// synchronizer checked by its native owner, with no transport fallback.
+		if r.OperationID == "identity.account.access-token" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Device decisions authenticate the original stored synchronizer under
 		// their native session and effect fences, not a separately aged token.
 		if (r.OperationID == "identity.oauth-server.device-approve" || r.OperationID == "identity.oauth-server.device-deny") &&

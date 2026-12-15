@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select only the stored-session CSRF profile for keyed provider access-token
+  disclosure. No bearer or origin-only fallback is admitted.
+
 - Allow the selected phone Verify recovery descriptor to distinguish
   original signup custody from stored-session enrollment recovery.
 
