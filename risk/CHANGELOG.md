@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind selected passkey CAPTCHA to the original anonymous flow and the
+  exact verified assertion. Preserve the original deadline and require the
+  currently selected policy for live use, without changing historical checks.
+
 - Opt in to original-flow CAPTCHA for passkey sign-in verification. Keep
   other actions unchanged and reject generic retained passkey admissions
   when the selected policy requires exact CAPTCHA evidence.
