@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to issuing a named SSO recovery grant over HTTPS from the original
+  authorized browser session. Committed retries return metadata only, never
+  the original grant or a replacement credential.
+
 - Opt in to SAML SP signing credential rotation on the same closed admin
   route. Keep current cookie and CSRF checks and bind references to the SP
   signing purpose; native recovery returns only redacted metadata.
