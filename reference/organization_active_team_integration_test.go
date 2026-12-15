@@ -32,7 +32,7 @@ func TestReferencePostgresOrganizationActiveTeamHTTPS(t *testing.T) {
 // organization/team setup and every protected write use the real public owners.
 // The existing bearer active-organization and completed-MFA read graphs are
 // different profiles; neither is substituted for this ordinary cookie profile.
-func proveReferenceOrganizationActiveTeam(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string)) {
+func proveReferenceOrganizationActiveTeam(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), toolkit *referenceOrganizationActiveTeamToolkit) {
 	t.Helper()
 	if c.Organization == nil || !c.Organization.ActiveTeamSelection || c.HTTPOrganization == nil || !c.HTTPOrganization.ActiveTeamSet || c.PasswordSignin == nil || c.PasswordSignin.MFA != nil {
 		t.Fatal("active-team journey requires the explicitly selected native ordinary-password cookie graph")
@@ -305,4 +305,11 @@ func proveReferenceOrganizationActiveTeam(t *testing.T, ctx context.Context, f l
 	}
 	expectPreference(original, "", 3)
 	expectPreference(siblingOriginal, firstTeam, 1)
+	if proveReferenceOrganizationActiveTeamToolkit(t, ctx, client, base, origin, owner, firstTeam, secondTeam, toolkit) {
+		expectPreference(original, "", 6)
+		expectPreference(siblingOriginal, firstTeam, 1)
+		if readSession(owner.sessionID) != beforeOwner || readSession(sibling.sessionID) != beforeSibling {
+			t.Fatal("external team dialog changed the original session or its sibling")
+		}
+	}
 }
