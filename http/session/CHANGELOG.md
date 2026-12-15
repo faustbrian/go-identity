@@ -16,6 +16,8 @@
 
 - Add independent HTTPS saved-locale read and write operation constructors.
   Preserve the native owner’s exact retry, version and absence semantics.
+  Describe the selected native original ordinary-session profile without
+  restricting reusable transport to password sessions.
 
 - Resolve original signed browser-device correlation for administrator
   anonymization password verification. Passwordless keyed retries need no

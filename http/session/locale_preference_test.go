@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,12 @@ func localePreferenceToken(octet byte) string {
 
 func localePreferenceFixture(t *testing.T, method string) (*localePreferenceNative, http.Handler) {
 	t.Helper()
+	n, operation := localePreferenceOperationFixture(t, method)
+	return n, operation.Handler
+}
+
+func localePreferenceOperationFixture(t *testing.T, method string) (*localePreferenceNative, identityhttp.OperationDescriptor) {
+	t.Helper()
 	n := &localePreferenceNative{t: t, result: sessionhttp.LocalePreferenceResult{Locale: "fi-FI", NoticeVersion: 9007199254740993, Version: 9007199254740995}}
 	network := identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 1024, MaximumBodyBytes: 1024, MaximumDecodedBytes: 1024, MaximumFields: 8, MaximumDepth: 3}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "tenant.example", TenantID: "tenant-a"}}}
 	var op identityhttp.OperationDescriptor
@@ -76,7 +83,68 @@ func localePreferenceFixture(t *testing.T, method string) (*localePreferenceNati
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n, op.Handler
+	return n, op
+}
+
+func TestLocalePreferenceWireDescribesSelectedNativeProfileWithoutChangingAuthentication(t *testing.T) {
+	for _, tc := range []struct {
+		method, operation, scheme string
+		headers                   []string
+	}{
+		{http.MethodGet, "identity.i18n.get", "LocalePreferenceGetCookie", nil},
+		{http.MethodPut, "identity.i18n.set", "LocalePreferenceSetCookie", []string{"Origin", "X-CSRF-Token", "Idempotency-Key"}},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			native, operation := localePreferenceOperationFixture(t, tc.method)
+			var wire struct {
+				OperationID string                `json:"operationId"`
+				Description string                `json:"description"`
+				Security    []map[string][]string `json:"security"`
+				Parameters  []struct {
+					Name, In string
+					Required bool
+				} `json:"parameters"`
+			}
+			if operation.Wire == nil || json.Unmarshal(operation.Wire.Definition, &wire) != nil {
+				t.Fatal("selected preference builder omitted valid wire metadata")
+			}
+			if !strings.Contains(wire.Description, "selected native owner") || !strings.Contains(wire.Description, "original ordinary-session") || strings.Contains(strings.ToLower(wire.Description), "password") {
+				t.Fatal("reusable preference transport misrepresents the selected native session profile")
+			}
+			if wire.OperationID != tc.operation || operation.Route.Method != tc.method || operation.Route.Path != "/v1/i18n/preference" || !reflect.DeepEqual(wire.Security, []map[string][]string{{tc.scheme: {}}}) {
+				t.Fatal("description correction changed the selected operation, route or cookie security requirement")
+			}
+			if len(operation.Wire.SecuritySchemes) != 1 || operation.Wire.SecuritySchemes[0].Name != tc.scheme {
+				t.Fatal("description correction changed the original cookie scheme inventory")
+			}
+			var scheme map[string]string
+			if json.Unmarshal(operation.Wire.SecuritySchemes[0].Definition, &scheme) != nil {
+				t.Fatal("invalid original cookie security scheme")
+			}
+			schemeDescription := scheme["description"]
+			describesSelectedProfile := strings.Contains(schemeDescription, "selected native authentication profile") && strings.Contains(schemeDescription, "original ordinary-session cookie")
+			forbidsAlternateCredentials := strings.Contains(schemeDescription, "No impersonation, account-set credential or Authorization fallback.")
+			if !describesSelectedProfile || !forbidsAlternateCredentials || strings.Contains(strings.ToLower(schemeDescription), "password") {
+				t.Fatal("cookie scheme misrepresents native profile ownership or alternate-credential denial")
+			}
+			delete(scheme, "description")
+			if !reflect.DeepEqual(scheme, map[string]string{"type": "apiKey", "in": "cookie", "name": "__Host-identity_session"}) || len(wire.Parameters) != len(tc.headers) {
+				t.Fatal("description correction changed original cookie custody or required headers")
+			}
+			for i, header := range tc.headers {
+				if wire.Parameters[i].Name != header || wire.Parameters[i].In != "header" || !wire.Parameters[i].Required {
+					t.Fatal("description correction changed a required original mutation header")
+				}
+			}
+			wantCSRF := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}
+			if tc.method == http.MethodPut {
+				wantCSRF = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
+			}
+			if operation.Route.CSRF != wantCSRF || native.calls != 0 {
+				t.Fatal("wire construction changed CSRF policy or called the native owner")
+			}
+		})
+	}
 }
 
 func localePreferenceRequest(method string) *http.Request {

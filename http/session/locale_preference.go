@@ -22,8 +22,8 @@ const localePreferenceGetOperation = "identity.i18n.get"
 const localePreferenceSetOperation = "identity.i18n.set"
 const localePreferenceMaximumBytes = 1024
 
-// LocalePreferenceGetInput borrows the original password-session credential
-// for one native read. It grants no authority and must not be retained.
+// LocalePreferenceGetInput borrows the selected native original ordinary-session
+// credential for one read. It grants no authority and must not be retained.
 type LocalePreferenceGetInput struct {
 	Bearer authentication.BearerCredential
 }
@@ -70,10 +70,11 @@ type LocalePreferenceResult struct {
 	Version       uint64 `json:"version,string"`
 }
 
-// LocalePreferenceGetNative owns fresh primary password-session authentication,
-// exact native-derived subject authorization, shared operation rate admission,
-// and the authoritative persisted read. Calls are synchronous, concurrent-safe,
-// bounded by context and never retained. Absence must not become a default.
+// LocalePreferenceGetNative owns fresh primary authentication for its selected
+// original ordinary-session profile, exact native-derived subject authorization,
+// shared operation rate admission, and the authoritative persisted read. Calls
+// are synchronous, concurrent-safe, bounded by context and never retained.
+// Absence must not become a default.
 type LocalePreferenceGetNative interface {
 	GetLocalePreference(context.Context, identityhttp.NetworkFacts, LocalePreferenceGetInput) (LocalePreferenceResult, error)
 }

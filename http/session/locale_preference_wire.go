@@ -30,7 +30,7 @@ func localePreferenceWire(cookie string, mutation bool) *identityhttp.WireOperat
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Native shared operation-rate delay, never automatic retry authority.", "schema": map[string]any{"type": "string", "pattern": "^([1-9]|[1-5][0-9]|60)$"}}}
 	definition := map[string]any{
 		"operationId": operation,
-		"description": "Separately selected original-password-session preference operation on the exact mapped HTTPS tenant. Reference derives the exact subject from current primary authority and owns authorization and shared operation rate. No tenant or subject input, alternate credentials, query, trailers, fallback persistence, cookie mutation or implicit registration. Responses are no-store and nosniff.",
+		"description": "Separately selected original ordinary-session preference operation on the exact mapped HTTPS tenant. The selected native owner authenticates its original-session profile, derives the exact subject from current primary authority, and owns authorization and shared operation rate. No tenant or subject input, alternate credentials, query, trailers, fallback persistence, cookie mutation or implicit registration. Responses are no-store and nosniff.",
 		"security":    []any{map[string]any{schemeName: []string{}}}, "responses": responses,
 	}
 	if mutation {
@@ -50,6 +50,6 @@ func localePreferenceWire(cookie string, mutation bool) *identityhttp.WireOperat
 		definition["description"] = definition["description"].(string) + " GET rejects body, CSRF and idempotency inputs before native work; a missing saved preference returns preference_absent, never an inferred locale. Central CORS owns browser read-origin policy."
 	}
 	raw, _ := json.Marshal(definition)
-	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie, "description": "Singleton original ordinary password-session cookie. No impersonation, account-set credential or Authorization fallback."})
+	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie, "description": "Singleton original ordinary-session cookie for the selected native authentication profile. No impersonation, account-set credential or Authorization fallback."})
 	return &identityhttp.WireOperation{Definition: raw, SecuritySchemes: []identityhttp.WireComponent{{Name: schemeName, Definition: scheme}}}
 }
