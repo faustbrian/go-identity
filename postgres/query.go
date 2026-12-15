@@ -173,10 +173,11 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 		oauthProviderRefreshPreparationClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	relayIssue := ssoSAMLLogoutRelayIssueClaim(claimRequest{purpose: observed.purpose, feature: feature})
 	transfer := feature != nil && (*feature == SessionTransferGenerateRegistration().Operation || *feature == SessionTransferConsumeRegistration().Operation)
+	bearer := feature != nil && (*feature == SessionBearerAuthorizeRegistration().Operation || *feature == SessionBearerIssueRegistration().Operation)
 	resetCaptcha := feature != nil && *feature == PasswordResetRequestCaptchaOperation()
 	trustedDevice := feature != nil && feature.OperationID == "identity.mfa.trusted-device-use" && mfaCompletionOperation(*feature)
 	passwordChange := feature != nil && passwordChangePreparationOperation(*feature)
-	selected := refreshPending || relayIssue || transfer || resetCaptcha || trustedDevice || passwordChange || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
+	selected := refreshPending || relayIssue || transfer || bearer || resetCaptcha || trustedDevice || passwordChange || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
 	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
 		return nil
 	}
@@ -505,6 +506,23 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 			// never an issued proof inferred from unattached ciphertext.
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
 			if err != nil || *observed.preparationProfile != 3 || !validSessionProofGenerationPlan(binding, plan) || plan.CapabilityIssuance != nil {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
+		if *feature == SessionBearerAuthorizeRegistration().Operation || *feature == SessionBearerIssueRegistration().Operation {
+			// These profile-3 declarations precede entropy-only preparation.
+			// Authorization has not issued a continuation; issuance retains only
+			// its original one-use proof, never a generated bearer or final effect.
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 3 {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			if *feature == SessionBearerAuthorizeRegistration().Operation {
+				if !validSessionBearerAuthorizePlan(binding, plan) || plan.CapabilityIssuance != nil {
+					return CommandPlan{}, false, identity.UnavailableError{}
+				}
+			} else if !validSessionBearerIssuePlan(binding, plan) {
 				return CommandPlan{}, false, identity.UnavailableError{}
 			}
 			return plan, true, nil

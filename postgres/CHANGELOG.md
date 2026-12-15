@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Observe original bearer authorization and issuance commands that stop
+  before final preparation. An unattached declaration cannot prove a
+  committed effect or release a credential.
+
 - Read exact native privacy export request state and restore authenticated
   original intent from the existing receipt. Preserve original versions
   without adding a second request journal.
