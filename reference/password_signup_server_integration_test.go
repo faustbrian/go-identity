@@ -585,6 +585,7 @@ type signupGraphExtensions struct {
 	sessionCookieCompanion      *referenceCookieCompanionProof
 	deploymentAuthority         bool
 	sessionTransfer             bool
+	bearerIssuance              *referenceBearerIssuanceFixture
 	sessionAccountSets          bool
 	oauthDevice                 bool
 	oauthDeviceSubjectBound     bool
@@ -993,7 +994,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -1047,6 +1048,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionTransfer {
 		selectedAuthorization = referenceSessionTransferPolicy{}
+	}
+	if extensions.bearerIssuance != nil {
+		selectedAuthorization = referenceBearerIssuancePolicy{}
 	}
 	if extensions.sessionAccountSets {
 		selectedAuthorization = referenceAccountSetPolicy{}
@@ -1527,6 +1531,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	c.HTTPPasskeySessionRefresh = extensions.passkeySessionRefresh
 	if extensions.sessionTransfer {
 		configureReferenceSessionTransfer(t, &c)
+	}
+	if fixture := extensions.bearerIssuance; fixture != nil {
+		fixture.configure(t, ctx, &c, &deps, f.pool)
 	}
 	if extensions.sessionAccountSets {
 		configureReferenceAccountSets(t, &c, origin)
@@ -3392,7 +3399,7 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
 	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
@@ -3402,6 +3409,9 @@ END $$`); err != nil {
 	}
 	if extensions.sessionTransfer {
 		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "transfer-target.example", TenantID: otpTenant})
+	}
+	if extensions.bearerIssuance != nil {
+		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "bearer-target.example", TenantID: otpTenant})
 	}
 	if extensions.oauthProxyPreview {
 		config.HTTP.Network.Limits.MaximumBodyBytes = referenceOAuthProxyPreviewBodyLimit
@@ -3475,6 +3485,9 @@ END $$`); err != nil {
 		}
 	}
 	wantOperations := 8
+	if extensions.bearerIssuance != nil {
+		wantOperations += 2
+	}
 	if seen["identity.account.provider-info"] != extensions.socialProviderInfoHTTPS {
 		t.Fatal("provider info OpenAPI differs from explicit HTTP selection")
 	}
@@ -4229,7 +4242,15 @@ END $$`); err != nil {
 		transferSourceCertificate = network.Certificate().Raw
 		transferTargetCertificate = target.Certificate().Raw
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer {
+	var bearerSource, bearerTarget referenceBearerHTTPSEndpoint
+	if extensions.bearerIssuance != nil {
+		sourceClient := *client
+		bearerSource = referenceBearerHTTPSEndpoint{client: &sourceClient, base: network.URL, origin: origin}
+		target := httptest.NewTLSServer(server.Handler())
+		t.Cleanup(target.Close)
+		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
+	}
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil {
 		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
 	}
 	client.Timeout = 5 * time.Second
@@ -5798,6 +5819,18 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			disabled.Transfer = nil
 			c.HTTPSession = &disabled
 			proveReferenceTransferRoutesDisabled(t, ctx, c, deps, config, workerConfigs)
+		}
+	}
+	if fixture := extensions.bearerIssuance; fixture != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if ready := server.Readiness(ctx); !ready.Ready {
+				t.Fatal("selected bearer issuance history not ready", ready.Failures)
+			}
+			token := fixture.prove(t, ctx, c, f.pool, bearerSource, bearerTarget, c.HTTPSession.BearerIssuance.Target, otpTenant, user, cookies, csrf)
+			if err := stores.Close(ctx); err != nil {
+				t.Fatal("close enabled bearer issuance graph", err)
+			}
+			proveReferenceBearerIssuanceUnselected(t, ctx, c, deps, config, workerConfigs, token)
 		}
 	}
 	if extensions.oauthDevice {

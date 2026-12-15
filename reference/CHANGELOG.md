@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into target-bound bearer issuance and lookup on exact trusted HTTPS
+  origins. Keep replays credential-free and disable the routes by default.
+
 - Opt into HTTPS refresh for the original completed password and OTP
   session. Rotate only through its native factor and leave the default
   refresh profile unchanged.

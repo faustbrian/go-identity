@@ -178,6 +178,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		return nil, invalid
 	}
 	server := &Server{state: s, policies: c.Policies, tenant: c.Tenant.Resolver, budget: min(c.HTTP.HandlerTimeout, 2*time.Second)}
+	c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), server.sessionBearerIssuanceCORS()...)
 	probe, err := identityhttp.NewProbeFeature(identityhttp.ProbeConfig{State: server.lifecycle, Timeout: server.budget, Readiness: identityhttp.ReadinessProvider{Check: func(ctx context.Context) (identityhttp.ReadinessSnapshot, error) {
 		r := server.Readiness(ctx)
 		codes := make([]identityhttp.ReadinessCode, len(r.Failures))

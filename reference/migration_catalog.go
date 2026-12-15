@@ -179,6 +179,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.sessionBearerIssuanceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.sessionAccountSetMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -392,7 +396,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 				f.httpMFAActiveStepUp != nil || f.httpMFATrustedDeviceRevoke != nil ||
 				f.httpPhoneSignup != nil ||
 				f.httpFirstPassword != nil && f.httpFirstPassword.oauth ||
-				f.session != nil && f.session.transferHistory != nil ||
+				f.session != nil && (f.session.transferHistory != nil || f.session.bearerIssuanceHistorySchema != "") ||
 				f.httpSession != nil && f.httpSession.accountSelection != nil ||
 				f.impersonation != nil && f.impersonation.admin != nil ||
 				f.userStatusAdministration != nil && f.userStatusAdministration.http != nil ||

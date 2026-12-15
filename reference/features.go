@@ -99,6 +99,7 @@ type featureState struct {
 	retainGlobalAuthorityAdvanceHistory bool
 
 	sessionTransfer                       *sessionTransferState
+	sessionBearerIssuance                 *sessionBearerIssuanceState
 	providerDiscovery                     *providerDiscoveryState
 	socialOAuth                           *socialOAuthState
 	oauthFirstPassword                    *oauthFirstPasswordState
@@ -926,6 +927,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if sessionTransfer != nil {
 		migrationConfig.preauthIssue = true
 	}
+	sessionBearerIssuance, err := composeSessionBearerIssuance(c, d, sessionOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			sessionBearerIssuance.close()
+		}
+	}()
 	socialOAuthOwner, err := composeSocialOAuth(c, d, sessionOwner, evaluator)
 	if err != nil {
 		return err
@@ -1921,6 +1931,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.retainLocalePreferenceHistory = c.RetainLocalePreferenceHistory || localePreferences != nil || localeReadOnly != nil
 	s.features.auditInvestigation = auditInvestigation
 	s.features.sessionTransfer = sessionTransfer
+	s.features.sessionBearerIssuance = sessionBearerIssuance
 	s.features.oauthDevice = oauthDevice
 	s.features.oauthConfidentialOIDC = oauthConfidentialOIDC
 	s.features.oauthSessionAccess = oauthSessionAccess
@@ -2195,6 +2206,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if s.features.sessionBearerIssuance != nil {
+		if err := (StoreSet{state: s}).requireSessionBearerIssuanceMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.firstPassword != nil {
 		if err := (StoreSet{state: s}).requireFirstPasswordMigrations(w); err != nil {
 			return err

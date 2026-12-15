@@ -1084,6 +1084,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.oauthSessionAccess.close()
 		state.features.oauthConfidentialOIDC.closePublicRate()
 		state.features.sessionTransfer.close()
+		state.features.sessionBearerIssuance.close()
 		state.features.providerDiscovery.close()
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()

@@ -57,6 +57,9 @@ type SessionConfiguration struct {
 	// issuance purpose constraint that transfer extends. Retain it when
 	// disabling HTTP transfer; forward migration history is not a feature flag.
 	TransferIssuancePredecessor string
+	// BearerIssuanceHistory retains the optional native alias history. It
+	// enables no HTTP or bearer lookup by itself; keep it after installation.
+	BearerIssuanceHistory bool
 	// AccountSetHistory retains the optional account-set and effect tables.
 	// Keep it selected after installation even when AccountSets is disabled.
 	AccountSetHistory bool
@@ -122,6 +125,7 @@ type sessionState struct {
 	refresh                     *sessionRefreshState
 	rotationSnapshotSchema      string
 	transferHistory             *sessionTransferHistory
+	bearerIssuanceHistorySchema string
 	accountSets                 *sessionpg.AccountSetExecutor
 	accountSetSchema            string
 	accountSetAnonymization     bool
@@ -337,6 +341,9 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	if c.Session.BearerIssuanceHistory {
+		state.bearerIssuanceHistorySchema = e.Repository.Schema
+	}
 	if c.Session.RevokeSetHistory {
 		state.revokeSetHistorySchema = e.Repository.Schema
 	}

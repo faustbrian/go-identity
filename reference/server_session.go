@@ -43,6 +43,10 @@ type HTTPSessionConfiguration struct {
 	// Transfer selects the same-audience cross-origin browser transfer profile.
 	// Nil leaves the two transfer routes and target-only bearer read unselected.
 	Transfer *HTTPSessionTransferConfiguration
+	// BearerIssuance selects only the original password-browser authorize,
+	// one-use issue and exact target-only bearer GET profile. Nil leaves all
+	// three unselected; it never enables generic bearer signin or signout.
+	BearerIssuance *HTTPSessionBearerIssuanceConfiguration
 	// AccountSelection selects only HTTPS switching among retained browser
 	// accounts. It requires the native account-set owner and password bootstrap;
 	// it does not change ordinary signin, session reads, refresh or signout.
@@ -135,8 +139,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
 		return nil, invalid
 	}
-	h.Refresh = nil  // The native owner holds the validated immutable selection.
-	h.Transfer = nil // Native transfer owners retain their frozen selection.
+	h.Refresh = nil        // The native owner holds the validated immutable selection.
+	h.Transfer = nil       // Native transfer owners retain their frozen selection.
+	h.BearerIssuance = nil // Native issuance owners retain their frozen selection.
 	h.LabelUpdate = nil
 	h.SelfRevokeSet = nil          // The native owner retains the validated selection.
 	h.DurableLastLoginMethod = nil // The native owner holds the validated selection and key configuration.
@@ -317,6 +322,9 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_http_session_descriptors"}
 	}
+	if err := s.selectSessionBearerIssuanceGet(network, c.GetConfig, ops); err != nil {
+		return nil, err
+	}
 	if h.config.SelfDeviceInventory {
 		cookie, err := owner.config.Cookie.DeletionAttributes()
 		if err != nil {
@@ -399,6 +407,11 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		return nil, err
 	}
 	ops = append(ops, transfer...)
+	bearerIssuance, err := s.sessionBearerIssuanceOperations(network)
+	if err != nil {
+		return nil, err
+	}
+	ops = append(ops, bearerIssuance...)
 	if h.accountSelection != nil {
 		op, err := h.accountSelection.operation(network, owner.accountSets)
 		if err != nil {
