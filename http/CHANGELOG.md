@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow the canonical phone Send descriptor to use the same explicit
+  exact-origin signup and stored-session enrollment selector as Verify.
+
 - Allow the canonical phone Verify descriptor to select exact-origin signup
   or stored-session enrollment. The existing enrollment profile is unchanged.
 
