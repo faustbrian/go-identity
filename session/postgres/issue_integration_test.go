@@ -584,6 +584,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 			testNativeSetRevocation(t, ctx, pool, executor, makeIssued)
 			t.Run("OIDC exact source owner", func(t *testing.T) { testOIDCEndSessionEffect(t, ctx, pool, ownedConfig, executor, makeIssued) })
 			t.Run("organization exact session owner", func(t *testing.T) { testOrganizationSelectionEffect(t, ctx, pool, ownedConfig, makeIssued) })
+			t.Run("team exact session preference owner", func(t *testing.T) { testTeamSelectionEffect(t, ctx, pool, ownedConfig, makeIssued) })
 		})
 		t.Run("core issuer delivers only after native commit", func(t *testing.T) {
 			candidate := prepare(t)

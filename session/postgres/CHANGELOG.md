@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Persist the exact active-team preference inside protected organization
+  Work without rotating, renewing or updating the original session.
+
 - Add forward-only active-team preference storage and the original session
   command mapping without changing or issuing session credentials.
 

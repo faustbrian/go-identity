@@ -15,6 +15,12 @@ organization operation. These helpers neither authenticate nor persist a
 preference. The caller must preserve and recheck original authentication,
 current membership and policy at the committing boundary.
 
+`NewTeamSelectionEffect` provides the session-owned compare-and-set inside
+the registered organization Work. `Apply` persists only the preference and
+`Check` compares the original session, deadline, and exact changed row before
+commit. This is not a standalone authenticator, command or retry owner; the
+organization participant still owns current member and synchronizer checks.
+
 ## Protected operations from an original OTP session
 
 `OriginalOTPSessionAdmission` derives the original directory, exact verified
