@@ -132,6 +132,10 @@ func NewPhoneSigninHandlerWithMiddleware(c SigninConfig, middleware []identityht
 }
 
 func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, phone bool) (http.Handler, error) {
+	return newSigninHandlerSelected(c, middleware, phone, nil)
+}
+
+func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, phone bool, localization *signinLocalization) (http.Handler, error) {
 	if nilOwner(c.Service) || nilOwner(c.Source) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Audience == "" {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -184,7 +188,7 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 		if failure.retry > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(failure.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
-		signinResponse(w, a, failure.status, failure.code)
+		localization.writeError(w, r, a, failure.status, failure.code)
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[SigninState]{
 		MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: reject,
@@ -285,7 +289,7 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 			respond := func(status int, code string) {
 				a.cookie, a.csrf = "", ""
 				a.out.SignedIn = false
-				signinResponse(w, a, status, code)
+				localization.writeError(w, r, a, status, code)
 			}
 			out.CommitOutcome = "unknown"
 			result, err := c.Service.Signin(ctx, request)

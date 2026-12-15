@@ -7,6 +7,10 @@ import (
 )
 
 func signinWire() *identityhttp.WireOperation {
+	return signinWireSelected(false)
+}
+
+func signinWireSelected(localized bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -21,17 +25,15 @@ func signinWire() *identityhttp.WireOperation {
 		"sendCommandID": id, "attempt": attempt, "expectedVersion": positive, "digestKeyVersion": keyVersion,
 		"scopeDigest": map[string]any{"type": "array", "minItems": 32, "maxItems": 32, "items": map[string]any{"type": "integer", "minimum": 0, "maximum": 255}},
 	})
-	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"}}
+	errorCode := map[string]any{"type": "string", "enum": signinPublicErrorCodes}
 	success := object([]string{"signedIn", "commandID", "sessionID", "commitOutcome", "recovery"}, map[string]any{
 		"signedIn": map[string]any{"const": true}, "commandID": id, "sessionID": text(128), "commitOutcome": map[string]any{"const": "committed"}, "recovery": recovery,
 	})
-	failure := map[string]any{"oneOf": []any{
-		object([]string{"error"}, map[string]any{"error": errorCode}),
-		object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{
-			"signedIn": map[string]any{"const": false}, "commandID": id, "sessionID": text(128), "recovery": recovery, "error": errorCode,
-			"commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}},
-		}),
-	}}
+	failedAttempt := object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{
+		"signedIn": map[string]any{"const": false}, "commandID": id, "sessionID": text(128), "recovery": recovery, "error": errorCode,
+		"commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}},
+	})
+	failure := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": errorCode}), failedAttempt}}
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "Credential-free original outcome; no-store and nosniff. No response trailers. Correlation is not authority or permission to retry.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
@@ -57,6 +59,23 @@ func signinWire() *identityhttp.WireOperation {
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"flowID", "sendCommandID", "code"}, map[string]any{
 			"flowID": id, "sendCommandID": id, "code": map[string]any{"type": "string", "pattern": "^[!-~]{4,128}$", "writeOnly": true},
 		})}}}, "responses": responses,
+	}
+	if localized {
+		failedAttempt["properties"].(map[string]any)["message"] = text(8192)
+		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(signinMaximumLanguageBytes),
+			"description": "Advisory preference for OTP-signin public error text. Invalid, oversized or repeated fields use the configured default.",
+		})
+		for _, status := range []string{"400", "403", "404", "405", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message, not shared-router plaintext denial.", "schema": text(128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts only.", "schema": map[string]any{"type": "string"}}
+		}
 	}
 	data, _ := json.Marshal(definition)
 	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original bounded browser-flow custody, not an authenticated user session; never accepted from query or headers."})

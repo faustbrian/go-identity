@@ -14,14 +14,18 @@ func NewSigninFeature(c SigninConfig) (identityhttp.Feature, error) {
 // may append middleware without replacing frozen admission or response custody.
 // No global registration, provider IO or persistence occurs during construction.
 func NewSigninFeatureWithMiddleware(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	h, err := NewSigninHandlerWithMiddleware(c, middleware)
+	return newSigninFeature(c, middleware, nil)
+}
+
+func newSigninFeature(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, localization *signinLocalization) (identityhttp.Feature, error) {
+	h, err := newSigninHandlerSelected(c, middleware, false, localization)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/otp", OperationID: "identity.otp.signin", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/otp", OperationID: "identity.otp.signin", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: signinMaximumResponseBytes})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = signinWire()
+	op.Wire = signinWireSelected(localization != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: []identityhttp.OperationDescriptor{op}})
 }

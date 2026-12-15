@@ -1,5 +1,18 @@
 # OTP HTTP transport
 
+## Localized email sign-in errors
+
+Select `NewSigninFeatureWithLocalization` for the email sign-in route, or
+`NewEmailSigninFeatureWithLocalization` for the combined Send, sign-in and
+recovery feature. Their middleware variants retain the same opt-in. The
+default catalog must contain the parameter-free `identity.otp.signin.*`
+messages required by `SigninLocalizationConfig`. Bounded `Accept-Language`
+negotiation uses the configured default as fallback and honors valid exclusions.
+Invalid, oversized or repeated fields are ignored. If text cannot be safely
+emitted, only the machine response is returned. Machine codes and status stay
+unchanged. Successes, shared-router plaintext denials, Send, recovery, phone
+sign-in and the default constructors are not localized.
+
 ## Verified-phone SMS signin
 
 `NewPhoneSigninFeature(send, signin, recovery)` explicitly contributes three
