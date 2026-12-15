@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit stored-only access-token request validation and access-only owned
+  result custody with canonical detached scopes, required trusted-clock expiry
+  checks, redacted diagnostics and alias-safe destruction. Native ownership,
+  durable same-generation retry and HTTP disclosure remain separate owners.
+
 - Expose standalone validation of trusted configured OIDC authorization
   options through the existing closed prompt/login-hint policy and redacted
   typed errors. Preserve renderer validation order, context causes and URL bytes.

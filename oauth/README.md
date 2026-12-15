@@ -28,6 +28,42 @@ account policy, token vault, identity mutation, session issuance, HTTP and refer
 composition remain separate required owners. Calling this client does not confer
 any of those authorities. It does not complete M17, M18 or unit qualification.
 
+## Stored access-token request and custody
+
+`AccessTokenRequest` uses the root `identity.AccountID` and
+`identity.IdempotencyKey`, the existing `ScopeSet`, and the explicit
+`StoredAccessTokenOnly()` policy. Zero policy or omitted scopes are invalid;
+`NewScopeSet(nil)` selects an exact empty set, never default or full scopes.
+`CanonicalScopes()` returns a separate sorted copy for canonical intent and
+exact-set comparison. Validation makes no ownership or authorization decision.
+This profile never contacts a provider or refreshes a credential.
+
+After the native owner checks current authenticated account/grant ownership,
+freshness, exact held scopes, known exclusive expiry and committed command,
+`NewAccessTokenResult` copies only the decrypted access bytes. Supply its
+required trusted `Clock`; no ambient clock is selected. `Use` rechecks the
+original exclusive expiry immediately before invoking an access-only callback.
+Call `Bytes()` only synchronously inside that callback and `Destroy()` the
+result on every exit. Copies share destruction and concurrent/reentrant borrow
+exclusion; callback bytes are cleared on return, including error or panic.
+Expiry observation terminally retires custody. An admitted callback must obey
+context and expiry; destruction does not revoke its already borrowed copy.
+
+Formatting is redacted, including private nested diagnostics. JSON/text
+serialization is refused. HTTP composition must explicitly encode `Bytes()`
+as the required token **string** within `Use`, not serialize a `[]byte` as
+base64. That deliberate wire conversion is disclosure, and Go cannot guarantee
+erasure of immutable strings or compiler/runtime copies. Expiry, canonical
+scopes and root durable completion metadata remain immutable and readable after
+destruction; no refresh or ID-token material can be returned.
+
+A keyed retry requires fresh current checks and a new owned result from the
+same eligible vault generation and original durable command, scopes and expiry.
+It must not return cached disclosure, select a successor, renew expiry or
+persist plaintext. This portable leaf implements neither native replay, token
+vault, authorization nor the HTTP operation; those composed acceptance claims
+remain separate.
+
 `NewOIDCProviderWithClaims` optionally selects exact scalar ID-token claims for
 a trusted mapper. `ExchangeResult.VerifiedOIDCClaims` returns the validated
 token's selected strings and booleans, preserving absent and null separately.
