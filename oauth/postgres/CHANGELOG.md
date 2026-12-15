@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read an owned stored access token through fresh native account authority,
+  an explicit rate owner and an original keyed audit. Do not refresh it or
+  substitute a successor on retry.
+
 - Read the original signed OAuth first-password proof for an authenticated
   tenant, user, and session scope. Keep the retained binding readable for
   exact recovery without renewing or consuming it.

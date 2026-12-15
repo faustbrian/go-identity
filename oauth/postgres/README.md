@@ -655,6 +655,24 @@ as the version selector for refresh, never as current token usability or
 authorization. A missing, foreign, or no-longer-current record denies without
 disclosing metadata.
 
+## Stored provider access tokens
+
+Construct `NewProviderAccessTokenService` from the existing `LinkService` and
+the deployment's explicit `ProviderAccessTokenRateAdmission`. Install the
+link owner's existing vault and prepared-request-key histories. Only the
+selected ordinary OAuth2/UserInfo vault and current fresh single-factor
+password-session profile are admitted here. The native owner verifies the
+original cookie and CSRF, current self-account policy, exact stored grant
+scopes and an unexpired original access expiry. No provider request or
+refresh is attempted. Stored grants with no usable expiry do not qualify.
+
+Use the same request key after an uncertain result. Once committed, a fresh
+authorized same-owner request can obtain the exact original eligible vault
+generation, never a successor or a cached response. Admission is charged per
+invocation, and historical receipts do not substitute for current authority.
+Read the access-only result synchronously through `Use` and call `Destroy` on
+every exit. This service does not mount HTTP.
+
 ## Stored provider grant refresh
 
 Construct `NewProviderRefreshService` from an existing `LinkService` and the

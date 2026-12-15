@@ -14,12 +14,12 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261214034005-d3c86839b275
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261214004419-72fddb85c56e
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127033843-935b75ea80cc
 	github.com/faustbrian/go-identity/password v0.0.0-20261213155159-04e80d5130fb
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214040550-066e9eb48562
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261214034500-4cfb541b904c
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261215171230-d8c814fd0d3c
 	github.com/faustbrian/go-identity/risk v0.0.0-20261214012133-490baf365a18
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261214032958-984ada2b1e24
 	github.com/faustbrian/go-identity/session v0.0.0-20261213053704-a6bbc3d696e3

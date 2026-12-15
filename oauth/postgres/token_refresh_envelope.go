@@ -70,10 +70,10 @@ func storedProviderRefreshScopes(p rpPreparedTokenSet) []string {
 	return p.RequestedScopes
 }
 
-// Successful callers own clearing plain; refresh borrows only that allocation.
-// Both token slots and the empty ID slot are bounded/authenticated before any
-// refresh custody is constructed. Failure and panic erase the entire frame.
-func (s *LinkService) openStoredProviderRefreshFrame(ctx context.Context, current rpPreparedTokenSet) (plain, refresh []byte, profile oauth.ProviderProfile, err error) {
+// Successful callers own clearing plain; both token slices borrow only that
+// allocation. V1 issuance permits no refresh token, while V2 successors retain
+// one by construction. The full frame is checked before either slot is returned.
+func (s *LinkService) openStoredProviderTokenFrame(ctx context.Context, current rpPreparedTokenSet) (plain, access, refresh []byte, profile oauth.ProviderProfile, err error) {
 	complete := false
 	defer func() {
 		if !complete {
@@ -82,49 +82,61 @@ func (s *LinkService) openStoredProviderRefreshFrame(ctx context.Context, curren
 	}()
 	profile, err = s.storedProviderRefreshMetadata(current)
 	if err != nil {
-		return nil, nil, profile, err
+		return nil, nil, nil, profile, err
 	}
 	aad, err := storedProviderRefreshAAD(current)
 	if err != nil {
-		return nil, nil, profile, identity.ForbiddenError{}
+		return nil, nil, nil, profile, identity.ForbiddenError{}
 	}
 	plain, err = s.openRP(ctx, aad, current.Ciphertext, rpMaximumTokenCiphertext)
 	if err != nil {
-		return nil, nil, profile, rpTokenVaultFailure(ctx, false)
+		return nil, nil, nil, profile, rpTokenVaultFailure(ctx, false)
 	}
 	header := rpTokenVaultHeader
 	if current.Schema == 2 {
 		header = rpRefreshTokenVaultHeader
 	}
 	if len(plain) < len(header)+12 || string(plain[:len(header)]) != header {
-		return plain, nil, profile, identity.ForbiddenError{}
+		return plain, nil, nil, profile, identity.ForbiddenError{}
 	}
 	remaining := plain[len(header):]
 	for i := range 3 {
 		if len(remaining) < 4 {
-			return plain, nil, profile, identity.ForbiddenError{}
+			return plain, nil, nil, profile, identity.ForbiddenError{}
 		}
 		n := binary.BigEndian.Uint32(remaining)
 		remaining = remaining[4:]
-		if n > uint32(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || i < 2 && n == 0 || i == 2 && n != 0 {
-			return plain, nil, profile, identity.ForbiddenError{}
+		required := i == 0 || i == 1 && current.Schema == 2
+		if n > uint32(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || required && n == 0 || i == 2 && n != 0 {
+			return plain, nil, nil, profile, identity.ForbiddenError{}
 		}
 		value := remaining[:int(n)]
 		for _, b := range value {
 			if b < 0x20 || b > 0x7e {
-				return plain, nil, profile, identity.ForbiddenError{}
+				return plain, nil, nil, profile, identity.ForbiddenError{}
 			}
 		}
-		if i == 1 {
+		if i == 0 {
+			access = value
+		} else if i == 1 {
 			refresh = value
 		}
 		remaining = remaining[int(n):]
 	}
 	if len(remaining) != 0 || ctx.Err() != nil {
-		return plain, nil, profile, rpTokenVaultFailure(ctx, false)
+		return plain, nil, nil, profile, rpTokenVaultFailure(ctx, false)
 	}
 	complete = true
-	return plain, refresh, profile, nil
+	return plain, access, refresh, profile, nil
+}
+
+func (s *LinkService) openStoredProviderRefreshFrame(ctx context.Context, current rpPreparedTokenSet) (plain, refresh []byte, profile oauth.ProviderProfile, err error) {
+	plain, _, refresh, profile, err = s.openStoredProviderTokenFrame(ctx, current)
+	if err == nil && len(refresh) == 0 {
+		clear(plain)
+		return plain, nil, profile, identity.ForbiddenError{}
+	}
+	return plain, refresh, profile, err
 }
 
 // Only the admitted native owner receives temporary core refresh custody, never
