@@ -107,6 +107,7 @@ func TestReferenceOTPLocalePortPreservesCallerCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || result != (otp.SendResult{}) || state.active != 0 {
 		t.Fatal("canceled caller reached native work or retained admission", err)
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	result, err = localized.SendWithLocales(nil, otp.SendRequest{TenantID: "selected"}, nil)
 	if !errors.As(err, new(identity.InvalidInputError)) || result != (otp.SendResult{}) || state.active != 0 {
 		t.Fatal("nil caller reached native work or retained admission", err)
