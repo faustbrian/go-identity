@@ -99,6 +99,7 @@ func configureReferenceUsername(t *testing.T, c *reference.StoreConfiguration, o
 		c.Username.TOTP = &reference.UsernameTOTPConfiguration{Challenge: *c.PasswordSignin.MFA, Completion: *c.PasswordSignin.TOTP}
 		c.HTTPMFA.UsernameTOTPVerify = true
 	}
+	configureReferenceUsernamePrivacyExport(t, c)
 }
 
 func TestReferencePostgresUsernameHTTPS(t *testing.T) {
@@ -379,6 +380,10 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	}
 	available("STRASSE", false)
 	login("STRASSE", false)
+	if t.Name() == referenceUsernamePrivacyExportTest {
+		proveReferenceUsernamePrivacyExport(t, ctx, f, features, client, base, origin, verified.Address.UserID, identifier, call)
+		return
+	}
 	r, signed, browser = login("RENAMED-NAME", true)
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token"), signed.SessionID, f, features)
 }

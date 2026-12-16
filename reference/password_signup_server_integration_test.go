@@ -4265,6 +4265,9 @@ END $$`); err != nil {
 	if extensions.privacyArchiveErasure {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	}
+	if t.Name() == referenceUsernamePrivacyExportTest {
+		installReferenceUsernamePrivacyExportHistory(t, ctx, f)
+	}
 	if fixture := extensions.contactPrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
@@ -5688,6 +5691,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.usernameSigninCaptcha != nil {
 			assertReferenceUsernameSigninCaptchaWire(t, server)
 		}
+		f.config = c
 		proveReferenceUsername(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.usernameSigninCaptcha)
 		return
 	}
