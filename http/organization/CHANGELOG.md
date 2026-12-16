@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Share existing administrative rate budgets with selected OAuth client
+  creation attempts. Rate admission does not authorize or create clients.
+
 - Expose a separately selected active-team preference adapter. The native
   owner authenticates the original cookie and synchronizer before using the
   request-bound safe-rate admission. Keyed execution and recovery remain native.
