@@ -53,7 +53,7 @@ func TestOAuthClientRotateSecretSelectsStoredSynchronizerAndOriginalKey(t *testi
 		t.Fatal("compose selected rotation handler", err)
 	}
 	response := httptest.NewRecorder()
-	selectedHandler.ServeHTTP(response, httptest.NewRequest(selected.Route.Method, selected.Route.Path, nil))
+	selectedHandler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), selected.Route.Method, selected.Route.Path, nil))
 	if response.Code != http.StatusAccepted || response.Header().Get("X-Selected-Operation") != operation {
 		t.Fatal("selected rotation did not retain its feature-owned handler")
 	}

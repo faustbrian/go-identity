@@ -83,7 +83,7 @@ func TestConsumeErrorLocalizationNegotiatesBoundedPublicHint(t *testing.T) {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			body := consumeErrorBody(t, response)
-			if response.Code != 403 || body["error"] != "denied" || body["signedIn"] != false || body["commitOutcome"] != "not_committed" || body["commandID"] != "AQEBAQEBAQEBAQEBAQEBAQ" {
+			if response.Code != http.StatusForbidden || body["error"] != "denied" || body["signedIn"] != false || body["commitOutcome"] != "not_committed" || body["commandID"] != "AQEBAQEBAQEBAQEBAQEBAQ" {
 				t.Fatal("locale selection changed native denial", response.Code, body)
 			}
 			message, hasMessage := body["message"]
@@ -245,7 +245,7 @@ func TestConsumeErrorLocalizationDefaultBytesIgnoreLanguageHint(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		want := "{\"signedIn\":false,\"commitOutcome\":\"not_committed\",\"commandID\":\"AQEBAQEBAQEBAQEBAQEBAQ\",\"error\":\"denied\"}\n"
-		if response.Code != 403 || response.Body.String() != want || response.Header().Get("Content-Language") != "" || response.Header().Get("Vary") != "" {
+		if response.Code != http.StatusForbidden || response.Body.String() != want || response.Header().Get("Content-Language") != "" || response.Header().Get("Vary") != "" {
 			t.Fatal("ordinary consume response bytes or headers changed", response.Code, response.Body.String(), response.Header())
 		}
 		if language == "" {
@@ -321,7 +321,7 @@ func TestConsumeErrorLocalizationBoundsEncodedPublicResponse(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	body := consumeErrorBody(t, response)
-	if response.Code != 403 || body["error"] != "denied" || body["commitOutcome"] != "not_committed" || body["commandID"] != "AQEBAQEBAQEBAQEBAQEBAQ" || body["signedIn"] != false || response.Body.Len() > 16384 {
+	if response.Code != http.StatusForbidden || body["error"] != "denied" || body["commitOutcome"] != "not_committed" || body["commandID"] != "AQEBAQEBAQEBAQEBAQEBAQ" || body["signedIn"] != false || response.Body.Len() > 16384 {
 		t.Fatal("oversized translation changed or exceeded bounded native denial")
 	}
 	if _, exists := body["message"]; exists || response.Header().Get("Content-Language") != "" || !slices.Contains(response.Header().Values("Vary"), "Accept-Language") {

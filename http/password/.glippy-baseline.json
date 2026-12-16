@@ -265,7 +265,7 @@
       "path": "reset_request.go",
       "message_key": "discarded-error",
       "source_fingerprint": "d95d5e7ea41068b373430bf6c2f2a18f763208c6414af3c99ba944849ea2970e",
-      "count": 2
+      "count": 1
     },
     {
       "rule_id": "missing-enum-switch-case",
