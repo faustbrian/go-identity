@@ -11,7 +11,7 @@ func resetRequestOperation(c ResetRequestConfig, m []identityhttp.MiddlewareDesc
 	if e != nil {
 		return identityhttp.OperationDescriptor{}, e
 	}
-	op, e := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.reset-request", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+	op, e := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.reset-request", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: resetRequestMaximumResponseBytes})
 	if e != nil {
 		return identityhttp.OperationDescriptor{}, e
 	}
@@ -53,11 +53,31 @@ func resetRequestWire(c ResetRequestConfig, requireCaptcha bool) *identityhttp.W
 		}
 	}
 	definition := map[string]any{"operationId": "identity.password.reset-request", "description": "Opt-in original reset request. Exact mapped HTTPS tenant and Origin, signed device cookie and one Idempotency-Key header. Preserve commandID and key across explicit retries. IP admission precedes native normalization and shared destination admission. Native selection, factor authority, risk, issuance and encrypted delivery remain authoritative. Eligible and suppressed recipients receive identical acknowledgement; no automatic retry, recovery, redirect or credential delivery.", "security": []any{map[string]any{"PasswordResetBrowserDevice": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text(2048)}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
-	if c.DeliveryLocales != nil {
+	if c.DeliveryLocales != nil || c.Localization != nil {
+		description := "Selects only the reset email template. Preserve the effective delivery locale order across retries; excludes explicitly unacceptable locales. The acknowledgement is unchanged."
+		if c.Localization != nil {
+			description = "Advisory preference for public reset-request error text. Invalid, oversized or repeated fields use the configured default. Successful acknowledgements are unchanged."
+			if c.DeliveryLocales != nil {
+				description += " Also selects the reset email template; preserve the effective delivery locale order across retries and respect excluded locales."
+			}
+		}
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
-			"name": "Accept-Language", "in": "header", "schema": text(signupMaximumLanguageBytes),
-			"description": "Selects only the reset email template. Preserve the effective delivery locale order across retries; excludes explicitly unacceptable locales. The acknowledgement is unchanged.",
+			"name": "Accept-Language", "in": "header", "schema": text(resetRequestMaximumLanguageBytes),
+			"description": description,
 		})
+	}
+	if c.Localization != nil {
+		attempt["properties"].(map[string]any)["message"] = text(8192)
+		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message, not shared-router plaintext denial.", "schema": text(128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts only.", "schema": map[string]any{"type": "string"}}
+		}
 	}
 	data, _ := json.Marshal(definition)
 	device, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device", "description": "Original signed browser correlation, not account or execution authority."})
