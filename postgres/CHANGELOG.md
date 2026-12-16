@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Erase copied retained output from one committed trusted-device revoke under
+  the original MFA anonymization admission. Keep the native proof-use history,
+  revocation tombstones and original receipt. Requires opt-in forward migrations
+  and upgraded replay readers; does not complete the MFA consumer.
+
 - Opt in to recording the authenticated subject of newly prepared direct MFA
   OTP sign-ins. Keep the subject immutable through recovery and disposal, and
   leave earlier unattributed histories unchanged.

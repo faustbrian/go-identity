@@ -292,6 +292,26 @@ retry with the same scope and original command after uncertain commit. This
 operation does not discover a user's commands, erase the original prepared
 input, modify credentials or receipts, or acknowledge the password consumer.
 
+### Erase one committed trusted-device revoke's copied output
+
+Select the native MFA PostgreSQL `TrustedDeviceRevokeProofOriginIndexMigrationSource`
+after the factor-verification and trusted-device revoke purpose histories. Let
+the concurrent index build complete before enabling cleanup. Install and
+validate `UserAnonymizeTrustedDeviceRevokeOutputMigrationSource` after the
+kernel preparation, request-key disposition, and anonymization histories.
+Both selections are opt-in and leave existing rows unchanged. Upgrade replay
+readers before enabling the cleanup writer; when disabling it, keep the schema
+and marker-aware readers for commands already erased.
+
+In a bounded primary transaction, pass the exact admitted MFA anonymization
+cascade, frozen consumer selection, and original revoke command ID to
+`StageUserAnonymizeTrustedDeviceRevokeOutputErasure`. A current hold preserves
+the copied output. Commit before treating the result as durable; after an
+uncertain commit, retry with the same scope and original command. The operation
+disposes only the copied encrypted output and signature, retaining the native
+proof-use history, revocation tombstones, sealed input and original receipt.
+It does not scan for commands or acknowledge MFA cleanup.
+
 ### Erase one committed password-change input
 
 Install `UserAnonymizePasswordChangeInputMigrationSource` after the existing

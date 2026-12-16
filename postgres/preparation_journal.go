@@ -109,6 +109,8 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPURIOutputSQL, q.tenant, id)
 		case q.feature != nil && *q.feature == totpStepUpOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPStepUpOutputSQL, q.tenant, id)
+		case q.feature != nil && *q.feature == trustedDeviceRevokeOutputOperation() && expectedProfile == 4:
+			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTrustedDeviceRevokeOutputSQL, q.tenant, id)
 		case q.feature != nil && *q.feature == mfaReplacementOutputOperation() && expectedProfile == 4:
 			erasedOutput, err = hasErasedPasswordOutput(ctx, tx, readErasedTOTPReplacementOutputSQL, q.tenant, id)
 			if err == nil && !erasedOutput {
