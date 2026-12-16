@@ -17,6 +17,7 @@ const oauthPublicOIDCMigrationVersion = 7
 const oauthPublicOIDCSilentMigrationVersion = 8
 const oauthPublicOIDCLogoutMigrationVersion = 8
 const oauthOIDCClientUpdateMigrationVersion = 9
+const oauthDynamicRegistrationMigrationVersion = 10
 
 const oauthPublicOIDCLogoutHistory = "identity_oauth_public_oidc_logout"
 const oauthOIDCClientUpdateHistory = "identity_oauth_oidc_client_metadata_updates"
@@ -209,6 +210,13 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 		return nil, err
 	}
 	catalog = append(catalog, history)
+	if f.oauthConfidentialOIDC.registration != nil {
+		registration, err := oauthDynamicRegistrationMigrationHistory(ctx, history, f.oauthConfidentialOIDC.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, registration)
+	}
 	if selected := f.oauthConfidentialOIDC.clientMutations; selected != nil && selected.update {
 		updates, err := oauthOIDCClientUpdateMigrationHistory(ctx, history, f.oauthConfidentialOIDC.schema)
 		if err != nil {
@@ -263,6 +271,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	if selected.clientMutations != nil && selected.clientMutations.update {
 		version = max(version, oauthOIDCClientUpdateMigrationVersion)
 	}
+	if selected.registration != nil {
+		version = max(version, oauthDynamicRegistrationMigrationVersion)
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -281,6 +292,13 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 		return err
 	}
 	required := []migrationHistory{history}
+	if selected.registration != nil {
+		registration, err := oauthDynamicRegistrationMigrationHistory(ctx, history, selected.schema)
+		if err != nil {
+			return err
+		}
+		required = append(required, registration)
+	}
 	if selected.clientMutations != nil && selected.clientMutations.update {
 		updates, err := oauthOIDCClientUpdateMigrationHistory(ctx, history, selected.schema)
 		if err != nil {

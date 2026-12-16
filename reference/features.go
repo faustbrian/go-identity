@@ -2287,6 +2287,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		if err := (StoreSet{state: s}).requireOAuthConfidentialOIDCMigrations(w); err != nil {
 			return err
 		}
+		if err := s.features.oauthConfidentialOIDC.registration.checkReadiness(w); err != nil {
+			return err
+		}
 	}
 	if s.features.oauthSessionAccess != nil {
 		if err := (StoreSet{state: s}).requireOAuthSessionAccessMigrations(w); err != nil {

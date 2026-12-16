@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select native OAuth registration readiness and opt-in RFC 7591 HTTPS on the
+  public-aware issuer. Check preprovisioned initial-token custody at startup.
+  Keep the route disabled by default and retain custody and clients when it is
+  disabled again.
+
 - Select managed OAuth client update and deletion independently on the Basic
   or public issuer. Keep current browser authority, shared quotas, original
   keyed replay and redacted results. Only update adds its native migration.

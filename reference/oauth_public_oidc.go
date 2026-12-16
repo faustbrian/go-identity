@@ -107,7 +107,7 @@ func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
 	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
-func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims, updateSelected bool) bool {
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims, updateSelected, registrationSelected bool) bool {
 	m := p.ManagedClients
 	oidcScopes := []string{"openid"}
 	var publicScopes []string
@@ -126,7 +126,7 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates != updateSelected ||
 		updateSelected && claims != confidentialOIDCSubjectOnly ||
 		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.PublicOIDCScopes, publicScopes) ||
-		m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
+		(m.DynamicRegistration != nil) != registrationSelected || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
 		return false

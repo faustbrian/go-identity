@@ -91,6 +91,7 @@ type oauthConfidentialOIDCState struct {
 	silent           bool
 	fresh            bool
 	humanExchange    bool
+	registration     *oauthDynamicRegistrationState
 	publicRate       *identityhttp.SafeRateLimiter
 }
 
@@ -350,7 +351,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	if public {
-		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims, updateSelected) {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims, updateSelected, profiles.oauthDynamicRegistration != nil) {
 			return nil, invalid
 		}
 	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims, profiles.oidcHumanExchangeClientNamespace != "", updateSelected) {
@@ -448,6 +449,13 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
 		humanExchange: profiles.oidcHumanExchangeClientNamespace != ""}
+	if registration := profiles.oauthDynamicRegistration; registration != nil {
+		initial := registration.InitialAccessToken
+		state.registration = &oauthDynamicRegistrationState{
+			owner: protocol.ManagedClients.Owner,
+			check: func(ctx context.Context) error { return store.CheckDynamicRegistrationReadiness(ctx, initial) },
+		}
+	}
 	if profiles.oidcClientReads {
 		state.clientReads = &oauthConfidentialOIDCClientReadState{owner: protocol.ManagedClients.Owner, sessions: primary}
 	}

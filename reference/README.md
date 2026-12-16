@@ -2819,6 +2819,24 @@ a fresh committed confidential creation returns its secret only once. Retry
 uncertain work with the same original browser, key and request fields.
 The default compositions remain unchanged.
 
+## Optional OAuth dynamic client registration
+
+Use `ComposeStoresWithOAuthDynamicRegistration` with the public-aware issuer
+and an explicit native `DynamicRegistrationPolicy`. Apply its registration
+migration and provision the initial token through the native PostgreSQL owner
+before initializing Reference. Supply the original token through deployment
+configuration. Startup verifies the configured custody but never creates or
+consumes it.
+
+Select `HTTPOAuthPublicOIDC` to expose `POST /oauth2/register` over HTTPS.
+Send the initial token as a bearer credential. Public registrations return
+no client secret; confidential registration requires explicit native policy.
+The token authorizes one registration. Its consumed but unexpired custody
+still satisfies readiness; registering again requires a separately provisioned
+token. Native-only or disabled selection leaves the route unmounted. Disabling
+the route does not remove previously provisioned custody or clients. This
+feature does not provide RFC 7592 client management.
+
 ## Optional managed OAuth client update and deletion
 
 Use `ComposeStoresWithOAuthOIDCClientMutations` with one managed Basic or
