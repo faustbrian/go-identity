@@ -391,6 +391,7 @@ type signupGraphExtensions struct {
 	ssoProviderDeletionAudit                bool
 	ssoProviderDeletionOrganization         bool
 	ssoProviderDeletionAuthorization        bool
+	ssoProviderDeletionAuthorizationCache   bool
 	ssoProviderDeletionSession              bool
 	ssoProviderDeletionSessionCache         bool
 	ssoProviderDisableHTTPS                 string
@@ -1475,6 +1476,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderDeletionOrganization {
 		c.Organization.Core.DynamicRoles = organization.DynamicRoleConfig{Version: 1, MaximumRoles: 10,
 			Catalog: []organization.Permission{{ID: "document-read", Action: "document.read", ResourceType: "document"}}}
+	}
+	if extensions.ssoProviderDeletionAuthorizationCache {
+		c.Organization.Core.DynamicRoles = referenceAuthorizationCacheRoles()
 	}
 	if extensions.ssoProviderInventoryHTTPS {
 		c.Organization = referenceOrganizationCore(t, c)
@@ -4935,7 +4939,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderDeletionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf,
 				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, extensions.ssoProviderDeletionSession, extensions.ssoProviderDeletionAuthorization, workers, messages,
-				extensions.ssoProviderDeletionSCIM, extensions.ssoProviderDeletionSCIMConfigured, extensions.ssoProviderDeletionSCIMOrganization, extensions.ssoProviderDeletionSessionCache)
+				extensions.ssoProviderDeletionSCIM, extensions.ssoProviderDeletionSCIMConfigured, extensions.ssoProviderDeletionSCIMOrganization, extensions.ssoProviderDeletionSessionCache, extensions.ssoProviderDeletionAuthorizationCache)
 		}
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {

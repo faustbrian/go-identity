@@ -115,6 +115,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.organizationRoleProjectionMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.impersonationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -335,6 +339,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 		return nil, err
 	}
 	catalog, err = s.ssoProviderDeletionSCIMOrganizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.ssoProviderDeletionAuthorizationCacheMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

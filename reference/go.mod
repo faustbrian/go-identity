@@ -10,6 +10,7 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
+	github.com/faustbrian/go-authorization/v4 v4.0.1-0.20261129161619-ccea0014f4c4
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261215220950-1c2faeaec01d
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
@@ -100,6 +101,7 @@ require (
 	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261216012921-be93527d137a
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/knroy/go-xml/v2 v2.3.1
+	github.com/valkey-io/valkey-go v1.0.80
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 )
@@ -123,7 +125,6 @@ require (
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
 	github.com/pressly/goose/v3 v3.30.2 // indirect
-	github.com/valkey-io/valkey-go v1.0.80 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect

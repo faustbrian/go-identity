@@ -63,6 +63,53 @@ selected reads; this does not enable writes, active selection or a fallback.
 
 ## Custom roles and effective permissions
 
+### Optional native direct-plus-provider role projection
+
+Set `Organization.RoleProjection` to an
+`OrganizationRoleProjectionConfiguration` with explicit `DeploymentID`,
+`TenantID`, `OrganizationID`, `KeyReference` and positive `Timeout` no larger
+than `Organization.Core.MaximumDuration`. Select native dynamic roles version 1
+and include the tenant in the graph's selected admission tenants. Supply the
+deployment's actual Valkey client as
+`ReferenceDependencies.OrganizationRoleProjectionClient` and its wrapping-key
+provider as `EnvelopeKeys`. The client and key provider remain caller-owned;
+close the client only after the graph drains. Construction performs no network
+I/O and fixes the framed deployment/tenant/organization/profile digest.
+
+The profile is fixed to `organization.effective-role.direct-provider.v1`.
+Only complete current direct-plus-provider role metadata can be projected.
+Permission decisions and primary authority checks are never cached; team,
+paged and targeted reads are unchanged. Invalid selection fails construction.
+Missing or invalid projected data falls back to native PostgreSQL reads, not
+an allow decision. The native provider-role grants and source-projection
+histories must be installed before use. This selector includes their existing
+`identity_organization_provider_roles` history and the native organization
+credential-authority history, independently of enterprise role-sync selection.
+SSO deletion cache acknowledgement and its retained migration history
+remain independently selected, not enabled by supplying this client.
+
+For native SSO provider deletion, first select
+`SSOProviderDeletionAuthorizationCacheHistory: true` with runtime cache
+acknowledgement unselected. Apply the Reference migration plan before enabling
+the writer. The retained proof-only predecessor schemas select no SCIM or SSO
+worker. Their native expansion and validation phases remain separate
+transactions; no historical proof is backfilled. Roll back code by disabling
+the writer while retaining this history and all existing proofs.
+
+Then select `SSOProviderDeletionAuthorizationCache` with its independent native
+`Signing` configuration. Co-select the existing organization and authorization
+consumers and the exact deletion tenant/organization's role projection. Keep
+the current signer and all original verification keys available for replay.
+After initialization, obtain
+`features.SSOProviderDeletionAuthorizationCache()` and call `Apply` with the
+existing `SSOProviderDeletionAuthorizationScope` and an empty failed-command
+selector initially. The native owner requires the actual applied authorization
+proof, confirms projection advancement from current PostgreSQL authority and
+fences that observation in its protected transaction. An unavailable or unknown
+cache outcome yields no acknowledgement; retry the same original scope, not a
+caller-created receipt or epoch. This applies only `authorization/valkey` and
+does not finalize deletion. History-only selection exposes no cache port.
+
 Select a bounded immutable `Organization.Core.DynamicRoles` catalog explicitly:
 
 ```go

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Opt into the native scoped direct-plus-provider organization role projection
+  with deployment-bound Valkey transport and envelope custody. Current durable
+  authority and permission evaluation remain mandatory; SSO cache
+  acknowledgement is a separate selection.
+
+- Select native SSO provider-deletion authorization-cache acknowledgement
+  independently, using the exact graph-owned role projection and retained
+  authorization proof. Retain the native phased schema without enabling the
+  writer or sibling consumers.
+
 - Add an independently selected session-cache consumer for SSO provider
   deletion. Remove only the provider's retired sessions from the native
   cache, and keep the original checkpoint and acknowledgement on retry.

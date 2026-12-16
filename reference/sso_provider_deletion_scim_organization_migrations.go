@@ -71,6 +71,14 @@ func (s StoreSet) ssoProviderDeletionSCIMOrganizationMigrationCatalog(ctx contex
 	if err != nil {
 		return nil, err
 	}
+	consumer, err := ssoProviderDeletionSCIMOrganizationConsumerHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, core, index, consumer), nil
+}
+
+func ssoProviderDeletionSCIMOrganizationConsumerHistory(ctx context.Context) (migrationHistory, error) {
 	consumer := migrationHistory{namespace: "identity_sso_provider_scim_org_consumer", owners: map[migrations.Version]ModuleID{}}
 	if err := appendEnterpriseMigration(ctx, &consumer, "sso/postgres",
 		ssopg.ProviderDeletionSCIMOrganizationConsumerMigrationSource{Version: 13, ValidationVersion: 14},
@@ -78,11 +86,11 @@ func (s StoreSet) ssoProviderDeletionSCIMOrganizationMigrationCatalog(ctx contex
 			"provider_deletion_consumers.provider_deletion_consumers_scim_organization_application_check",
 			"provider_deletion_consumers.provider_deletion_consumers_authorization_application_check",
 		}, constraintValue: "scim/organization"}); err != nil {
-		return nil, err
+		return migrationHistory{}, err
 	}
 	consumer.guards = append(consumer.guards, migrationGuard{version: 14, schema: "sso_providers",
 		constraints: []string{"provider_deletion_consumers.provider_deletion_consumers_authorization_application_check"}, constraintValue: "scim/organization"})
-	return append(catalog, core, index, consumer), nil
+	return consumer, nil
 }
 
 // SSOProviderDeletionSCIMOrganizationIndexMigrations supplies native concurrent

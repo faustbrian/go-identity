@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	nativevalkey "github.com/valkey-io/valkey-go"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -37,6 +38,10 @@ type ReferenceDependencies struct {
 	PostgreSQL     *database.Pool
 	EnvelopeKeys   envelope.KeyProvider
 	DeliverySender delivery.Sender
+	// OrganizationRoleProjectionClient is required only by Organization.RoleProjection.
+	// The caller owns its deployment isolation, credentials and closure after the
+	// graph drains. Composition never connects or closes this borrowed client.
+	OrganizationRoleProjectionClient nativevalkey.Client
 	// AuditReader and AuditWriter use separately provisioned audit roles and
 	// are required only for selected audit investigation. The caller owns both.
 	AuditReader *pgxpool.Pool
@@ -49,6 +54,11 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// SSOProviderDeletionAuthorizationCacheHistory retains the native proof
+	// schema independently of runtime cache acknowledgement selection.
+	SSOProviderDeletionAuthorizationCacheHistory bool
+	// SSOProviderDeletionAuthorizationCache selects the native Go cache-ack port.
+	SSOProviderDeletionAuthorizationCache *SSOProviderDeletionAuthorizationCacheConfiguration
 	// SSOProviderDeletionSessionCacheHistory retains native progress after
 	// disabling cache continuation. Requires the original Session continuation;
 	// does not select Valkey, cache invalidation or receipt application.

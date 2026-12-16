@@ -119,6 +119,8 @@ type featureState struct {
 	ssoProviderDeletion                   *ssoProviderDeletionState
 	ssoProviderDeletionSession            *ssoProviderDeletionSessionState
 	ssoProviderDeletionSessionCache       *ssoProviderDeletionSessionCacheState
+	ssoProviderDeletionAuthorizationCache *ssoProviderDeletionAuthorizationCacheState
+	ssoDeletionAuthorizationCacheHistory  bool
 	ssoDeletionCacheHistory               bool
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
@@ -1236,6 +1238,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if c.SSOProviderDeletionAuthorizationCacheHistory && ssoProviderDeletion == nil {
+		return identity.InvalidInputError{Field: "reference_sso_provider_deletion_authorization_cache_history"}
+	}
+	ssoProviderDeletionAuthorizationCache, err := composeSSOProviderDeletionAuthorizationCache(c, ssoProviderDeletionAuthorization)
+	if err != nil {
+		return err
+	}
 	ssoProviderDeletionSCIM, err := composeSSOProviderDeletionSCIM(c.SSOProviderDeletionSCIM, ssoProviderDeletion)
 	if err != nil {
 		return err
@@ -1990,6 +1999,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderDeletion = ssoProviderDeletion
 	s.features.ssoProviderDeletionSession = ssoProviderDeletionSession
 	s.features.ssoProviderDeletionSessionCache = ssoProviderDeletionSessionCache
+	s.features.ssoProviderDeletionAuthorizationCache = ssoProviderDeletionAuthorizationCache
+	s.features.ssoDeletionAuthorizationCacheHistory = c.SSOProviderDeletionAuthorizationCacheHistory
 	s.features.ssoDeletionCacheHistory = c.SSOProviderDeletionSessionCacheHistory
 	s.features.ssoProviderDeletionAudit = ssoProviderDeletionAudit
 	s.features.ssoProviderDeletionOrganization = ssoProviderDeletionOrganization
@@ -2291,6 +2302,16 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.ssoProviderDeletionAuthorization != nil {
 		if err := (StoreSet{state: s}).requireSSOProviderDeletionAuthorizationMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoDeletionAuthorizationCacheHistory {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionAuthorizationCacheMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.organization != nil && s.features.organization.roleProjection {
+		if err := (StoreSet{state: s}).requireOrganizationRoleProjectionMigrations(w); err != nil {
 			return err
 		}
 	}

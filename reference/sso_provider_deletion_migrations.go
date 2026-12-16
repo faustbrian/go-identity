@@ -39,7 +39,7 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 	}
 	catalog = append(catalog, history)
 	f := s.state.features
-	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil && f.ssoProviderDeletionSession == nil && f.ssoProviderDeletionAuthorization == nil && f.ssoProviderDeletionSCIM == nil && f.ssoProviderDeletionSCIMOrganization == nil {
+	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil && f.ssoProviderDeletionSession == nil && f.ssoProviderDeletionAuthorization == nil && f.ssoProviderDeletionSCIM == nil && f.ssoProviderDeletionSCIMOrganization == nil && !f.ssoDeletionAuthorizationCacheHistory {
 		return catalog, nil
 	}
 	// The organization acknowledgement guard requires the audit schema
@@ -58,14 +58,14 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 	}
 	// Later native consumer guards retain each validated predecessor, but
 	// schema selection must never select the predecessor's runtime owner.
-	if f.ssoProviderDeletionOrganization != nil || f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil || f.ssoProviderDeletionSCIMOrganization != nil {
+	if f.ssoProviderDeletionOrganization != nil || f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil || f.ssoProviderDeletionSCIMOrganization != nil || f.ssoDeletionAuthorizationCacheHistory {
 		organization, err := ssoProviderDeletionOrganizationConsumerHistory(ctx)
 		if err != nil {
 			return nil, err
 		}
 		catalog = append(catalog, organization)
 	}
-	if f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil || f.ssoProviderDeletionSCIMOrganization != nil {
+	if f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil || f.ssoProviderDeletionSCIMOrganization != nil || f.ssoDeletionAuthorizationCacheHistory {
 		authorization, err := ssoProviderDeletionAuthorizationConsumerHistory(ctx)
 		if err != nil {
 			return nil, err
