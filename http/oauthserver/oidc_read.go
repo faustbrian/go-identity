@@ -11,6 +11,7 @@ import (
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/http/oauthserver/internal/transport"
+	oauth "github.com/faustbrian/go-oauth-server"
 	oidc "github.com/faustbrian/go-oauth-server/oidc"
 )
 
@@ -48,6 +49,17 @@ func (OIDCReadFeatureConfig) Format(f fmt.State, _ rune) {
 // reaches native UserInfoByBearer; no client selector or session fallback exists.
 func NewOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
 	return newOIDCReadFeature(ctx, c, []string{"public"}, []string{"openid"}, nil)
+}
+
+// NewHumanExchangeOIDCReadFeature selects the default-subject openid read routes
+// for native confidential code/refresh and restricted human access exchange.
+// ProtocolFeatures must include the mounted confidential human-exchange token
+// sibling, not an ordinary or generic token route. Native discovery is preserved;
+// public clients, pairwise subjects, extra claims and logout remain unselected.
+// The same borrowed owners and lifetime rules as OIDCReadFeatureConfig apply.
+func NewHumanExchangeOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithGrants(ctx, c, []string{"public"}, []string{"openid"}, []string{"client_secret_basic"},
+		[]string{"authorization_code", "refresh_token", string(oauth.TokenExchangeGrant)}, nil)
 }
 
 // NewPublicOIDCReadFeature selects discovery, JWKS and bearer-only UserInfo
@@ -105,6 +117,10 @@ func newOIDCReadFeature(ctx context.Context, c OIDCReadFeatureConfig, subjectTyp
 }
 
 func newOIDCReadWithAuthentication(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes, authMethods []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
+	return newOIDCReadWithGrants(ctx, c, subjectTypes, profileScopes, authMethods, []string{"authorization_code", "refresh_token"}, logout)
+}
+
+func newOIDCReadWithGrants(ctx context.Context, c OIDCReadFeatureConfig, subjectTypes, profileScopes, authMethods, grantTypes []string, logout *OIDCLogoutConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		len(c.ProtocolFeatures) == 0 || len(c.ProtocolFeatures) >= 64 || c.Network.Limits.MaximumBodyBytes > 16384 || c.Network.Limits.MaximumDecodedBytes > 16384 {
@@ -120,7 +136,10 @@ func newOIDCReadWithAuthentication(ctx context.Context, c OIDCReadFeatureConfig,
 		metadata.JWKSURI != issuer+"/.well-known/jwks.json" || metadata.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
 		!slices.Equal(c.Service.Scopes().Scopes(), profileScopes) || !slices.Equal(metadata.SubjectTypesSupported, subjectTypes) ||
 		!slices.Equal(metadata.TokenEndpointAuthMethodsSupported, authMethods) || !slices.Equal(metadata.RevocationEndpointAuthMethodsSupported, authMethods) ||
-		!slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) {
+		!slices.Equal(metadata.GrantTypesSupported, grantTypes) {
+		return identityhttp.Feature{}, invalid
+	}
+	if slices.Contains(grantTypes, string(oauth.TokenExchangeGrant)) && metadata.EndSessionEndpoint != "" {
 		return identityhttp.Feature{}, invalid
 	}
 	if slices.Contains(authMethods, "none") {
@@ -248,6 +267,12 @@ func oidcReadDependencies(features []identityhttp.Feature, metadata oidc.Discove
 }
 
 func oidcAdvertisedClientMethodsMatch(action string, wire *identityhttp.WireOperation, metadata oidc.Discovery) bool {
+	if action == "token" && slices.Contains(metadata.GrantTypesSupported, string(oauth.TokenExchangeGrant)) {
+		// Basic authentication alone does not distinguish the human exchange
+		// endpoint from the code-only, workload or API-key token profiles.
+		selected := transport.OperationWire(action, false, transport.ConfidentialCodeAndHumanExchangeGrantProfile)
+		return wire != nil && bytes.Equal(wire.Definition, selected.Definition)
+	}
 	var methods []string
 	switch action {
 	case "token":

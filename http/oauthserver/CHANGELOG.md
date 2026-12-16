@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into native OIDC discovery, JWKS and UserInfo alongside the matching
+  confidential human-exchange token route. Keep default discovery unchanged.
+
 - Opt into human access-token exchange alongside confidential code and
   refresh on the existing token endpoint, retaining native grant authority.
 
