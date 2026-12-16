@@ -356,6 +356,10 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))
 		})
 		wantApplied = 2
+		if t.Name() == referenceOrganizationDirectoryPrivacyExportTest {
+			// Export the granted role before withdrawal.
+			wantApplied = 1
+		}
 	case groupSource != nil:
 		applied = proveReferenceMappedGroupApply(t, ctx, f, features, human, *groupSource, first, [32]byte(checkpoint), bind, func() referenceDirectoryProjection {
 			return decode(call(http.MethodGet, statusPath, "", "", true, 200))

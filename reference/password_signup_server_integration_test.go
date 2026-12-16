@@ -5050,6 +5050,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.directoryGroupRoleApply {
 					roleJourney = func(owner organizationTestHuman, generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection) [32]byte {
 						member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
+						if t.Name() == referenceOrganizationDirectoryPrivacyExportTest {
+							return proveReferenceOrganizationDirectoryPrivacyExport(t, ctx, f, selectedConfig, deps, workerConfigs, selected, owner, member, *directoryGroupSource, generation, predecessor, origin)
+						}
 						return proveReferenceDirectoryGroupRoleJourney(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, member, *directoryGroupSource, generation, predecessor, status)
 					}
 				}
@@ -5070,7 +5073,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
 					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal)
 				}
-				if extensions.directoryGroupRoleApply {
+				if extensions.directoryGroupRoleApply && t.Name() != referenceOrganizationDirectoryPrivacyExportTest {
 					sessions, err := selected.Sessions()
 					if err != nil {
 						t.Fatal(err)

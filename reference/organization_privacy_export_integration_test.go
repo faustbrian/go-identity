@@ -32,7 +32,7 @@ func TestReferencePostgresOrganizationPrivacyExport(t *testing.T) {
 
 func configureReferenceOrganizationPrivacyExport(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
-	if t.Name() != referenceOrganizationPrivacyExportTest {
+	if t.Name() != referenceOrganizationPrivacyExportTest && t.Name() != referenceOrganizationDirectoryPrivacyExportTest {
 		return
 	}
 	c.OTP.Coordinator.TrackLifecyclePositions = true
@@ -43,7 +43,7 @@ func configureReferenceOrganizationPrivacyExport(t *testing.T, c *reference.Stor
 
 func installReferenceOrganizationPrivacyExport(t *testing.T, ctx context.Context, f liveStores) {
 	t.Helper()
-	if t.Name() != referenceOrganizationPrivacyExportTest {
+	if t.Name() != referenceOrganizationPrivacyExportTest && t.Name() != referenceOrganizationDirectoryPrivacyExportTest {
 		return
 	}
 	var organizations, memberships, identities int
