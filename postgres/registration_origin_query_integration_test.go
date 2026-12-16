@@ -13,7 +13,6 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/jackc/pgx/v5"
 )
 
 type registrationInputReader interface {
@@ -167,47 +166,6 @@ func testRegistrationOriginInput(t *testing.T, ctx context.Context, c *Coordinat
 			}
 		})
 	}
-	t.Run("mapping-changed-between-reads", func(t *testing.T) {
-		// A committed original's mapping can still change after this reader
-		// observed the command: user anonymization erases its input.
-		// The reads share one snapshot, so the reader returns the input it
-		// observed instead of failing on a half-changed view.
-		id := mustCommandBytes(t, original.CommandID)
-		// The base schema forbids mapping updates; the optional signup-input
-		// disposition migration permits the anonymization erase. Bypass the
-		// statement guard for this one committed change instead of building a
-		// whole anonymization cascade.
-		changeMapping := func(sql string, args ...any) error {
-			return pgx.BeginFunc(ctx, c.pool.Raw(), func(tx pgx.Tx) error {
-				if _, e := tx.Exec(ctx, `SET LOCAL session_replication_role=replica`); e != nil {
-					return e
-				}
-				_, e := tx.Exec(ctx, sql, args...)
-				return e
-			})
-		}
-		defer func() {
-			c.preparationObserved = nil
-			if e := changeMapping(`UPDATE identity.request_key_mappings SET request_preparation_identity=$1,request_preparation_ciphertext=$2 WHERE command_id=$3`, preparation[:], input, id); e != nil {
-				t.Error("mapping fixture restoration failed", e)
-			}
-		}()
-		c.preparationObserved = func(context.Context) {
-			c.preparationObserved = nil
-			if e := changeMapping(`UPDATE identity.request_key_mappings SET request_preparation_identity=NULL,request_preparation_ciphertext=NULL WHERE command_id=$1`, id); e != nil {
-				t.Error("concurrent mapping change", e)
-			}
-		}
-		binding, wire, e := reader.QueryRegistrationPreparation(ctx, q, caller, *plan.Feature, owner)
-		defer clear(wire)
-		if e != nil || binding.Scope != scope || !bytes.Equal(wire, input) {
-			t.Fatal("mapping changed between reads broke the confirmation read", e)
-		}
-		var erased bool
-		if e := c.pool.Raw().QueryRow(ctx, `SELECT request_preparation_ciphertext IS NULL FROM identity.request_key_mappings WHERE command_id=$1`, id).Scan(&erased); e != nil || !erased {
-			t.Fatal("interleaving did not change the mapping", e)
-		}
-	})
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if binding, wire, e := reader.QueryRegistrationPreparation(cancelled, q, caller, *plan.Feature, owner); !errors.Is(e, context.Canceled) || binding != (RequestKeyPreparationBinding{}) || wire != nil {

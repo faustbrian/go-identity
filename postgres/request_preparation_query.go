@@ -67,7 +67,10 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 	if err != nil {
 		return zero, nil, readFailure(ctx, err)
 	}
-	defer c.endPreparationSnapshot(snapshot)
+	defer rollbackList(snapshot, c.maximumDuration)
+	// The observation is pinned to this snapshot on purpose, so the
+	// commandRead injection seam does not apply on this path; the commandRead
+	// gate above only confirms that a query policy is configured.
 	observed, observeErr := readCommandFrom(ctx, snapshot, q.CommandID)
 	missing := errors.Is(observeErr, pgx.ErrNoRows)
 	if c.preparationObserved != nil {
@@ -91,8 +94,8 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 // Both original-actor recovery and confirmation use this single immutable
 // custody reader after their distinct policy checks. It grants no disclosure,
 // receipt or generation authority by itself.
-func (c *Coordinator) readRequestPreparation(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing bool) (RequestKeyPreparationBinding, []byte, error) {
-	return c.readRequestPreparationMode(ctx, reader, q, feature, observed, missing, false)
+func (c *Coordinator) readRequestPreparation(ctx context.Context, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing bool) (RequestKeyPreparationBinding, []byte, error) {
+	return c.readRequestPreparationMode(ctx, c.pool.Raw(), q, feature, observed, missing, false)
 }
 
 // preparationReader is the snapshot that every read of one preparation query
@@ -103,18 +106,9 @@ type preparationReader interface {
 
 // beginPreparationSnapshot opens the read-only REPEATABLE READ transaction
 // that holds one preparation query's command observation and mapping read, so
-// a concurrent claim, journal or mapping change is seen by both or by neither.
+// a concurrent claim or journal change is seen by both or by neither.
 func (c *Coordinator) beginPreparationSnapshot(ctx context.Context) (pgx.Tx, error) {
 	return c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-}
-
-// endPreparationSnapshot releases the read-only snapshot. It writes nothing, so
-// a rollback that fails after the caller's context ends loses no state; the
-// connection is closed by pgx and never returned to the pool mid-transaction.
-func (c *Coordinator) endPreparationSnapshot(tx pgx.Tx) {
-	cleanup, stop := context.WithTimeout(context.Background(), c.maximumDuration)
-	defer stop()
-	_ = tx.Rollback(cleanup)
 }
 
 func (c *Coordinator) readRequestPreparationMode(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
