@@ -67,6 +67,7 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 	if err != nil {
 		return zero, nil, readFailure(ctx, err)
 	}
+	//glippy:ignore callee-drops-context -- rollback must still run after the caller's context is cancelled; rollbackList bounds it with its own timeout
 	defer rollbackList(snapshot, c.maximumDuration)
 	// The observation is pinned to this snapshot on purpose, so the
 	// commandRead injection seam does not apply on this path; the commandRead
