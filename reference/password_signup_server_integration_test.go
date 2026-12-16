@@ -604,6 +604,7 @@ type signupGraphExtensions struct {
 	sessionTransfer                    bool
 	bearerIssuance                     *referenceBearerIssuanceFixture
 	sessionAccountSets                 bool
+	sessionAccountSetToolkitBinary     string
 	oauthDevice                        bool
 	oauthDeviceTiming                  bool
 	oauthDeviceSubjectBound            bool
@@ -6287,7 +6288,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			t.Fatal("selected native account-set owner unavailable", err)
 		}
 		browser, container := openReferenceAccountSetBrowser(t, ctx, client, network.URL, origin, c.Session.Native.Validation.Audience, *c.HTTPPreAuth.AccountSetBootstrapKey)
-		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, container, features, workers, client, network.URL, origin, messages)
+		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, container, features, workers, client, network.URL, origin, messages, extensions.sessionAccountSetToolkitBinary)
 		proveReferenceAccountSetOptOut(t, ctx, stores, executor, browser, c, deps, config, workerConfigs)
 		return
 	}

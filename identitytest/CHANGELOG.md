@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive two-account active selection over verified Reference HTTPS using the
+  original container and account slots. Leave the native response and any
+  exact-request retry with the caller.
+
 - Drive confidential Basic device authorization and original polling from a
   separate verified-loopback HTTPS consumer. Preserve native status, browser
   approval, caller-selected timing and single-use device-code semantics.

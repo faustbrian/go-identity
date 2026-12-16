@@ -6,6 +6,20 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+## Switch the active account in a two-account test browser
+
+Use `IdentitytestSessionAccountSetSelect` with the original sealed browser
+container, its two issued account-slot cookies, the caller slot, both stored
+CSRF values, the container and target session IDs, the expected set version
+and your request key. It sends one request to the selected Reference endpoint
+over verified loopback TLS. It does not enroll accounts, use the client's
+cookie jar, follow redirects or automatically retry.
+
+Read and close the returned native response. A nil error means the HTTP
+request completed, not that the switch committed. To recover an uncertain
+result, repeat the original request unchanged, even if the active account
+has since changed. Do not log the request or response custody.
+
 ## Drive a confidential OAuth device grant
 
 Use `IdentitytestOAuthDeviceBasicAuthorization` with an already registered
