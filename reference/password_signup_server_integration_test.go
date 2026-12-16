@@ -412,6 +412,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
 	anonymizeNativeTOTPStepUpOutput                 bool
 	anonymizeNativeTrustedDeviceOutput              bool
+	anonymizeNativeTrustedDeviceRevokeOutput        bool
 	anonymizeReferenceTOTPURIOutputs                bool
 	anonymizeReferenceTOTPStepUpOutputs             bool
 	anonymizeReferenceTOTPAbortedEnrollmentOutputs  bool
@@ -906,6 +907,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.anonymizeNativeTOTPUnattachedEnrollmentRecovery = extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery
 	f.anonymizeNativeTOTPStepUpOutput = extensions.anonymizeNativeTOTPStepUpOutput
 	f.anonymizeNativeTrustedDeviceOutput = extensions.anonymizeNativeTrustedDeviceOutput
+	f.anonymizeNativeTrustedDeviceRevokeOutput = extensions.anonymizeNativeTrustedDeviceRevokeOutput
 	f.anonymizeNativeTOTPReplacementOutput = extensions.anonymizeNativeTOTPReplacementOutput
 	f.mfaOTPRemoval = extensions.mfaOTPRemoval
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
@@ -2068,6 +2070,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		fixture.configure(t, ctx, &c, &deps, worker, origin)
+	}
+	if extensions.anonymizeNativeTrustedDeviceRevokeOutput {
+		fixture := &referenceTrustedDeviceRevokeFixture{}
+		fixture.configure(t, &c, deps, worker)
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.configure(t, &c, deps, worker)
@@ -3411,6 +3417,11 @@ END $$`); err != nil {
 	installReferenceOrganizationPrivacyExport(t, ctx, f)
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f, stores, features)
+	}
+	if extensions.anonymizeNativeTrustedDeviceRevokeOutput {
+		fixture := &referenceTrustedDeviceRevokeFixture{}
+		fixture.installIndexes(t, ctx, stores, features, f.pool)
+		installReferenceTrustedDeviceRevokeProofOriginIndex(t, ctx, f)
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.installIndexes(t, ctx, stores, features, f.pool)

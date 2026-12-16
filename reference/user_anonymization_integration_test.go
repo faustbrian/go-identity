@@ -270,6 +270,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var regenerate func()
 	var replacementOriginal identity.CommandID
 	var recoverReplacement func(context.Context) (mfa.FactorUpdateResult, error)
+	var revokeOrigin referenceRetainedTrustedDeviceRevokeOrigin
 	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
 	if f.anonymizeNativeTOTPReplacementOutput != nil {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
@@ -277,6 +278,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 	} else if nativeTOTPProofOrigin || regenerateTarget {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
+			if f.anonymizeNativeTrustedDeviceRevokeOutput {
+				proofOrigin, revokeOrigin = prepareReferenceRetainedTrustedDeviceRevoke(t, ctx, f, features, human, factor, code, origin)
+				return
+			}
 			original, proof := prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
 			proofOrigin = original
 			if regenerateTarget {
@@ -609,6 +614,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceTOTPStepUpOutputPages(t, ctx, f, features, c, result, proofOrigin)
 	} else if f.anonymizeNativeTOTPStepUpOutput {
 		proveReferenceNativeTOTPStepUpOutputErasure(t, ctx, f, features, c, result, proofOrigin)
+	} else if f.anonymizeNativeTrustedDeviceRevokeOutput {
+		proveReferenceRetainedTrustedDeviceRevokeOutputErasure(t, ctx, f, features, c, result, proofOrigin, revokeOrigin)
+		return
 	} else if nativeTOTPProofOrigin {
 		proofOrigin.proveDisposal(t, ctx, f, features, c, result)
 	}
