@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read bounded original command candidates from committed MFA OTP sign-in
+  issuance history. The caller retains its transaction and independently
+  verifies authorization, original custody and disposition.
+
 - Offer paired ordinary and anonymous session privacy projections from
   the same tracked subject cut. Keep the aggregate projection unchanged.
 
