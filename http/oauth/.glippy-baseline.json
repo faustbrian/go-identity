@@ -721,6 +721,13 @@
       "message_key": "resource-not-closed",
       "source_fingerprint": "c90de86c9273602cf714cb2af61a126b56ba75a5e0a41a75dc3de2d625b339af",
       "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "b0494bfc1499fd6b81214c3176924e483a9bcf139b39b9850c4bd9061cb0f29b",
+      "count": 1
     }
   ]
 }

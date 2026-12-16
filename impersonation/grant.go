@@ -102,10 +102,12 @@ func requestDigest(input RequestInput) [32]byte {
 	}
 	reasonDigest := input.Reason.Digest()
 	_, _ = h.Write(reasonDigest[:])
+	// #nosec G115 -- NewRequest validates Duration to 1s..MaximumDuration before this digest.
 	writeUint(h, uint64(input.Duration))
 	writeString(h, input.Policy.id)
 	writeUint(h, input.Policy.version)
 	if input.Policy.AllowsDirectActivation() || input.Policy.RequiredApprovals() > 1 {
+		// #nosec G115 -- Policy constructors bound requiredApprovals to 0..32.
 		writeUint(h, uint64(input.Policy.RequiredApprovals()))
 	}
 	var digest [32]byte

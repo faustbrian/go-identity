@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to localized public error text for phone OTP Send. Keep machine
+  outcomes, successful responses, default handlers and SMS delivery unchanged.
+
 - Opt in to selecting the delivery language for email OTP Send from configured
   request languages. Unsupported or absent language hints preserve native
   defaults, and retries keep their original delivery.

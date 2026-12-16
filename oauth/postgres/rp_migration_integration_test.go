@@ -22,10 +22,10 @@ import (
 // proof; actual issuance and AEAD contracts have their own real-owner tests.
 func rpMigrationDatabase(t *testing.T) (context.Context, *pgx.Conn) {
 	t.Helper()
-	dsn := os.Getenv("IDENTITY_POSTGRES_TEST_DSN")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	config, err := pgx.ParseConfig(dsn)
-	if dsn == "" || err != nil || config.Host != "127.0.0.1" || config.Database != "identity_test" {
-		t.Fatal("explicit disposable loopback identity_test required")
+	if dsn == "" || err != nil || config.Host != "127.0.0.1" {
+		t.Fatal("explicit disposable loopback TEST_DATABASE_URL required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)

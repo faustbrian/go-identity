@@ -58,6 +58,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "boundary_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "ec5fad1bc9431b6e6dca34964acb8e863d4fc6ea179d69c043079857f56ab97e",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "cookie_read.go",
       "message_key": "missing-cases",
@@ -513,6 +520,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "mfa_read_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "3fd73022385162a717754cee1ee6525b04cc9eaf56526da3883277542e18ac69",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "mfa_self_list_test.go",
       "message_key": "http-status-literal",
@@ -534,6 +548,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "mfa_self_list_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "30715d4eecd4a7c6d0e9e7d93d2690b9ab884122639f46c6552a774dc91fbe74",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "mfa_team_list_test.go",
       "message_key": "http-status-literal",
@@ -552,6 +573,13 @@
       "path": "mfa_team_list_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "a1cb4ebecae57867b7df4922acc7dca55892791b433fdb42285a0053c9694ae5",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "mfa_team_list_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "576d3b02aa2fe5d174ed6664dd9612514978c935df21b764d7e1ee39abb51116",
       "count": 1
     },
     {
@@ -622,6 +650,13 @@
       "path": "passkey_self_list_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "6d40a656d8fe295ddfecbfaf062301f8b34c2c49ec38f59fa083f92d4a80b77f",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "passkey_self_list_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "2ba253c0e67a3966ea5e4328bb9c667d42522aa9f718ad3445ce9b778d687911",
       "count": 1
     },
     {
@@ -713,6 +748,13 @@
       "path": "review_regression_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "7ffe0243a9f4e15df4a4d5788badd0c5af3f858ac4b6cffb943acdbed7a1e9e4",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "review_regression_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "243d57d92f89d81be0733c8c9314c85716ef09bdc8107555112d7dcbd4f80623",
       "count": 1
     },
     {

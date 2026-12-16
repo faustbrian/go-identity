@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Opt into parameter-free public Request and Consume error messages separately
+  through their `Localization` configurations. Supported `Accept-Language`
+  selection adds only an optional message and language headers; machine codes,
+  statuses, original outcomes, admission and credential custody remain unchanged.
+  Defaults and successful responses remain unlocalized. Late consuming-response
+  reclassification remains machine-only and does not rerun localization.
+
 - Select CAPTCHA-protected magic-link delivery explicitly. The selected request
   requires a bounded write-only token and preserves the neutral acknowledgement;
   ordinary request and consume behavior are unchanged.

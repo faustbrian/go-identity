@@ -186,7 +186,7 @@ func (s *KeyedApprovalService) authorizeReview(ctx context.Context, scope kernel
 func (s *KeyedApprovalService) intent(input KeyedApprovalInput) (identity.RequestIntent, error) {
 	policy := s.native.config.Policy
 	_, err := identity.ParseCommandID(string(input.GrantID))
-	if err != nil || input.ExpectedVersion == 0 || input.ExpectedVersion > uint64(policy.RequiredApprovals()) || input.Reason.StorageText() == "" {
+	if err != nil || input.ExpectedVersion == 0 || input.ExpectedVersion > policyApprovals(policy) || input.Reason.StorageText() == "" {
 		return identity.RequestIntent{}, impersonation.ErrInvalidInput
 	}
 	reason := input.Reason.Digest()
@@ -196,7 +196,7 @@ func (s *KeyedApprovalService) intent(input KeyedApprovalInput) (identity.Reques
 		{Name: "impersonation.grant-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(input.GrantID)}},
 		{Name: "impersonation.grant-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: input.ExpectedVersion}},
 		{Name: "impersonation.approval-reason", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: reason[:]}},
-		{Name: "impersonation.required-approvals", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(policy.RequiredApprovals())}},
+		{Name: "impersonation.required-approvals", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: policyApprovals(policy)}},
 	})
 }
 

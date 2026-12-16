@@ -94,6 +94,9 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress"}}
 	success := object([]string{"accepted", "commitOutcome", "commandID"}, map[string]any{"accepted": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id})
 	failed := object([]string{"accepted", "commitOutcome", "error"}, map[string]any{"accepted": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": codes})
+	if c.Localization != nil {
+		failed.(map[string]any)["properties"].(map[string]any)["message"] = text(8192)
+	}
 	failureSchema := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), failed}}
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store enumeration-safe acknowledgement; no email, proof, retry key, cookie, session or redirect.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
@@ -118,11 +121,30 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 	body := object(required, fields)
 	definition := map[string]any{"operationId": "identity.magic-link.request", "description": "Opt-in initiation only. Exact HTTPS mapped tenant and Origin, original flow ID/cookie and one Idempotency-Key are required. IP admission precedes owning address normalization and destination admission. Native current browser, factor, recipient and risk authority still apply. Eligible and suppressed recipients receive identical acknowledgement. Preserve original command/key for explicit retry and proof-free recovery; unknown is not rollback. No automatic send, retry, redirect or session.", "security": []any{map[string]any{"MagicLinkOriginalFlow": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": text(256)}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	definition["security"] = []any{map[string]any{"MagicLinkOriginalFlow": []string{}, "MagicLinkBrowserDevice": []string{}}}
-	if c.DeliveryLocale != nil {
+	if c.DeliveryLocale != nil || c.Localization != nil {
+		languageDescription := "Selects only the email template among configured languages. Preserve the effective locale order across retries. The acknowledgement is unchanged."
+		if c.Localization != nil {
+			languageDescription = "Advisory supported language for optional public Request error text. Invalid, oversized or repeated fields use the configured default. Accepted acknowledgements are unchanged."
+			if c.DeliveryLocale != nil {
+				languageDescription += " Also selects independently configured email templates; preserve the effective template locale order across retries."
+			}
+		}
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
 			"name": "Accept-Language", "in": "header", "schema": text(maximumDeliveryLanguageBytes),
-			"description": "Selects only the email template among configured languages. Preserve the effective locale order across retries. The acknowledgement is unchanged.",
+			"description": languageDescription,
 		})
+	}
+	if c.Localization != nil {
+		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message, not shared-router plaintext denial.", "schema": text(128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts only.", "schema": map[string]any{"type": "string"}}
+		}
 	}
 	data, _ := json.Marshal(definition)
 	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original server-issued browser flow; possession is authenticated by the native workflow, not by transport metadata."})

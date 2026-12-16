@@ -79,6 +79,13 @@
       "count": 2
     },
     {
+      "rule_id": "nil-flow",
+      "path": "change_localization.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "9d73995e1e62e2c712e19fb71650b79b2c0dc9fa00ccf8fb840b43da8701d7b0",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "change_localization_test.go",
       "message_key": "http-status-literal",
@@ -100,10 +107,24 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "change_localization_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "b895452dfb778031da8807201d02947fc85e6b48dd7dbb2410447a3e35bf799e",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "feature.go",
       "message_key": "discarded-error",
       "source_fingerprint": "fc7335458b3bce5081ae63daa5db26463e4531b4784e72991926674fbbb8b0f1",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "first_password_feature_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "f203bbe5d2c609d97a292e7e6e28166c606e74e6567e456b918add3894b8e91f",
       "count": 1
     },
     {
@@ -128,6 +149,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "oauth_first_password_feature.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "812c13f3293d4236aa151881ea43155a0eecabc5f2e02c2f0c963c1775b9874f",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "oauth_first_password_test.go",
       "message_key": "http-status-literal",
@@ -146,6 +174,13 @@
       "path": "oauth_first_password_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "9145fb5e376e6077ff59da09bcd05507c942b0d59fa8eb91ab6537968d4b845b",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "openapi_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "298479fe968d71635ce2de49ac6f16043c5109b5a9c5f6f5b21eba435d5f293f",
       "count": 1
     },
     {
@@ -202,6 +237,13 @@
       "path": "reset_complete_localization_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "e13c78104b35904b42f103b1072113354019ae3eac3b0c784268d797b3263368",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "reset_complete_localization_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "e65e08bd20f2b0252047824cb5f802028fabc1823ec17af1e6db361cc094c804",
       "count": 1
     },
     {
@@ -279,6 +321,13 @@
       "path": "signin_localization_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "c2cf4984c500cc10fbf8615e13be6067e0f3a79b640ad9b27ce81498294d62a0",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "signin_localization_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "b7f3e409c6dadb470237a48d356e30ccb54dccd9a8b2a2e712a1dec515332fff",
       "count": 1
     },
     {
@@ -415,6 +464,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "signup_localization_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "03afd5f0736a9946ce1a8d19d79107444d3074f06e3541d474b1b1fad6aa1a9c",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "signup_pipeline.go",
       "message_key": "discarded-error",
@@ -513,6 +569,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "username_rename.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "d92a8dfedd8c9d7f53e71c9cfcd45d46536c35f8c0190f2c36a34ad603da1e90",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "username_rename_test.go",
       "message_key": "http-status-literal",
@@ -566,6 +629,20 @@
       "path": "verification_device_test.go",
       "message_key": "nil-field-access",
       "source_fingerprint": "ab422bf98a6c5920b92220fa9ab7a63b6d4d2fc939c1ad333944291cd79a5f1c",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "verification_feature_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "43af1604b388bf0a125721ce476a76046ebfbc0593bd0652251f79bb3fbe5e3d",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "verification_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "8602e2bc5b21a43fe456bbee3272fb5cb481a0d83c39365ad0b53969838d58eb",
       "count": 1
     },
     {

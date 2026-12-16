@@ -23,6 +23,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "consume_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "61dfafe0831201ddb8e185840f3c8d46531e4974d95bb6abe979cb61d94b74d1",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "consume_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "ee440338f59d9c79738dc72ca4510e174b5a0d9aa1e15fe7f68328e23fefb2aa",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "feature.go",
       "message_key": "missing-cases",

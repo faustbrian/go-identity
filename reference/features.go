@@ -2530,6 +2530,21 @@ func (f composedOTP) Send(ctx context.Context, r otp.SendRequest) (otp.SendResul
 	return f.state.features.otp.Send(w, r)
 }
 
+// SendWithLocales preserves the native per-request delivery locale port on the
+// public OTP handle. Negotiation belongs to the caller; native Send owns locale
+// validation, retained delivery, retry identity and ambiguous outcomes.
+func (f composedOTP) SendWithLocales(ctx context.Context, r otp.SendRequest, locales []string) (otp.SendResult, error) {
+	w, done, err := f.state.enterFeature(ctx, true)
+	if err != nil {
+		return otp.SendResult{}, err
+	}
+	defer done()
+	if f.state.features.otp == nil || f.state.tenants[string(r.TenantID)] == nil {
+		return otp.SendResult{}, identity.UnavailableError{}
+	}
+	return f.state.features.otp.SendWithLocales(w, r, locales)
+}
+
 // ProcessDeliveryOne performs one selected native worker step. No polling loop
 // or automatic retry is created. Startup and shutdown apply to retained handles;
 // the original native result preserves unknown sends and committed checkpoints.

@@ -30,11 +30,11 @@ type valkeyControl struct {
 
 func openValkeyControl(t *testing.T) *valkeyControl {
 	t.Helper()
-	u, err := url.Parse(os.Getenv("APIKEY_VALKEY_ENDPOINT"))
-	if err != nil || u.Scheme != "rediss" || u.Hostname() != "127.0.0.1" {
+	u, err := url.Parse(os.Getenv("VALKEY_TLS_ENDPOINT"))
+	if err != nil || u.Scheme != "rediss" || u.Hostname() != "localhost" {
 		t.Fatal("owned loopback TLS endpoint required")
 	}
-	trust, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_CA_FILE"))
+	trust, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("owned TLS trust required")
 	}
@@ -55,7 +55,7 @@ func openValkeyControl(t *testing.T) *valkeyControl {
 	}
 	c := &valkeyControl{raw: raw, tls: secured, reader: bufio.NewReaderSize(secured, 4096)}
 	t.Cleanup(func() { _ = raw.Close() })
-	password, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("owned authentication required")
 	}

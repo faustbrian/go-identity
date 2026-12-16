@@ -102,7 +102,7 @@ func (p *approvalPhase) storeStop(ctx context.Context, w kernel.Work, locked gra
 	query, args := stopActiveSQL, stopActiveArgs(row)
 	if p.service.quorumMode != singleApprovalStorage {
 		query = configurableStopActiveSQL
-		args = append(args, int16(activeVersion))
+		args = append(args, versionArgument(activeVersion))
 	}
 	count, err := w.Exec(ctx, query, args...)
 	if err != nil {
