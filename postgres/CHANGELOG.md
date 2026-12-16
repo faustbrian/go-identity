@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of copied output from an exactly authorized OTP enrollment
+  confirmation. Preserve the native OTP consumer's original envelope,
+  activation history and receipt.
+
 - Dispose of copied output from an exactly authorized original OTP enrollment
   send. Keep both earlier and latest native send receipts, delivery and
   challenge history, and the original factor state.

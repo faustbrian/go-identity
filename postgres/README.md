@@ -326,6 +326,24 @@ its copied encrypted output. It preserves receipt, factor, challenge and
 delivery history, and does not acknowledge the MFA consumer. Roll back on
 error; after an uncertain commit, retry with the same scope and original ID.
 
+### Erase one committed OTP enrollment confirmation's copied output
+
+Install both phases of
+`UserAnonymizeOTPEnrollmentConfirmationOutputMigrationSource` after the
+native OTP enrollment and anonymization histories and any previously selected
+preparation-trigger replacements. Validate retained history and upgrade
+terminal replay readers before enabling cleanup. Keep the forward schema
+and upgraded readers if you disable the cleanup caller.
+
+Call `StageUserAnonymizeOTPEnrollmentConfirmationOutputErasure` in a bounded
+primary transaction for the admitted MFA cascade, exact original confirmation
+command and frozen consumer selection. A legal hold preserves the copied
+output. Only the duplicate inside the MFA command preparation is removed.
+The native OTP consumer envelope, factor activation, sealed input and original
+receipt remain unchanged. The caller commits or rolls back and retries an
+uncertain commit with the same scope and original command. This does not
+acknowledge the MFA consumer.
+
 ### Erase one committed trusted-device revoke's copied output
 
 Select the native MFA PostgreSQL `TrustedDeviceRevokeProofOriginIndexMigrationSource`
