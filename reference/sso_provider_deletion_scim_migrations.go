@@ -28,7 +28,7 @@ func ssoProviderDeletionSCIMConsumerHistory(ctx context.Context) (migrationHisto
 // authorization consumer schema. Existing native histories keep their ledgers;
 // no duplicate projection tables or alternative SQL are introduced here.
 func (s StoreSet) ssoProviderDeletionSCIMMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features.ssoProviderDeletionSCIM == nil {
+	if s.state.features.ssoProviderDeletionSCIM == nil && s.state.features.ssoProviderDeletionSCIMOrganization == nil {
 		return catalog, nil
 	}
 	var err error

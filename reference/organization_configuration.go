@@ -64,6 +64,9 @@ type OrganizationConfiguration struct {
 	// and its separate lookup history. Core.DynamicRoles.TeamBindingsVersion 1
 	// is required. Direct binding operations and HTTP mutations stay independent.
 	TeamRoleBindings bool
+	// RoleProjection opts into the native scoped direct+provider role metadata
+	// projection. PostgreSQL authority and permission evaluation remain mandatory.
+	RoleProjection *OrganizationRoleProjectionConfiguration
 }
 
 // OrganizationLifecycleConfiguration selects the local native archive/restore
@@ -150,6 +153,7 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 
 type organizationState struct {
 	repository            *organizationpg.Repository
+	roleProjection        bool
 	operations            *organizationpg.OperationService
 	permissionConfig      organization.Config
 	directoryPermission   *organization.Service
@@ -251,7 +255,13 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		admission.Lifecycle = n.Core.Lifecycle
 	}
 	var repository *organizationpg.Repository
-	if c.EnterpriseOIDC != nil && c.EnterpriseOIDC.RoleSync != nil || c.EnterpriseSAML != nil && c.EnterpriseSAML.RoleSync != nil {
+	projection, err := composeOrganizationRoleProjection(c, d)
+	if err != nil {
+		return nil, err
+	}
+	if projection != nil {
+		repository, err = organizationpg.NewRepositoryWithProviderRoleProjection(d.PostgreSQL, n.Repository, *projection)
+	} else if c.EnterpriseOIDC != nil && c.EnterpriseOIDC.RoleSync != nil || c.EnterpriseSAML != nil && c.EnterpriseSAML.RoleSync != nil {
 		repository, err = organizationpg.NewRepositoryWithProviderRoleGrants(d.PostgreSQL, n.Repository)
 	} else {
 		repository, err = organizationpg.NewRepository(d.PostgreSQL, n.Repository)
@@ -300,6 +310,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, identity.InvalidInputError{Field: "reference_organization_operations"}
 	}
 	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
+	state.roleProjection = projection != nil
 	state.activeSelection = n.ActiveSelection
 	state.teamSelectionSessions = teamSessions
 	if teamSessions != nil {

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Opt into the native scoped direct-plus-provider organization role projection
+  with deployment-bound Valkey transport and envelope custody. Current durable
+  authority and permission evaluation remain mandatory; SSO cache
+  acknowledgement is a separate selection.
+
+- Select native SSO provider-deletion authorization-cache acknowledgement
+  independently, using the exact graph-owned role projection and retained
+  authorization proof. Retain the native phased schema without enabling the
+  writer or sibling consumers.
+
+- Add an independently selected session-cache consumer for SSO provider
+  deletion. Remove only the provider's retired sessions from the native
+  cache, and keep the original checkpoint and acknowledgement on retry.
+
+- Let the separately selected SCIM organization consumer retire a deleted SSO
+  provider's retained directory membership and team contributions. Preserve
+  independent access and recover the same acknowledgment after a retry.
+
 - Add separately selected SCIM and authorization consumers for deleting an
   SSO provider. SCIM settles only the provider's managed connections, and
   authorization requires the organization consumer's applied proof.
