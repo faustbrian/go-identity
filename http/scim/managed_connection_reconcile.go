@@ -96,6 +96,7 @@ func NewManagedConnectionReconcileFeatureWithMiddleware(c ManagedConnectionRecon
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: managedConnectionReconcileOperation, Handler: handler,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: managedConnectionReconcileMaximumBytes,
 	})
@@ -116,7 +117,7 @@ type managedConnectionReconcileInput struct {
 }
 
 func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, cookie string, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	ingress, err := newManagedBrowserIngress(c.Network, c.TrustedOrigins, cookie, min(uint64(managedConnectionReconcileMaximumBytes), uint64(c.Limits.BodyBytes)))
+	ingress, err := newManagedBrowserIngress(c.Network, c.TrustedOrigins, cookie, min(uint64(managedConnectionReconcileMaximumBytes), unsignedByteLimit(c.Limits.BodyBytes)))
 	if err != nil {
 		return nil, err
 	}

@@ -312,7 +312,7 @@ func newManagedBulkFeature(c managedBulkConfig) (identityhttp.Feature, error) {
 	handler := h.handler(bulkOperation)
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: bulkOperation, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone},
-		MaximumSerializedBytes: uint64(c.Response.MaxBytes), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MaximumSerializedBytes: unsignedByteLimit(c.Response.MaxBytes), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if denial := managedGroupBulkEnvelope(r); denial != nil {
 				writeProtocolResponse(w, nil, denial)
 				return

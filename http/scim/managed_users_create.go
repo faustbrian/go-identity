@@ -86,12 +86,12 @@ func NewManagedUsersCreateFeature(c ManagedUsersCreateConfig) (identityhttp.Feat
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(c.Limits.BodyBytes, int(c.Network.Limits.MaximumBodyBytes), int(c.Network.Limits.MaximumDecodedBytes))
+	maximumBody := min(c.Limits.BodyBytes, networkByteLimit(c.Network.Limits.MaximumBodyBytes), networkByteLimit(c.Network.Limits.MaximumDecodedBytes))
 	h := managedUsersCreateHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
 		bodyMaximum: maximumBody, responseMaximum: c.Limits.ResponseBytes, duration: c.MaximumDuration}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: managedUsersCreateOperation, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.Limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

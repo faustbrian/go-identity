@@ -86,12 +86,12 @@ func newManagedUsersConditionalFeature(networkConfig identityhttp.NetworkConfig,
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(limits.BodyBytes, int(networkConfig.Limits.MaximumBodyBytes), int(networkConfig.Limits.MaximumDecodedBytes))
+	maximumBody := min(limits.BodyBytes, networkByteLimit(networkConfig.Limits.MaximumBodyBytes), networkByteLimit(networkConfig.Limits.MaximumDecodedBytes))
 	h := managedUsersConditionalHTTP{network: network, decoder: decoder, executor: executor, rate: rate, limits: limits,
 		bodyMaximum: maximumBody, duration: duration, method: method, operation: operation}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: operationID, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

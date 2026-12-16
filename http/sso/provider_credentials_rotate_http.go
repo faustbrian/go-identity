@@ -17,6 +17,7 @@ import (
 	"github.com/faustbrian/go-sso"
 )
 
+// #nosec G101 -- API route path, not a credential.
 const providerCredentialsRotatePath = "/v1/sso/provider/credentials-rotate"
 
 // ProviderCredentialsRotateBrowser preserves original mapped cookie and
@@ -117,6 +118,7 @@ func newProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig, prot
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "sso", OperationID: providerCredentialsRotateOperation, Handler: handler,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096,
 	})
 	if err != nil {

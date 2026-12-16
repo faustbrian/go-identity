@@ -431,6 +431,7 @@ func (p samlSigninProfile) start(w http.ResponseWriter, r *http.Request, s samlS
 	delivery.current = func() bool {
 		// Recalculate when headers are actually written so middleware delay
 		// cannot extend Max-Age relative to the coordinator's original cutoff.
+		// #nosec G124 -- the frontchannel cookie is Secure and HttpOnly; SameSite=None is required for the cross-site identity provider return.
 		cookie, err := p.frontchannel.Attributes(p.c.Now(), flow.Binding.ExpiresAt)
 		if err != nil || ctx.Err() != nil {
 			return false
