@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive opt-in public OAuth client registration from a separate test consumer
+  over verified loopback HTTPS using the original operator-provisioned token.
+  Leave the native response and cleanup with the owning test.
+
 - Drive a selected OAuth client metadata read from an original ordinary
   session in verified loopback HTTPS tests, without supplying management
   authority or adopting response cookies.

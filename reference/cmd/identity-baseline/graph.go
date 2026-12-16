@@ -39,13 +39,14 @@ import (
 )
 
 type baselineGraph struct {
-	stores   reference.StoreSet
-	features reference.FeatureSet
-	workers  reference.WorkerSet
-	server   *reference.Server
-	hibp     *hibp.Client
-	http     *httpclient.Client
-	audits   *localAuditCustody
+	stores             reference.StoreSet
+	features           reference.FeatureSet
+	workers            reference.WorkerSet
+	server             *reference.Server
+	hibp               *hibp.Client
+	http               *httpclient.Client
+	audits             *localAuditCustody
+	registrationExpiry time.Time
 }
 
 func (g *baselineGraph) close(ctx context.Context) error {
@@ -90,6 +91,14 @@ func buildBaseline(ctx context.Context, o options, secrets credentials, pool *da
 // The command always chooses the native verified production transport (nil).
 // No command flag permits replacing HIBP decisions or domain owners.
 func composeBaseline(ctx context.Context, o options, secrets credentials, pool *database.Pool, sender delivery.Sender, outbound http.RoundTripper) (_ *baselineGraph, err error) {
+	var registration registrationInputs
+	if o.registrationFile != "" {
+		registration, err = loadRegistrationInputs(o.registrationFile)
+		if err != nil {
+			return nil, err
+		}
+		o.registrationOwner = registration.Owner
+	}
 	key := func(name string) [32]byte { return secrets.Keys[name] }
 	bytes := func(name string) []byte { k := key(name); return append([]byte(nil), k[:]...) }
 	authorize, err := baselineAuthorization(o)
@@ -180,7 +189,7 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 		_ = transport.Close()
 		return nil, err
 	}
-	g := &baselineGraph{hibp: checker.(*hibp.Client), http: transport}
+	g := &baselineGraph{hibp: checker.(*hibp.Client), http: transport, registrationExpiry: registration.ExpiresAt}
 	defer func() {
 		if err != nil {
 			cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -398,7 +407,15 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 	}
 	configured.HTTPSession = &reference.HTTPSessionConfiguration{Transport: session.CredentialCookie, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(o.origin)}, RateNamespace: "local-session", EmergencyMaximumKeys: 128, Degraded: func(ctx context.Context, _ identityhttp.SafeRateEvent) error { return ctx.Err() }}
 	dependencies := reference.ReferenceDependencies{PostgreSQL: pool, EnvelopeKeys: envelope, DeliverySender: sender}
-	g.stores, err = reference.ComposeStores(configured, dependencies)
+	if o.registrationFile != "" {
+		selection, selectionErr := configureBaselineRegistration(ctx, &configured, o, secrets, registration)
+		if selectionErr != nil {
+			return nil, selectionErr
+		}
+		g.stores, err = reference.ComposeStoresWithOAuthDynamicRegistration(configured, dependencies, selection)
+	} else {
+		g.stores, err = reference.ComposeStores(configured, dependencies)
+	}
 	if err != nil {
 		return nil, err
 	}

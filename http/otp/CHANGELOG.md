@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to localized error display text for email OTP Send. Keep machine
+  errors, authoritative outcomes, and default email and phone handlers intact.
+
 - Opt in to localized display text for email OTP sign-in errors without
   changing machine codes, credential custody, Send, recovery or phone sign-in.
 

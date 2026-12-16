@@ -247,6 +247,7 @@ func (w *referenceDynamicRegistrationWitness) prove(t *testing.T, ctx context.Co
 	browser := *client
 	browser.Jar = nil
 	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	var registrationCertificate []byte
 	request := func(method, path, token string, input map[string]any, status int) map[string]json.RawMessage {
 		t.Helper()
 		var body []byte
@@ -278,6 +279,9 @@ func (w *referenceDynamicRegistrationWitness) prove(t *testing.T, ctx context.Co
 		}
 		if response.TLS == nil || len(response.TLS.VerifiedChains) == 0 {
 			t.Fatal("registration request did not use independently verified HTTPS")
+		}
+		if registrationCertificate == nil && len(response.TLS.PeerCertificates) != 0 {
+			registrationCertificate = bytes.Clone(response.TLS.PeerCertificates[0].Raw)
 		}
 		headers, err := json.Marshal(response.Header)
 		if err != nil || bytes.Contains(wire, []byte(w.initial)) || bytes.Contains(headers, []byte(w.initial)) {
@@ -342,7 +346,13 @@ func (w *referenceDynamicRegistrationWitness) prove(t *testing.T, ctx context.Co
 		request(http.MethodPost, "/oauth2/register", w.initial, invalid, http.StatusBadRequest)
 		assertCounts(0, 0)
 	}
-	created := request(http.MethodPost, "/oauth2/register", w.initial, input, http.StatusCreated)
+	var created map[string]json.RawMessage
+	if !w.confidential {
+		created = runExternalOAuthDynamicRegistration(t, ctx, origin, registrationCertificate, w.initial)
+	}
+	if created == nil {
+		created = request(http.MethodPost, "/oauth2/register", w.initial, input, http.StatusCreated)
+	}
 	var id string
 	if json.Unmarshal(created["client_id"], &id) != nil || !strings.HasPrefix(id, oauth.ManagedClientPrefix) {
 		t.Fatal("native registration did not return its actual managed-client identity")

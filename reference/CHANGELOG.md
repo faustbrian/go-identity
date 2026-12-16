@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Make selected OAuth dynamic registration runnable with the Reference
+  executable. Provision the initial token explicitly and serve the
+  existing opt-in public-client registration endpoint over HTTPS.
+
 - Let an explicit native operator provision the selected OAuth registration
   initial token through Reference before startup. Do not mount a provisioning
   route or perform provisioning during normal initialization.

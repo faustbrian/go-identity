@@ -12,7 +12,11 @@ func NewEmailSigninSendFeature(c EmailSigninSendConfig) (identityhttp.Feature, e
 // NewEmailSigninSendFeatureWithMiddleware contributes the real protected typed
 // pipeline and concrete selected wire contract, retaining native replay custody.
 func NewEmailSigninSendFeatureWithMiddleware(c EmailSigninSendConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	h, err := NewEmailSigninSendHandlerWithMiddleware(c, m)
+	return newEmailSigninSendFeature(c, m, nil)
+}
+
+func newEmailSigninSendFeature(c EmailSigninSendConfig, m []identityhttp.MiddlewareDescriptor, localization *sendLocalization) (identityhttp.Feature, error) {
+	h, err := newSigninSendHandlerSelected(c, m, nil, localization)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -20,7 +24,7 @@ func NewEmailSigninSendFeatureWithMiddleware(c EmailSigninSendConfig, m []identi
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = emailSigninSendWire()
+	op.Wire = emailSigninSendWireSelected(localization != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
