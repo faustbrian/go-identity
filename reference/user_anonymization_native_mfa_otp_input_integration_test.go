@@ -37,6 +37,9 @@ func proveReferenceNativeMFAOTPInputErasure(t *testing.T, ctx context.Context, f
 		admitted.Binding.UserID != original.user || admitted.Binding.ActorID == identity.ActorID(original.user) || original.query.CommandID == "" {
 		t.Fatal("OTP input erasure requires the original completion and independent held admission")
 	}
+	if witness, ok := ctx.Value(referenceMFADirectOriginAttributionContextKey{}).(*referenceMFADirectOriginAttributionFixture); ok {
+		witness.proveCommitted(t, ctx, f, features, original)
+	}
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID,
 		CascadeID: admitted.UserAnonymize.CascadeID, Generation: admitted.UserAnonymize.Generation}
 	commandKey, err := base64.RawURLEncoding.Strict().DecodeString(string(original.query.CommandID))
@@ -132,5 +135,28 @@ func installReferenceMFAOTPInputDisposition(t *testing.T, ctx context.Context, f
 	}
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("install the exact native expansion and validation after the genuine OTP original", err)
+	}
+}
+
+func installReferenceMFADirectOriginAttributionSchema(t *testing.T, ctx context.Context, f liveStores) {
+	t.Helper()
+	db := stdlib.OpenDBFromPool(f.pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := backend.ForNamespace("identity_mfa_direct_origin_attribution")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(kernel.UserAnonymizeMFADirectOriginAttributionMigrationSource{
+		Version: 1, ValidationVersion: 2, IndexVersion: 3,
+	}, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("install the hold-safe subject-history schema before preparing the OTP original", err)
 	}
 }

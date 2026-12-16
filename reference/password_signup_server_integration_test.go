@@ -423,6 +423,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeOTPEnrollmentOutput              bool
 	anonymizeNativeMFAOTPInput                      bool
 	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
+	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
@@ -890,6 +891,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.anonymizeMFAOTPOriginConsumer; witness != nil {
 		ctx = context.WithValue(ctx, referenceMFAOTPOriginConsumerContextKey{}, witness)
+	}
+	if witness := extensions.mfaDirectOriginAttribution; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFADirectOriginAttributionContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
@@ -2053,6 +2057,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeNativeMFAOTPInput {
 			c.HTTPMFA.PasswordOTPSend, c.HTTPMFA.PasswordOTPVerify = true, true
+		}
+		if extensions.mfaDirectOriginAttribution != nil {
+			c.PasswordSignin.Native.Coordinator.TrackMFAOTPLoginPreparationSubjects = true
 		}
 	}
 	if extensions.passwordTOTPTrustedDevice != nil {
@@ -3422,6 +3429,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+	}
+	if extensions.mfaDirectOriginAttribution != nil {
+		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
 	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
 		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
