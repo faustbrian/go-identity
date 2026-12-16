@@ -139,6 +139,10 @@ func NewEmailSigninSendHandlerWithMiddleware(c EmailSigninSendConfig, middleware
 }
 
 func newSigninSendHandler(c EmailSigninSendConfig, middleware []identityhttp.MiddlewareDescriptor, phoneProfile *phoneSigninSendProfile) (http.Handler, error) {
+	return newSigninSendHandlerSelected(c, middleware, phoneProfile, nil)
+}
+
+func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identityhttp.MiddlewareDescriptor, phoneProfile *phoneSigninSendProfile, localization *sendLocalization) (http.Handler, error) {
 	if phoneProfile == nil && nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || !sendTarget(c.TargetID) {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -187,8 +191,11 @@ func newSigninSendHandler(c EmailSigninSendConfig, middleware []identityhttp.Mid
 		}
 		return &sendAttempt{out: SendResponse{CommitOutcome: "none"}}
 	}
-	respond := func(w http.ResponseWriter, a *sendAttempt, status int, code string) {
+	respond := func(w http.ResponseWriter, r *http.Request, a *sendAttempt, status int, code string) {
 		a.out.Error = code
+		if localization != nil && code != "" && localization.writeError(w, r, a, status, code) {
+			return
+		}
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(a.out)
 	}
@@ -209,7 +216,7 @@ func newSigninSendHandler(c EmailSigninSendConfig, middleware []identityhttp.Mid
 		if failure.retry > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(failure.retry, time.Hour)+time.Second-1)/time.Second), 10))
 		}
-		respond(w, a, failure.status, failure.code)
+		respond(w, r, a, failure.status, failure.code)
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[SendState]{MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: reject,
 		Decode: func(r *http.Request) (SendState, error) {
@@ -353,7 +360,7 @@ func newSigninSendHandler(c EmailSigninSendConfig, middleware []identityhttp.Mid
 				return
 			}
 			a.out.Accepted = true
-			respond(w, a, 202, "")
+			respond(w, r, a, 202, "")
 		},
 	})
 	if err != nil {
