@@ -1,0 +1,138 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "change.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "5405923578a04f528a75d5ab61d8e995af95f74c245b94fdf79799f437ac7496",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "change_handler_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "f4bb7f9d59b7a1d07022a1cb22ea507ee9bd829858629b77035cb4506f9af761",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "password_reset.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "bac13aecc4635a70c0484cc529e284ce633191af3d72f487abd929395710b95a",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_feature_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "2d9962737d9b5abc09251eeeb72b9bb6c4b7e3e6334bc51425d44defcec29842",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "0f8d1f0fdf803763dd1629b26df30ae71acbe6651576ee687b67702f980df142",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a5dd5b104a7a101398953186f67d0bc5dece26b5582759e6515017abc2ec32da",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a78203af3b32b0e8cbf37e1d86c331e1148cc25774576a85f19ab7d09ad805a6",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a8367865bacdf738b5742f5ef52d6cccda88823381b50d5155804ade7026d9c4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "password_reset_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c412cf6cb6f14c2103bde881f8f8e88e3b6c5d2dd7b40733ffdf907ce0789dd5",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "recovery.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "8937e04188ec5ba0bcfeae51fd808137e36fa4cfe61cc26d3e906ac07f714874",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "removal.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "cc8763bed7c7e303f5ab0b86ba7bcf0626ffec3624d053f5c942b2c35762da15",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "signup_recovery.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "b8fd2d1b62b7fc0b8281be275f26ad54534a9187e11173134e6ea818459efb8b",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "signup_recovery_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "418b59ba1b0e1f97959716e377d0adec009d7a00f506f426a61baf300099eae4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "signup_verify_handler_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4bce87e04231e52e7e276b394a1196a72376900658e78a0a62375435bf388913",
+      "count": 2
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "signup_verify_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "675fb728dabd053dd29272c595f630f4627c8571daa09af585cca0057d73b3c2",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "signup_verify_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "bfbfaa8347bf8e245696618a9b90438eef6e46400bb0153a64a59749e77aa66b",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "verification.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "602092d4fc446debc07a91e739bf600c2dc6df39231758961bb67eb15c9efa44",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "verification_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "4780f1ce14887ce4659435d178a2c9fb5766d87f43249e9c3cba6d434367a566",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "verification_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "894ace977063d9bb00a3cfb3f66ef8611efade0435c59c0073dacd5ab367dd66",
+      "count": 1
+    }
+  ]
+}

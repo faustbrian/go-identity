@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/phone"
@@ -19,6 +21,59 @@ import (
 type signupRecoveryNative struct {
 	phone.SignupVerifier
 	recover func(context.Context, otp.SigninRecoveryRequest) (otp.SigninResult, error)
+}
+
+// trackedSignupEnrollment counts every call into the explicit enrollment
+// owners, so a test can prove signup recovery never consulted enrollment.
+type trackedSignupEnrollment struct {
+	owner *signupFeatureEnrollment
+	calls int
+}
+
+func (o *trackedSignupEnrollment) SendVerification(ctx context.Context, r phone.EnrollmentRequest) (phone.EnrollmentResult, error) {
+	o.calls++
+	return o.owner.SendVerification(ctx, r)
+}
+
+func (o *trackedSignupEnrollment) Verify(ctx context.Context, r phone.VerificationRequest) (phone.VerificationResult, error) {
+	o.calls++
+	return o.owner.Verify(ctx, r)
+}
+
+func (o *trackedSignupEnrollment) RecoverVerification(ctx context.Context, r phone.VerificationRecoveryRequest) (phone.VerificationResult, error) {
+	o.calls++
+	return o.owner.RecoverVerification(ctx, r)
+}
+
+func (o *trackedSignupEnrollment) PhoneVerificationSession(ctx context.Context, tenant identity.TenantID, flow otp.SendFlow) (session.Session, error) {
+	o.calls++
+	return o.owner.PhoneVerificationSession(ctx, tenant, flow)
+}
+
+func (o *trackedSignupEnrollment) PhoneEnrollmentDestination(ctx context.Context, r phone.EnrollmentRequest) (phone.Number, error) {
+	o.calls++
+	return o.owner.PhoneEnrollmentDestination(ctx, r)
+}
+
+func (o *trackedSignupEnrollment) PhoneVerificationLifetime(ctx context.Context, r phone.VerificationRequest) (time.Duration, error) {
+	o.calls++
+	return o.owner.PhoneVerificationLifetime(ctx, r)
+}
+
+func (o *trackedSignupEnrollment) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
+	o.calls++
+	return o.owner.Reauthentication(ctx, id)
+}
+
+// trackedSignupSelectionEnrollment selects the combined enrollment profile
+// with every enrollment owner routed through one call counter. The returned
+// request carries the enrollment session cookie and CSRF token.
+func trackedSignupSelectionEnrollment(t *testing.T, f signupFeatureFixture) (VerificationConfig, *trackedSignupEnrollment, *http.Request) {
+	t.Helper()
+	c, owner, r := signupFeatureEnrollmentFixture(t, f)
+	tracked := &trackedSignupEnrollment{owner: owner}
+	c.Service, c.Source, c.Proofs = tracked, tracked, tracked
+	return c, tracked, r
 }
 
 func TestSignupRecoverySelectionKeepsExplicitSignupWithAmbientSessionCookie(t *testing.T) {
