@@ -87,6 +87,7 @@ type sendInput struct {
 	phone   phone.SigninSendRequest
 	device  session.BrowserDevice
 	attempt *sendAttempt
+	locales []string
 }
 
 // SendState retains opaque request-local custody. It is not an authenticated
@@ -146,6 +147,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 	if phoneProfile == nil && nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || !sendTarget(c.TargetID) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	deliverySelection, _ := c.Service.(*sendDeliverySelection)
 	action, operation, path, field := authorization.Action("identity.otp.send"), "identity.otp.send", "/v1/otp/send", "email"
 	if phoneProfile != nil {
 		action, operation, path, field = "identity.phone.signin", "identity.phone.send-signin", "/v1/phone/send-signin", "number"
@@ -310,6 +312,9 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				}
 			}
 			s.input.facts, s.input.device = facts, device
+			if phoneProfile == nil && deliverySelection != nil {
+				s.input.locales = deliverySelection.selectLocales(r.Header)
+			}
 			return s, nil
 		},
 		Authenticate: func(_ *http.Request, s SendState) (SendState, error) { return s, nil },
@@ -328,6 +333,8 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			var err error
 			if phoneProfile != nil {
 				result, err = phoneProfile.owner.SendSignin(r.Context(), s.input.phone)
+			} else if deliverySelection != nil && len(s.input.locales) != 0 {
+				result, err = deliverySelection.native.SendWithLocales(r.Context(), s.input.request, s.input.locales)
 			} else {
 				result, err = c.Service.Send(r.Context(), s.input.request)
 			}

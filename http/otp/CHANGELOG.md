@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to selecting the delivery language for email OTP Send from configured
+  request languages. Unsupported or absent language hints preserve native
+  defaults, and retries keep their original delivery.
+
 - Opt in to localized error display text for email OTP Send. Keep machine
   errors, authoritative outcomes, and default email and phone handlers intact.
 
