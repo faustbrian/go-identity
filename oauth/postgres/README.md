@@ -730,6 +730,7 @@ follows from these storage and cryptographic checks.
 ## Tests
 
 Run `go test ./...` for custody behavior. The integration-tagged storage tests
-require an explicitly provisioned disposable loopback PostgreSQL database named
-`identity_test` through `IDENTITY_POSTGRES_TEST_DSN`. They create and remove a
-unique child database; never point them at an existing application database.
+require an explicitly provisioned disposable loopback PostgreSQL server
+through `TEST_DATABASE_URL`, which `golib check` sets from its PostgreSQL
+service. They create and remove a unique child database; never point them at
+an existing application database.

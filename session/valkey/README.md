@@ -104,11 +104,13 @@ authority; primary projections and envelope keys remain their existing owners'.
 
 The module consumes public session/native commit
 `c370ef9887da077d25cf2a64ac3ad768225e68af` via immutable pseudo-versions, without
-replacements or sibling paths. The tagged integration consumer requires an
-explicit isolated PostgreSQL database `session_valkey_test`, loopback-only TLS
-Valkey, generated fixture credentials/CA, and a bounded restart handshake. It
-uses the real native reader, not an application-written SessionReader. See
-`native_integration_test.go` for fixture variables and lifecycle expectations.
+replacements or sibling paths. The tagged integration consumer requires a
+disposable loopback PostgreSQL server (`TEST_DATABASE_URL`), on which each
+fixture creates and drops its own database, and golib's `valkey-tls` service:
+loopback-only TLS Valkey with generated credentials and CA, restarted in place
+with `DEBUG RESTART`. It uses the real native reader, not an
+application-written SessionReader. See `native_integration_test.go` for
+fixture variables and lifecycle expectations.
 
 `go test -race ./...`, `go vet -tags=integration ./...` and the targeted
 `FuzzEndpoint` exercise owned boundaries. `go test -race -tags=integration
