@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into reading a saved language with a current native trusted-device
+  password session. Reuse its original authority and deadline without
+  changing preference writes or other session profiles.
+
 - Opt in to durable language writes from an original completed password/TOTP
   session. Require its original confirmed factor at Apply and final commit
   without renewing proof, admission or session lifetime.
