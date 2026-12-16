@@ -64,7 +64,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@47e617ce42593575cc9ad2b8e72a87eaf5512448 # v2.10.0
         with:
           source_bootstrap: 'false'
       - name: Run golib check for the shard's modules
@@ -94,7 +94,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          for path in "${RUNNER_TEMP}/golib-v2.9.0" "${RUNNER_TEMP}/golib-bin"; do
+          for path in "${RUNNER_TEMP}/golib-v2.10.0" "${RUNNER_TEMP}/golib-bin"; do
             if [[ -d "${path}" ]]; then
               chmod -R u+w "${path}"
               find "${path}" -depth -delete
@@ -117,7 +117,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@47e617ce42593575cc9ad2b8e72a87eaf5512448 # v2.10.0
         with:
           source_bootstrap: 'false'
       - uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
@@ -166,7 +166,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@47e617ce42593575cc9ad2b8e72a87eaf5512448 # v2.10.0
         with:
           source_bootstrap: 'false'
       - name: Validate the release contract and rehearse every module
@@ -210,7 +210,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@47e617ce42593575cc9ad2b8e72a87eaf5512448 # v2.10.0
         with:
           source_bootstrap: 'false'
       - name: Verify planning structure and every-change secrets
@@ -277,7 +277,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          for path in "${RUNNER_TEMP}/golib-v2.9.0" "${RUNNER_TEMP}/golib-bin"; do
+          for path in "${RUNNER_TEMP}/golib-v2.10.0" "${RUNNER_TEMP}/golib-bin"; do
             if [[ -d "${path}" ]]; then
               chmod -R u+w "${path}"
               find "${path}" -depth -delete

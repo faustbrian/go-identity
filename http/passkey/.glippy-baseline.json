@@ -9,6 +9,27 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "body_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "40a25716bc348f962499af238cd2f1bdbc648eb77bdea876e84d3fd693370e32",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "body_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "abba795903401e5a6f0d6ee646702d77302a6b3342c8935e9bdb1989a79a5fca",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "body_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "dba64c572511fda911f7fe1a90e3789a797719d6f9dc6391c7f7c632dc3be485",
+      "count": 2
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "conditional_projection_test.go",
       "message_key": "http-status-literal",

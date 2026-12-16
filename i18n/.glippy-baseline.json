@@ -10,6 +10,13 @@
     },
     {
       "rule_id": "struct-literal-conversion",
+      "path": "postgres/oauth_preference_store.go",
+      "message_key": "struct-literal-conversion",
+      "source_fingerprint": "fffae80abc53417083cf1014e66dc62a3f30ae30885bc360139ffbb32d6f5271",
+      "count": 1
+    },
+    {
+      "rule_id": "struct-literal-conversion",
       "path": "postgres/password_mfa_preference_store.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "4481318a6e645d7118c0551ea5f0cdebf537c735a6ddfff3440a943ed11ca3b9",
