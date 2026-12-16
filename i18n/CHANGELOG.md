@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to reading a saved language from an original OAuth session.
+  Keep the original account authority and deadline, including for absence.
+
 - Distinguish an acceptable requested locale from the configured default.
   Keep the existing matching response unchanged for callers that opt out.
 
