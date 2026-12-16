@@ -7,6 +7,7 @@ require (
 	github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/session v0.0.0-20261203053924-348d03c255d7
+	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 )
 
 require (
@@ -20,7 +21,6 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 // indirect
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
-	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect

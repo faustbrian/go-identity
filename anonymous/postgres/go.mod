@@ -11,11 +11,14 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261025074418-2d729ef11712
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-clock v1.2.0
+	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
 	github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0
+	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261130090601-1f3708a884d5
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261130100526-40c4f1038ccf
+	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261215110128-9e12cabd2841
 	github.com/faustbrian/go-identity/risk v0.0.0-20261214104534-290fae676ba6
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261130034939-ee6dfa82ce89
@@ -31,15 +34,12 @@ require (
 )
 
 require (
-	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 // indirect
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261015104034-f16881100907 // indirect
-	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c // indirect
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e // indirect
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b // indirect
 	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c // indirect
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261130094826-076fe7d3e2d1 // indirect
-	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f // indirect
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
