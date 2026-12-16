@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer an opt-in MFA privacy fragment with retained TOTP factors and trusted
+  devices, including revoked devices. Preserve the existing TOTP-only profile.
+
 - Add an optional concurrent subject index for retained trusted devices,
   active and revoked. Preserve existing writers and indexes; no privacy
   reader or default migration selection is enabled.
