@@ -42,9 +42,10 @@ import (
 // SSO provider credential rotation may select the exact stored browser CSRF
 // profile with an original request key. It retains the catalog's authorization,
 // schemas, rate policy and default rotation profile.
-// OAuth client create/update/delete may select the exact original stored
-// browser synchronizer. Client deletion selects keyed custody only with that
-// profile; its historical default descriptor retains repeat semantics.
+// OAuth client create/update/delete and secret rotation may select the exact
+// original stored browser synchronizer. Deletion and rotation select keyed
+// custody only with that profile; their historical defaults retain repeat
+// and rotate semantics respectively.
 // MaximumSerializedBytes
 // bounds each schema summary (1..16MiB); it is not response-size enforcement.
 // Handler must be usable/concurrency-safe and own its declared security. Nil
@@ -80,7 +81,7 @@ func NewCanonicalOperation(c CanonicalOperationConfig) (OperationDescriptor, err
 	}
 	r := row.record()
 	r.CSRFOrigin = c.CSRF
-	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoKeyedBrowserMutation(r.OperationID, c.CSRF) || oauthClientKeyedBrowserDelete(r.OperationID, c.CSRF) {
+	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoKeyedBrowserMutation(r.OperationID, c.CSRF) || oauthClientKeyedBrowserMutation(r.OperationID, c.CSRF) {
 		r.Idempotency = "keyed"
 	}
 	r.RequestSchema = schemaSummary(row.RequestSchema, row.RequestDigest)

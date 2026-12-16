@@ -21,11 +21,11 @@ import (
 )
 
 func TestRealValkeyReplicaCannotEnterStandaloneProjectionProfile(t *testing.T) {
-	primaryEndpoint := os.Getenv("APIKEY_VALKEY_ENDPOINT")
-	replicaEndpoint := os.Getenv("APIKEY_VALKEY_REPLICA_ENDPOINT")
+	primaryEndpoint := os.Getenv("VALKEY_TLS_ENDPOINT")
+	replicaEndpoint := os.Getenv("VALKEY_TLS_REPLICA_ENDPOINT")
 	primaryURL, primaryErr := url.Parse(primaryEndpoint)
 	replicaURL, replicaErr := url.Parse(replicaEndpoint)
-	if primaryErr != nil || replicaErr != nil || primaryURL.Scheme != "rediss" || replicaURL.Scheme != "rediss" || primaryURL.Hostname() != "127.0.0.1" || replicaURL.Hostname() != "127.0.0.1" || primaryURL.Host == replicaURL.Host {
+	if primaryErr != nil || replicaErr != nil || primaryURL.Scheme != "rediss" || replicaURL.Scheme != "rediss" || primaryURL.Hostname() != "localhost" || replicaURL.Hostname() != "localhost" || primaryURL.Host == replicaURL.Host {
 		t.Fatal("distinct owned loopback TLS primary and replica endpoints required")
 	}
 	primaryControl := openValkeyControl(t)
@@ -49,7 +49,7 @@ func TestRealValkeyReplicaCannotEnterStandaloneProjectionProfile(t *testing.T) {
 	}
 
 	t.Run("actual-replica-rejects-standalone-admission", func(t *testing.T) {
-		t.Setenv("APIKEY_VALKEY_ENDPOINT", replicaEndpoint)
+		t.Setenv("VALKEY_TLS_ENDPOINT", replicaEndpoint)
 		replicaControl := openValkeyControl(t)
 		if replicaControl.infoField(t, "cluster", "cluster_enabled") != "0" || replicaControl.infoField(t, "replication", "role") != "slave" {
 			t.Fatal("unsupported endpoint is not an actual non-cluster replica")
@@ -114,11 +114,11 @@ func topologyAdmissionConfig(t *testing.T, source *projectionSource, endpoint st
 	if err != nil {
 		t.Fatal(err)
 	}
-	trust, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_CA_FILE"))
+	trust, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit owned Valkey TLS trust required")
 	}
-	password, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit owned Valkey authentication required")
 	}

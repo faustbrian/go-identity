@@ -136,6 +136,7 @@ func NewAuth0(c Auth0Config) (*Auth0Provider, error) {
 		return nil, ErrAuth0Configuration
 	}
 	endpoints := make(map[string]string, 4)
+	// #nosec G101 -- OpenID metadata field names and paths, not credentials.
 	for name, path := range map[string]string{
 		"authorization_endpoint": "authorize", "token_endpoint": "oauth/token",
 		"userinfo_endpoint": "userinfo", "jwks_uri": ".well-known/jwks.json",

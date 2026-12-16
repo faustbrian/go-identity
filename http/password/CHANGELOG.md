@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Opt in to localized public password-reset request errors without changing
+  status, machine codes, neutral acknowledgements or original command custody.
+
+- Opt in to localized public bearer password-verification errors with frozen
+  catalogs and bounded language negotiation. Preserve status, machine codes,
+  original command observations, successful proof delivery and cookie profiles.
+
 - Opt in to localized password-change errors without changing machine codes,
   status, command recovery, or session behavior.
 

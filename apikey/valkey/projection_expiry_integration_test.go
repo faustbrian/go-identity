@@ -132,11 +132,11 @@ func physicalExpiryFixture(t *testing.T) (*apikeyvalkey.Cache, *projectionSource
 	if err != nil {
 		t.Fatal(err)
 	}
-	trust, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_CA_FILE"))
+	trust, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit owned Valkey TLS trust required")
 	}
-	password, err := os.ReadFile(os.Getenv("APIKEY_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit owned Valkey authentication required")
 	}
@@ -153,7 +153,7 @@ func physicalExpiryFixture(t *testing.T) (*apikeyvalkey.Cache, *projectionSource
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	cache, err := apikeyvalkey.New(ctx, apikeyvalkey.Config{
-		Profile: "positive-projection", Topology: "standalone", Endpoint: os.Getenv("APIKEY_VALKEY_ENDPOINT"), Username: "default",
+		Profile: "positive-projection", Topology: "standalone", Endpoint: os.Getenv("VALKEY_TLS_ENDPOINT"), Username: "default",
 		Password: passwordSecret, NamespaceKey: namespaceSecret, TrustPEM: trust,
 		MaximumDuration: time.Second, CacheTimeout: 100 * time.Millisecond, MaximumConcurrent: 4, MaximumPayloadBytes: 65536,
 	}, apikey.PositiveProjectionConfig{

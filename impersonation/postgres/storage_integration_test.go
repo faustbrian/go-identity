@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -589,20 +588,16 @@ func newImpersonationStorageDatabase(t *testing.T) (context.Context, *database.P
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	t.Cleanup(cancel)
-	dsn, directory := os.Getenv("IDENTITY_IMPERSONATION_TEST_DSN"), os.Getenv("IDENTITY_POSTGRES_TEST_DATA_DIRECTORY")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	config, err := pgx.ParseConfig(dsn)
-	if dsn == "" || err != nil || config.Host != "127.0.0.1" || config.Database != "identity_test" || !filepath.IsAbs(directory) {
-		t.Fatal("explicit task-owned loopback identity_test cluster required")
+	if dsn == "" || err != nil || config.Host != "127.0.0.1" {
+		t.Fatal("explicit disposable loopback TEST_DATABASE_URL required")
 	}
 	admin, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
-		t.Fatal("owned cluster unavailable", err)
+		t.Fatal("disposable PostgreSQL unavailable", err)
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	var actual string
-	if err := admin.QueryRow(ctx, "SHOW data_directory").Scan(&actual); err != nil || actual != directory {
-		t.Fatal("not the exact task-owned cluster")
-	}
 	id, err := identity.NewSubjectID()
 	if err != nil {
 		t.Fatal(err)

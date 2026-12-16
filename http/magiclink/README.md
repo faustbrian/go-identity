@@ -64,6 +64,29 @@ Entered work that panics remains unknown, not fabricated rollback. `commandID`
 supports native proof-free recovery but is not recovery authority. There is no
 automatic retry, recovery endpoint, redirect or session issuance.
 
+### Optional public error text
+
+Set `RequestConfig.Localization` to a `RequestLocalizationConfig`, or select
+`ConsumeConfig.Localization` independently with a `ConsumeLocalizationConfig`.
+Supply a canonical `DefaultLocale` and `i18n.Catalog` messages for every public
+error code under `identity.magic-link.request.<code>` or
+`identity.magic-link.consume.<code>`, respectively. Messages must have no
+parameters. Catalogs are frozen at construction; other locales may omit messages
+and use the configured fallback.
+
+Only a bounded `Accept-Language` header selects public error text. Missing,
+malformed, oversized or repeated fields use the default. Explicit exclusions
+are honored; no acceptable locale, cancellation or an oversized final JSON
+response retains the machine-only error.
+Localized failures add `message`, `Content-Language` and `Vary: Accept-Language`
+without changing the original machine code, outcome, status or retry context.
+Shared-router denials and successful responses stay unchanged. A consuming
+response reclassified during final credential delivery remains machine-only;
+that guard does not rerun localization. Omission retains existing responses and
+metadata. These profiles provide no UI, account-existence signal, new native
+capability or email-template authority; `RequestConfig.DeliveryLocale` remains
+the separate template selection.
+
 ## Security and tradeoffs
 
 Trusted IP admission precedes owning address normalization; destination admission

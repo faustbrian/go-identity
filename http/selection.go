@@ -456,10 +456,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
-		// go-oauth-server ClientDelete requires RequestKey and the original
-		// browser synchronizer (ValidateClientManagementRequest). Only that
-		// explicit profile supersedes the historical catalog's repeat label.
-		if oauthClientKeyedBrowserDelete(r.OperationID, r.CSRFOrigin) {
+		// go-oauth-server ClientDelete and ClientRotateSecret require RequestKey
+		// and the original browser synchronizer (ValidateClientManagementRequest).
+		// Only that explicit profile supersedes the draft repeat/rotate labels.
+		if oauthClientKeyedBrowserMutation(r.OperationID, r.CSRFOrigin) {
 			csrfMatches = true
 			idempotencyMatches = r.Idempotency == "keyed"
 		}
@@ -708,8 +708,8 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 	return strings.HasPrefix(r.OperationID, prefix) && len(r.OperationID) > len(prefix) && r.OpenAPIOperationID == r.OperationID && r.Owners[0] == owner && r.HandlerOwner == owner
 }
 
-func oauthClientKeyedBrowserDelete(id string, csrf CSRFPolicy) bool {
-	return id == "identity.oauth-server.client-delete" &&
+func oauthClientKeyedBrowserMutation(id string, csrf CSRFPolicy) bool {
+	return (id == "identity.oauth-server.client-delete" || id == "identity.oauth-server.client-rotate-secret") &&
 		csrf == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 }
 

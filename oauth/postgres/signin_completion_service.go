@@ -51,6 +51,7 @@ func NewSigninCompletionService(start *SigninService, c SigninCompletionConfig) 
 	if start == nil || start.pool == nil || !rpASCII(c.ConfigurationID, 1, 128) || c.Issuer.Authority != nil || c.Issuer.MaximumDuration > start.config.MaximumDuration {
 		return nil, invalid
 	}
+	// #nosec G101 -- credential kind and owner labels, not credentials.
 	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: start.config.GlobalAuthorityID, PolicyNamespace: c.PolicyNamespace, Audience: c.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}
 	effect, err := sessionpg.NewOAuthSigninEffect(start.config.Session, profile)
 	if err != nil {
