@@ -101,7 +101,7 @@ func TestRequestErrorLocalizationNegotiatesSupportedHeaderOnly(t *testing.T) {
 			if json.Unmarshal(document["message"], &message) != nil || message != want || out.Header().Get("Content-Language") != tc.locale || !slices.Contains(out.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("supported public error text was not selected independently from delivery")
 			}
-			if out.Code != 503 || string(document["error"]) != `"unavailable"` || string(document["commitOutcome"]) != `"unknown"` || string(document["commandID"]) != `"AQEBAQEBAQEBAQEBAQEBAQ"` || service.calls != 1 || service.reads != 1 || len(service.last.DeliveryLocales) != 0 {
+			if out.Code != http.StatusServiceUnavailable || string(document["error"]) != `"unavailable"` || string(document["commitOutcome"]) != `"unknown"` || string(document["commandID"]) != `"AQEBAQEBAQEBAQEBAQEBAQ"` || service.calls != 1 || service.reads != 1 || len(service.last.DeliveryLocales) != 0 {
 				t.Fatal("localized message changed native identity, attempt custody or template selection")
 			}
 			assertRequestErrorCustody(t, out)
@@ -211,6 +211,9 @@ func TestRequestErrorLocalizationPreservesEveryMachineEnvelope(t *testing.T) {
 				actual, err := json.Marshal(document)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if baseline == nil {
+					t.Fatal("localized response has no legacy baseline")
 				}
 				original, err := json.Marshal(requestErrorDocument(t, baseline))
 				if err != nil || !bytes.Equal(actual, original) {
