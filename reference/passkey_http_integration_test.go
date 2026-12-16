@@ -229,8 +229,11 @@ func proveReferencePasskeyHTTPPrimarySelection(t *testing.T, c reference.StoreCo
 // Only authenticator bytes are controlled. The actual graph owns registration,
 // verification delivery, password sessions, signed proofs, ceremony, rate,
 // mapping, inventory and passkey session effects. No SQL or fake workflow seam.
-func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval, externalLogin string) {
+func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval, externalLogin string, persistent bool) {
 	t.Helper()
+	if persistent && !c.HTTPPasskeySessionRefresh {
+		t.Fatal("persistent passkey refresh journey requires its selected refresh owner")
+	}
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
 	client := server.Client()
@@ -344,7 +347,7 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	// Obtain the real device and original flow together through the selected
 	// HTTP issuer. Signing a device directly here would miss deployment-origin
 	// mismatches between that issuer and the enrollment transport.
-	flow := request(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "passkey", "remember": false}, "", "", nil, origin)
+	flow := request(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "passkey", "remember": persistent}, "", "", nil, origin)
 	var flowOut struct {
 		Issued bool   `json:"issued"`
 		FlowID string `json:"flowID"`
@@ -628,8 +631,15 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 			issued = append(issued, cookie)
 		}
 	}
-	if len(issued) != 1 || issued[0].Value == "" || issued[0].MaxAge != 0 || !issued[0].Expires.IsZero() || !issued[0].Secure || !issued[0].HttpOnly {
-		t.Fatal("browser remember policy or cookie custody changed")
+	if len(issued) != 1 || issued[0].Value == "" || !issued[0].Secure || !issued[0].HttpOnly {
+		t.Fatal("passkey signin cookie custody changed")
+	}
+	if persistent {
+		if issued[0].MaxAge <= 0 || issued[0].Expires.IsZero() {
+			t.Fatal("remembered passkey signin did not retain original preauth persistence")
+		}
+	} else if issued[0].MaxAge != 0 || !issued[0].Expires.IsZero() {
+		t.Fatal("browser passkey signin gained persistence")
 	}
 	signinReplay := request(http.MethodPost, "/v1/passkey/signin-verify", signinBody, "", "", flowCookies, origin)
 	var replayedSignin struct {
@@ -776,7 +786,7 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 		return
 	}
 	if c.HTTPPasskeySessionRefresh {
-		proveReferencePasskeySessionRefresh(t, ctx, c, features, client, server.URL, origin, user, issued, signed.header.Get("X-CSRF-Token"))
+		proveReferencePasskeySessionRefresh(t, ctx, c, features, client, server.URL, origin, user, issued, signed.header.Get("X-CSRF-Token"), persistent)
 		return
 	}
 	proveReferencePasskeySessionHTTP(t, ctx, handler, c, user, issued[0].Value, signed.header.Get("X-CSRF-Token"), func() bool {

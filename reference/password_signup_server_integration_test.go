@@ -721,6 +721,7 @@ type signupGraphExtensions struct {
 	passkeyKeyed                       bool
 	passkeyHTTP                        bool
 	passkeySessionRefresh              bool
+	passkeySessionRefreshPersistent    bool
 	passkeyInventoryToolkit            bool
 	passkeyRenameToolkit               bool
 	passkeyRemovalToolkit              bool
@@ -5400,7 +5401,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.passkeyLoginToolkit {
 					loginConsumer = os.Getenv(referencePasskeyLoginToolkitBinary)
 				}
-				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer)
+				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer, extensions.passkeySessionRefreshPersistent)
 			} else if fixture := extensions.localePasskeyWrite; fixture != nil {
 				fixture.provePasswordNotSelected(t, ctx, selected, user, client, network.URL, cookies, csrf)
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",

@@ -29,12 +29,20 @@ func TestReferencePostgresPasskeySessionRefreshHTTPS(t *testing.T) {
 	}, true)
 }
 
+func TestReferencePostgresPasskeyPersistentSessionRefreshHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, passkey: true, passkeyKeyed: true,
+		passkeySessionHTTP: true, passkeyHTTP: true, passkeySessionRefresh: true,
+		passkeySessionRefreshPersistent: true,
+	}, true)
+}
+
 // The committed passkey HTTPS journey supplies genuine registration, assertion,
 // signin and original browser custody. This continuation owns refresh/read/logout
 // assertions only; it neither recreates that graph nor manufactures a source.
-func proveReferencePasskeySessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, user identity.UserID, originalCookies []*http.Cookie, originalCSRF string) {
+func proveReferencePasskeySessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, user identity.UserID, originalCookies []*http.Cookie, originalCSRF string, persistent bool) {
 	t.Helper()
-	if !c.HTTPPasskeySessionRefresh || c.Session == nil || !c.Session.Passkey || c.Passkey == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.HTTPMagicLinkSessionRefresh || c.HTTPEmailOTPSessionRefresh || len(originalCookies) != 1 || originalCSRF == "" {
+	if !c.HTTPPasskeySessionRefresh || c.Session == nil || !c.Session.Passkey || c.Passkey == nil || c.HTTPPreAuth == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil || c.HTTPMagicLinkSessionRefresh || c.HTTPEmailOTPSessionRefresh || len(originalCookies) != 1 || originalCSRF == "" {
 		t.Fatal("passkey refresh requires its explicit owner and genuine browser custody, not another method's refresh selection")
 	}
 	owner, err := features.Sessions()
@@ -161,13 +169,34 @@ func proveReferencePasskeySessionRefresh(t *testing.T, ctx context.Context, c re
 	if before.Authentication.Kind != session.AuthenticationVerified || before.Authentication.Proof.Method != "passkey" || before.Authentication.Proof.Assurance != auth.AssurancePhishingResistant || before.Authentication.Proof.Purpose != "session-issue" {
 		t.Fatal("genuine passkey signin did not retain its original UV authentication")
 	}
-	if beforeRecord.MFAAuthentication() != (session.MFAAuthentication{}) || continued || beforeAuthority.Organization.Present || !beforeAuthority.Passkey.Present || !beforeAuthority.Factor.Present || beforeAuthority.Passkey.Binding.ScopeKey != expectedRP || before.Remember.Choice() != session.BrowserSession {
+	if beforeRecord.MFAAuthentication() != (session.MFAAuthentication{}) || continued || beforeAuthority.Organization.Present || !beforeAuthority.Passkey.Present || !beforeAuthority.Factor.Present || beforeAuthority.Passkey.Binding.ScopeKey != expectedRP {
 		t.Fatal("passkey refresh borrowed another RP, method, factor, continuation or organization")
 	}
-	remember, err := before.Remember.Bindings()
-	if err != nil || remember.RefreshAfter < time.Minute || !initial.RefreshEligibleAt.Equal(before.LastActivityAt.Add(remember.RefreshAfter)) || originalCookies[0].MaxAge != 0 || !originalCookies[0].Expires.IsZero() {
-		t.Fatal("passkey refresh changed its original native eligibility or browser persistence", err)
+	choice := session.BrowserSession
+	if persistent {
+		choice = session.PersistentSession
 	}
+	expectedRemember, err := session.ResolveRememberPolicy(choice, c.HTTPPreAuth.Lifetime)
+	if err != nil || before.Remember != expectedRemember || !initial.Session.AbsoluteExpiresAt.Equal(before.IssuedAt.Add(expectedRemember.AbsoluteTTL())) {
+		t.Fatal("passkey signin changed its original preauth remember policy or absolute cap")
+	}
+	remember, err := before.Remember.Bindings()
+	if err != nil || remember.RefreshAfter < time.Minute || !initial.RefreshEligibleAt.Equal(before.LastActivityAt.Add(remember.RefreshAfter)) {
+		t.Fatal("passkey refresh changed its original native eligibility", err)
+	}
+	assertPersistence := func(cookie *http.Cookie) {
+		t.Helper()
+		if !persistent {
+			if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+				t.Fatal("browser passkey cookie gained persistence")
+			}
+			return
+		}
+		if cookie.MaxAge <= 0 || cookie.MaxAge > int(expectedRemember.AbsoluteTTL()/time.Second) || cookie.Expires.IsZero() || !cookie.Expires.After(time.Now()) || cookie.Expires.After(initial.Session.AbsoluteExpiresAt) || initial.Session.AbsoluteExpiresAt.Sub(cookie.Expires) >= 2*time.Second {
+			t.Fatal("remembered passkey cookie lost persistence or extended its original absolute cap")
+		}
+	}
+	assertPersistence(originalCookies[0])
 	response, denied := refresh(originalCookies, originalCSRF, origin, version)
 	if response.StatusCode != http.StatusConflict || denied.Error != "refresh_deferred" {
 		t.Fatal("correctly bound early passkey refresh was not deferred", response.StatusCode, denied.Error)
@@ -219,8 +248,12 @@ func proveReferencePasskeySessionRefresh(t *testing.T, ctx context.Context, c re
 		default:
 			t.Fatal("passkey refresh delivered an unrelated cookie")
 		}
-		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.Partitioned || cookie.HttpOnly != expected.HttpOnly || cookie.SameSite != expected.SameSite || cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.Partitioned || cookie.HttpOnly != expected.HttpOnly || cookie.SameSite != expected.SameSite {
 			t.Fatal("passkey refresh weakened the exact browser cookie policy")
+		}
+		assertPersistence(cookie)
+		if persistent && cookie.MaxAge >= originalCookies[0].MaxAge {
+			t.Fatal("remembered passkey refresh renewed rather than decreased remaining cookie lifetime")
 		}
 	}
 	if nextCookie == nil || nextCSRF == nil || nextCookie.Value == originalCookies[0].Value || nextCSRF.Value == originalCSRF {
