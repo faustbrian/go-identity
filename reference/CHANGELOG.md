@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Honor configured scope and resource defaults when a confidential Basic device
+  client sends no optional form fields.
+
 - Select public phone OTP Send error localization independently of SMS
   delivery and keep Signin and Recover unchanged.
 

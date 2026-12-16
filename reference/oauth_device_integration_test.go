@@ -494,6 +494,21 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 
 func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string) {
 	t.Helper()
+	for _, profile := range []struct {
+		name          string
+		authorization url.Values
+	}{
+		{"explicit-scope-and-resource", url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}},
+		{"configured-defaults-empty-form", url.Values{}},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			proveReferenceConfidentialDeviceAuthorizationHTTP(t, ctx, client, base, origin, cookies, csrf, clientSecret, profile.authorization)
+		})
+	}
+}
+
+func proveReferenceConfidentialDeviceAuthorizationHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string, authorization url.Values) {
+	t.Helper()
 	if len(cookies) != 1 || len(csrf) != 43 || len(clientSecret) != 43 {
 		t.Fatal("confidential device requires genuine browser and configured secret custody")
 	}
@@ -561,7 +576,6 @@ func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, cli
 		wrongSecret = "B" + clientSecret[1:]
 	}
 	formType := "application/x-www-form-urlencoded"
-	authorization := url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}
 	missingAuthorization := url.Values{"client_id": {referenceConfidentialDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
 	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, missingAuthorization.Encode(), "", nil, 401), "invalid_client")
 	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), wrongSecret, nil, 401), "invalid_client")

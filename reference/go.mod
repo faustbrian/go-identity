@@ -74,7 +74,7 @@ require (
 	github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-oauth-server v0.0.0-20261216041227-3a77cfb1c34e
-	github.com/faustbrian/go-oauth-server/device v0.0.0-20261214092814-6343888e886c
+	github.com/faustbrian/go-oauth-server/device v0.0.0-20261216162611-9754ed66a972
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261204173851-800afb292d23
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261216071316-1476590320da
 	github.com/faustbrian/go-openapi/v2 v2.1.0
