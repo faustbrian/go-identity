@@ -96,7 +96,7 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		return err
 	}
 	defer func() { err = errors.Join(err, sender.Close()) }()
-	if o.operation == "migrate" && (o.passwordReset || o.passwordChange) {
+	if o.operation == "migrate" && (o.passwordReset || o.passwordChange || o.registrationFile != "") {
 		// Optional migrations get a separate original request, only after the
 		// unchanged baseline request is complete. Resume an existing reset
 		// request directly; reverting to the smaller profile after its suffix
@@ -105,6 +105,7 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 			base := o
 			base.passwordReset = false
 			base.passwordChange = false
+			base.registrationFile = ""
 			// A combined upgrade resumes whichever already selected predecessor
 			// has original custody. Never rebuild a smaller graph over its suffix.
 			if o.passwordReset && o.passwordChange {
@@ -143,10 +144,27 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		err = errors.Join(err, graph.close(bounded))
 	}()
 	if o.operation == "migrate" {
-		if err := migrateBaselineWithRequest(ctx, graph.stores, o.directory, migrationRequestName(o), syncDirectory); err != nil {
+		var additional []reference.ModuleID
+		if o.registrationFile != "" {
+			additional = []reference.ModuleID{"oauth-server/postgres"}
+		}
+		if err := migrateBaselineWithRequest(ctx, graph.stores, o.directory, migrationRequestName(o), syncDirectory, additional...); err != nil {
 			return err
 		}
 		_, err := io.WriteString(output, "migrations compatible; no account created or serving started\n")
+		return err
+	}
+	if o.operation == "provision-oauth-registration" {
+		admin, err := graph.features.OAuthDynamicRegistrationAdministration()
+		if err != nil {
+			return err
+		}
+		bounded, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		if err := admin.BootstrapInitialAccessToken(bounded, graph.registrationExpiry); err != nil {
+			return err
+		}
+		_, err = io.WriteString(output, "original local registration token provisioned; no token renewed or listener opened\n")
 		return err
 	}
 	if o.operation == "reconcile-audits" {
@@ -172,6 +190,8 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 
 func migrationRequestName(o options) string {
 	switch {
+	case o.registrationFile != "":
+		return "migration-request-oauth-registration.json"
 	case o.emailOTP:
 		return "migration-request-email-otp.json"
 	case o.passwordReset && o.passwordChange:
@@ -232,8 +252,10 @@ func migrateBaselineWithSync(ctx context.Context, stores reference.StoreSet, dir
 	return migrateBaselineWithRequest(ctx, stores, directory, "migration-request.json", acknowledge)
 }
 
-func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, directory, name string, acknowledge func(string) error) error {
-	checked, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: baselineModules})
+func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, directory, name string, acknowledge func(string) error, additional ...reference.ModuleID) error {
+	modules := append([]reference.ModuleID{}, baselineModules...)
+	modules = append(modules, additional...)
+	checked, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
 	}
@@ -253,7 +275,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 	path := filepath.Join(directory, name)
 	var request operatorRequest
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		plan, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: baselineModules})
+		plan, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
 		if err != nil {
 			return err
 		}

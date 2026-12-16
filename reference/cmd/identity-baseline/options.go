@@ -17,6 +17,7 @@ type options struct {
 	passwordReset                                  bool
 	passwordChange                                 bool
 	emailOTP                                       bool
+	registrationFile, registrationOwner            string
 }
 
 func parseOptions(args []string) (options, error) {
@@ -25,7 +26,7 @@ func parseOptions(args []string) (options, error) {
 		return out, errLocalProfile
 	}
 	out.operation = args[0]
-	if out.operation != "init" && out.operation != "migrate" && out.operation != "serve" && out.operation != "exercise" && out.operation != "exercise-reset" && out.operation != "exercise-change" && out.operation != "reconcile-audits" {
+	if out.operation != "init" && out.operation != "migrate" && out.operation != "serve" && out.operation != "exercise" && out.operation != "exercise-reset" && out.operation != "exercise-change" && out.operation != "reconcile-audits" && out.operation != "provision-oauth-registration" {
 		return out, errLocalProfile
 	}
 	flags := flag.NewFlagSet("identity-baseline", flag.ContinueOnError)
@@ -37,6 +38,7 @@ func parseOptions(args []string) (options, error) {
 	flags.BoolVar(&out.passwordReset, "password-reset", false, "explicit emailed-capability reset profile")
 	flags.BoolVar(&out.passwordChange, "password-change", false, "explicit fresh-password verification and revoke-all change profile")
 	flags.BoolVar(&out.emailOTP, "email-otp", false, "explicit local email sign-in code profile")
+	flags.StringVar(&out.registrationFile, "oauth-registration-file", "", "private original OAuth issuer policy and credentials; explicit local public registration profile")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || !out.localCapture || out.directory == "" || len(out.directory) > 4096 || len(out.dsnFile) > 4096 {
 		return options{}, errLocalProfile
 	}
@@ -62,6 +64,12 @@ func parseOptions(args []string) (options, error) {
 		return options{}, errLocalProfile
 	}
 	if out.emailOTP && (out.passwordReset || out.passwordChange || (out.operation != "migrate" && out.operation != "serve")) {
+		return options{}, errLocalProfile
+	}
+	if len(out.registrationFile) > 4096 || out.registrationFile != "" && (out.passwordReset || out.passwordChange || out.emailOTP || (out.operation != "migrate" && out.operation != "serve" && out.operation != "provision-oauth-registration")) {
+		return options{}, errLocalProfile
+	}
+	if out.operation == "provision-oauth-registration" && out.registrationFile == "" {
 		return options{}, errLocalProfile
 	}
 	if out.operation != "init" && out.operation != "exercise" && out.operation != "exercise-reset" && out.operation != "exercise-change" && out.dsnFile == "" {

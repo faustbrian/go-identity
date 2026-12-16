@@ -98,7 +98,7 @@ func TestBaselinePublicGraphConstructionDoesNotActivateTraffic(t *testing.T) {
 			t.Fatal("selected baseline operation absent", operation)
 		}
 	}
-	for _, operation := range []string{"identity.password.reset-complete", "identity.password.change", "identity.otp.signin", "identity.mfa.totp-verify"} {
+	for _, operation := range []string{"identity.password.reset-complete", "identity.password.change", "identity.otp.signin", "identity.mfa.totp-verify", "identity.oauth-server.dynamic-register"} {
 		if selectedOperations[operation] {
 			t.Fatal("unselected authentication feature exposed", operation)
 		}
