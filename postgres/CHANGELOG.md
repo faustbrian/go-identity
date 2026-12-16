@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an optional forward-only guard against retaining new keyed password
+  change output after native subject suspension. Install it before
+  relying on stable output inventory; disposal and recovery are unchanged.
+
 - Offer an opt-in staged identity export that includes the current native
   username and its actual verification state. The profile-only, email and phone
   export selections are unchanged.
