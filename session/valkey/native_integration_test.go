@@ -123,8 +123,11 @@ func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Clie
 		if err == nil {
 			after, infoErr := probe.Do(ctx, probe.B().Info().Section("server").Build()).ToString()
 			if infoErr == nil && runID(after) != "" && runID(after) != runID(before) {
-				requireRestoredKeys(t, ctx, probe, expiries)
-				probe.Close()
+				func() {
+					// Deferred so a failed check still closes the probe.
+					defer probe.Close()
+					requireRestoredKeys(t, ctx, probe, expiries)
+				}()
 				return
 			}
 			probe.Close()
