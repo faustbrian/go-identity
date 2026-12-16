@@ -17,6 +17,23 @@ copy of the factor envelope and its preparation generation. The original
 signed verification, command receipt, and credential-free recovery remain.
 This does not enumerate proofs, erase their signed records, or acknowledge MFA.
 
+## Dispose of one committed active OTP preparation
+
+Install both phases of `UserAnonymizeOTPActiveOutputMigrationSource` after
+the native OTP-factor verification, counter preparation and anonymization
+histories. Install earlier selected preparation-trigger replacements first
+and upgrade terminal replay readers before enabling disposition.
+
+Call `StageUserAnonymizeOTPActiveOutputErasure` in a bounded primary
+transaction for the exact current MFA consumer, contract, retention revision
+and committed active OTP send or verification command. A hold prevents
+inspection. The stage removes only the generated encrypted envelope and
+its preparation generation. It preserves the original claim, receipt and
+native factor/proof records. Older sends are identified by their retained
+original mapping, not by the latest send. Roll back on error and retry an
+uncertain commit with the same scope and original command. This does not
+revoke factors, dispose of enrollment output, or acknowledge MFA.
+
 ## Dispose of one committed OTP completion input
 
 Install `UserAnonymizeMFAOTPInputMigrationSource` after counter preparation,

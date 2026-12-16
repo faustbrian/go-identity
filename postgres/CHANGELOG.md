@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of the generated envelope for one original active OTP send or
+  verification under the admitted MFA cascade. Keep native receipts and proof
+  records intact, including recovery of earlier replaced sends.
+
 - Erase copied retained output from one committed trusted-device revoke under
   the original MFA anonymization admission. Keep the native proof-use history,
   revocation tombstones and original receipt. Requires opt-in forward migrations

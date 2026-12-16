@@ -298,7 +298,10 @@ CASE WHEN octet_length(k.request_preparation_ciphertext)<=$4 THEN k.request_prep
 CASE WHEN octet_length(c.preparation_ciphertext)<=$4 THEN c.preparation_ciphertext ELSE ''::bytea END,c.preparation_ciphertext_generation::text
 FROM identity.request_key_mappings k
 JOIN identity.commands c ON c.tenant_id=k.tenant_id AND c.command_id=k.command_id AND c.purpose=k.route_id AND c.state='committed'
-WHERE k.tenant_id=$1 AND k.command_id=$2 AND k.namespace=$3 AND k.actor_kind='user' AND k.actor_id=$5 AND k.method='POST' AND k.route_id='identity.mfa.otp-send'`, string(r.TenantID), id, p.state.shared.config.RequestKeys.Namespace, maximumEnrollmentCustody, string(r.Caller.Request.Subject.ID)).Scan(&fingerprint, &keyVersion, &inputWire, &outputWire, &generation)
+WHERE k.tenant_id=$1 AND k.command_id=$2 AND k.namespace=$3 AND k.actor_kind='user' AND k.actor_id=$5 AND k.method='POST' AND k.route_id='identity.mfa.otp-send'
+AND c.preparation_ciphertext IS NOT NULL AND c.preparation_ciphertext_generation IS NOT NULL
+AND to_jsonb(c)->>'otp_active_output_erased_cascade_id' IS NULL
+AND to_jsonb(c)->>'otp_active_output_erased_generation' IS NULL`, string(r.TenantID), id, p.state.shared.config.RequestKeys.Namespace, maximumEnrollmentCustody, string(r.Caller.Request.Subject.ID)).Scan(&fingerprint, &keyVersion, &inputWire, &outputWire, &generation)
 	defer clear(inputWire)
 	defer clear(outputWire)
 	if errors.Is(err, pgx.ErrNoRows) {
