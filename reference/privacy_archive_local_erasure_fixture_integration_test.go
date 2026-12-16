@@ -118,7 +118,7 @@ func prepareReferenceLocalErasureArchive(t *testing.T, ctx context.Context, f li
 	return prepareReferenceLocalErasureArchiveWithTTL(t, ctx, f, features, c, target, time.Hour)
 }
 
-func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor) referenceStagedPrivacyExport {
+func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners ...string) referenceStagedPrivacyExport {
 	t.Helper()
 	if len(evidence) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
 		t.Fatal("staged export requires the original selected PostgreSQL password graph and evidence")
@@ -181,7 +181,16 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 		SessionID: original.SessionID, SessionVersion: original.Version, MaximumBytes: 1 << 20, ArtifactTTL: artifactTTL,
 	}
 	for _, owner := range identity.PrivacyExportContributorsV1() {
-		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: identity.PrivacyExportStagedSubjectV1})
+		projection := identity.PrivacyExportStagedSubjectV1
+		for _, journal := range journalOwners {
+			if journal != "identity/i18n" {
+				t.Fatal("archive fixture only selects the native locale journal")
+			}
+			if journal == owner {
+				projection = identity.PrivacyExportSubjectJournalV1
+			}
+		}
+		intent.Projections = append(intent.Projections, identity.PrivacyExportProjectionSpecV1{ContributorID: owner, ProjectionID: projection})
 	}
 	policy := referenceLocalErasureArchivePolicy{subject: target.user}
 	query := kernel.CommandQueryPolicy{Clock: clock.System{}, Authorization: policy, PolicyVersion: 9}

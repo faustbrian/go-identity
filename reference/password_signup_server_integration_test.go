@@ -2961,6 +2961,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		c.UserAnonymization.TOTPUnattachedEnrollmentOutputs = &reference.TOTPUnattachedEnrollmentOutputCleanupConfiguration{Enable: true}
 	}
+	configureReferenceLocalePreferencePrivacyExport(t, &c)
 	var stores reference.StoreSet
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
@@ -4381,6 +4382,9 @@ END $$`); err != nil {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	}
 	if t.Name() == referenceUsernamePrivacyExportTest {
+		installReferenceUsernamePrivacyExportHistory(t, ctx, f)
+	}
+	if t.Name() == referenceLocalePreferencePrivacyExportTest {
 		installReferenceUsernamePrivacyExportHistory(t, ctx, f)
 	}
 	if fixture := extensions.contactPrivacyExport; fixture != nil {
@@ -5856,7 +5860,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if t.Name() == referenceLocalePreferencePrivacyExportTest {
+				proveReferenceLocalePreferencePrivacyExport(t, ctx, f, features, c, client, network.URL, origin, user, cookies, csrf, fresh)
+				return
+			}
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
 				if extensions.localePreferencesHTTP {
