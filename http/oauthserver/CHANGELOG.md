@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into managed OAuth client-secret rotation with explicit overlap, the
+  original fresh password session, stored synchronizer, and operation key.
+  Keep native rotation and replay authority; reveal the successor secret
+  only on fresh acknowledged commitment.
+
 - Opt into RFC 7591 dynamic browser-client registration with native initial
   bearer admission and immutable command identity. Explicit public and
   confidential selections retain no-secret and fresh reveal-once behavior;
