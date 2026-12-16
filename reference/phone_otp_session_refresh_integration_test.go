@@ -114,6 +114,20 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 		if r.StatusCode != http.StatusOK || !result.SignedOut || result.CommitOutcome != "committed" || read(cookies).Authenticated {
 			t.Fatal("phone OTP cookie and synchronizer could not revoke their native session")
 		}
+		csrfScope, err := csrfCookiePolicy.DeletionAttributes()
+		if err != nil {
+			t.Fatal("invalid phone OTP logout synchronizer scope")
+		}
+		cleared := make(map[string]bool, 2)
+		for _, cookie := range r.Cookies() {
+			if cookie.Value != "" || cookie.MaxAge >= 0 || !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cleared[cookie.Name] {
+				t.Fatal("phone OTP logout did not clear exact host-cookie custody")
+			}
+			cleared[cookie.Name] = true
+		}
+		if !cleared[original[0].Name] || len(cleared) != 2 || !cleared[csrfScope.Name] {
+			t.Fatal("phone OTP logout retained session or synchronizer cookies")
+		}
 	}
 
 	originalRecord := native(original[0])
@@ -122,18 +136,34 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 	csrfBefore, csrfErr := originalRecord.CSRFState().Bindings()
 	authorityBefore, authorityErr := before.Authority.Bindings()
 	life, lifeErr := originalRecord.Lifetime(before.LastActivityAt)
+	rememberPolicy, rememberErr := before.Remember.Bindings()
 	choice := session.BrowserSession
 	if remember {
 		choice = session.PersistentSession
 	}
-	if err != nil || otpErr != nil || csrfErr != nil || authorityErr != nil || lifeErr != nil || before.SessionID != sessionID ||
+	if err != nil || otpErr != nil || csrfErr != nil || authorityErr != nil || lifeErr != nil || rememberErr != nil || before.SessionID != sessionID ||
 		before.Authentication.Kind != session.AuthenticationOTP || otpBefore.IdentifierKind != identity.IdentifierPhone ||
 		authorityBefore.Factor.Present || originalRecord.MFAAuthentication() != (session.MFAAuthentication{}) ||
 		before.Remember.Choice() != choice || csrfBefore.Binding != (session.CSRFBinding{TenantID: before.TenantID, SessionID: before.SessionID, SessionVersion: before.Version}) {
 		t.Fatal("genuine phone OTP signin lost verified-phone, remember or exact synchronizer provenance")
 	}
+	assertPersistence := func(cookie *http.Cookie) {
+		t.Helper()
+		if !remember {
+			if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+				t.Fatal("phone OTP browser custody gained persistence")
+			}
+			return
+		}
+		if cookie.MaxAge <= 0 || cookie.MaxAge > int(rememberPolicy.AbsoluteTTL/time.Second) || cookie.Expires.IsZero() || !cookie.Expires.After(time.Now()) || cookie.Expires.After(life.AbsoluteExpiresAt) || life.AbsoluteExpiresAt.Sub(cookie.Expires) >= 2*time.Second {
+			t.Fatal("phone OTP persistent cookie lost persistence or exceeded its original native absolute cap")
+		}
+	}
+	assertPersistence(original[0])
 	initial := read(original)
-	if !initial.Authenticated || initial.Session == nil || initial.Session.ID != sessionID || initial.RefreshEligibleAt == nil || initial.NeedsRefresh {
+	if !initial.Authenticated || initial.Session == nil || initial.Session.ID != sessionID || initial.RefreshEligibleAt == nil || initial.NeedsRefresh ||
+		!initial.RefreshEligibleAt.Equal(before.LastActivityAt.Add(rememberPolicy.RefreshAfter)) ||
+		!initial.Session.AbsoluteExpiresAt.Equal(before.IssuedAt.Add(rememberPolicy.AbsoluteTTL)) || !initial.Session.AbsoluteExpiresAt.Equal(life.AbsoluteExpiresAt) {
 		t.Fatal("fresh phone OTP session lacked its original native refresh deadline")
 	}
 	body, err := json.Marshal(map[string]uint64{"expectedVersion": before.Version})
@@ -195,15 +225,12 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 		default:
 			t.Fatal("phone OTP rotation issued an unexpected cookie")
 		}
-		if !current.Secure || current.Domain != "" || current.Path != "/" || current.SameSite != sameSite {
+		if !current.Secure || current.Domain != "" || current.Path != "/" || current.SameSite != sameSite || current.Partitioned {
 			t.Fatal("phone OTP rotation weakened host-cookie scope")
 		}
-		if remember {
-			if current.MaxAge <= 0 || current.MaxAge > original[0].MaxAge || current.Expires.IsZero() || current.Expires.After(life.AbsoluteExpiresAt) {
-				t.Fatal("phone OTP rotation renewed persistent cookie lifetime")
-			}
-		} else if current.MaxAge != 0 || !current.Expires.IsZero() {
-			t.Fatal("phone OTP rotation turned browser custody into persistent custody")
+		assertPersistence(current)
+		if remember && current.MaxAge >= original[0].MaxAge {
+			t.Fatal("phone OTP rotation did not decrease remaining persistent cookie lifetime")
 		}
 	}
 	if cookie == nil || csrf == nil || !cookie.HttpOnly || csrf.HttpOnly || cookie.Value == original[0].Value || csrf.Value == "" || csrf.Value == proof {
@@ -218,7 +245,7 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 	if err != nil || otpErr != nil || csrfErr != nil || authorityErr != nil || lifeErr != nil || otpBefore != otpAfter || after.Authentication != before.Authentication ||
 		after.Remember != before.Remember || !afterLife.AbsoluteExpiresAt.Equal(life.AbsoluteExpiresAt) || !after.IssuedAt.Equal(before.IssuedAt) ||
 		after.SessionID != before.SessionID || after.FamilyID != before.FamilyID || after.FamilyVersion != before.FamilyVersion ||
-		after.TenantID != before.TenantID || after.UserID != before.UserID || after.Audience != before.Audience || after.Version != before.Version+1 {
+		after.TenantID != before.TenantID || after.UserID != before.UserID || after.Audience != before.Audience || after.Version != before.Version+1 || !after.LastActivityAt.After(before.LastActivityAt) {
 		t.Fatal("phone OTP refresh renewed original lifetime or substituted authentication provenance")
 	}
 	wantAuthority := authorityBefore
@@ -232,6 +259,12 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 	}
 	if read(original).Authenticated {
 		t.Fatal("retired phone OTP cookie still authenticated")
+	}
+	var retired sessionhttp.RefreshResponse
+	r = call(http.MethodPost, "/v1/session/refresh", proof, original, body, &retired)
+	if r.StatusCode != http.StatusUnauthorized || retired.Error != "unauthenticated" || retired.CommitOutcome != "none" ||
+		retired.CommandID != "" || retired.Version != 0 || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || !reflect.DeepEqual(native(cookie), nextRecord) {
+		t.Fatal("retired phone OTP cookie retained refresh authority or changed its successor", r.StatusCode)
 	}
 	replacement := []*http.Cookie{cookie, csrf}
 	current := read(replacement)
@@ -251,4 +284,10 @@ func proveReferencePhoneOTPRefresh(t *testing.T, ctx context.Context, features r
 		t.Fatal("old phone OTP synchronizer had authority over its successor", r.StatusCode)
 	}
 	logout(replacement, csrf.Value)
+	var signedOut sessionhttp.RefreshResponse
+	r = call(http.MethodPost, "/v1/session/refresh", csrf.Value, replacement, body, &signedOut)
+	if r.StatusCode != http.StatusUnauthorized || signedOut.Error != "unauthenticated" || signedOut.CommitOutcome != "none" ||
+		signedOut.CommandID != "" || signedOut.Version != 0 || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
+		t.Fatal("signed-out phone OTP successor retained refresh authority", r.StatusCode)
+	}
 }
