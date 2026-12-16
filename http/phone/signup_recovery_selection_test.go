@@ -24,7 +24,9 @@ type signupRecoveryNative struct {
 }
 
 // trackedSignupEnrollment counts every call into the explicit enrollment
-// owners, so a test can prove signup recovery never consulted enrollment.
+// owners. The count is defense in depth: a request the enrollment parser
+// rejects never reaches an owner, so each test's status check remains the
+// primary proof that signup recovery kept its own route.
 type trackedSignupEnrollment struct {
 	owner *signupFeatureEnrollment
 	calls int
