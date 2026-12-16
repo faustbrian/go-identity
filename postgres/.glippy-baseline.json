@@ -758,6 +758,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "email_removal_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "f34b3a2874c73a9a2d005eb5d4869e1ade672b3f81a96e7c13a95d72f8caca5c",
+      "count": 1
+    },
+    {
       "rule_id": "callee-drops-context",
       "path": "feature_execution.go",
       "message_key": "callee-drops-context",
@@ -1609,6 +1616,13 @@
       "path": "request_key_expiry.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "a5912e482b824a4a7f3b26f1d1066f0a45db24d7b73c695435063e1f863f4c5c",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "request_key_preparation.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "aff4dbdb9f2e93e6c46814ebd79e07733cb89533ef8cbd50dd86e3226f91b146",
       "count": 1
     },
     {

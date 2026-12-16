@@ -107,6 +107,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-context",
+      "path": "oauth_session_authority_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "f75de396d49c5089fa6ca244daf3ec260e65a62ae23aeae3e87c8bc06bd2fc94",
+      "count": 1
+    },
+    {
       "rule_id": "ineffective-assignment",
       "path": "organization_action_authority_test.go",
       "message_key": "ineffective-assignment",

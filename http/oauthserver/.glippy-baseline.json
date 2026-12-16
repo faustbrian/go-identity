@@ -156,6 +156,27 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "device_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "412d8a800f2389acf6b17815558506e48071f789aedbd798da856675d383c8c1",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "dynamic_registration_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "0cee4a2f0dab5bad38af241966f3529bc1f7874c9e70dafe529ee220edab06cc",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "dynamic_registration_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "f381c2963dc3177b4dbda99138803e67bfa9f853ea9869bb117fd5ff79b898d2",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "feature_test.go",
       "message_key": "call-without-context",

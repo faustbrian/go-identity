@@ -191,6 +191,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "csrf_record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "8aa8da7aeefa100df9f4a790e5b9bead710bcc07ae3c11260db293e11b3fd7ba",
+      "count": 4
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "factor_management_migration.go",
       "message_key": "struct-literal-conversion",
@@ -380,6 +387,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "mfa_otp_record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "5acd60e966a1b762327cad0fe078b9bc28c3ced72c018fe541c00d88ad0ea11e",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "mfa_record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "9a0abc3e9630529971e059afc369514a93beac1ce1350af06c283ce490911dfb",
+      "count": 2
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "mfa_recovery_migration.go",
       "message_key": "struct-literal-conversion",
@@ -448,6 +469,13 @@
       "message_key": "nil-context",
       "source_fingerprint": "e684e70222b3a30a80e24edfb5f125498177bf6feae30912fd3dac5da7cba311",
       "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "otp_record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "2f03164ba1f511ed0b0905faac5bbe2cf2592c4b7c4604d23070a7eff9936be9",
+      "count": 3
     },
     {
       "rule_id": "nil-context",
@@ -702,6 +730,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "2ba0b3508100f3f386b79152da7a8efddfb5a38311e7078509ad6de4fc1511f5",
+      "count": 2
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "revoke_admission.go",
       "message_key": "missing-cases",
@@ -860,6 +895,13 @@
       "path": "trusted_device_record_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "7e611b5eea0dbb9a05c465158c33c020d82bf9428a3afc65eff8bddab34d18d8",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "trusted_device_record_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "d119e79a6ee68b1b97a62fb1b99799faba62d619dce5d4373d1f707b6b0d3aac",
       "count": 1
     },
     {
