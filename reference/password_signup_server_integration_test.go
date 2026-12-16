@@ -454,7 +454,8 @@ type signupGraphExtensions struct {
 	resetCaptcha              *referenceResetCaptchaJourney
 	signinCaptcha             *referenceSigninCaptchaJourney
 
-	localePreferenceMagicLinkRead *referenceLocalePreferenceMagicLinkReadFixture
+	localePreferenceMagicLinkRead     *referenceLocalePreferenceMagicLinkReadFixture
+	localePreferenceTrustedDeviceRead *referenceLocalePreferenceTrustedDeviceReadFixture
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
@@ -2669,6 +2670,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if fixture := extensions.localePreferenceMagicLinkRead; fixture != nil {
 			fixture.configure(t, &c)
 		}
+		if fixture := extensions.localePreferenceTrustedDeviceRead; fixture != nil {
+			fixture.configure(t, &c)
+		}
 		if phoneChangeUpgrade != nil && extensions.phoneChangeLocale != nil {
 			phoneChangeUpgrade.LocalePreferences = c.LocalePreferences
 		}
@@ -4188,7 +4192,7 @@ END $$`); err != nil {
 		if !seen["identity.i18n.get"] || !seen["identity.i18n.set"] {
 			t.Fatal("selected locale preference operations missing")
 		}
-	} else if extensions.localePreferenceReadOnly != nil || extensions.localePreferenceMagicLinkRead != nil {
+	} else if extensions.localePreferenceReadOnly != nil || extensions.localePreferenceMagicLinkRead != nil || extensions.localePreferenceTrustedDeviceRead != nil {
 		wantOperations++
 		if !seen["identity.i18n.get"] || seen["identity.i18n.set"] {
 			t.Fatal("native locale selection must expose only the existing GET operation")
@@ -5771,7 +5775,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.localePasswordTOTPWrite == nil && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceOTPWrite == nil &&
+	if extensions.localePreferences && extensions.localePasswordTOTPWrite == nil && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceTrustedDeviceRead == nil && extensions.localePreferenceOTPWrite == nil &&
 		extensions.localePasskeyWrite == nil && extensions.localeMagicLinkWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
@@ -6376,6 +6380,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		f.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
+		}
+	}
+	if fixture := extensions.localePreferenceTrustedDeviceRead; fixture != nil {
+		f.beforePasswordTOTP = func(cookies []*http.Cookie, csrf string) {
+			fixture.prepare(t, ctx, features, client, network.URL, cookies, csrf)
 		}
 	}
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {

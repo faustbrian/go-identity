@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select saved-language GET for a current native trusted-device password
+  session, without selecting a preference writer or a fallback session.
+
 - Opt into managed OAuth client creation on either default-subject issuer.
   Require the original fresh password session, stored synchronizer, native
   management permission and the shared administrative quota.

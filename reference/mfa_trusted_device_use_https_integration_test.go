@@ -52,6 +52,7 @@ func TestReferencePasswordTrustedDeviceSigninHTTPS(t *testing.T) {
 type referenceTrustedDeviceUseHTTPSFixture struct {
 	selected, due, completed bool
 	deny                     atomic.Bool
+	afterSession             func(*testing.T, context.Context, *reference.StoreConfiguration, reference.FeatureSet, *http.Client, string, referenceDeviceHTTPSResponse) func()
 }
 
 type referenceDeviceHTTPSResponse struct {
@@ -359,6 +360,13 @@ func (p *referenceTrustedDeviceUseHTTPSFixture) prove(t *testing.T, ctx context.
 	if referenceDeviceHTTPSObserve(t, ctx, stores, factor) != before || referenceDeviceUseDeviceState(t, ctx, stores) != devices {
 		t.Fatal("remembered cookie bypassed original password authority")
 	}
+	var afterLogout func()
+	if p.afterSession != nil {
+		afterLogout = p.afterSession(t, ctx, fixture.configuration, features, client, base, result)
+	}
 	requireReferenceDeviceHTTPSLogout(t, ctx, client, base, origin, result)
+	if afterLogout != nil {
+		afterLogout()
+	}
 	p.completed = true
 }

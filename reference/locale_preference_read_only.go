@@ -11,6 +11,7 @@ import (
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/i18n"
 	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
+	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
@@ -29,6 +30,9 @@ const (
 	// LocalePreferenceReadMagicLink selects single-factor magic-link
 	// authentication with its original verified-email grant authority.
 	LocalePreferenceReadMagicLink
+	// LocalePreferenceReadTrustedDevice selects the original password session
+	// issued by the configured native trusted-device-use workflow.
+	LocalePreferenceReadTrustedDevice
 )
 
 // LocalePreferenceReadOnlyConfiguration opts the existing saved-language GET
@@ -114,6 +118,27 @@ func composeLocalePreferenceReadOnly(c StoreConfiguration, d ReferenceDependenci
 		state.sessions, err = sessionpg.NewMagicLinkSessionService(d.PostgreSQL, profile)
 		if err == nil {
 			state.reader, err = i18npg.NewMagicLinkPreferenceReader(d.PostgreSQL, i18npg.MagicLinkPreferenceReaderConfig{
+				Session: profile, Authorization: execution.Authorization, Clock: execution.Clock,
+				PolicyVersion: execution.PolicyVersion, MaximumDuration: native.MaximumDuration,
+			})
+		}
+	case LocalePreferenceReadTrustedDevice:
+		signin := c.PasswordSignin
+		if signin == nil || signin.TrustedDeviceUse == nil || signin.TOTP == nil || signin.MFA == nil ||
+			signin.Native.Transport != password.CookieSignin {
+			return nil, invalid
+		}
+		admission, selectionErr := sessionAdmissionSelection(c)
+		if selectionErr != nil || admission.Verified == nil {
+			return nil, invalid
+		}
+		profile := sessionpg.SessionServiceConfig{Repository: execution.Repository, Profile: *admission.Verified, Validation: validation}
+		state.sessions, err = sessionpg.NewSelectedSessionService(d.PostgreSQL, sessionpg.SelectedSessionServiceConfig{
+			Repository: profile.Repository, Validation: profile.Validation,
+			Admission: sessionpg.SelectedSessionAdmissionConfig{TrustedDevicePassword: admission.Verified},
+		})
+		if err == nil {
+			state.reader, err = i18npg.NewTrustedDevicePreferenceReader(d.PostgreSQL, i18npg.TrustedDevicePreferenceReaderConfig{
 				Session: profile, Authorization: execution.Authorization, Clock: execution.Clock,
 				PolicyVersion: execution.PolicyVersion, MaximumDuration: native.MaximumDuration,
 			})

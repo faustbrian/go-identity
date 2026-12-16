@@ -137,8 +137,8 @@ github.com/faustbrian/go-identity/http/session v0.0.0-20261215223814-b9e2de402db
 github.com/faustbrian/go-identity/http/session v0.0.0-20261215223814-b9e2de402dbc/go.mod h1:TSLWqNaVzn3P9e5Xg0Qu65V5aEa3ntDBZF3p29L74BA=
 github.com/faustbrian/go-identity/http/sso v0.0.0-20261215150600-ae647ee53794 h1:Pvowyq1yIns1qFnaKIuHqBYrBysf5Cc9zRqQSPxTsCE=
 github.com/faustbrian/go-identity/http/sso v0.0.0-20261215150600-ae647ee53794/go.mod h1:CV+abjclo3O+Z3poKgSaG+/+N14cS/+X5JcKa+LfEXM=
-github.com/faustbrian/go-identity/i18n v0.0.0-20261215202855-e06167403361 h1:oRlrFTgqepTgnc0r1cTr/yyFLrt651m7WCiAQxt8XBE=
-github.com/faustbrian/go-identity/i18n v0.0.0-20261215202855-e06167403361/go.mod h1:yVaAspyfzd574UaggqxiVJiQTwFiZF9tNOQKm5+yHpc=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261216033225-b64b0c59b5b1 h1:uLhXrJpdJmslaiicvkEOpJukgT8f2SODeEFQl8AFrEM=
+github.com/faustbrian/go-identity/i18n v0.0.0-20261216033225-b64b0c59b5b1/go.mod h1:yVaAspyfzd574UaggqxiVJiQTwFiZF9tNOQKm5+yHpc=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a h1:vVAK4JIMcvaZy7wjsfIZ6qpdEOfnXsonyht5I6eKcFk=
 github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:eUj+X+CzHwS55FgjHW33m4aMF1Sh4LT+HCfzjUygrPI=
 github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261130022610-bd61ce6a057a h1:E2BkD7Nz+HfKMnaUdxhWs2xk0mR/6FAgnxDbu/CtxRQ=
