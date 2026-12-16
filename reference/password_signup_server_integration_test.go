@@ -422,6 +422,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeOTPFactorErasure                 bool
 	anonymizeNativeOTPEnrollmentOutput              bool
 	anonymizeNativeMFAOTPInput                      bool
+	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
@@ -886,6 +887,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.passwordOTPRefresh; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRefreshContextKey{}, witness)
+	}
+	if witness := extensions.anonymizeMFAOTPOriginConsumer; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFAOTPOriginConsumerContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment

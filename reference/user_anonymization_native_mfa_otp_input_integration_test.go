@@ -29,6 +29,10 @@ func proveReferenceNativeMFAOTPInputErasure(t *testing.T, ctx context.Context, f
 	c reference.StoreConfiguration, admitted identity.CommandResult, original referenceNativeMFAOTPInputOrigin,
 ) {
 	t.Helper()
+	if witness, ok := ctx.Value(referenceMFAOTPOriginConsumerContextKey{}).(*referenceMFAOTPOriginConsumerWitness); ok {
+		witness.prove(t, ctx, f, features, c, admitted, original)
+		return
+	}
 	if admitted.Outcome != identity.CommitOutcomeCommitted || admitted.UserAnonymize == nil || !admitted.UserAnonymize.LegalHold ||
 		admitted.Binding.UserID != original.user || admitted.Binding.ActorID == identity.ActorID(original.user) || original.query.CommandID == "" {
 		t.Fatal("OTP input erasure requires the original completion and independent held admission")
