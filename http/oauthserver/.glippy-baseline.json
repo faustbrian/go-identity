@@ -2,10 +2,24 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-background",
+      "path": "base/session_token_feature.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "13d25a2e224d187cd2dbfc2a672f0b5df15cdbee764681094795e97bf6b80017",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "base/session_token_feature.go",
       "message_key": "nil-field-access",
       "source_fingerprint": "2af0463a3e0cb2ecf5277594b7ffef9ddea833e8c73df268e876dafdb6d92daf",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "base/session_token_prepare.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "4b89d28b3ea0ccd481fff24c0d7e477e97ad26d33e5efc61537431b575acb593",
       "count": 1
     },
     {

@@ -44,6 +44,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "production.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "40f896fedc9e115dd7e0eb38d47cb903056d115b98d1ba5f0581b4a9451b259e",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "production.go",
       "message_key": "missing-cases",

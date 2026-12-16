@@ -2,6 +2,13 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-stored-context",
+      "path": "binding.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "219ce111bb097a68793c701109798bafef133a37caf6617222988ee94e0d8a17",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "binding.go",
       "message_key": "discarded-error",

@@ -79,6 +79,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "audit_get.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "59056bdfea080eaf1a5bf8d4a49193377bc34ef633a971892d770e3229d9a10c",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "audit_get_http.go",
       "message_key": "discarded-error",
@@ -135,6 +142,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "cmd/identity-baseline/graph.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "6d4c74510534ed5c16b3303d2985351f06c9da41d152d10a4e3cc71c0777c717",
+      "count": 1
+    },
+    {
       "rule_id": "deprecated-identifier-use",
       "path": "cmd/identity-baseline/graph_test.go",
       "message_key": "deprecated-identifier-use",
@@ -170,6 +184,27 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "cmd/identity-baseline/main.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "4ea01b9a2d786af2f54379fed955c0c9c0f445b9e36c085c0f06b39096c08283",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "cmd/identity-baseline/main.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "55f8d7b59799085fb05a85b0e4cab8f2c92fabde83009292d70baf7f4a9dda04",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "cmd/identity-baseline/main.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "ffc0551ee69b1dc21412adad3b749ce0e0b16b1352ebee57115101bc7e005d1a",
+      "count": 2
+    },
+    {
       "rule_id": "deprecated-identifier-use",
       "path": "cmd/identity-baseline/main.go",
       "message_key": "deprecated-identifier-use",
@@ -187,6 +222,13 @@
       "rule_id": "exit-after-defer",
       "path": "cmd/identity-baseline/main.go",
       "message_key": "exit-after-defer",
+      "source_fingerprint": "d3302dd88cdf06ed3159ec542dba3e1b16ed4ffec4fc65780c66fc50c76736ea",
+      "count": 1
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "cmd/identity-baseline/main.go",
+      "message_key": "noprocesscontrol",
       "source_fingerprint": "d3302dd88cdf06ed3159ec542dba3e1b16ed4ffec4fc65780c66fc50c76736ea",
       "count": 1
     },
@@ -261,6 +303,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "durable_admission.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "6843ae0d49e9f4ae8381b399bbc6c50139bcd4a76f913041bd5cb4d020d0b766",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "email_configuration_test.go",
       "message_key": "call-without-context",
@@ -279,6 +328,13 @@
       "path": "enterprise_oidc_test.go",
       "message_key": "call-without-context",
       "source_fingerprint": "0d52711d2860a1f18c4bae01ae60e9fa0d6bc07c8cba3afaf1b6071e75108292",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "features.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "79d48fbd35281529058c0e1a5f4101c75d9fda2730c43f6a1b5265a956893508",
       "count": 1
     },
     {
@@ -933,6 +989,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "migrations_apply.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "3f39ff4aec1154464d47f1ce44951b16199fbb4598d568a5f4fd9e7f74565621",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "oauth_confidential_oidc.go",
       "message_key": "missing-cases",
@@ -945,6 +1008,34 @@
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "0ebaadc42b135c8e29b3a16fc9946f5434e82692ec6d8f198e5ced0fbb36babd",
       "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_confidential_oidc_pairwise.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "681ddb307fcfb9259dfd0edeb1b8c43eed3debb72bfd97b24473a8ccaa6cf271",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_organization_api_key_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "248422f1b95a58522f3052b21aa7fab0f75d30f30b60b914f621a9e7cd8e548d",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_proxy_production.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b6a9099003b08a6c44ed2c5173544b14ded8295a7c03630fbe611e2a778b3f59",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_proxy_production_migrations.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "6bc8ad3d8f8697ed59f734b40f1d87593ab7b9b4788ce1884f19603bb8275508",
+      "count": 2
     },
     {
       "rule_id": "call-without-context",
@@ -993,6 +1084,27 @@
       "path": "oauth_session_access_membership.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "6637d736acf9d764f7c2f46819928361d089b2e0d6401e5146642b6083fbf620",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_user_api_key_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1ee8f73744e746badc5d8d691bf9c0355cc248159e4d34c07365cc55e8291eec",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_workload.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "8bdf3ea3b3ef8e23971a123b6ca78db72643d61c1d3bfaf34db4513b35b1ae08",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "oauth_workload.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a1ca72828dad3c1163cf284f2ca6261b1b6395590e1019fd64010d90f17f2036",
       "count": 1
     },
     {
@@ -1052,6 +1164,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "passkey_configuration.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "98822a0a24711d3282195cb3f335e776af923d2f2d7b5e10591ac9821b6ad5ac",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "passkey_session_deletion_test.go",
       "message_key": "nil-context",
@@ -1070,6 +1189,13 @@
       "path": "passkey_signup_test.go",
       "message_key": "missing-cases",
       "source_fingerprint": "e62ce21f4cfe9621e0a80eef7d8aa343c5569936eeb656979dce69baa32bc323",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "passkey_standalone.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "608cd9cfefbc8d5dfd31bb4ecca47854d00d6147993498087b34660a5b0947e6",
       "count": 1
     },
     {
@@ -1360,6 +1486,27 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_archive_cipher.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "3d1c4e45b179f42403d17e45a958c310b47ea5629e7dd7ad8c5ef55f578cefb8",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_archive_cipher.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "4087fd2fe59878882292f15d89488b5a6a2436e69ca47fd9558d9cabcc079c13",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_archive_cipher.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "af4fbbe78e9fea95868654c0add64d8d90d7ed6965ce7aef61ca0f89b1039e7e",
+      "count": 1
+    },
+    {
       "rule_id": "resource-not-closed",
       "path": "privacy_archive_erasure_fence_unix.go",
       "message_key": "resource-not-closed",
@@ -1423,6 +1570,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_download_plaintext.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "ce79c899b6da5bc10b6c32e453c5afdefea83706e1ac9fdb902dba1aff0f0958",
+      "count": 1
+    },
+    {
       "rule_id": "deprecated-identifier-use",
       "path": "privacy_download_plaintext.go",
       "message_key": "deprecated-identifier-use",
@@ -1441,6 +1595,20 @@
       "path": "privacy_download_plaintext.go",
       "message_key": "resource-not-closed",
       "source_fingerprint": "6062ecd647421b073bb956bcd35a72a22e3fb3d2504c41ad36d637d446ac1d0e",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_download_portable.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "55ec9a9067118a506bec81704225f02cd61641685c32dff3aecd0e1380af9dd8",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_export_worker_spool.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "d48530f21872d56e85744b609347a21ec956d8f8dba128dc3d31fbeb99ca2017",
       "count": 1
     },
     {
@@ -1588,6 +1756,13 @@
       "path": "server_apikey.go",
       "message_key": "discarded-error",
       "source_fingerprint": "e624e939b86d6c5c55d195d4c556bd4871e32868667242676c5aa1f0568d52e6",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_email_addresses.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "c19b40f5579cddd1ce3c192edb141617c42dbfef1e345cf61c95fd18b33ec3a7",
       "count": 1
     },
     {
@@ -1756,6 +1931,48 @@
       "path": "server_mfa_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "fe92abdfa07232447144c8700cf257f637ed2cb3d59b80b70cfb092c5b66e197",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_confidential_oidc.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "12c51ac2bd16ce779f0e2ee90cba7a369fcc1d556c8c1caf87ecf3f2274d4400",
+      "count": 10
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_device.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "4336b5fdf582b054bc63549498d722e57ff7cdac345a1a831685cfca1058fe03",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_organization_api_key_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "f65fc4d8b0f9d3f555b587e7f9c871f50192998beeaa3b69e64bf49e9b2b6efb",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_session_access.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "6d7cd4b15375e9f5bc076357b7bf7991983b43f797fe363831841cc6dbf645e2",
+      "count": 2
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_user_api_key_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d26c1189a38633c8a04793b4d8ffe4ef6e9f3fdc4bc6eabfa2611992880e6671",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server_oauth_workload.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "20836c29f06356ceca2f68b4bc1d5def5116a22c0e49d448338ad57a4e8b04bf",
       "count": 1
     },
     {
@@ -2172,6 +2389,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "sso_break_glass_consume.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "93926b050aa9495735b1bb7a8180e205c0f9d7de2c04a785ab5c0dedb9d26a71",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "sso_break_glass_consumer_http.go",
       "message_key": "discarded-error",
@@ -2260,6 +2484,20 @@
       "path": "sso_provider_update.go",
       "message_key": "discarded-error",
       "source_fingerprint": "4e31c1adf0ea9c0b8b3c5f22c06db3732792560ad22c0cb153c2a84d5c99cc73",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "stores.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "02928b9079ddf243160534a3f4aafb129d62bae134c5b7994e4344b0a1bc6b35",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "stores.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "74726eb72dfd4b486eee900e818ee4856a3045675bdc19ea7cbda06a7a63d76f",
       "count": 1
     },
     {
@@ -2431,6 +2669,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_mfa_continuation_scopes.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "bbbf521d9a4ea7e319e52074d0c5c820973d36e97721fd6f4db5bd45121a9a5f",
+      "count": 1
+    },
+    {
       "rule_id": "error-type-assertion",
       "path": "user_anonymization_mfa_continuation_scopes.go",
       "message_key": "error-type-switch-case",
@@ -2463,6 +2708,13 @@
       "path": "user_anonymization_mfa_continuation_scopes.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "234c17aeecea990d6c8c6eb632572d9518af67cc7a2b8bc22c5d60f07d71a041",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_mfa_material.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "4cb284164b2ce64fe82fb93bb7b0cc0d0b0fee12071c178d21bfb95cfacea294",
       "count": 1
     },
     {
@@ -2522,6 +2774,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_mfa_output_migrations.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "8e7ea61cab31d17d021c0c300f9e713b944154eb0c9cb45e368cd90108404004",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "user_anonymization_organization_selections.go",
       "message_key": "struct-literal-conversion",
@@ -2533,6 +2792,20 @@
       "path": "user_anonymization_organization_selections_test.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "a0316f3ef2772846d295e60032c4192845637cda2dc0b477c6452b3742b4fbf2",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_aborted_custody.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1150fa7c61237a1b2f793ce067cdf253bd695857fa4bb487fc591e67f22e5eba",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_aborted_custody.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b5ce0f629fc288ca51d33fbf7ee03b05a5d1c5f8ac1bb336193e56272db30daf",
       "count": 1
     },
     {
@@ -2564,6 +2837,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_output_durable.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "3b407c7802e16cfae67973198da7fe497dc8b4172b93c59c4da9a038150873b4",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_outputs.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1b698e089d99712dc12f8f49fa3378a2514919d6b4f0fa234aa5468422077402",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "user_anonymization_password_change_outputs.go",
       "message_key": "missing-cases",
@@ -2592,10 +2879,31 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_unclaimed_input_retirement.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b77a260c28bd932cf953c13402f693c1dc2fb7ca226f5fceb3a6de787325d56c",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_change_unclaimed_input_retirement.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "f987fd14990477a78d6945b9707b2c8507d2bbdc03398469862829045d45da4b",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "user_anonymization_password_change_unclaimed_input_retirement.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "09bf9d97fd82651f0b23f8c6094662ee8db35834e19896f513d09d5af82f9266",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_material.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "f20412f64f179319f13a8c73fbd0f039684d84ba3427a0d934a21ebe1100f0f4",
       "count": 1
     },
     {
@@ -2655,6 +2963,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_reset_completion_output_durable.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "97aa89c4af71beab29ad93fd76f9f3c2cadde93b6591faf94139b551e28759c6",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "user_anonymization_password_reset_completion_output_durable_test.go",
       "message_key": "struct-literal-conversion",
@@ -2680,6 +2995,13 @@
       "path": "user_anonymization_password_reset_completion_outputs_test.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "ebb39db8ce27e46229a316310a8afa47658a173c1d2f0ecbe236d055ccb49b50",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_password_reset_request_output_durable.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "c7ed32c60be0a4d6c7f86f7b6640c69048211c371cf046fae58683ee3ba969e8",
       "count": 1
     },
     {
@@ -2718,6 +3040,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_phone_reset_completion_output_durable.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "9fc55f12ba24962be95fd4a77fa8db3dcdf7a8b92214627e15cd8c0b340a4f79",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "user_anonymization_phone_reset_completion_output_durable_test.go",
       "message_key": "struct-literal-conversion",
@@ -2729,6 +3058,20 @@
       "path": "user_anonymization_phone_reset_completion_outputs.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "620b7daedb8a56045401a95a98d5b165b94e3c15aa1fc483050dfbcaff666618",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_phone_reset_request_historical_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "08be675f8447a8b896d62773e4a9b20010012711ae4d524393b4199f2e6195df",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_phone_reset_request_historical_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a15d31e14d6b7e38260ae4afc3b693e1f9159a00d540548ffa1ed7a8939c5659",
       "count": 1
     },
     {
@@ -2753,6 +3096,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_phone_reset_request_modern_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "7558e1f32fcbe8d7cabf757454c0e780eb15021a2d3956e315512effdbe0a170",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "user_anonymization_phone_reset_request_modern_input.go",
       "message_key": "struct-literal-conversion",
@@ -2764,6 +3114,13 @@
       "path": "user_anonymization_phone_reset_request_output.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "ca83f3d3a47cf4cbd1f42ea90c407d73d9692dc11cf64940ff6a6feabdc14ce4",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_phone_reset_request_output_durable.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "5b182cf84e12e41eae2449e8053b191b6be7f8c944db6a939c46e14c08377008",
       "count": 1
     },
     {
@@ -2823,6 +3180,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_signup_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "c862a758463e91c4182d3b151fb060ff2770b07f72f5bd6f1b5c319b54780b20",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "user_anonymization_signup_input.go",
       "message_key": "missing-cases",
@@ -2841,6 +3205,13 @@
       "path": "user_anonymization_signup_input_test.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "e81a3c39396c87bc98f838ee71d6a6482b1015ecdf911994bcaa4cdbdbda0a57",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymization_signup_output.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d7944c3bdbdda3b8a990ca92ba8b45c90f11a849f00bae9aa376cf6bfa5d6549",
       "count": 1
     },
     {

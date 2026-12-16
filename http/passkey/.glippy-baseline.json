@@ -359,6 +359,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "signin.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "fe8c754bdca874e8e743c2839729e6a1fdfa762fb487ebf9d9506e29a1536b22",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "signin.go",
       "message_key": "discarded-error",

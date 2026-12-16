@@ -121,6 +121,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "otp_send.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "9d9581a70b07aed2e21298ef427143ac79f17c80bcbf69fa787d4cae269729aa",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "otp_send.go",
       "message_key": "missing-cases",
@@ -268,6 +275,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "response.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "77812a90b2c5864a9cc64dd9e913a18a27f5a769f0a2824562bd20918d2297d0",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "secret_commit.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "2038489f5c2c06f598034b81674052ea58940cfe27b545b3bfb871d66c474692",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "step_up.go",
       "message_key": "discarded-error",
@@ -293,6 +314,13 @@
       "path": "step_up_wire.go",
       "message_key": "nil-map-write",
       "source_fingerprint": "bfa561f18975d947cc7c5aef62aabb9e2ac9a6980f36e05875bb0d18dc81b9af",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "totp.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "6ad506fc45e7519ad779ec45a7ba58f1e622cb134f3b12f2b5791b37e6c6fc1e",
       "count": 1
     },
     {

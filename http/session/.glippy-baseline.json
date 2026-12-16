@@ -261,6 +261,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "audit_read_http.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "e8d6cbd6ec6245290b1dcf1a5062482911e4d938403fe73b083d91e8ff0b38f5",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "audit_retention_policy_update_test.go",
       "message_key": "call-without-context",
@@ -601,6 +608,13 @@
       "path": "pipeline_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "b57a54e63906499c5d5131a226e6ae87dde653ece19ec5694f41777bfbf2db90",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "preauth.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "a4caf0974e69941b5ab512047746685e34de72b67a71a6fa9eb3501a3c1c71b5",
       "count": 1
     },
     {

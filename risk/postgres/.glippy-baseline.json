@@ -191,6 +191,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "velocity_journal.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "bc830846c7d2f4fb6ca37012f873ffa4608ee8440fe18cb1f5bd69a03175e064",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "velocity_migrations_test.go",
       "message_key": "nil-context",
@@ -258,6 +265,13 @@
       "path": "velocity_results.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "f7664e4fd7f7e7c44e2fb87da868d30dff0d2cb7dff68fce97a8e28fbf2429ca",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "velocity_results.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "9358a4545a6c170eb248633de8d38ff9cff75c47660d72cd63ad55b70ef5c446",
       "count": 1
     }
   ]

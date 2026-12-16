@@ -114,6 +114,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "email_management_phase.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "bfb8bb6fa20ae27e43ea433fdf841e44ce7b16b5289b265e46252be665635b37",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "first_password_oauth_service.go",
       "message_key": "discarded-error",
@@ -125,6 +132,13 @@
       "path": "first_password_service.go",
       "message_key": "discarded-error",
       "source_fingerprint": "c9c6a321a8af0e79cc9fc483c863f0bc9624fd77637b5e2553b9383bfd3381e4",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "mfa_signin_recovery.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "0bb99f19cb1814a79c318358cba5361c50e9298c06397e6c215bea980d9106e4",
       "count": 1
     },
     {
@@ -296,6 +310,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "privacy_export_reauthentication.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "8169c4f2f425ac061955642dee9bb93102ce235b779cb94394a84f87305c35fa",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "privacy_export_reauthentication.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "feb274c57b782dac0d7a84f2312e8468a7e2b61df063856b8d70769f8fa79660",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "privacy_export_reauthentication.go",
       "message_key": "discarded-error",
@@ -328,6 +356,13 @@
       "path": "reset_generation.go",
       "message_key": "unused-identifier",
       "source_fingerprint": "b4f95d3d95d808cdaa254048796614fb28bb760630bcd1b396325b062c5601eb",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "reset_request_delivery.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "ec5bad98a18e16c5517269c4bbcd93b4d6283c3b66808f550fc48d1cdbe12cc7",
       "count": 1
     },
     {
@@ -373,6 +408,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "signup_generation.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d214d52c8628676fdc276e0acb4411e5b04b6acad9f112a61a7c7dfb33b21182",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "signup_input.go",
       "message_key": "missing-cases",
@@ -398,6 +440,13 @@
       "path": "signup_rate_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "0e7ce84fd18c33026d8312a2f8853e0c9568b691cd42ac098e9944d312e5cc26",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "signup_verification.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "8a0cff4b634098579821c3e5209d687cc0dca875febce2fd232aac18361b644e",
       "count": 1
     },
     {

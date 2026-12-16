@@ -2,6 +2,13 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-background",
+      "path": "break_glass_consume.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1bd6c390961aa56f10f946b5dbf17a0ee6aeedbb61b1e35a93683fef13007840",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "break_glass_consume_test.go",
       "message_key": "call-without-context",
