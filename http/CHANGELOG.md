@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let explicitly selected OAuth client update and deletion use the original
+  stored session synchronizer. Require the original request key for selected
+  deletion; keep the default descriptors unchanged.
+
 - Let explicitly selected keyed OAuth client creation use the original stored
   session synchronizer. Keep the existing default and administrative quota.
 

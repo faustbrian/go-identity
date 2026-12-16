@@ -449,12 +449,19 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
-		// Own-consent mutations and keyed client creation validate the original
+		// Own-consent mutations and keyed client create/update validate the original
 		// stored synchronizer in native work, not an aged transport token.
 		if (r.OperationID == "identity.oauth-server.consent-delete" || r.OperationID == "identity.oauth-server.consent-update" ||
-			r.OperationID == "identity.oauth-server.client-create") &&
+			r.OperationID == "identity.oauth-server.client-create" || r.OperationID == "identity.oauth-server.client-update") &&
 			r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
+		}
+		// go-oauth-server ClientDelete requires RequestKey and the original
+		// browser synchronizer (ValidateClientManagementRequest). Only that
+		// explicit profile supersedes the historical catalog's repeat label.
+		if oauthClientKeyedBrowserDelete(r.OperationID, r.CSRFOrigin) {
+			csrfMatches = true
+			idempotencyMatches = r.Idempotency == "keyed"
 		}
 		// Native API-key management requires original keyed custody even for
 		// rotation/revocation. This explicit bearer profile cannot describe a
@@ -699,6 +706,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 	}
 	prefix := "extension." + strings.ReplaceAll(string(owner), "/", ".") + "."
 	return strings.HasPrefix(r.OperationID, prefix) && len(r.OperationID) > len(prefix) && r.OpenAPIOperationID == r.OperationID && r.Owners[0] == owner && r.HandlerOwner == owner
+}
+
+func oauthClientKeyedBrowserDelete(id string, csrf CSRFPolicy) bool {
+	return id == "identity.oauth-server.client-delete" &&
+		csrf == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 }
 
 func ssoKeyedBrowserMutation(id string, csrf CSRFPolicy) bool {

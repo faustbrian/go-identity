@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share the existing administrative actor, tenant, and IP budgets with
+  selected OAuth client update and deletion. Rate admission does not authorize
+  or mutate clients.
+
 - Share existing administrative rate budgets with selected OAuth client
   creation attempts. Rate admission does not authorize or create clients.
 
