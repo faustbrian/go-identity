@@ -373,26 +373,8 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 	if err != nil {
 		return result, identity.ForbiddenError{}
 	}
-	issuedAt := now
-	if r.Target.Action == accountUnlinkPrimaryAction && r.Target.Purpose == "identity.password.verify" {
-		// The unlink child uses whole-second capability timestamps. Align the
-		// signed parent before it leaves this owner so same-second unlink works
-		// without waiting or backdating the child outside its parent's interval.
-		// The actual password/session checks already ran; rounding can only
-		// move expiry and maximum-age deadlines earlier.
-		issuedAt = now.Truncate(time.Second)
-	}
-	until := issuedAt.Add(s.c.TTL)
-	if lifetime.ExpiresAt.Before(until) {
-		until = lifetime.ExpiresAt
-	}
 	credential := reader.last.Authority()
-	if !credential.ExpiresAt.IsZero() && credential.ExpiresAt.Before(until) {
-		until = credential.ExpiresAt
-	}
-	if factorLimit := anonymizeActor.factorDeadline(); !factorLimit.IsZero() && factorLimit.Before(until) {
-		until = factorLimit
-	}
+	issuedAt, until := reauthenticationProofTimes(now, r.Target, s.c.TTL, lifetime.ExpiresAt, credential.ExpiresAt, anonymizeActor.factorDeadline())
 	if !until.After(now) {
 		return result, identity.ForbiddenError{}
 	}
@@ -641,4 +623,32 @@ func (s *ReauthenticationService) Recover(ctx context.Context, tenant identity.T
 		result.CommandID, result.Outcome = id, receipt.Outcome
 	}
 	return result, err
+}
+
+// reauthenticationProofTimes returns the signed proof's issue and expiry
+// times. Both are truncated to whole microseconds: proof times flow into
+// request intents, which accept only microsecond-exact instants, and Linux
+// clocks carry nanoseconds. Truncation only moves the times earlier, so expiry
+// and maximum-age deadlines never extend. The session lifetime always caps the
+// expiry; optional limits cap it only when nonzero.
+func reauthenticationProofTimes(now time.Time, target ReauthenticationTarget, ttl time.Duration, lifetime time.Time, optional ...time.Time) (issuedAt, until time.Time) {
+	issuedAt = now.UTC().Truncate(time.Microsecond)
+	if target.Action == accountUnlinkPrimaryAction && target.Purpose == "identity.password.verify" {
+		// The unlink child uses whole-second capability timestamps. Align the
+		// signed parent before it leaves this owner so same-second unlink works
+		// without waiting or backdating the child outside its parent's interval.
+		// The actual password/session checks already ran; rounding can only
+		// move expiry and maximum-age deadlines earlier.
+		issuedAt = now.UTC().Truncate(time.Second)
+	}
+	until = issuedAt.Add(ttl)
+	if lifetime.Before(until) {
+		until = lifetime
+	}
+	for _, limit := range optional {
+		if !limit.IsZero() && limit.Before(until) {
+			until = limit
+		}
+	}
+	return issuedAt, until.UTC().Truncate(time.Microsecond)
 }
