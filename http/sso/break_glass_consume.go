@@ -324,7 +324,7 @@ func (h breakGlassConsumeHTTP) execute(w http.ResponseWriter, r *http.Request, s
 		rejectBreakGlassConsume(w, r, sso.ErrUnavailable)
 		return
 	}
-	// #nosec G124 -- session.CookiePolicy sets Secure, HttpOnly and SameSite; only the double-submit CSRF cookie is readable, by design.
+	// #nosec G124 -- session.CookiePolicy sets Secure, HttpOnly and SameSite; only the session-bound synchronizer CSRF cookie is readable, by design.
 	auth, csrf, err := h.deliveryCookies(deliveryNow, out.ExpiresAt)
 	if err != nil {
 		rejectBreakGlassConsume(w, r, sso.ErrUnavailable)

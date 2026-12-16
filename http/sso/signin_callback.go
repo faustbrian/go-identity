@@ -508,7 +508,7 @@ func (c SigninCallbackConfig) deliveryCookies(operation, method string, out Sign
 	if err != nil || issued.Cookie.Name != auth.Name || issued.Cookie.Path != auth.Path || issued.Cookie.Value != "" || issued.Cookie.Domain != "" || !issued.Cookie.HttpOnly || !issued.Cookie.Secure || issued.Cookie.SameSite != auth.SameSite {
 		return deny()
 	}
-	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design for the double-submit token.
+	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design so same-origin code can copy the session-bound synchronizer token into X-CSRF-Token.
 	csrf, err := c.CSRFCookie.Attributes(spec.Remember, now, expires)
 	if err != nil {
 		return deny()

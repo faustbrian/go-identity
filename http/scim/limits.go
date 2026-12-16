@@ -3,8 +3,9 @@ package scimhttp
 import "math"
 
 // networkByteLimit converts a network byte limit for comparison with int
-// sizes. Network limits are validated to at most 1 MiB; anything that does
-// not fit returns 0, which admits no body.
+// sizes. Callers have already validated it to 1 KiB..1 MiB through
+// NewSCIMRequestBoundary; a value above math.MaxInt32 returns 0, which
+// admits no body.
 func networkByteLimit(limit uint64) int {
 	if limit > math.MaxInt32 {
 		return 0

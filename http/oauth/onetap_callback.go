@@ -445,7 +445,7 @@ func oneTapCallbackCookies(c OneTapCallbackConfig, out OneTapCallbackHTTPResult)
 	if err != nil || stored.Name != authentication.Name || stored.Path != authentication.Path || stored.Value != "" || stored.Domain != "" || !stored.Secure || !stored.HttpOnly || stored.SameSite != authentication.SameSite || stored.Partitioned || stored.Quoted || stored.RawExpires != "" || (authentication.MaxAge == 0 && (stored.MaxAge != 0 || !stored.Expires.IsZero())) || (authentication.MaxAge > 0 && (stored.MaxAge <= 0 || stored.Expires.IsZero() || stored.Expires.After(expires))) {
 		return deny()
 	}
-	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design for the double-submit token.
+	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design so same-origin code can copy the session-bound synchronizer token into X-CSRF-Token.
 	csrf, err := c.CSRFCookie.Attributes(spec.Remember, now, expires)
 	if err != nil {
 		return deny()

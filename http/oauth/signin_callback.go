@@ -345,7 +345,7 @@ func signinCallbackDelivery(c Config, selected SigninCallbackConfig, tenant iden
 	if err != nil || issued.Value != "" || issued.Name != authentication.Name || issued.Path != authentication.Path || issued.Domain != "" || !issued.Secure || !issued.HttpOnly || issued.SameSite != authentication.SameSite || issued.Partitioned || issued.Quoted || issued.RawExpires != "" || (authentication.MaxAge == 0 && (issued.MaxAge != 0 || !issued.Expires.IsZero())) || (authentication.MaxAge > 0 && (issued.MaxAge <= 0 || issued.Expires.IsZero() || issued.Expires.After(expires))) {
 		return deny()
 	}
-	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design for the double-submit token.
+	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design so same-origin code can copy the session-bound synchronizer token into X-CSRF-Token.
 	csrf, err := selected.CSRFCookie.Attributes(spec.Remember, now, expires)
 	if err != nil {
 		return deny()
