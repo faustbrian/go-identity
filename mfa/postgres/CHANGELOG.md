@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer an opt-in concurrent index for the original proof used by a trusted-device
+  revoke. The index is nonunique and does not change proof or device authority.
+
 - Fence the original OAuth factor generation during native locale writes.
   Keep the existing OAuth session-admission scope unchanged.
 
