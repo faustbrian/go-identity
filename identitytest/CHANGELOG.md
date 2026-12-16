@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drive preview OAuth preauthentication and same-browser handoff at the
+  selected preview origin. The trusted launch remains a separate step.
+
 - Start service-provider SAML logout with the original browser and retry
   key. Preserve its cookies and leave the native response for the caller.
 
