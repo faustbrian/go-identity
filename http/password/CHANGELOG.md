@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select `NewFeatureWithSigninCaptchaAndLocalization` for native CAPTCHA-backed
+  browser email signin and localized final public errors together. Preserve
+  machine codes, status, original credentials and standalone profiles.
+
 - Opt in to localized public password-reset request errors without changing
   status, machine codes, neutral acknowledgements or original command custody.
 
