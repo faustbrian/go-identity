@@ -143,6 +143,12 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err := s.passwordProtectionHTTPConfig(network, f, &config, localization.change); err != nil {
 		return nil, err
 	}
+	if localization.verification != nil {
+		if config.BrowserDeviceBearerVerification == nil {
+			return nil, identity.InvalidInputError{Field: passwordVerificationLocalizationField}
+		}
+		config.BrowserDeviceBearerVerification.Verification.Localization = localization.verification
+	}
 	firstPassword, err := s.firstPasswordFeature(network, f)
 	if err != nil {
 		return nil, err

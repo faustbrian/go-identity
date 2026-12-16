@@ -29,14 +29,14 @@ require (
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261215125416-496ad8194cc1
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261129232516-f70d32512680
-	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261215102234-25993783baa9
+	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261216113219-cc1df05475cb
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261215173406-12e3ce04b004
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216064909-a480fb8e0367
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261216094344-e5ee3afeaf8f
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261215134846-9f47a91ac698
-	github.com/faustbrian/go-identity/http/password v0.0.0-20261215192512-c7a8fed34031
+	github.com/faustbrian/go-identity/http/password v0.0.0-20261216114741-65992d7a1a3b
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261215144937-fc4f60987e12
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261215134231-1ef196e62dda
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261215223814-b9e2de402dbc

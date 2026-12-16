@@ -363,8 +363,9 @@ type organizationOAuthReadHTTPWitness interface {
 }
 
 type signupGraphExtensions struct {
-	emailChangeLocale       *referenceManagedEmailChangeLocaleWitness
-	emailVerificationLocale *bool
+	passwordVerificationPublicLocale *referencePasswordVerificationPublicLocaleFixture
+	emailChangeLocale                *referenceManagedEmailChangeLocaleWitness
+	emailVerificationLocale          *bool
 
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
@@ -489,9 +490,11 @@ type signupGraphExtensions struct {
 	passwordSigninLocalization     bool
 	passwordSignupLocalization     bool
 	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
+	magicLinkErrorLocale           *referenceMagicLinkErrorLocaleFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
+	oauthProxyPreviewConsumer      func(*testing.T, context.Context, *referenceOAuthProxyPreviewProof, reference.StoreConfiguration, reference.FeatureSet, *httptest.Server, string, identity.UserID)
 	oauthProxyProviderAuthority    bool
 	oauthProxyRetirement           bool
 	oauthProxyMaintenance          bool
@@ -813,6 +816,17 @@ type signupGraphExtensions struct {
 	directoryPagedRoleWithdrawal       bool
 }
 
+type referenceOAuthProxyPreviewConsumerTransport struct {
+	next http.RoundTripper
+	host string
+}
+
+func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	owned := r.Clone(r.Context())
+	owned.Host = p.host
+	return p.next.RoundTrip(owned)
+}
+
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
@@ -851,6 +865,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
+	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
+		ctx = context.WithValue(ctx, referenceMagicLinkErrorLocaleContextKey{}, fixture)
+	}
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
 	}
@@ -1018,6 +1035,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
+		if extensions.oauthProxyPreviewConsumer != nil {
+			// A native browser must reach the same configured DNS origin without
+			// replacing its requests or requiring a privileged port-443 listener.
+			_, port, err := net.SplitHostPort(network.Listener.Addr().String())
+			if err != nil {
+				t.Fatal("resolve the fixture-owned browser listener", err)
+			}
+			origin += ":" + port
+		}
 	}
 	c.OTP.PreAuth.Origin = origin
 	c.Velocity.LeaseDuration = 10 * time.Second
@@ -1732,6 +1758,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var changeScreens *atomic.Int32
 	if len(protected) != 0 && protected[0] {
 		changeScreens = configureReferencePasswordProtection(t, &c, origin)
+	}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.configureStores(t, &c)
 	}
 	if extensions.socialOIDCUnlink != "" || extensions.socialOIDCUnlinkHTTPS {
 		configureReferenceNativeUnlink(&c)
@@ -2957,6 +2986,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		c.UserAnonymization.TOTPUnattachedEnrollmentOutputs = &reference.TOTPUnattachedEnrollmentOutputCleanupConfiguration{Enable: true}
 	}
+	configureReferenceLocalePreferencePrivacyExport(t, &c)
 	var stores reference.StoreSet
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
@@ -3483,10 +3513,16 @@ END $$`); err != nil {
 		panic("unused")
 	}}
 	config := reference.ReferenceConfig{Profile: reference.PostgresWithValkey, Policies: policies, HTTP: identityhttp.TransportPolicy{Network: identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 4096, MaximumBodyBytes: 16384, MaximumDecodedBytes: 16384, MaximumFields: 64, MaximumDepth: 8}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "127.0.0.1", TenantID: otpTenant}}, PublicHosts: []string{"localhost"}}, HandlerTimeout: 4 * time.Second, Document: identityhttp.DocumentConfig{Title: "Registration reference", Version: "1"}}, Migration: reference.MigrationPolicy{LockTimeout: time.Second, CommandRetention: time.Hour}, Workers: reference.WorkerPolicy{MaxConcurrency: 1, LeaseDuration: time.Minute, DrainTimeout: time.Second}, Tenant: reference.TenantPolicy{Resolver: &nativeServerTenant{}}}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.configure(t, &config)
+	}
 	if extensions.postgresBaseline {
 		config.Profile = reference.PostgresOnly
 	}
 	if fixture := extensions.emailSigninLocalization; fixture != nil {
+		fixture.configure(t, &config)
+	}
+	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
 		fixture.configure(t, &config)
 	}
 	if extensions.passwordChangeLocalization != nil {
@@ -4364,7 +4400,11 @@ END $$`); err != nil {
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil {
-		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
+		if extensions.oauthProxyPreviewConsumer != nil {
+			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
+		} else {
+			client.Transport = passkeyFixtureHostTransport{next: client.Transport}
+		}
 	}
 	client.Timeout = 5 * time.Second
 	if extensions.webauthnDevicePrivacyExport {
@@ -4374,6 +4414,9 @@ END $$`); err != nil {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	}
 	if t.Name() == referenceUsernamePrivacyExportTest {
+		installReferenceUsernamePrivacyExportHistory(t, ctx, f)
+	}
+	if t.Name() == referenceLocalePreferencePrivacyExportTest {
 		installReferenceUsernamePrivacyExportHistory(t, ctx, f)
 	}
 	if fixture := extensions.contactPrivacyExport; fixture != nil {
@@ -4642,6 +4685,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if r := server.Readiness(ctx); !r.Ready {
 		t.Fatal("selected native readiness", r.Failures)
+	}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.prove(t, ctx, client, network.URL)
+		return
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.assertReadiness(t, ctx, server)
@@ -5329,7 +5376,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				fixture.prove(t, ctx, features, origin, socialIssuer, client, network.URL, user, cookies, csrf)
 			}
 			if proxyPreview != nil {
-				proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
+				if consumer := extensions.oauthProxyPreviewConsumer; consumer != nil {
+					consumer(t, ctx, proxyPreview, c, features, network, origin, user)
+				} else {
+					proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
+				}
 			}
 			if extensions.socialOIDCNativeSignin {
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
@@ -5849,7 +5900,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&
 		extensions.mfaOTPEnrollmentLocale == nil && extensions.mfaOTPActiveCase != "stored-locale" {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if t.Name() == referenceLocalePreferencePrivacyExportTest {
+				proveReferenceLocalePreferencePrivacyExport(t, ctx, f, features, c, client, network.URL, origin, user, cookies, csrf, fresh)
+				return
+			}
 			if extensions.localeEmailDenial {
 				assertReferenceLocalizedEmailGetDocument(t, server.OpenAPI().JSON())
 				if extensions.localePreferencesHTTP {

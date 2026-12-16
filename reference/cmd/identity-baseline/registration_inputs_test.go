@@ -109,11 +109,15 @@ func TestBaselineRegistrationSelectsTheNativePublicRouteWithoutProvisioning(t *t
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := database.New(ctx, database.Config{DSN: "host=127.0.0.1 port=1 user=unused dbname=unused sslmode=disable search_path=public", MaxConns: 4, StartupPolicy: database.StartupLazy})
+	pool, err := database.Connect(ctx, database.Config{DSN: "host=127.0.0.1 port=1 user=unused dbname=unused sslmode=disable search_path=public", MaxConns: 4, StartupPolicy: database.StartupLazy})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close(context.Background())
+	defer func() {
+		if err := pool.Shutdown(context.Background()); err != nil {
+			t.Error("lazy pool shutdown", err)
+		}
+	}()
 	selected, err := parseOptions([]string{"serve", "--local-capture", "--directory", directory, "--dsn-file", "private-dsn", "--oauth-registration-file", path})
 	if err != nil {
 		t.Fatal(err)

@@ -45,7 +45,10 @@ type passwordChangeHTTPState struct {
 	revision authorization.Revision
 }
 
-const passwordChangeLocalizationField = "reference_password_change_localization"
+const (
+	passwordChangeLocalizationField       = "reference_password_change_localization"
+	passwordVerificationLocalizationField = "reference_password_verification_localization"
+)
 
 func copyPasswordProtectionHTTP(c *HTTPPasswordProtectionConfiguration, cookieEnabled bool) (HTTPPasswordProtectionConfiguration, error) {
 	if c == nil {

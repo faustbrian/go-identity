@@ -412,8 +412,12 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 		if selectionErr != nil {
 			return nil, selectionErr
 		}
+		// The store set owns a lifetime that outlives startup and ends with
+		// graph.close, so it must not derive from this startup context.
+		//glippy:ignore callee-drops-context -- stores own a lifetime independent of the startup context; graph.close ends it.
 		g.stores, err = reference.ComposeStoresWithOAuthDynamicRegistration(configured, dependencies, selection)
 	} else {
+		//glippy:ignore callee-drops-context -- stores own a lifetime independent of the startup context; graph.close ends it.
 		g.stores, err = reference.ComposeStores(configured, dependencies)
 	}
 	if err != nil {
